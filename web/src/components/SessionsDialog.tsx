@@ -82,8 +82,8 @@ export function SessionsDialog({ onClose }: SessionsDialogProps) {
       title="Devices & sessions"
       subtitle={
         serverInfo
-          ? `${serverInfo.name} ${serverInfo.version} - single-household instance`
-          : "Active bearer sessions on this Illuc instance"
+          ? `Signed-in devices on ${serverInfo.name} v${serverInfo.version}`
+          : "Devices currently signed in to this Illuc server"
       }
       onClose={onClose}
       size="medium"

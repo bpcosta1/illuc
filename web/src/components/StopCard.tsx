@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { STOP_CATEGORY_LABELS, type ItineraryStop, type Location } from "../api/types";
+import { copyTextToClipboard } from "../lib/clipboard";
 import { formatStopSchedule } from "../lib/dates";
 import {
+  ArrowRightIcon,
   CategoryIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -50,15 +52,12 @@ export function StopCard({
   const isRouteStop = Boolean(stop.arrivalLocation);
 
   const handleCopy = async (id: string, value: string) => {
-    try {
-      await navigator.clipboard?.writeText(value);
-      setCopiedId(id);
-      window.setTimeout(() => {
-        setCopiedId((prev) => (prev === id ? null : prev));
-      }, 1800);
-    } catch {
-      // Ignore clipboard permission errors.
-    }
+    const ok = await copyTextToClipboard(value);
+    if (!ok) return;
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 1800);
   };
 
   return (
@@ -95,7 +94,7 @@ export function StopCard({
               {schedule.startText && <span>{schedule.startText}</span>}
               {schedule.startText && schedule.endText && (
                 <span className="stop-schedule-sep" aria-hidden="true">
-                  -&gt;
+                  <ArrowRightIcon size={15} />
                 </span>
               )}
               {schedule.endText && <span>{schedule.endText}</span>}
@@ -311,6 +310,9 @@ export function StopCard({
             </button>
           </div>
         </div>
+        <span className="sr-only" role="status" aria-live="polite">
+          {copiedId ? "Copied to clipboard." : ""}
+        </span>
       </article>
     </li>
   );

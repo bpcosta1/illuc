@@ -12,6 +12,7 @@ import {
   formatLocalDatePill,
   getTodayIsoDate,
 } from "../lib/dates";
+import { formatTimeZoneFriendly } from "../lib/timezones";
 import { useOnlineStatus } from "../lib/useOnline";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
@@ -382,7 +383,11 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         ) : snapshot ? (
           <>
             {/* Solid opaque trip header card */}
-            <section className="trip-overview-card" aria-labelledby="trip-heading">
+            <section
+              className="trip-overview-card"
+              aria-labelledby="trip-heading"
+              data-revision={snapshot.trip.revision}
+            >
               <div className="trip-overview-top">
                 <div className="trip-overview-copy">
                   <h1 id="trip-heading" className="page-title trip-detail-title">
@@ -406,13 +411,11 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                     </span>
 
                     {snapshot.trip.homeTimeZone && (
-                      <span className="meta-chip">
+                      <span className="meta-chip" title={snapshot.trip.homeTimeZone}>
                         <GlobeIcon size={15} />
-                        <span>{snapshot.trip.homeTimeZone}</span>
+                        <span>{formatTimeZoneFriendly(snapshot.trip.homeTimeZone)}</span>
                       </span>
                     )}
-
-                    <span className="meta-chip tabular">Rev {snapshot.trip.revision}</span>
                   </div>
 
                   {snapshot.trip.description && (

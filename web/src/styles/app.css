@@ -1064,6 +1064,11 @@ button {
     position: sticky;
     top: var(--space-6);
   }
+
+  .day-nav-card {
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+  }
 }
 
 .day-nav-card {
@@ -1364,6 +1369,8 @@ button {
 }
 
 .stop-schedule-sep {
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text-secondary);
 }
 
@@ -1918,6 +1925,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  min-height: 36px;
 }
 
 .field-label {
@@ -2083,7 +2091,282 @@ button {
 }
 
 .schedule-arrow {
+  display: inline-flex;
+  align-items: center;
   color: var(--color-text-secondary);
+}
+
+.moment-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Password field with visibility toggle */
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field-input {
+  padding-right: 52px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.password-toggle-btn:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+/* Searchable TimeZoneCombobox */
+.tz-combobox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tz-combobox-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 6px 0 var(--space-3);
+  border-radius: var(--radius-field);
+  border: 1px solid var(--color-divider);
+  background: var(--color-canvas);
+  color: var(--color-text-primary);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.tz-combobox-control:focus-within,
+.tz-combobox-control--open {
+  border-color: var(--color-action);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-action) 22%, transparent);
+}
+
+.tz-combobox-control--invalid {
+  border-color: var(--color-error);
+}
+
+.tz-combobox-control--invalid:focus-within {
+  border-color: var(--color-error);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-error) 22%, transparent);
+}
+
+.tz-search-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.tz-combobox-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-1);
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.tz-combobox-input:focus {
+  outline: none;
+}
+
+.tz-combobox-input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 0.8;
+}
+
+.tz-inline-offset {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tz-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast), color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.tz-action-btn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.tz-chevron-btn--open svg {
+  transform: rotate(180deg);
+  transition: transform var(--transition-fast);
+}
+
+.tz-selected-caption {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.38;
+  color: var(--color-text-secondary);
+}
+
+.tz-listbox {
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-button);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-dialog);
+}
+
+.tz-listbox-header {
+  padding: var(--space-2) var(--space-4);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-divider);
+  flex-shrink: 0;
+}
+
+.tz-option-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tz-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-field);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.tz-option--active {
+  background: var(--color-surface-subtle);
+}
+
+.tz-option--selected {
+  background: var(--color-selected);
+}
+
+.tz-option--selected.tz-option--active {
+  background: var(--color-selected);
+  box-shadow: inset 0 0 0 1px var(--color-action);
+}
+
+.tz-option-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tz-option-label {
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tz-option-sub {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tz-option-aside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.tz-offset-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tz-option--selected .tz-offset-pill {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.tz-option-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-action);
+}
+
+.tz-empty {
+  padding: var(--space-5) var(--space-4);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  text-align: center;
 }
 
 .moment-box {

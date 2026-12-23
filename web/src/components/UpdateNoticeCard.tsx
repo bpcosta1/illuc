@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../api/types";
+import { copyTextToClipboard } from "../lib/clipboard";
 import {
   UPDATE_COMMAND,
   formatVersionLabel,
@@ -10,37 +11,6 @@ import { CheckIcon, CopyIcon, ExternalLinkIcon, RefreshIcon } from "./Icons";
 
 interface UpdateNoticeCardProps {
   update: UpdateStatus;
-}
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback for non-secure self-hosted origins.
-    }
-  }
-
-  if (typeof document !== "undefined" && typeof document.execCommand === "function") {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    textarea.style.pointerEvents = "none";
-    document.body.appendChild(textarea);
-    textarea.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      document.body.removeChild(textarea);
-    }
-  }
-
-  return false;
 }
 
 export function UpdateNoticeCard({ update }: UpdateNoticeCardProps) {

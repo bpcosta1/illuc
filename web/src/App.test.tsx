@@ -493,13 +493,13 @@ describe("Illuc web client integration flows", () => {
     await user.type(within(stopDialog).getByLabelText(/Stop title/i), "TP 1042 to Haneda");
 
     await user.click(within(stopDialog).getByLabelText(/Include departure time/i));
-    const timeInputs = within(stopDialog).getAllByLabelText(/Time \(24h\)/i);
+    const timeInputs = within(stopDialog).getAllByLabelText(/Local time/i);
     await user.clear(timeInputs[0]!);
     await user.type(timeInputs[0]!, "22:15");
 
     await user.click(within(stopDialog).getByLabelText(/Include arrival time/i));
     await user.click(within(stopDialog).getByRole("button", { name: /Set arrival \+1 day/i }));
-    const updatedTimeInputs = within(stopDialog).getAllByLabelText(/Time \(24h\)/i);
+    const updatedTimeInputs = within(stopDialog).getAllByLabelText(/Local time/i);
     await user.clear(updatedTimeInputs[1]!);
     await user.type(updatedTimeInputs[1]!, "17:40");
     const tzInputs = within(stopDialog).getAllByLabelText(/^Time zone$/i);
@@ -647,7 +647,7 @@ describe("Illuc web client integration flows", () => {
 
     await screen.findByText("Nishiki Market Tasting Walk");
     expect(screen.getByText("Try yuba and roasted chestnuts")).toBeInTheDocument();
-    expect(screen.getByText("Rev 4")).toBeInTheDocument();
+    expect(document.querySelector('[data-revision="4"]')).toBeInTheDocument();
   });
 
   it("switches between light and dark themes cleanly", async () => {
@@ -783,5 +783,50 @@ describe("Illuc web client integration flows", () => {
 
     await screen.findByText("Quinta da Regaleira");
     expect(screen.getByText("Bring rain jacket")).toBeInTheDocument();
+  });
+
+  it("searches and persists Warsaw, Poland (Europe/Warsaw) via 'Pol' and keeps modal open on Escape", async () => {
+    const user = userEvent.setup();
+    const { state } = installMockApi();
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+
+    render(<App />);
+    await screen.findByRole("heading", { name: /Where to next\?/i });
+
+    await user.click(screen.getAllByRole("button", { name: /New trip/i })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Trip name/i), "Summer in Warsaw");
+    await user.type(within(dialog).getByLabelText(/Start date/i), "2026-07-15");
+    await user.type(within(dialog).getByLabelText(/End date/i), "2026-07-18");
+
+    const tzInput = within(dialog).getByLabelText(/Home time zone/i);
+    await user.click(tzInput);
+    await user.clear(tzInput);
+    await user.type(tzInput, "Pol");
+
+    const listbox = await screen.findByRole("listbox", { name: /Time zones/i });
+    const options = within(listbox).getAllByRole("option");
+    expect(options[0]).toHaveTextContent(/Warsaw, Poland/i);
+    expect(options[0]).toHaveTextContent(/Europe\/Warsaw/);
+    expect(options[0]).toHaveTextContent(/UTC\+2/);
+
+    // Escape closes only the dropdown, keeping the modal open
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox", { name: /Time zones/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // Type Pol again and select with keyboard Enter
+    await user.clear(tzInput);
+    await user.type(tzInput, "Pol");
+    await screen.findByRole("listbox", { name: /Time zones/i });
+    await user.keyboard("{Enter}");
+
+    expect(tzInput).toHaveValue("Warsaw, Poland");
+    await user.click(within(dialog).getByRole("button", { name: /Create trip/i }));
+
+    await screen.findByRole("heading", { name: "Summer in Warsaw" });
+    expect(screen.getByText("Warsaw, Poland")).toBeInTheDocument();
+    const savedTrip = [...state.trips.values()][0]?.trip;
+    expect(savedTrip?.homeTimeZone).toBe("Europe/Warsaw");
   });
 });

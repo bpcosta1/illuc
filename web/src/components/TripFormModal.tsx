@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { FieldError, Trip, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { formatDateRange, getBrowserTimeZone } from "../lib/dates";
+import { computeTripDayCount, formatDateRange, getBrowserTimeZone } from "../lib/dates";
 import {
   clearDraftBackup,
   createEmptyTripDraft,
@@ -14,9 +14,10 @@ import {
   validateTripDraft,
   type TripDraft,
 } from "../lib/drafts";
+import { formatTimeZoneFriendly } from "../lib/timezones";
 import { AlertIcon, GlobeIcon, RefreshIcon } from "./Icons";
 import { Modal } from "./Modal";
-import { TIMEZONE_DATALIST_ID } from "./TimeZoneDatalist";
+import { TimeZoneCombobox } from "./TimeZoneCombobox";
 
 interface TripFormModalProps {
   mode: "create" | "edit";
@@ -168,6 +169,9 @@ export function TripFormModal({
     }
   };
 
+  const browserTimeZone = getBrowserTimeZone();
+  const plannedDayCount = computeTripDayCount(draft.startDate, draft.endDate);
+
   const saveButtonLabel = saving
     ? "Saving..."
     : mode === "create"
@@ -182,7 +186,7 @@ export function TripFormModal({
       subtitle={
         mode === "create"
           ? "Set a destination or title. Dates and time zone can be added anytime."
-          : `Editing revision ${baseRevision}. Unsaved changes stay safe if a save fails.`
+          : "Update your trip details. Unsaved changes stay safe if a save fails."
       }
       onClose={handleCancel}
       size="medium"
@@ -226,7 +230,7 @@ export function TripFormModal({
                   <strong>{conflict.reloadedTrip.title}</strong> ·{" "}
                   {formatDateRange(conflict.reloadedTrip.startDate, conflict.reloadedTrip.endDate)}
                   {conflict.reloadedTrip.homeTimeZone
-                    ? ` · ${conflict.reloadedTrip.homeTimeZone}`
+                    ? ` · ${formatTimeZoneFriendly(conflict.reloadedTrip.homeTimeZone)}`
                     : ""}
                 </p>
                 {conflict.reloadedTrip.description && (
@@ -332,38 +336,47 @@ export function TripFormModal({
           </div>
         </div>
 
+        {plannedDayCount && (
+          <p className="field-hint tabular">
+            Trip length: {plannedDayCount} {plannedDayCount === 1 ? "day" : "days"}
+          </p>
+        )}
+
         <div className="field">
           <div className="field-label-row">
             <label htmlFor={`${formId}-tz`} className="field-label">
               Home time zone
             </label>
-            <button
-              type="button"
-              className="btn-link"
-              onClick={() =>
-                setDraft((prev) => ({ ...prev, homeTimeZone: getBrowserTimeZone() }))
-              }
-            >
-              <GlobeIcon size={14} />
-              <span>Use browser zone</span>
-            </button>
+            {draft.homeTimeZone !== browserTimeZone && (
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() =>
+                  setDraft((prev) => ({ ...prev, homeTimeZone: browserTimeZone }))
+                }
+              >
+                <GlobeIcon size={14} />
+                <span>Use current zone</span>
+              </button>
+            )}
           </div>
-          <input
+          <TimeZoneCombobox
             id={`${formId}-tz`}
-            type="text"
-            list={TIMEZONE_DATALIST_ID}
-            className="input"
             value={draft.homeTimeZone}
-            onChange={(e) => setDraft((prev) => ({ ...prev, homeTimeZone: e.target.value }))}
-            placeholder="Europe/Lisbon"
-            aria-invalid={Boolean(errorFor("homeTimeZone"))}
+            onChange={(nextZone) => setDraft((prev) => ({ ...prev, homeTimeZone: nextZone }))}
+            referenceDate={draft.startDate || null}
+            placeholder="Search city or country (e.g. Poland, Warsaw, Tokyo)"
+            ariaInvalid={Boolean(errorFor("homeTimeZone"))}
+            ariaDescribedBy={
+              errorFor("homeTimeZone") ? `${formId}-tz-err` : `${formId}-tz-hint`
+            }
           />
-          <p className="field-hint">
-            IANA time zone used as the default for new stops. Each stop can still specify its own
-            departure and arrival zones.
+          <p id={`${formId}-tz-hint`} className="field-hint">
+            Default time zone for new stops. Each stop can still use its own departure and arrival
+            zones.
           </p>
           {errorFor("homeTimeZone") && (
-            <p className="field-error" role="alert">
+            <p id={`${formId}-tz-err`} className="field-error" role="alert">
               {errorFor("homeTimeZone")}
             </p>
           )}

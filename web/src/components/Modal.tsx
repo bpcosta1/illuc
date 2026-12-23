@@ -10,6 +10,9 @@ interface ModalProps {
   footer?: ReactNode;
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   title,
   subtitle,
@@ -20,6 +23,7 @@ export function Modal({
 }: ModalProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -33,17 +37,45 @@ export function Modal({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (event.defaultPrevented) {
+          return;
+        }
         event.stopPropagation();
         onCloseRef.current();
+        return;
+      }
+
+      if (event.key === "Tab" && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter((el) => el.tabIndex !== -1);
+        if (focusables.length === 0) return;
+
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+
+        if (event.shiftKey) {
+          if (!active || active === first || !panelRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || (active && !panelRef.current.contains(active))) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
 
-    const focusTarget = panelRef.current?.querySelector<HTMLElement>(
-      'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
+    const bodyFocusTarget = bodyRef.current?.querySelector<HTMLElement>(
+      'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
     );
-    if (focusTarget) {
-      focusTarget.focus();
+    const fallbackTarget = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    if (bodyFocusTarget) {
+      bodyFocusTarget.focus();
+    } else if (fallbackTarget) {
+      fallbackTarget.focus();
     } else {
       panelRef.current?.focus();
     }
@@ -89,7 +121,9 @@ export function Modal({
             <CloseIcon size={20} />
           </button>
         </div>
-        <div className="modal-body">{children}</div>
+        <div ref={bodyRef} className="modal-body">
+          {children}
+        </div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>

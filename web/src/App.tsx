@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import iconUrl from "@assets/icon.svg";
-import { TimeZoneDatalist } from "./components/TimeZoneDatalist";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { useAppRoute } from "./lib/router";
 import { ThemeProvider } from "./lib/theme";
@@ -58,7 +57,6 @@ export function App() {
           Skip to content
         </a>
         <AppContent />
-        <TimeZoneDatalist />
       </AuthProvider>
     </ThemeProvider>
   );

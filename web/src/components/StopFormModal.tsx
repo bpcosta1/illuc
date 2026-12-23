@@ -29,8 +29,10 @@ import {
 } from "../lib/drafts";
 import {
   AlertIcon,
+  ArrowRightIcon,
   CategoryIcon,
   ClockIcon,
+  GlobeIcon,
   MapPinIcon,
   PlusIcon,
   RefreshIcon,
@@ -38,7 +40,7 @@ import {
   TrashIcon,
 } from "./Icons";
 import { Modal } from "./Modal";
-import { TIMEZONE_DATALIST_ID } from "./TimeZoneDatalist";
+import { TimeZoneCombobox } from "./TimeZoneCombobox";
 
 interface StopFormModalProps {
   mode: "create" | "edit";
@@ -287,7 +289,7 @@ export function StopFormModal({
   return (
     <Modal
       title={mode === "create" ? "Add stop" : "Edit stop"}
-      subtitle={`${trip.title} · rev ${baseRevision}`}
+      subtitle={trip.title}
       onClose={handleCancel}
       size="wide"
       footer={
@@ -497,7 +499,9 @@ export function StopFormModal({
               <span>{schedulePreview.startText ?? "No start"}</span>
               {schedulePreview.endText && (
                 <>
-                  <span className="schedule-arrow">-&gt;</span>
+                  <span className="schedule-arrow" aria-hidden="true">
+                    <ArrowRightIcon size={15} />
+                  </span>
                   <span>{schedulePreview.endText}</span>
                 </>
               )}
@@ -536,70 +540,88 @@ export function StopFormModal({
             </label>
 
             {draft.start.enabled && (
-              <div className="field-grid-3">
-                <div className="field">
-                  <label htmlFor={`${formId}-start-date`} className="field-label">
-                    Local date
-                  </label>
-                  <input
-                    id={`${formId}-start-date`}
-                    type="date"
-                    className="input tabular"
-                    value={draft.start.date}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        start: { ...prev.start, date: e.target.value },
-                      }))
-                    }
-                  />
-                  {errorFor("start.date") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("start.date")}
-                    </p>
-                  )}
+              <div className="moment-fields">
+                <div className="field-grid-2">
+                  <div className="field">
+                    <label htmlFor={`${formId}-start-date`} className="field-label">
+                      Local date
+                    </label>
+                    <input
+                      id={`${formId}-start-date`}
+                      type="date"
+                      className="input tabular"
+                      value={draft.start.date}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          start: { ...prev.start, date: e.target.value },
+                        }))
+                      }
+                    />
+                    {errorFor("start.date") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("start.date")}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor={`${formId}-start-time`} className="field-label">
+                      Local time
+                    </label>
+                    <input
+                      id={`${formId}-start-time`}
+                      type="time"
+                      className="input tabular"
+                      value={draft.start.time}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          start: { ...prev.start, time: e.target.value },
+                        }))
+                      }
+                    />
+                    {errorFor("start.time") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("start.time")}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="field">
-                  <label htmlFor={`${formId}-start-time`} className="field-label">
-                    Time (24h)
-                  </label>
-                  <input
-                    id={`${formId}-start-time`}
-                    type="time"
-                    className="input tabular"
-                    value={draft.start.time}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        start: { ...prev.start, time: e.target.value },
-                      }))
-                    }
-                  />
-                  {errorFor("start.time") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("start.time")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="field">
-                  <label htmlFor={`${formId}-start-tz`} className="field-label">
-                    Time zone
-                  </label>
-                  <input
+                  <div className="field-label-row">
+                    <label htmlFor={`${formId}-start-tz`} className="field-label">
+                      Time zone
+                    </label>
+                    {trip.homeTimeZone && draft.start.timeZone !== trip.homeTimeZone && (
+                      <button
+                        type="button"
+                        className="btn-link"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            start: { ...prev.start, timeZone: trip.homeTimeZone ?? "" },
+                          }))
+                        }
+                      >
+                        <GlobeIcon size={14} />
+                        <span>Use trip zone</span>
+                      </button>
+                    )}
+                  </div>
+                  <TimeZoneCombobox
                     id={`${formId}-start-tz`}
-                    type="text"
-                    list={TIMEZONE_DATALIST_ID}
-                    className="input"
                     value={draft.start.timeZone}
-                    onChange={(e) =>
+                    onChange={(nextZone) =>
                       setDraft((prev) => ({
                         ...prev,
-                        start: { ...prev.start, timeZone: e.target.value },
+                        start: { ...prev.start, timeZone: nextZone },
                       }))
                     }
-                    placeholder="Europe/Lisbon"
+                    referenceDate={draft.start.date || draft.dayDate}
+                    placeholder="Search departure city or country..."
+                    ariaInvalid={Boolean(errorFor("start.timeZone"))}
                   />
                   {errorFor("start.timeZone") && (
                     <p className="field-error" role="alert">
@@ -658,70 +680,90 @@ export function StopFormModal({
             </div>
 
             {draft.end.enabled && (
-              <div className="field-grid-3">
-                <div className="field">
-                  <label htmlFor={`${formId}-end-date`} className="field-label">
-                    Local date
-                  </label>
-                  <input
-                    id={`${formId}-end-date`}
-                    type="date"
-                    className="input tabular"
-                    value={draft.end.date}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        end: { ...prev.end, date: e.target.value },
-                      }))
-                    }
-                  />
-                  {errorFor("end.date") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("end.date")}
-                    </p>
-                  )}
+              <div className="moment-fields">
+                <div className="field-grid-2">
+                  <div className="field">
+                    <label htmlFor={`${formId}-end-date`} className="field-label">
+                      Local date
+                    </label>
+                    <input
+                      id={`${formId}-end-date`}
+                      type="date"
+                      className="input tabular"
+                      value={draft.end.date}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          end: { ...prev.end, date: e.target.value },
+                        }))
+                      }
+                    />
+                    {errorFor("end.date") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("end.date")}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor={`${formId}-end-time`} className="field-label">
+                      Local time
+                    </label>
+                    <input
+                      id={`${formId}-end-time`}
+                      type="time"
+                      className="input tabular"
+                      value={draft.end.time}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          end: { ...prev.end, time: e.target.value },
+                        }))
+                      }
+                    />
+                    {errorFor("end.time") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("end.time")}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="field">
-                  <label htmlFor={`${formId}-end-time`} className="field-label">
-                    Time (24h)
-                  </label>
-                  <input
-                    id={`${formId}-end-time`}
-                    type="time"
-                    className="input tabular"
-                    value={draft.end.time}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        end: { ...prev.end, time: e.target.value },
-                      }))
-                    }
-                  />
-                  {errorFor("end.time") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("end.time")}
-                    </p>
-                  )}
-                </div>
-
-                <div className="field">
-                  <label htmlFor={`${formId}-end-tz`} className="field-label">
-                    Time zone
-                  </label>
-                  <input
+                  <div className="field-label-row">
+                    <label htmlFor={`${formId}-end-tz`} className="field-label">
+                      Time zone
+                    </label>
+                    {draft.start.enabled &&
+                      draft.start.timeZone &&
+                      draft.end.timeZone !== draft.start.timeZone && (
+                        <button
+                          type="button"
+                          className="btn-link"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              end: { ...prev.end, timeZone: prev.start.timeZone },
+                            }))
+                          }
+                        >
+                          <GlobeIcon size={14} />
+                          <span>Same as departure</span>
+                        </button>
+                      )}
+                  </div>
+                  <TimeZoneCombobox
                     id={`${formId}-end-tz`}
-                    type="text"
-                    list={TIMEZONE_DATALIST_ID}
-                    className="input"
                     value={draft.end.timeZone}
-                    onChange={(e) =>
+                    onChange={(nextZone) =>
                       setDraft((prev) => ({
                         ...prev,
-                        end: { ...prev.end, timeZone: e.target.value },
+                        end: { ...prev.end, timeZone: nextZone },
                       }))
                     }
-                    placeholder="Asia/Tokyo"
+                    referenceDate={draft.end.date || draft.dayDate}
+                    placeholder="Search arrival city or country..."
+                    ariaInvalid={Boolean(errorFor("end.timeZone"))}
                   />
                   {errorFor("end.timeZone") && (
                     <p className="field-error" role="alert">

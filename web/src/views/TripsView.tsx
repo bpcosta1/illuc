@@ -5,6 +5,7 @@ import { isApiError } from "../api/client";
 import type { TripSnapshot, TripSummary } from "../api/types";
 import { useAuth } from "../lib/auth";
 import { computeTripDayCount, formatDateRange } from "../lib/dates";
+import { formatTimeZoneFriendly } from "../lib/timezones";
 import { isNewStableUpdateAvailable } from "../lib/updates";
 import { useOnlineStatus } from "../lib/useOnline";
 import { useUpdateStatus } from "../lib/useUpdateStatus";
@@ -254,9 +255,9 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
                       </span>
 
                       {trip.homeTimeZone && (
-                        <span className="meta-chip">
+                        <span className="meta-chip" title={trip.homeTimeZone}>
                           <GlobeIcon size={15} />
-                          <span>{trip.homeTimeZone}</span>
+                          <span>{formatTimeZoneFriendly(trip.homeTimeZone)}</span>
                         </span>
                       )}
                     </div>

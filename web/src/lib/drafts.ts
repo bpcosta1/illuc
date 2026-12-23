@@ -104,7 +104,7 @@ export function validateTripDraft(draft: TripDraft): FieldError[] {
   if (tz && !isValidIanaTimeZone(tz)) {
     errors.push({
       field: "homeTimeZone",
-      message: "Enter a valid IANA time zone (for example Europe/Lisbon).",
+      message: "Choose a valid time zone from the list (for example, Warsaw, Poland).",
     });
   }
 
@@ -314,7 +314,7 @@ function buildMoment(
   if (timeZone && !isValidIanaTimeZone(timeZone)) {
     errors.push({
       field: `${fieldPrefix}.timeZone`,
-      message: "Enter a valid IANA time zone (for example Asia/Tokyo).",
+      message: "Choose a valid time zone from the list (for example, Tokyo, Japan).",
     });
   }
 

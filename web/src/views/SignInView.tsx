@@ -3,7 +3,7 @@ import coastUrl from "@assets/coast.svg";
 import iconUrl from "@assets/icon.svg";
 import { isApiError } from "../api/client";
 import { guessBrowserDeviceName, useAuth } from "../lib/auth";
-import { AlertIcon, LockIcon, RefreshIcon, WifiOffIcon } from "../components/Icons";
+import { AlertIcon, EyeIcon, EyeOffIcon, LockIcon, RefreshIcon, WifiOffIcon } from "../components/Icons";
 import { ThemeButton } from "../components/ThemeButton";
 
 export function SignInView() {
@@ -11,6 +11,7 @@ export function SignInView() {
   const formId = useId();
 
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [deviceName, setDeviceName] = useState(() => guessBrowserDeviceName());
   const [submitting, setSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -129,17 +130,28 @@ export function SignInView() {
               <label htmlFor={`${formId}-password`} className="field-label">
                 Instance password
               </label>
-              <input
-                id={`${formId}-password`}
-                type="password"
-                className="input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="Enter instance password"
-                required
-                aria-invalid={Boolean(authError)}
-              />
+              <div className="password-field">
+                <input
+                  id={`${formId}-password`}
+                  type={showPassword ? "text" : "password"}
+                  className="input password-field-input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="Enter instance password"
+                  required
+                  aria-invalid={Boolean(authError)}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+                </button>
+              </div>
             </div>
 
             <div className="field">
@@ -156,7 +168,7 @@ export function SignInView() {
                 placeholder="e.g. Laptop browser"
               />
               <p className="field-hint">
-                Shown in Devices & sessions so you can revoke this browser anytime.
+                Helps you recognize this browser later in Devices &amp; sessions.
               </p>
             </div>
 
