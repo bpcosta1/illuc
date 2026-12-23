@@ -16,6 +16,10 @@ import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NetworkStatusMonitor
+import app.illuc.android.util.TimeZoneCatalog
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -365,9 +369,9 @@ class IllucViewModel(
 
     // --- Trip CRUD + Conflict Drafts ---
 
-    fun openNewTripEditor() {
+    fun openNewTripEditor(defaultTimeZone: String = TimeZoneCatalog.defaultDeviceTimeZoneId()) {
         _uiState.update {
-            it.copy(tripEditor = TripEditorUiState(draft = TripDraft()))
+            it.copy(tripEditor = TripEditorUiState(draft = TripDraft(homeTimeZone = defaultTimeZone)))
         }
     }
 
@@ -387,6 +391,7 @@ class IllucViewModel(
             state.copy(
                 tripEditor = editor.copy(
                     draft = transform(editor.draft),
+                    fieldErrors = emptyMap(),
                     errorMessage = null,
                 ),
             )
@@ -510,9 +515,9 @@ class IllucViewModel(
                                     errorMessage = null,
                                 ),
                                 toastMessage = if (keepUserDraft) {
-                                    "Reloaded rev ${latestTrip.revision}. Your draft is ready to save."
+                                    "Reloaded latest version. Your draft is ready to save."
                                 } else {
-                                    "Loaded latest server copy (rev ${latestTrip.revision})."
+                                    "Loaded latest saved copy."
                                 },
                             )
                         }
@@ -606,6 +611,7 @@ class IllucViewModel(
             state.copy(
                 stopEditor = editor.copy(
                     draft = transform(editor.draft),
+                    fieldErrors = emptyMap(),
                     errorMessage = null,
                 ),
             )
@@ -750,9 +756,9 @@ class IllucViewModel(
                                         errorMessage = null,
                                     ),
                                     toastMessage = if (keepUserDraft) {
-                                        "Reloaded rev ${latestSnapshot.trip.revision}. Your draft is ready to save."
+                                        "Reloaded latest version. Your draft is ready to save."
                                     } else {
-                                        "Loaded latest server copy (rev ${latestSnapshot.trip.revision})."
+                                        "Loaded latest saved copy."
                                     },
                                 )
                             }
@@ -880,7 +886,7 @@ class IllucViewModel(
             _uiState.update {
                 it.copy(
                     moveStopDialog = dialog.copy(
-                        errorMessage = "Enter a valid date in YYYY-MM-DD format.",
+                        errorMessage = "Choose a valid date.",
                     ),
                 )
             }
@@ -1037,7 +1043,7 @@ class IllucViewModel(
         val endStr = draft.endDate.trim()
         val parsedStart = if (startStr.isNotEmpty()) {
             DateTimeFormatting.parseLocalDate(startStr) ?: run {
-                errors["startDate"] = "Use YYYY-MM-DD format."
+                errors["startDate"] = "Choose a valid start date."
                 null
             }
         } else {
@@ -1045,7 +1051,7 @@ class IllucViewModel(
         }
         val parsedEnd = if (endStr.isNotEmpty()) {
             DateTimeFormatting.parseLocalDate(endStr) ?: run {
-                errors["endDate"] = "Use YYYY-MM-DD format."
+                errors["endDate"] = "Choose a valid end date."
                 null
             }
         } else {
@@ -1056,7 +1062,7 @@ class IllucViewModel(
         }
         val tz = draft.homeTimeZone.trim()
         if (tz.isNotEmpty() && !DateTimeFormatting.isValidTimeZone(tz)) {
-            errors["homeTimeZone"] = "Enter a valid IANA time zone (e.g. Europe/Lisbon)."
+            errors["homeTimeZone"] = "Choose a valid time zone."
         }
         return errors
     }
@@ -1067,32 +1073,60 @@ class IllucViewModel(
             errors["title"] = "Stop title is required."
         }
         if (!DateTimeFormatting.isValidIsoDate(draft.dayDate.trim())) {
-            errors["dayDate"] = "Use YYYY-MM-DD format."
+            errors["dayDate"] = "Choose a valid day."
         }
-        if (draft.startTime.trim().isNotEmpty()) {
-            if (!DateTimeFormatting.isValidLocalTime(draft.startTime.trim())) {
+        val startTimeStr = draft.startTime.trim()
+        val endTimeStr = draft.endTime.trim()
+        val startDateStr = draft.startDate.trim().ifEmpty { draft.dayDate.trim() }
+        val endDateStr = draft.endDate.trim().ifEmpty { startDateStr }
+
+        val parsedStartDate = DateTimeFormatting.parseLocalDate(startDateStr)
+        val parsedStartTime = DateTimeFormatting.parseLocalTime(startTimeStr)
+        val startTz = draft.startTimeZone.trim()
+
+        if (startTimeStr.isNotEmpty()) {
+            if (parsedStartTime == null) {
                 errors["start.time"] = "Use 24-hour HH:mm format."
             }
-            val startDate = draft.startDate.trim().ifEmpty { draft.dayDate.trim() }
-            if (!DateTimeFormatting.isValidIsoDate(startDate)) {
-                errors["start.date"] = "Use YYYY-MM-DD format."
+            if (parsedStartDate == null) {
+                errors["start.date"] = "Choose a valid start date."
             }
-            val tz = draft.startTimeZone.trim()
-            if (tz.isNotEmpty() && !DateTimeFormatting.isValidTimeZone(tz)) {
-                errors["start.timeZone"] = "Invalid IANA time zone."
+            if (startTz.isNotEmpty() && !DateTimeFormatting.isValidTimeZone(startTz)) {
+                errors["start.timeZone"] = "Choose a valid time zone."
             }
         }
-        if (draft.endTime.trim().isNotEmpty()) {
-            if (!DateTimeFormatting.isValidLocalTime(draft.endTime.trim())) {
+
+        val parsedEndDate = DateTimeFormatting.parseLocalDate(endDateStr)
+        val parsedEndTime = DateTimeFormatting.parseLocalTime(endTimeStr)
+        val endTz = draft.endTimeZone.trim()
+
+        if (endTimeStr.isNotEmpty()) {
+            if (parsedEndTime == null) {
                 errors["end.time"] = "Use 24-hour HH:mm format."
             }
-            val endDate = draft.endDate.trim().ifEmpty { draft.startDate.trim().ifEmpty { draft.dayDate.trim() } }
-            if (!DateTimeFormatting.isValidIsoDate(endDate)) {
-                errors["end.date"] = "Use YYYY-MM-DD format."
+            if (parsedEndDate == null) {
+                errors["end.date"] = "Choose a valid end date."
             }
-            val tz = draft.endTimeZone.trim()
-            if (tz.isNotEmpty() && !DateTimeFormatting.isValidTimeZone(tz)) {
-                errors["end.timeZone"] = "Invalid IANA time zone."
+            if (endTz.isNotEmpty() && !DateTimeFormatting.isValidTimeZone(endTz)) {
+                errors["end.timeZone"] = "Choose a valid time zone."
+            }
+        }
+
+        if (parsedStartDate != null && parsedStartTime != null && parsedEndDate != null && parsedEndTime != null) {
+            val startZoneValid = startTz.isNotEmpty() && DateTimeFormatting.isValidTimeZone(startTz)
+            val endZoneValid = endTz.isNotEmpty() && DateTimeFormatting.isValidTimeZone(endTz)
+            if (startZoneValid && endZoneValid) {
+                val startInstant = ZonedDateTime.of(parsedStartDate, parsedStartTime, ZoneId.of(startTz)).toInstant()
+                val endInstant = ZonedDateTime.of(parsedEndDate, parsedEndTime, ZoneId.of(endTz)).toInstant()
+                if (endInstant.isBefore(startInstant)) {
+                    errors["end"] = "Arrival or end time cannot be earlier than start time."
+                }
+            } else if (startTz.isEmpty() && endTz.isEmpty()) {
+                val startLdt = LocalDateTime.of(parsedStartDate, parsedStartTime)
+                val endLdt = LocalDateTime.of(parsedEndDate, parsedEndTime)
+                if (endLdt.isBefore(startLdt)) {
+                    errors["end"] = "Arrival or end time cannot be earlier than start time."
+                }
             }
         }
 

@@ -26,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,25 +49,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.BookingReferenceDraft
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.ui.components.ConflictDraftBanner
-import app.illuc.android.ui.components.TimeZonePickerDialog
+import app.illuc.android.ui.components.DatePickerField
+import app.illuc.android.ui.components.IllucDatePickerDialog
+import app.illuc.android.ui.components.IllucTimePickerDialog
+import app.illuc.android.ui.components.TimePickerField
+import app.illuc.android.ui.components.TimeZonePickerField
+import app.illuc.android.ui.components.TimeZonePickerSheet
+import app.illuc.android.ui.components.TimeZoneQuickPick
 import app.illuc.android.ui.components.stopCategoryIcon
 import app.illuc.android.ui.state.StopDraft
 import app.illuc.android.ui.state.StopEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TimeZoneCatalog
 
 private enum class TimeZoneTarget { START, END }
+private enum class StopDateTarget { DAY, START, END }
+private enum class StopTimeTarget { START, END }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StopEditorScreen(
     state: StopEditorUiState,
     availableDays: List<String>,
+    tripHomeTimeZone: String?,
     isOnline: Boolean,
     onUpdateDraft: ((StopDraft) -> StopDraft) -> Unit,
     onSave: () -> Unit,
@@ -76,7 +88,19 @@ fun StopEditorScreen(
 ) {
     val colors = LocalIllucColors.current
     val draft = state.draft
+    val isTravelLeg = draft.category == StopCategory.FLIGHT || draft.category == StopCategory.TRANSIT
+
     var tzPickerTarget by remember { mutableStateOf<TimeZoneTarget?>(null) }
+    var dateTarget by remember { mutableStateOf<StopDateTarget?>(null) }
+    var timeTarget by remember { mutableStateOf<StopTimeTarget?>(null) }
+
+    var showEndMoment by remember(draft.stopId) {
+        mutableStateOf(
+            draft.endTime.isNotBlank() ||
+                draft.category == StopCategory.FLIGHT ||
+                draft.category == StopCategory.TRANSIT,
+        )
+    }
     var showArrivalSection by remember(draft.stopId) {
         mutableStateOf(
             draft.arrivalLocationName.isNotBlank() ||
@@ -85,32 +109,169 @@ fun StopEditorScreen(
                 draft.category == StopCategory.TRANSIT,
         )
     }
+    var showCoordinates by remember(draft.stopId) {
+        mutableStateOf(
+            draft.locationLatitude.isNotBlank() ||
+                draft.locationLongitude.isNotBlank() ||
+                draft.arrivalLocationLatitude.isNotBlank() ||
+                draft.arrivalLocationLongitude.isNotBlank(),
+        )
+    }
+
+    val coordinatesHaveErrors = state.fieldErrors.keys.any {
+        it.endsWith(".latitude") || it.endsWith(".longitude")
+    }
+    val coordinatesVisible = showCoordinates || coordinatesHaveErrors
+
+    val startRefDate = remember(draft.startDate, draft.dayDate) {
+        DateTimeFormatting.parseLocalDate(draft.startDate.ifBlank { draft.dayDate })
+    }
+    val endRefDate = remember(draft.endDate, draft.startDate, draft.dayDate) {
+        DateTimeFormatting.parseLocalDate(draft.endDate.ifBlank { draft.startDate.ifBlank { draft.dayDate } })
+    }
+
+    val schedulePreview = remember(
+        draft.dayDate,
+        draft.startDate,
+        draft.startTime,
+        draft.startTimeZone,
+        draft.endDate,
+        draft.endTime,
+        draft.endTimeZone,
+        tripHomeTimeZone,
+    ) {
+        DateTimeFormatting.formatStopTimeRange(
+            dayDate = draft.dayDate,
+            start = draft.buildStartMoment(),
+            end = draft.buildEndMoment(),
+            fallbackTimeZone = tripHomeTimeZone,
+        )
+    }
 
     tzPickerTarget?.let { target ->
-        TimeZonePickerDialog(
+        val deviceZone = TimeZoneCatalog.defaultDeviceTimeZoneId()
+        val quickPicks = buildList {
+            if (target == TimeZoneTarget.END && draft.startTimeZone.isNotBlank()) {
+                add(
+                    TimeZoneQuickPick(
+                        label = if (isTravelLeg) "Same as departure" else "Same as start",
+                        timeZoneId = draft.startTimeZone,
+                    ),
+                )
+            }
+            if (!tripHomeTimeZone.isNullOrBlank()) {
+                add(TimeZoneQuickPick(label = "Trip home", timeZoneId = tripHomeTimeZone))
+            }
+            add(TimeZoneQuickPick(label = "This phone", timeZoneId = deviceZone))
+        }
+        TimeZonePickerSheet(
+            title = when (target) {
+                TimeZoneTarget.START -> if (isTravelLeg) "Departure time zone" else "Start time zone"
+                TimeZoneTarget.END -> if (isTravelLeg) "Arrival time zone" else "End time zone"
+            },
             currentTimeZone = when (target) {
                 TimeZoneTarget.START -> draft.startTimeZone
                 TimeZoneTarget.END -> draft.endTimeZone
             },
+            referenceDate = when (target) {
+                TimeZoneTarget.START -> startRefDate
+                TimeZoneTarget.END -> endRefDate
+            },
+            quickPicks = quickPicks,
             onSelect = { zone ->
-                onUpdateDraft {
+                onUpdateDraft { prev ->
                     when (target) {
-                        TimeZoneTarget.START -> it.copy(startTimeZone = zone)
-                        TimeZoneTarget.END -> it.copy(endTimeZone = zone)
+                        TimeZoneTarget.START -> {
+                            val shouldSyncEnd = !isTravelLeg &&
+                                (prev.endTimeZone.isBlank() || prev.endTimeZone == prev.startTimeZone)
+                            prev.copy(
+                                startTimeZone = zone,
+                                endTimeZone = if (shouldSyncEnd) zone else prev.endTimeZone,
+                            )
+                        }
+                        TimeZoneTarget.END -> prev.copy(endTimeZone = zone)
                     }
                 }
                 tzPickerTarget = null
             },
             onClear = {
-                onUpdateDraft {
+                onUpdateDraft { prev ->
                     when (target) {
-                        TimeZoneTarget.START -> it.copy(startTimeZone = "")
-                        TimeZoneTarget.END -> it.copy(endTimeZone = "")
+                        TimeZoneTarget.START -> prev.copy(startTimeZone = "")
+                        TimeZoneTarget.END -> prev.copy(endTimeZone = "")
                     }
                 }
                 tzPickerTarget = null
             },
             onDismiss = { tzPickerTarget = null },
+        )
+    }
+
+    dateTarget?.let { target ->
+        val initialDate = when (target) {
+            StopDateTarget.DAY -> draft.dayDate
+            StopDateTarget.START -> draft.startDate.ifBlank { draft.dayDate }
+            StopDateTarget.END -> draft.endDate.ifBlank { draft.startDate.ifBlank { draft.dayDate } }
+        }
+        IllucDatePickerDialog(
+            initialIsoDate = initialDate,
+            onSelect = { selected ->
+                onUpdateDraft { prev ->
+                    when (target) {
+                        StopDateTarget.DAY -> {
+                            val syncStart = prev.startDate.isBlank() || prev.startDate == prev.dayDate
+                            val syncEnd = prev.endDate.isBlank() || prev.endDate == prev.dayDate
+                            prev.copy(
+                                dayDate = selected,
+                                startDate = if (syncStart) selected else prev.startDate,
+                                endDate = if (syncEnd) selected else prev.endDate,
+                            )
+                        }
+                        StopDateTarget.START -> prev.copy(startDate = selected)
+                        StopDateTarget.END -> prev.copy(endDate = selected)
+                    }
+                }
+                dateTarget = null
+            },
+            onDismiss = { dateTarget = null },
+        )
+    }
+
+    timeTarget?.let { target ->
+        IllucTimePickerDialog(
+            title = when (target) {
+                StopTimeTarget.START -> if (isTravelLeg) "Departure time" else "Start time"
+                StopTimeTarget.END -> if (isTravelLeg) "Arrival time" else "End time"
+            },
+            initialTime24h = when (target) {
+                StopTimeTarget.START -> draft.startTime
+                StopTimeTarget.END -> draft.endTime
+            },
+            onSelect = { selected ->
+                onUpdateDraft { prev ->
+                    when (target) {
+                        StopTimeTarget.START -> prev.copy(
+                            startTime = selected,
+                            startDate = prev.startDate.ifBlank { prev.dayDate },
+                        )
+                        StopTimeTarget.END -> prev.copy(
+                            endTime = selected,
+                            endDate = prev.endDate.ifBlank { prev.startDate.ifBlank { prev.dayDate } },
+                        )
+                    }
+                }
+                timeTarget = null
+            },
+            onClear = {
+                onUpdateDraft { prev ->
+                    when (target) {
+                        StopTimeTarget.START -> prev.copy(startTime = "")
+                        StopTimeTarget.END -> prev.copy(endTime = "")
+                    }
+                }
+                timeTarget = null
+            },
+            onDismiss = { timeTarget = null },
         )
     }
 
@@ -197,7 +358,7 @@ fun StopEditorScreen(
                     border = BorderStroke(1.dp, colors.sunsetAccent),
                 ) {
                     Text(
-                        text = "You appear offline. Saving requires a connection to your Illuc server; your draft stays intact if saving fails.",
+                        text = "Offline. Saving needs a connection to your server - your draft will stay here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.primaryText,
                         modifier = Modifier
@@ -252,10 +413,11 @@ fun StopEditorScreen(
                             color = if (selected) colors.action else colors.canvas,
                             border = BorderStroke(1.dp, if (selected) colors.action else colors.divider),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clickable {
                                     onUpdateDraft { it.copy(category = cat) }
                                     if (cat == StopCategory.FLIGHT || cat == StopCategory.TRANSIT) {
+                                        showEndMoment = true
                                         showArrivalSection = true
                                     }
                                 },
@@ -286,7 +448,15 @@ fun StopEditorScreen(
                 value = draft.title,
                 onValueChange = { v -> onUpdateDraft { it.copy(title = v) } },
                 label = { Text("Stop title *") },
-                placeholder = { Text("e.g. Overnight flight TP 1042, Hotel check-in") },
+                placeholder = {
+                    Text(
+                        when (draft.category) {
+                            StopCategory.FLIGHT -> "e.g. Flight LO 79 Warsaw to Tokyo"
+                            StopCategory.LODGING -> "e.g. Hotel check-in"
+                            else -> "e.g. Morning walk in Old Town"
+                        },
+                    )
+                },
                 singleLine = true,
                 isError = state.fieldErrors["title"] != null,
                 supportingText = state.fieldErrors["title"]?.let { msg -> { Text(msg, color = colors.error) } },
@@ -294,7 +464,7 @@ fun StopEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Day date + quick day chips
+            // Itinerary day selector + calendar picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (availableDays.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,38 +474,40 @@ fun StopEditorScreen(
                                 shape = CircleShape,
                                 color = if (selected) colors.selected else colors.canvas,
                                 border = BorderStroke(1.dp, if (selected) colors.action else colors.divider),
-                                modifier = Modifier.clickable {
-                                    onUpdateDraft { prev ->
-                                        val syncStart = prev.startDate.isBlank() || prev.startDate == prev.dayDate
-                                        val syncEnd = prev.endDate.isBlank() || prev.endDate == prev.dayDate
-                                        prev.copy(
-                                            dayDate = date,
-                                            startDate = if (syncStart) date else prev.startDate,
-                                            endDate = if (syncEnd) date else prev.endDate,
-                                        )
-                                    }
-                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable {
+                                        onUpdateDraft { prev ->
+                                            val syncStart = prev.startDate.isBlank() || prev.startDate == prev.dayDate
+                                            val syncEnd = prev.endDate.isBlank() || prev.endDate == prev.dayDate
+                                            prev.copy(
+                                                dayDate = date,
+                                                startDate = if (syncStart) date else prev.startDate,
+                                                endDate = if (syncEnd) date else prev.endDate,
+                                            )
+                                        }
+                                    },
                             ) {
-                                Text(
-                                    text = DateTimeFormatting.formatDayHeader(date),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.primaryText,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = DateTimeFormatting.formatDayHeader(date),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.primaryText,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = draft.dayDate,
-                    onValueChange = { v -> onUpdateDraft { it.copy(dayDate = v) } },
-                    label = { Text("Itinerary day (YYYY-MM-DD) *") },
-                    singleLine = true,
-                    isError = state.fieldErrors["dayDate"] != null,
-                    supportingText = state.fieldErrors["dayDate"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
+                DatePickerField(
+                    label = "Day *",
+                    isoDate = draft.dayDate,
+                    placeholder = "Select day",
+                    errorText = state.fieldErrors["dayDate"],
+                    onClick = { dateTarget = StopDateTarget.DAY },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -343,161 +515,260 @@ fun StopEditorScreen(
             HorizontalDivider(color = colors.divider)
 
             // Local times & time zones
-            Text(
-                text = "Local times & time zones",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.primaryText,
-            )
-            Text(
-                text = "Stored in each place's local date, 24-hour time, and IANA time zone so overnight travel stays accurate in any phone time zone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
-
-            // Start moment
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.startDate,
-                    onValueChange = { v -> onUpdateDraft { it.copy(startDate = v) } },
-                    label = { Text("Start date") },
-                    placeholder = { Text("YYYY-MM-DD") },
-                    singleLine = true,
-                    isError = state.fieldErrors["start.date"] != null,
-                    supportingText = state.fieldErrors["start.date"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1.2f),
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Times & time zones",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.primaryText,
                 )
-                OutlinedTextField(
-                    value = draft.startTime,
-                    onValueChange = { v -> onUpdateDraft { it.copy(startTime = v) } },
-                    label = { Text("Start time") },
-                    placeholder = { Text("22:15") },
-                    singleLine = true,
-                    isError = state.fieldErrors["start.time"] != null,
-                    supportingText = state.fieldErrors["start.time"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
+                Text(
+                    text = "Times stay in each place's local time zone, even if your phone changes zones.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.startTimeZone,
-                    onValueChange = { v -> onUpdateDraft { it.copy(startTimeZone = v) } },
-                    label = { Text("Departure / start time zone") },
-                    placeholder = { Text("Europe/Lisbon") },
-                    singleLine = true,
-                    isError = state.fieldErrors["start.timeZone"] != null,
-                    supportingText = state.fieldErrors["start.timeZone"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    onClick = { tzPickerTarget = TimeZoneTarget.START },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+            if (schedulePreview != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.selected,
+                    border = BorderStroke(1.dp, colors.action.copy(alpha = 0.35f)),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = "Select start time zone",
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = colors.action,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = schedulePreview.primary,
+                            style = TabularTimeStyle,
+                            color = colors.primaryText,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (schedulePreview.dayOffsetBadge != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.sunsetAccent,
+                            ) {
+                                Text(
+                                    text = schedulePreview.dayOffsetBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (colors.isDark) colors.canvas else colors.primaryText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Start / Departure moment card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = colors.canvas,
+                border = BorderStroke(1.dp, colors.divider),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = if (isTravelLeg) "Departure" else "Start",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primaryText,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        DatePickerField(
+                            label = "Date",
+                            isoDate = draft.startDate.ifBlank { draft.dayDate },
+                            errorText = state.fieldErrors["start.date"],
+                            onClick = { dateTarget = StopDateTarget.START },
+                            modifier = Modifier.weight(1.25f),
+                        )
+                        TimePickerField(
+                            label = "Time (24h)",
+                            time24h = draft.startTime,
+                            placeholder = "Optional",
+                            errorText = state.fieldErrors["start.time"],
+                            onClick = { timeTarget = StopTimeTarget.START },
+                            onClear = if (draft.startTime.isNotBlank()) {
+                                { onUpdateDraft { it.copy(startTime = "") } }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    TimeZonePickerField(
+                        label = if (isTravelLeg) "Departure time zone" else "Start time zone",
+                        timeZoneId = draft.startTimeZone,
+                        placeholder = "Search city or country",
+                        errorText = state.fieldErrors["start.timeZone"],
+                        referenceDate = startRefDate,
+                        onClick = { tzPickerTarget = TimeZoneTarget.START },
+                        onClear = if (draft.startTimeZone.isNotBlank()) {
+                            { onUpdateDraft { it.copy(startTimeZone = "") } }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
 
-            // End moment
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.endDate,
-                    onValueChange = { v -> onUpdateDraft { it.copy(endDate = v) } },
-                    label = { Text("End / arrival date") },
-                    placeholder = { Text("YYYY-MM-DD") },
-                    singleLine = true,
-                    isError = state.fieldErrors["end.date"] != null,
-                    supportingText = state.fieldErrors["end.date"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1.2f),
-                )
-                OutlinedTextField(
-                    value = draft.endTime,
-                    onValueChange = { v -> onUpdateDraft { it.copy(endTime = v) } },
-                    label = { Text("End time") },
-                    placeholder = { Text("07:45") },
-                    singleLine = true,
-                    isError = state.fieldErrors["end.time"] != null,
-                    supportingText = state.fieldErrors["end.time"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.endTimeZone,
-                    onValueChange = { v -> onUpdateDraft { it.copy(endTimeZone = v) } },
-                    label = { Text("Arrival / end time zone") },
-                    placeholder = { Text("Asia/Tokyo") },
-                    singleLine = true,
-                    isError = state.fieldErrors["end.timeZone"] != null,
-                    supportingText = state.fieldErrors["end.timeZone"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
+            // End / Arrival moment card
+            if (!showEndMoment) {
                 OutlinedButton(
-                    onClick = { tzPickerTarget = TimeZoneTarget.END },
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = {
+                        showEndMoment = true
+                        onUpdateDraft { prev ->
+                            prev.copy(
+                                endDate = prev.endDate.ifBlank { prev.startDate.ifBlank { prev.dayDate } },
+                                endTimeZone = prev.endTimeZone.ifBlank { prev.startTimeZone },
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .padding(top = 8.dp)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = "Select end time zone",
-                    )
+                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isTravelLeg) "Add arrival time" else "Add end time")
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.canvas,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (state.fieldErrors["end"] != null) colors.error else colors.divider,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isTravelLeg) "Arrival" else "End",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.primaryText,
+                            )
+                            val nextDay = DateTimeFormatting.addDays(
+                                draft.startDate.ifBlank { draft.dayDate },
+                                1L,
+                            )
+                            if (nextDay != null) {
+                                TextButton(
+                                    onClick = {
+                                        onUpdateDraft { it.copy(endDate = nextDay) }
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("Next day (+1d)")
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            DatePickerField(
+                                label = "Date",
+                                isoDate = draft.endDate.ifBlank { draft.startDate.ifBlank { draft.dayDate } },
+                                errorText = state.fieldErrors["end.date"],
+                                onClick = { dateTarget = StopDateTarget.END },
+                                modifier = Modifier.weight(1.25f),
+                            )
+                            TimePickerField(
+                                label = "Time (24h)",
+                                time24h = draft.endTime,
+                                placeholder = "Optional",
+                                errorText = state.fieldErrors["end.time"],
+                                onClick = { timeTarget = StopTimeTarget.END },
+                                onClear = if (draft.endTime.isNotBlank()) {
+                                    { onUpdateDraft { it.copy(endTime = "") } }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        TimeZonePickerField(
+                            label = if (isTravelLeg) "Arrival time zone" else "End time zone",
+                            timeZoneId = draft.endTimeZone,
+                            placeholder = "Search city or country",
+                            errorText = state.fieldErrors["end.timeZone"],
+                            referenceDate = endRefDate,
+                            onClick = { tzPickerTarget = TimeZoneTarget.END },
+                            onClear = if (draft.endTimeZone.isNotBlank()) {
+                                { onUpdateDraft { it.copy(endTimeZone = "") } }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        state.fieldErrors["end"]?.let { endOrderError ->
+                            Text(
+                                text = endOrderError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                    }
                 }
             }
 
             HorizontalDivider(color = colors.divider)
 
             // Primary Location
-            Text(
-                text = if (showArrivalSection) "Origin / departure location" else "Location & address",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.primaryText,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (showArrivalSection) "Departure place" else "Location",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.primaryText,
+                )
+                TextButton(
+                    onClick = { showCoordinates = !coordinatesVisible },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(if (coordinatesVisible) "Hide coordinates" else "+ Coordinates")
+                }
+            }
 
             OutlinedTextField(
                 value = draft.locationName,
                 onValueChange = { v -> onUpdateDraft { it.copy(locationName = v) } },
                 label = { Text("Place name") },
-                placeholder = { Text("e.g. Humberto Delgado Airport (LIS)") },
+                placeholder = { Text("e.g. Warsaw Chopin Airport (WAW)") },
                 singleLine = true,
                 isError = state.fieldErrors["location.name"] != null,
                 supportingText = state.fieldErrors["location.name"]?.let { msg ->
@@ -510,44 +781,46 @@ fun StopEditorScreen(
             OutlinedTextField(
                 value = draft.locationAddress,
                 onValueChange = { v -> onUpdateDraft { it.copy(locationAddress = v) } },
-                label = { Text("Street address") },
-                placeholder = { Text("Alameda das Comunidades Portuguesas, Lisbon") },
+                label = { Text("Address") },
+                placeholder = { Text("Street, terminal, or neighborhood") },
                 minLines = 1,
                 maxLines = 3,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.locationLatitude,
-                    onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v) } },
-                    label = { Text("Latitude") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    isError = state.fieldErrors["location.latitude"] != null,
-                    supportingText = state.fieldErrors["location.latitude"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = draft.locationLongitude,
-                    onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v) } },
-                    label = { Text("Longitude") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    isError = state.fieldErrors["location.longitude"] != null,
-                    supportingText = state.fieldErrors["location.longitude"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
+            if (coordinatesVisible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = draft.locationLatitude,
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v) } },
+                        label = { Text("Latitude") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = state.fieldErrors["location.latitude"] != null,
+                        supportingText = state.fieldErrors["location.latitude"]?.let { msg ->
+                            { Text(msg, color = colors.error) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = draft.locationLongitude,
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v) } },
+                        label = { Text("Longitude") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = state.fieldErrors["location.longitude"] != null,
+                        supportingText = state.fieldErrors["location.longitude"]?.let { msg ->
+                            { Text(msg, color = colors.error) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             if (!showArrivalSection) {
@@ -557,11 +830,11 @@ fun StopEditorScreen(
                 ) {
                     Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add separate arrival location")
+                    Text("Add arrival place")
                 }
             } else {
                 Text(
-                    text = "Arrival location (optional)",
+                    text = "Arrival place (optional)",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.primaryText,
                 )
@@ -587,36 +860,38 @@ fun StopEditorScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draft.arrivalLocationLatitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLatitude = v) } },
-                        label = { Text("Arrival lat") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = state.fieldErrors["arrivalLocation.latitude"] != null,
-                        supportingText = state.fieldErrors["arrivalLocation.latitude"]?.let { msg ->
-                            { Text(msg, color = colors.error) }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = draft.arrivalLocationLongitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLongitude = v) } },
-                        label = { Text("Arrival lng") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        isError = state.fieldErrors["arrivalLocation.longitude"] != null,
-                        supportingText = state.fieldErrors["arrivalLocation.longitude"]?.let { msg ->
-                            { Text(msg, color = colors.error) }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f),
-                    )
+                if (coordinatesVisible) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = draft.arrivalLocationLatitude,
+                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLatitude = v) } },
+                            label = { Text("Latitude") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            isError = state.fieldErrors["arrivalLocation.latitude"] != null,
+                            supportingText = state.fieldErrors["arrivalLocation.latitude"]?.let { msg ->
+                                { Text(msg, color = colors.error) }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = draft.arrivalLocationLongitude,
+                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLongitude = v) } },
+                            label = { Text("Longitude") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            isError = state.fieldErrors["arrivalLocation.longitude"] != null,
+                            supportingText = state.fieldErrors["arrivalLocation.longitude"]?.let { msg ->
+                                { Text(msg, color = colors.error) }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -643,7 +918,7 @@ fun StopEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Booking references",
+                    text = "Bookings",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.primaryText,
                 )
@@ -711,7 +986,7 @@ fun StopEditorScreen(
                                 }
                             },
                             label = { Text("Provider") },
-                            placeholder = { Text("e.g. TAP Air Portugal, Booking.com") },
+                            placeholder = { Text("e.g. LOT Polish Airlines, Booking.com") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -728,7 +1003,7 @@ fun StopEditorScreen(
                                     )
                                 }
                             },
-                            label = { Text("Confirmation / reference code *") },
+                            label = { Text("Booking reference *") },
                             placeholder = { Text("e.g. PNR9X4") },
                             singleLine = true,
                             isError = state.fieldErrors["bookings[$index].referenceCode"] != null,
@@ -750,7 +1025,7 @@ fun StopEditorScreen(
                                     )
                                 }
                             },
-                            label = { Text("Booking URL (optional)") },
+                            label = { Text("Booking link (optional)") },
                             placeholder = { Text("https://...") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -773,7 +1048,7 @@ fun StopEditorScreen(
                                     )
                                 }
                             },
-                            label = { Text("Booking notes (optional)") },
+                            label = { Text("Notes (optional)") },
                             minLines = 1,
                             maxLines = 3,
                             shape = RoundedCornerShape(12.dp),

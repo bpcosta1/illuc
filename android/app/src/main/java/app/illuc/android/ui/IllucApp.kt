@@ -102,6 +102,7 @@ fun IllucApp(
                         StopEditorScreen(
                             state = stopEditor,
                             availableDays = availableDays,
+                            tripHomeTimeZone = state.selectedTripSnapshot?.trip?.homeTimeZone,
                             isOnline = state.isOnline,
                             onUpdateDraft = viewModel::updateStopDraft,
                             onSave = viewModel::saveStopDraft,
@@ -125,7 +126,7 @@ fun IllucApp(
                                         errorText = state.tripsError,
                                         showHeaderIllustration = false,
                                         onSelectTrip = viewModel::selectTrip,
-                                        onNewTrip = viewModel::openNewTripEditor,
+                                        onNewTrip = { viewModel.openNewTripEditor() },
                                         onRefresh = viewModel::refreshAllTrips,
                                         onOpenAccount = viewModel::openAccountSheet,
                                         modifier = Modifier
@@ -235,7 +236,7 @@ fun IllucApp(
                                         errorText = state.tripsError,
                                         showHeaderIllustration = true,
                                         onSelectTrip = viewModel::selectTrip,
-                                        onNewTrip = viewModel::openNewTripEditor,
+                                        onNewTrip = { viewModel.openNewTripEditor() },
                                         onRefresh = viewModel::refreshAllTrips,
                                         onOpenAccount = viewModel::openAccountSheet,
                                     )

@@ -190,12 +190,9 @@ fun SignInScreen(
                             supportingText = {
                                 when {
                                     state.urlError != null -> Text(state.urlError, color = colors.error)
-                                    state.verifiedServerInfo != null -> Text(
-                                        "Connected to ${state.verifiedServerInfo.name} ${state.verifiedServerInfo.version}",
-                                        color = colors.action,
-                                    )
+                                    state.verifiedServerInfo != null -> Unit
                                     BuildConfig.DEBUG -> Text(
-                                        "Use https:// (debug builds also allow http://10.0.2.2 or localhost)",
+                                        "Use https:// (local dev also allows http://10.0.2.2 or localhost)",
                                     )
                                     else -> Text("Use your server's https:// address")
                                 }

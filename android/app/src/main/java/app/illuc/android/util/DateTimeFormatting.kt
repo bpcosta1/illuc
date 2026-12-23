@@ -24,6 +24,7 @@ object DateTimeFormatting {
     private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val fullDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val dayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    private val fullDayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
     private val dayChipWeekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
     private val dayChipDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val timestampFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US)
@@ -78,12 +79,7 @@ object DateTimeFormatting {
         }
     }
 
-    fun isValidTimeZone(raw: String): Boolean = try {
-        ZoneId.of(raw)
-        true
-    } catch (_: Exception) {
-        false
-    }
+    fun isValidTimeZone(raw: String): Boolean = TimeZoneCatalog.isValidIanaTimeZone(raw)
 
     fun parseLocalDate(raw: String?): LocalDate? {
         if (raw.isNullOrBlank()) return null
@@ -92,6 +88,32 @@ object DateTimeFormatting {
         } catch (_: DateTimeParseException) {
             null
         }
+    }
+
+    fun parseLocalTime(raw: String?): LocalTime? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        if (!Regex("^\\d{2}:\\d{2}$").matches(trimmed)) return null
+        return try {
+            LocalTime.parse(trimmed)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    fun addDays(isoDate: String?, days: Long): String? {
+        val parsed = parseLocalDate(isoDate) ?: return null
+        return parsed.plusDays(days).toString()
+    }
+
+    fun formatFullDate(isoDate: String?): String? {
+        val parsed = parseLocalDate(isoDate) ?: return null
+        return parsed.format(fullDateFormatter)
+    }
+
+    fun formatFullDayHeader(isoDate: String?): String? {
+        val parsed = parseLocalDate(isoDate) ?: return null
+        return parsed.format(fullDayHeaderFormatter)
     }
 
     fun formatDateRange(startDate: String?, endDate: String?): String? {

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +52,7 @@ import app.illuc.android.ui.components.IllucBrandMark
 import app.illuc.android.ui.components.OfflineAndSyncStrip
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TimeZoneCatalog
 import java.time.Instant
 
 @Composable
@@ -252,6 +255,7 @@ fun TripsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripSummaryCard(
     trip: TripSummary,
@@ -261,6 +265,7 @@ private fun TripSummaryCard(
 ) {
     val colors = LocalIllucColors.current
     val dateRange = DateTimeFormatting.formatDateRange(trip.startDate, trip.endDate)
+    val homeZoneLabel = TimeZoneCatalog.formatDisplayLabel(trip.homeTimeZone)
 
     Surface(
         modifier = modifier
@@ -303,9 +308,9 @@ private fun TripSummaryCard(
                     )
                 }
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (dateRange != null) {
                         Row(
@@ -333,7 +338,7 @@ private fun TripSummaryCard(
                     )
                 }
 
-                if (!trip.homeTimeZone.isNullOrBlank()) {
+                if (!homeZoneLabel.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -345,7 +350,7 @@ private fun TripSummaryCard(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = trip.homeTimeZone,
+                            text = homeZoneLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.secondaryText,
                             maxLines = 1,

@@ -16,12 +16,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,7 +30,6 @@ import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,15 +38,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -73,7 +64,6 @@ import app.illuc.android.R
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReduceTransparency
-import app.illuc.android.util.DateTimeFormatting
 
 @Composable
 fun IllucBrandMark(
@@ -330,13 +320,7 @@ fun ConflictDraftBanner(
                 )
             }
             Text(
-                text = buildString {
-                    append(message)
-                    if (expectedRevision != null && currentRevision != null) {
-                        append(" (Your draft is based on rev $expectedRevision; server is at rev $currentRevision.)")
-                    }
-                    append(" Your unsaved changes are preserved below.")
-                },
+                text = "Someone updated this trip on another device since you opened it. Your unsaved edits are still safe below.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.primaryText,
             )
@@ -422,92 +406,5 @@ fun ConfirmDestructiveDialog(
         },
         containerColor = colors.surface,
         shape = RoundedCornerShape(24.dp),
-    )
-}
-
-@Composable
-fun TimeZonePickerDialog(
-    currentTimeZone: String,
-    onSelect: (String) -> Unit,
-    onClear: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalIllucColors.current
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            DateTimeFormatting.allAvailableTimeZones.take(80)
-        } else {
-            DateTimeFormatting.allAvailableTimeZones.filter {
-                it.contains(trimmed, ignoreCase = true)
-            }.take(80)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = "Select IANA time zone",
-                style = MaterialTheme.typography.titleMedium,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search e.g. Europe/Lisbon, Asia/Tokyo") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    items(filtered, key = { it }) { zone ->
-                        val isSelected = zone.equals(currentTimeZone.trim(), ignoreCase = true)
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) colors.selected else Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(zone) },
-                        ) {
-                            Text(
-                                text = zone,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.primaryText,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (currentTimeZone.isNotBlank()) {
-                TextButton(onClick = onClear) {
-                    Text("Clear")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
     )
 }

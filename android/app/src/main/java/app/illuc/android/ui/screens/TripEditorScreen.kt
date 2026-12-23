@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,14 +37,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.illuc.android.ui.components.ConflictDraftBanner
-import app.illuc.android.ui.components.TimeZonePickerDialog
+import app.illuc.android.ui.components.DatePickerField
+import app.illuc.android.ui.components.IllucDatePickerDialog
+import app.illuc.android.ui.components.TimeZonePickerField
+import app.illuc.android.ui.components.TimeZonePickerSheet
+import app.illuc.android.ui.components.TimeZoneQuickPick
 import app.illuc.android.ui.state.TripDraft
 import app.illuc.android.ui.state.TripEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TimeZoneCatalog
+
+private enum class TripDateTarget { START, END }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,10 +67,23 @@ fun TripEditorScreen(
     val colors = LocalIllucColors.current
     val draft = state.draft
     var showTimeZonePicker by remember { mutableStateOf(false) }
+    var dateTarget by remember { mutableStateOf<TripDateTarget?>(null) }
+
+    val referenceDate = remember(draft.startDate, draft.endDate) {
+        DateTimeFormatting.parseLocalDate(draft.startDate)
+            ?: DateTimeFormatting.parseLocalDate(draft.endDate)
+    }
+
+    val quickPicks = remember {
+        listOf(TimeZoneQuickPick(label = "This phone", timeZoneId = TimeZoneCatalog.defaultDeviceTimeZoneId()))
+    }
 
     if (showTimeZonePicker) {
-        TimeZonePickerDialog(
+        TimeZonePickerSheet(
+            title = "Home time zone",
             currentTimeZone = draft.homeTimeZone,
+            referenceDate = referenceDate,
+            quickPicks = quickPicks,
             onSelect = { zone ->
                 onUpdateDraft { it.copy(homeTimeZone = zone) }
                 showTimeZonePicker = false
@@ -72,6 +93,35 @@ fun TripEditorScreen(
                 showTimeZonePicker = false
             },
             onDismiss = { showTimeZonePicker = false },
+        )
+    }
+
+    dateTarget?.let { target ->
+        val initialIso = when (target) {
+            TripDateTarget.START -> draft.startDate.ifBlank { draft.endDate }
+            TripDateTarget.END -> draft.endDate.ifBlank { draft.startDate }
+        }
+        IllucDatePickerDialog(
+            initialIsoDate = initialIso,
+            onSelect = { selected ->
+                onUpdateDraft { prev ->
+                    when (target) {
+                        TripDateTarget.START -> prev.copy(startDate = selected)
+                        TripDateTarget.END -> prev.copy(endDate = selected)
+                    }
+                }
+                dateTarget = null
+            },
+            onClear = {
+                onUpdateDraft { prev ->
+                    when (target) {
+                        TripDateTarget.START -> prev.copy(startDate = "")
+                        TripDateTarget.END -> prev.copy(endDate = "")
+                    }
+                }
+                dateTarget = null
+            },
+            onDismiss = { dateTarget = null },
         )
     }
 
@@ -158,7 +208,7 @@ fun TripEditorScreen(
                     border = BorderStroke(1.dp, colors.sunsetAccent),
                 ) {
                     Text(
-                        text = "You appear offline. Editing requires a connection to your Illuc server; your draft stays intact if saving fails.",
+                        text = "Offline. Saving needs a connection to your server - your draft will stay here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.primaryText,
                         modifier = Modifier
@@ -198,20 +248,70 @@ fun TripEditorScreen(
             OutlinedTextField(
                 value = draft.title,
                 onValueChange = { v -> onUpdateDraft { it.copy(title = v) } },
-                label = { Text("Trip title *") },
-                placeholder = { Text("e.g. Lisbon to Tokyo Autumn 2026") },
+                label = { Text("Trip name *") },
+                placeholder = { Text("e.g. Warsaw & Kyoto Autumn") },
                 isError = state.fieldErrors["title"] != null,
                 supportingText = state.fieldErrors["title"]?.let { msg -> { Text(msg, color = colors.error) } },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DatePickerField(
+                    label = "Start date",
+                    isoDate = draft.startDate,
+                    placeholder = "Optional",
+                    errorText = state.fieldErrors["startDate"],
+                    onClick = { dateTarget = TripDateTarget.START },
+                    onClear = if (draft.startDate.isNotBlank()) {
+                        { onUpdateDraft { it.copy(startDate = "") } }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+
+                DatePickerField(
+                    label = "End date",
+                    isoDate = draft.endDate,
+                    placeholder = "Optional",
+                    errorText = state.fieldErrors["endDate"],
+                    onClick = { dateTarget = TripDateTarget.END },
+                    onClear = if (draft.endDate.isNotBlank()) {
+                        { onUpdateDraft { it.copy(endDate = "") } }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            TimeZonePickerField(
+                label = "Home time zone",
+                timeZoneId = draft.homeTimeZone,
+                placeholder = "Search city or country",
+                supportingText = "Default time zone for new stops. Each stop can use its own zones.",
+                errorText = state.fieldErrors["homeTimeZone"],
+                referenceDate = referenceDate,
+                onClick = { showTimeZonePicker = true },
+                onClear = if (draft.homeTimeZone.isNotBlank()) {
+                    { onUpdateDraft { it.copy(homeTimeZone = "") } }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
 
             OutlinedTextField(
                 value = draft.description,
                 onValueChange = { v -> onUpdateDraft { it.copy(description = v) } },
-                label = { Text("Notes / description") },
-                placeholder = { Text("Flights, neighborhoods, packing reminders") },
+                label = { Text("Notes") },
+                placeholder = { Text("Neighborhoods, packing reminders, or trip goals") },
                 minLines = 3,
                 maxLines = 6,
                 isError = state.fieldErrors["description"] != null,
@@ -221,71 +321,6 @@ fun TripEditorScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.startDate,
-                    onValueChange = { v -> onUpdateDraft { it.copy(startDate = v) } },
-                    label = { Text("Start date") },
-                    placeholder = { Text("YYYY-MM-DD") },
-                    singleLine = true,
-                    isError = state.fieldErrors["startDate"] != null,
-                    supportingText = state.fieldErrors["startDate"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-
-                OutlinedTextField(
-                    value = draft.endDate,
-                    onValueChange = { v -> onUpdateDraft { it.copy(endDate = v) } },
-                    label = { Text("End date") },
-                    placeholder = { Text("YYYY-MM-DD") },
-                    singleLine = true,
-                    isError = state.fieldErrors["endDate"] != null,
-                    supportingText = state.fieldErrors["endDate"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft.homeTimeZone,
-                    onValueChange = { v -> onUpdateDraft { it.copy(homeTimeZone = v) } },
-                    label = { Text("Home / default time zone") },
-                    placeholder = { Text("Europe/Lisbon") },
-                    singleLine = true,
-                    isError = state.fieldErrors["homeTimeZone"] != null,
-                    supportingText = state.fieldErrors["homeTimeZone"]?.let { msg ->
-                        { Text(msg, color = colors.error) }
-                    } ?: { Text("IANA zone used as default for new stops") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    onClick = { showTimeZonePicker = true },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = "Browse time zones",
-                    )
-                }
-            }
         }
     }
 }

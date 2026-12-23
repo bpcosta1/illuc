@@ -50,6 +50,7 @@ import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.state.AccountSheetUiState
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.util.DateTimeFormatting
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -190,12 +191,12 @@ fun AccountSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Solid floating controls",
+                        text = "Reduce transparency",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.primaryText,
                     )
                     Text(
-                        text = "Disable translucent glass blur over coastal artwork",
+                        text = "Use solid buttons over header artwork",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
@@ -286,8 +287,10 @@ fun AccountSheet(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.primaryText,
                                     )
+                                    val expiryDate = item.expiresAt.take(10)
+                                    val expiryLabel = DateTimeFormatting.formatFullDate(expiryDate) ?: expiryDate
                                     Text(
-                                        text = "Expires ${item.expiresAt.take(10)}",
+                                        text = "Expires $expiryLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.secondaryText,
                                     )
@@ -329,7 +332,7 @@ fun AccountSheet(
             ) {
                 Icon(imageVector = Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign out & clear local cache")
+                Text("Sign out")
             }
         }
     }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,7 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,14 +79,18 @@ import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.CoastalHeroBanner
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
+import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.GlassControlSurface
+import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.OfflineAndSyncStrip
 import app.illuc.android.ui.components.stopCategoryIcon
 import app.illuc.android.ui.state.MoveStopDialogState
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TimeZoneCatalog
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TripDetailScreen(
     snapshot: TripSnapshot,
@@ -256,10 +261,11 @@ fun TripDetailScreen(
                         snapshot.trip.startDate,
                         snapshot.trip.endDate,
                     )
-                    if (dateRange != null || !snapshot.trip.homeTimeZone.isNullOrBlank()) {
-                        Row(
+                    val homeZoneLabel = TimeZoneCatalog.formatDisplayLabel(snapshot.trip.homeTimeZone)
+                    if (dateRange != null || !homeZoneLabel.isNullOrBlank()) {
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (dateRange != null) {
                                 Text(
@@ -268,7 +274,7 @@ fun TripDetailScreen(
                                     color = colors.action,
                                 )
                             }
-                            if (!snapshot.trip.homeTimeZone.isNullOrBlank()) {
+                            if (!homeZoneLabel.isNullOrBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -280,7 +286,7 @@ fun TripDetailScreen(
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
-                                        text = snapshot.trip.homeTimeZone,
+                                        text = homeZoneLabel,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.secondaryText,
                                     )
@@ -299,11 +305,7 @@ fun TripDetailScreen(
 
                     OfflineAndSyncStrip(
                         isOnline = isOnline,
-                        lastRefreshedLabel = buildString {
-                            append(DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt))
-                            append(" · rev ")
-                            append(snapshot.trip.revision)
-                        },
+                        lastRefreshedLabel = DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt),
                         isRefreshing = isRefreshing || isMutating,
                         onRefresh = onRefresh,
                         errorText = errorText,
@@ -479,11 +481,13 @@ private fun DaySectionHeader(
                 color = colors.primaryText,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(
-                text = day.date,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
+            DateTimeFormatting.parseLocalDate(day.date)?.year?.let { year ->
+                Text(
+                    text = year.toString(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                )
+            }
         }
         TextButton(
             onClick = onAddStopForDay,
@@ -548,6 +552,7 @@ private fun EmptyDayCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StopTimelineCard(
     stop: ItineraryStop,
@@ -589,11 +594,11 @@ private fun StopTimelineCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top row: category badge + tabular local time + overnight badge
-            Row(
+            // Top row: category badge + tabular local time + overnight badge (wraps cleanly on narrow screens)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     shape = CircleShape,
@@ -955,6 +960,19 @@ fun MoveStopDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    if (showDatePicker) {
+        IllucDatePickerDialog(
+            initialIsoDate = state.targetDayDate,
+            onSelect = { date ->
+                onUpdateTarget(date, state.targetPosition)
+                showDatePicker = false
+            },
+            onDismiss = { showDatePicker = false },
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
@@ -1003,27 +1021,32 @@ fun MoveStopDialog(
                                 shape = CircleShape,
                                 color = if (selected) colors.action else colors.canvas,
                                 border = BorderStroke(1.dp, if (selected) colors.action else colors.divider),
-                                modifier = Modifier.clickable {
-                                    onUpdateTarget(date, state.targetPosition)
-                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable {
+                                        onUpdateTarget(date, state.targetPosition)
+                                    },
                             ) {
-                                Text(
-                                    text = DateTimeFormatting.formatDayHeader(date),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) colors.onAction else colors.primaryText,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = DateTimeFormatting.formatDayHeader(date),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) colors.onAction else colors.primaryText,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                OutlinedTextField(
-                    value = state.targetDayDate,
-                    onValueChange = { onUpdateTarget(it, state.targetPosition) },
-                    label = { Text("Target day (YYYY-MM-DD)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                DatePickerField(
+                    label = "Target day",
+                    isoDate = state.targetDayDate,
+                    placeholder = "Select date",
+                    onClick = { showDatePicker = true },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -1034,27 +1057,39 @@ fun MoveStopDialog(
                         shape = CircleShape,
                         color = if (atEnd) colors.selected else colors.canvas,
                         border = BorderStroke(1.dp, if (atEnd) colors.action else colors.divider),
-                        modifier = Modifier.clickable { onUpdateTarget(state.targetDayDate, null) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { onUpdateTarget(state.targetDayDate, null) },
                     ) {
-                        Text(
-                            text = "End of day",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primaryText,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "End of day",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primaryText,
+                            )
+                        }
                     }
                     Surface(
                         shape = CircleShape,
                         color = if (atTop) colors.selected else colors.canvas,
                         border = BorderStroke(1.dp, if (atTop) colors.action else colors.divider),
-                        modifier = Modifier.clickable { onUpdateTarget(state.targetDayDate, 0) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { onUpdateTarget(state.targetDayDate, 0) },
                     ) {
-                        Text(
-                            text = "Start of day",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primaryText,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "Start of day",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primaryText,
+                            )
+                        }
                     }
                 }
 
