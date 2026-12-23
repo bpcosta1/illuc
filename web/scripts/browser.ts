@@ -10,6 +10,14 @@ page.setDefaultTimeout(7500);
 const errors: Error[] = [];
 page.on("pageerror", (error) => errors.push(error));
 
+const tzListbox = page.getByRole("listbox", { name: "Time zones" });
+const warsawOption = tzListbox.getByRole("option").first();
+
+async function assertWarsawFirst(query: string) {
+  const option = await warsawOption.textContent();
+  assert.match(option ?? "", /Warsaw, Poland.*Europe\/Warsaw.*UTC\+2/, query);
+}
+
 async function inspect(name: string) {
   const directory = process.env.ILLUC_SCREENSHOTS;
   if (directory) await page.screenshot({path: `${directory}/${name}.png`, animations: "disabled"});
@@ -38,16 +46,10 @@ try {
   await dialog.getByLabel(/End date/).fill("2027-10-14");
   const homeTz = dialog.getByRole("combobox", { name: "Home time zone" });
   await homeTz.click();
-  await homeTz.fill("Pol");
-  const tzListbox = page.getByRole("listbox", { name: "Time zones" });
-  await tzListbox.waitFor();
-  const firstTzOption = await tzListbox.getByRole("option").first().textContent();
-  assert(
-    firstTzOption?.includes("Warsaw, Poland") &&
-      firstTzOption?.includes("Europe/Warsaw") &&
-      firstTzOption?.includes("UTC+2"),
-    `Expected Warsaw, Poland (Europe/Warsaw, UTC+2) first for "Pol", got: ${firstTzOption}`,
-  );
+  for (const query of ["Pol", "Poland", "Warsaw", "Warszawa"]) {
+    await homeTz.fill(query);
+    await assertWarsawFirst(query);
+  }
   await page.keyboard.press("Escape");
   assert.equal(await tzListbox.count(), 0);
   assert.equal(await dialog.count(), 1);
@@ -62,6 +64,14 @@ try {
   await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor();
   await page.getByRole("button", { name: /Add stop on .*Oct 10/ }).first().click();
   await dialog.getByLabel(/Stop title/).fill("Nishiki Market");
+  await dialog.getByLabel("Include start time").check();
+  await dialog.getByLabel("Local time", { exact: true }).fill("10:30");
+  const stopTz = dialog.getByRole("combobox", { name: "Time zone", exact: true });
+  await dialog.getByRole("button", { name: "Clear time zone" }).click();
+  await stopTz.fill("Warszawa");
+  await assertWarsawFirst("Warszawa");
+  await warsawOption.click();
+  assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
   await dialog.getByRole("button", { name: /Add booking/ }).click();
   await dialog.getByLabel(/Reference code/).fill("KYOTO123");
   await dialog.getByRole("button", { name: "Add stop", exact: true }).click();
@@ -83,6 +93,8 @@ try {
   await inspect("phone");
   await page.getByRole("button", { name: /Edit Nishiki Market/ }).click();
   await dialog.getByLabel(/Stop title/).waitFor();
+  assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
+  await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
   await inspect("edit");
   assert.deepEqual(errors, []);
 } finally {
