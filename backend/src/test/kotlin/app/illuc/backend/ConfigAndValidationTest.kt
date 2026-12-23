@@ -1,0 +1,234 @@
+package app.illuc.backend
+
+import app.illuc.backend.config.AppConfig
+import app.illuc.backend.http.FieldError
+import app.illuc.backend.http.PatchValue
+import app.illuc.backend.itinerary.BookingReferenceInput
+import app.illuc.backend.itinerary.ItineraryValidator
+import app.illuc.backend.itinerary.LocalMoment
+import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.UpdateStopRequest
+import app.illuc.backend.trips.UpdateTripRequest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.nio.file.Path
+
+class ConfigAndValidationTest {
+    @Test
+    fun `AppConfig loads required env and applies defaults`() {
+        val config = AppConfig.fromEnv(
+            mapOf(
+                "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
+                "DB_USER" to "illuc",
+                "DB_PASSWORD" to "secret",
+                "ILLUC_PASSWORD" to "household-pass",
+            ),
+        )
+        assertEquals("0.0.0.0", config.host)
+        assertEquals(8080, config.port)
+        assertEquals("jdbc:postgresql://db:5432/illuc", config.jdbcDatabaseUrl)
+        assertEquals("illuc", config.dbUser)
+        assertEquals("secret", config.dbPassword)
+        assertEquals("household-pass", config.instancePassword)
+        assertEquals(30L, config.sessionTtlDays)
+        assertEquals(Path.of("/app/web").toAbsolutePath().normalize(), config.webDir)
+        assertEquals(false, config.trustForwardedHeaders)
+        assertEquals("0.1.0-dev", config.appVersion)
+        assertNull(config.updateRepository)
+        assertTrue(config.updateChecksEnabled)
+        assertFalse(config.isUpdateCheckingEnabled)
+        assertNull(config.imageReference)
+    }
+
+    @Test
+    fun `AppConfig loads and validates update check environment variables`() {
+        val enabled = AppConfig.fromEnv(
+            mapOf(
+                "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
+                "DB_USER" to "illuc",
+                "ILLUC_PASSWORD" to "household-pass",
+                "ILLUC_VERSION" to "1.2.0",
+                "ILLUC_UPDATE_REPOSITORY" to "example/illuc",
+                "ILLUC_UPDATE_CHECKS" to "true",
+                "ILLUC_IMAGE" to "ghcr.io/example/illuc:1",
+            ),
+        )
+        assertEquals("1.2.0", enabled.appVersion)
+        assertEquals("example/illuc", enabled.updateRepository)
+        assertTrue(enabled.updateChecksEnabled)
+        assertTrue(enabled.isUpdateCheckingEnabled)
+        assertEquals("ghcr.io/example/illuc:1", enabled.imageReference)
+
+        val disabledByFlag = AppConfig.fromEnv(
+            mapOf(
+                "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
+                "DB_USER" to "illuc",
+                "ILLUC_PASSWORD" to "household-pass",
+                "ILLUC_UPDATE_REPOSITORY" to "example/illuc",
+                "ILLUC_UPDATE_CHECKS" to "false",
+            ),
+        )
+        assertFalse(disabledByFlag.updateChecksEnabled)
+        assertFalse(disabledByFlag.isUpdateCheckingEnabled)
+
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
+                    "DB_USER" to "illuc",
+                    "ILLUC_PASSWORD" to "pass",
+                    "ILLUC_UPDATE_REPOSITORY" to "https://github.com/example/illuc",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
+                    "DB_USER" to "illuc",
+                    "ILLUC_PASSWORD" to "pass",
+                    "ILLUC_UPDATE_REPOSITORY" to "example/..",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
+                    "DB_USER" to "illuc",
+                    "ILLUC_PASSWORD" to "pass",
+                    "ILLUC_UPDATE_CHECKS" to "maybe",
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `AppConfig fails fast when required variables are missing or invalid`() {
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "DB_USER" to "illuc",
+                    "ILLUC_PASSWORD" to "pass",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
+                    "DB_USER" to "illuc",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
+                    "DB_USER" to "illuc",
+                    "ILLUC_PASSWORD" to "pass",
+                    "PORT" to "99999",
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `PatchValue distinguishes omitted fields, explicit null, and present values`() {
+        val tripPatch = AppJson.decodeFromString<UpdateTripRequest>(
+            """{"expectedRevision": 2, "title": "Updated", "description": null}""",
+        )
+        assertEquals(2L, tripPatch.expectedRevision)
+        assertEquals(PatchValue.Present("Updated"), tripPatch.title)
+        assertEquals(PatchValue.Null, tripPatch.description)
+        assertEquals(PatchValue.Unset, tripPatch.startDate)
+        assertEquals(PatchValue.Unset, tripPatch.homeTimeZone)
+
+        val stopPatch = AppJson.decodeFromString<UpdateStopRequest>(
+            """{"expectedRevision": 3, "start": {"date": "2026-10-10", "time": "22:15", "timeZone": "Europe/Lisbon"}, "notes": null}""",
+        )
+        assertEquals(
+            PatchValue.Present(LocalMoment("2026-10-10", "22:15", "Europe/Lisbon")),
+            stopPatch.start,
+        )
+        assertEquals(PatchValue.Null, stopPatch.notes)
+        assertEquals(PatchValue.Unset, stopPatch.end)
+        assertEquals(PatchValue.Unset, stopPatch.bookings)
+    }
+
+    @Test
+    fun `ItineraryValidator allows overnight and date-line flights and rejects inverted times`() {
+        val overnightErrors = mutableListOf<FieldError>()
+        val lisbonDepart = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-10", "22:15", "Europe/Lisbon"),
+            "start",
+            overnightErrors,
+        )
+        val tokyoArrive = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-11", "17:40", "Asia/Tokyo"),
+            "end",
+            overnightErrors,
+        )
+        ItineraryValidator.validateMomentOrder(lisbonDepart, tokyoArrive, overnightErrors)
+        assertTrue(overnightErrors.isEmpty(), "Expected no errors for Lisbon -> Tokyo flight: $overnightErrors")
+
+        val dateLineErrors = mutableListOf<FieldError>()
+        val tokyoDepart = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-15", "17:00", "Asia/Tokyo"),
+            "start",
+            dateLineErrors,
+        )
+        val sfArrive = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-15", "10:30", "America/Los_Angeles"),
+            "end",
+            dateLineErrors,
+        )
+        ItineraryValidator.validateMomentOrder(tokyoDepart, sfArrive, dateLineErrors)
+        assertTrue(dateLineErrors.isEmpty(), "Expected no errors for Tokyo -> SF flight: $dateLineErrors")
+
+        val invertedErrors = mutableListOf<FieldError>()
+        val lateStart = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-15", "14:00", "Europe/Lisbon"),
+            "start",
+            invertedErrors,
+        )
+        val earlierEnd = ItineraryValidator.validateMoment(
+            LocalMoment("2026-10-15", "12:00", "Europe/Lisbon"),
+            "end",
+            invertedErrors,
+        )
+        ItineraryValidator.validateMomentOrder(lateStart, earlierEnd, invertedErrors)
+        assertEquals(listOf("end"), invertedErrors.map { it.field })
+    }
+
+    @Test
+    fun `ItineraryValidator rejects invalid coordinates, time zones, and unsafe booking URLs`() {
+        val errors = mutableListOf<FieldError>()
+        ItineraryValidator.validateMoment(LocalMoment("2026-10-10", "9:00", "Mars/Olympus"), "start", errors)
+        ItineraryValidator.validateLocation(Location(name = "Airport", latitude = 38.77, longitude = null), "location", errors)
+        ItineraryValidator.validateLocation(Location(name = "Pole", latitude = 95.0, longitude = 190.0), "arrivalLocation", errors)
+        ItineraryValidator.validateBookings(
+            listOf(
+                BookingReferenceInput(
+                    provider = "Airline",
+                    referenceCode = "   ",
+                    url = "javascript:alert(1)",
+                ),
+            ),
+            errors,
+        )
+
+        val fields = errors.map { it.field }.toSet()
+        assertTrue("start.time" in fields)
+        assertTrue("start.timeZone" in fields)
+        assertTrue("location" in fields)
+        assertTrue("arrivalLocation.latitude" in fields)
+        assertTrue("arrivalLocation.longitude" in fields)
+        assertTrue("bookings[0].referenceCode" in fields)
+        assertTrue("bookings[0].url" in fields)
+    }
+}

@@ -1,0 +1,1221 @@
+openapi: 3.0.3
+info:
+  title: Illuc API
+  version: 0.1.0
+  description: |
+    Self-hosted travel planner REST API for web and Android clients.
+    Single-household first slice with instance-password login, revocable bearer sessions,
+    trips, ordered itinerary stops with local dates/times/time zones, locations, notes,
+    booking references, offline snapshots, and optimistic concurrency control.
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+tags:
+  - name: System
+    description: Readiness and API version discovery
+  - name: Auth
+    description: Instance-password authentication and revocable bearer sessions
+  - name: Trips
+    description: Trip management and offline snapshots
+  - name: Itinerary
+    description: Ordered itinerary stops and booking references within a trip
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Readiness health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Server and PostgreSQL database are ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Server is running but PostgreSQL is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/v1/info:
+    get:
+      tags: [System]
+      summary: Discover server capabilities and supported API versions
+      operationId: getServerInfo
+      responses:
+        "200":
+          description: Server metadata and supported API versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerInfoResponse"
+
+  /api/v1/updates:
+    get:
+      tags: [System]
+      summary: Get cached server release update status
+      operationId: getUpdateStatus
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Cached server release update status for the configured release channel.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with the instance password and create a revocable bearer session
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/session:
+    get:
+      tags: [Auth]
+      summary: Inspect the current authenticated session
+      operationId: getCurrentSession
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current session details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/sessions:
+    get:
+      tags: [Auth]
+      summary: List active (non-revoked, non-expired) sessions
+      operationId: listSessions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current bearer session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Current session revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/sessions/{sessionId}:
+    delete:
+      tags: [Auth]
+      summary: Revoke a specific active session by ID
+      operationId: revokeSession
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "204":
+          description: Session revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/snapshot:
+    get:
+      tags: [Trips]
+      summary: Download a consistent offline snapshot of all trips and ordered itineraries
+      operationId: getAllTripsSnapshot
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Snapshot containing all trips, ordered days, stops, and booking references.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllTripsSnapshotResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/trips:
+    get:
+      tags: [Trips]
+      summary: List all trips with summary metadata
+      operationId: listTrips
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Trip list ordered by start date ascending then most recently updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+    post:
+      tags: [Trips]
+      summary: Create a new trip
+      operationId: createTrip
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTripRequest"
+      responses:
+        "201":
+          description: Trip created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/trips/{tripId}:
+    get:
+      tags: [Trips]
+      summary: Fetch a coherent trip snapshot for display or offline caching
+      operationId: getTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: Complete trip snapshot with ordered days, stops, and bookings.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "304":
+          description: Trip revision has not changed since the tag provided in If-None-Match.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    patch:
+      tags: [Trips]
+      summary: Edit trip metadata with optimistic concurrency control
+      operationId: updateTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTripRequest"
+      responses:
+        "200":
+          description: Updated trip snapshot with incremented revision.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+    delete:
+      tags: [Trips]
+      summary: Delete a trip and all of its stops and bookings
+      operationId: deleteTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/ExpectedRevisionQuery"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Trip deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+  /api/v1/trips/{tripId}/snapshot:
+    get:
+      tags: [Trips]
+      summary: Fetch a coherent trip snapshot for offline reads (alias of GET /api/v1/trips/{tripId})
+      operationId: getTripSnapshot
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: Complete trip snapshot with ordered days, stops, and bookings.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "304":
+          description: Trip revision has not changed since the tag provided in If-None-Match.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/stops:
+    post:
+      tags: [Itinerary]
+      summary: Add an ordered itinerary stop to a trip
+      operationId: createStop
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStopRequest"
+      responses:
+        "201":
+          description: Stop created and trip snapshot updated.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+  /api/v1/trips/{tripId}/stops/reorder:
+    post:
+      tags: [Itinerary]
+      summary: Reorder all stops on a single day atomically
+      operationId: reorderDayStops
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderDayStopsRequest"
+      responses:
+        "200":
+          description: Day stops reordered and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+  /api/v1/trips/{tripId}/stops/{stopId}:
+    patch:
+      tags: [Itinerary]
+      summary: Edit an itinerary stop, its location, times, notes, bookings, or day/position
+      operationId: updateStop
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/StopId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStopRequest"
+      responses:
+        "200":
+          description: Stop updated and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+    delete:
+      tags: [Itinerary]
+      summary: Delete an itinerary stop and compact remaining positions on that day
+      operationId: deleteStop
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/StopId"
+        - $ref: "#/components/parameters/ExpectedRevisionQuery"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Stop deleted and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+  /api/v1/trips/{tripId}/stops/{stopId}/move:
+    post:
+      tags: [Itinerary]
+      summary: Move a stop to another position on the same day or to another day atomically
+      operationId: moveStop
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/StopId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveStopRequest"
+      responses:
+        "200":
+          description: Stop moved and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StaleRevision"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque revocable session token returned by POST /api/v1/auth/login.
+
+  headers:
+    TripRevisionETag:
+      description: Revision entity tag in the form `"rev-<revision>"`.
+      schema:
+        type: string
+        example: '"rev-4"'
+
+  parameters:
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    StopId:
+      name: stopId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ExpectedRevisionQuery:
+      name: expectedRevision
+      in: query
+      required: false
+      description: Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`).
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Previously cached trip ETag (for example `"rev-3"`). Returns 304 Not Modified when unchanged.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Validation error, malformed JSON, or invalid parameter.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked credentials/session token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    NotFound:
+      description: Resource or API endpoint was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    StaleRevision:
+      description: Trip was modified concurrently and expectedRevision does not match currentRevision.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, database, version]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [ok, error]
+        version:
+          type: string
+          example: 0.1.0
+
+    ServerInfoResponse:
+      type: object
+      required: [name, version, apiVersions, authMode, singleHousehold]
+      properties:
+        name:
+          type: string
+          example: Illuc
+        version:
+          type: string
+          example: 0.1.0
+        apiVersions:
+          type: array
+          items:
+            type: string
+          example: [v1]
+        authMode:
+          type: string
+          enum: [instance_password]
+        singleHousehold:
+          type: boolean
+
+    UpdateStatus:
+      type: object
+      required: [installedVersion, status, channel, pinned]
+      properties:
+        installedVersion:
+          type: string
+          description: Installed server version without a leading v prefix.
+          example: 1.2.0
+        latestVersion:
+          type: string
+          nullable: true
+          description: Highest eligible stable release version for the selected channel without a leading v prefix.
+          example: 1.3.0
+        status:
+          type: string
+          enum: [available, current, disabled, unavailable, checking]
+        channel:
+          type: string
+          description: Selected release channel parsed from ILLUC_IMAGE ('latest', major such as '1', minor such as '1.2', full version, or a custom tag string).
+          example: "1"
+        pinned:
+          type: boolean
+          description: True when the operator must manually adjust the image tag or digest before running compose pull/up.
+        releaseUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: GitHub release URL for latestVersion.
+          example: https://github.com/example/illuc/releases/tag/v1.3.0
+        checkedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC ISO-8601 timestamp of the most recent completed release check.
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    ApiErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: validation_error
+        message:
+          type: string
+        fields:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/FieldError"
+        expectedRevision:
+          type: integer
+          format: int64
+          nullable: true
+        currentRevision:
+          type: integer
+          format: int64
+          nullable: true
+
+    LoginRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          minLength: 1
+        deviceName:
+          type: string
+          maxLength: 120
+          nullable: true
+
+    LoginResponse:
+      type: object
+      required: [token, sessionId, createdAt, expiresAt]
+      properties:
+        token:
+          type: string
+        sessionId:
+          type: string
+          format: uuid
+        deviceName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    SessionInfo:
+      type: object
+      required: [sessionId, createdAt, lastUsedAt, expiresAt, current]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        deviceName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+
+    SessionListResponse:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+
+    Trip:
+      type: object
+      required: [id, title, revision, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+        startDate:
+          type: string
+          format: date
+          nullable: true
+        endDate:
+          type: string
+          format: date
+          nullable: true
+        homeTimeZone:
+          type: string
+          nullable: true
+          example: Europe/Lisbon
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TripSummary:
+      type: object
+      required: [id, title, stopCount, revision, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        startDate:
+          type: string
+          format: date
+          nullable: true
+        endDate:
+          type: string
+          format: date
+          nullable: true
+        homeTimeZone:
+          type: string
+          nullable: true
+        stopCount:
+          type: integer
+          minimum: 0
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TripListResponse:
+      type: object
+      required: [trips]
+      properties:
+        trips:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripSummary"
+
+    CreateTripRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+        startDate:
+          type: string
+          format: date
+          nullable: true
+        endDate:
+          type: string
+          format: date
+          nullable: true
+        homeTimeZone:
+          type: string
+          nullable: true
+          example: Europe/Lisbon
+
+    UpdateTripRequest:
+      type: object
+      required: [expectedRevision]
+      description: Omitted fields remain unchanged; nullable fields set to null are cleared.
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+        startDate:
+          type: string
+          format: date
+          nullable: true
+        endDate:
+          type: string
+          format: date
+          nullable: true
+        homeTimeZone:
+          type: string
+          nullable: true
+
+    StopCategory:
+      type: string
+      enum: [activity, flight, transit, lodging, food, other]
+
+    LocalMoment:
+      type: object
+      required: [date, time]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-10-10"
+        time:
+          type: string
+          pattern: "^\\d{2}:\\d{2}$"
+          example: "22:15"
+        timeZone:
+          type: string
+          nullable: true
+          example: Europe/Lisbon
+
+    Location:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          nullable: true
+
+    BookingReferenceInput:
+      type: object
+      required: [referenceCode]
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+        provider:
+          type: string
+          maxLength: 200
+          nullable: true
+        referenceCode:
+          type: string
+          minLength: 1
+          maxLength: 120
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+        notes:
+          type: string
+          maxLength: 2000
+          nullable: true
+
+    BookingReference:
+      type: object
+      required: [id, referenceCode]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          nullable: true
+        referenceCode:
+          type: string
+        url:
+          type: string
+          format: uri
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+
+    ItineraryStop:
+      type: object
+      required: [id, tripId, dayDate, position, category, title, bookings, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tripId:
+          type: string
+          format: uuid
+        dayDate:
+          type: string
+          format: date
+        position:
+          type: integer
+          minimum: 0
+        category:
+          $ref: "#/components/schemas/StopCategory"
+        title:
+          type: string
+        start:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        end:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        arrivalLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        bookings:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingReference"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ItineraryDay:
+      type: object
+      required: [date, stops]
+      properties:
+        date:
+          type: string
+          format: date
+        stops:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItineraryStop"
+
+    TripSnapshot:
+      type: object
+      required: [trip, days, snapshotVersion, generatedAt]
+      properties:
+        trip:
+          $ref: "#/components/schemas/Trip"
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItineraryDay"
+        snapshotVersion:
+          type: integer
+          example: 1
+        generatedAt:
+          type: string
+          format: date-time
+
+    AllTripsSnapshotResponse:
+      type: object
+      required: [snapshotVersion, generatedAt, trips]
+      properties:
+        snapshotVersion:
+          type: integer
+          example: 1
+        generatedAt:
+          type: string
+          format: date-time
+        trips:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripSnapshot"
+
+    CreateStopRequest:
+      type: object
+      required: [expectedRevision, dayDate, title]
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        dayDate:
+          type: string
+          format: date
+        position:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Optional 0-based insertion index within dayDate. Appends to the end if omitted.
+        category:
+          $ref: "#/components/schemas/StopCategory"
+          default: activity
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        start:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        end:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        arrivalLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        notes:
+          type: string
+          maxLength: 10000
+          nullable: true
+        bookings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/BookingReferenceInput"
+
+    UpdateStopRequest:
+      type: object
+      required: [expectedRevision]
+      description: Omitted fields remain unchanged; nullable fields set to null are cleared.
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        dayDate:
+          type: string
+          format: date
+        position:
+          type: integer
+          minimum: 0
+        category:
+          $ref: "#/components/schemas/StopCategory"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        start:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        end:
+          allOf:
+            - $ref: "#/components/schemas/LocalMoment"
+          nullable: true
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        arrivalLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        notes:
+          type: string
+          maxLength: 10000
+          nullable: true
+        bookings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/BookingReferenceInput"
+
+    MoveStopRequest:
+      type: object
+      required: [expectedRevision, targetDayDate]
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        targetDayDate:
+          type: string
+          format: date
+        targetPosition:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Optional 0-based position in targetDayDate. Appends to the end if omitted.
+
+    ReorderDayStopsRequest:
+      type: object
+      required: [expectedRevision, dayDate, stopIds]
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        dayDate:
+          type: string
+          format: date
+        stopIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Exact permutation of all stop IDs currently on dayDate.
+
+    StopMutationResponse:
+      type: object
+      required: [stop, snapshot]
+      properties:
+        stop:
+          $ref: "#/components/schemas/ItineraryStop"
+        snapshot:
+          $ref: "#/components/schemas/TripSnapshot"

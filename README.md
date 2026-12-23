@@ -2,4 +2,56 @@
 
 # Illuc
 
-Created in [T3 Code](https://t3.codes).
+A self-hosted travel planner for web and native Android. The first milestone is planning an itinerary in a browser and carrying a saved copy on your phone. The initial server is for a trusted group sharing one instance password. Everyone with the password can see and edit all trips.
+
+[Self-Hosting Wiki](https://github.com/bpcosta1/illuc/wiki/Self-Hosting) · [Self-hosting guide](docs/deployment.md) · [Architecture](docs/architecture.md) · [Design system](docs/design.md)
+
+## Quick start
+
+Run Illuc with Docker Compose using the single ready-to-use [docker-compose.yaml](docker-compose.yaml) (no `.env` file or manual edits required):
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/bpcosta1/illuc/main/docker-compose.yaml
+docker compose up -d
+docker compose exec app cat /run/illuc-secrets/instance_password
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and sign in with the generated instance password. On first start, Illuc generates unique random database and instance passwords and persists them in the `secrets` Docker volume.
+
+To update a default installation later without editing any files:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+For configuration options (custom passwords, reverse proxy headers, disabling update checks), image tag pinning (`:latest`, `:<major>`, `:<major>.<minor>`, `:<major>.<minor>.<patch>`, including `:0` on `0.x`), and backups, see the [Self-Hosting Wiki](https://github.com/bpcosta1/illuc/wiki/Self-Hosting) (checked-in source in [wiki/Self-Hosting.md](wiki/Self-Hosting.md)).
+
+## Build from source
+
+Use JDK 21, Bun 1.4.3 and Docker with the Compose plugin. The smoke test also uses Bash, OpenSSL, curl and jq. The Kotlin projects use their own Gradle wrappers. The Dockerfile packages the outputs of the first two commands.
+
+```sh
+(cd backend && ./gradlew check installDist)
+(cd web && bun install --frozen-lockfile && bun run check && bun run test && bun run build)
+docker build -t illuc:local .
+./scripts/smoke.sh
+```
+
+To keep a local source-built instance, run `ILLUC_IMAGE=illuc:local docker compose up -d --wait` (or copy `.env.example` to `.env`, set `ILLUC_IMAGE=illuc:local`, and optionally set custom passwords). Retrieve the generated password with `docker compose exec app cat /run/illuc-secrets/instance_password` if you did not set `ILLUC_PASSWORD`, then open [http://127.0.0.1:8080](http://127.0.0.1:8080). The smoke test uses separate temporary Compose projects.
+
+With the Android SDK installed and `ANDROID_HOME` set, run the Android checks and build a debug APK.
+
+```sh
+(cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug)
+```
+
+## Browser checks
+
+With Node.js 24 available, run the same Chromium check as CI after building the image.
+
+```sh
+(cd web && bunx playwright install --with-deps --only-shell chromium)
+BROWSER_TEST=1 ./scripts/smoke.sh
+```
+
+This signs in to an isolated zero-config Compose instance, creates a trip with a booking, reloads the itinerary, opens the editor at phone width, and verifies persistence and password overrides. Set `ILLUC_SCREENSHOTS` to an absolute directory to save test screenshots.

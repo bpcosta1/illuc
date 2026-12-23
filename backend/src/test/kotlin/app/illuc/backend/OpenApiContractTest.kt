@@ -1,0 +1,79 @@
+package app.illuc.backend
+
+import io.swagger.v3.parser.OpenAPIV3Parser
+import io.swagger.v3.parser.core.models.ParseOptions
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+class OpenApiContractTest {
+    @Test
+    fun `openapi yaml parses cleanly and declares all implemented API routes`() {
+        val specPath = Path.of("openapi.yaml").toAbsolutePath().normalize()
+        assertTrue(Files.isRegularFile(specPath), "Expected openapi.yaml at $specPath")
+
+        val options = ParseOptions().apply {
+            isResolve = true
+        }
+        val parsed = OpenAPIV3Parser().readLocation(specPath.toUri().toString(), null, options)
+        assertTrue(parsed.messages.isNullOrEmpty(), "OpenAPI parser reported errors: ${parsed.messages}")
+        val api = parsed.openAPI
+        assertNotNull(api, "Parsed OpenAPI model must not be null")
+        assertEquals("3.0.3", api.openapi)
+
+        val expectedOperations = mapOf(
+            "/health" to setOf("GET"),
+            "/api/v1/info" to setOf("GET"),
+            "/api/v1/updates" to setOf("GET"),
+            "/api/v1/auth/login" to setOf("POST"),
+            "/api/v1/auth/session" to setOf("GET"),
+            "/api/v1/auth/sessions" to setOf("GET"),
+            "/api/v1/auth/logout" to setOf("POST"),
+            "/api/v1/auth/sessions/{sessionId}" to setOf("DELETE"),
+            "/api/v1/snapshot" to setOf("GET"),
+            "/api/v1/trips" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}" to setOf("GET", "PATCH", "DELETE"),
+            "/api/v1/trips/{tripId}/snapshot" to setOf("GET"),
+            "/api/v1/trips/{tripId}/stops" to setOf("POST"),
+            "/api/v1/trips/{tripId}/stops/reorder" to setOf("POST"),
+            "/api/v1/trips/{tripId}/stops/{stopId}" to setOf("PATCH", "DELETE"),
+            "/api/v1/trips/{tripId}/stops/{stopId}/move" to setOf("POST"),
+        )
+
+        assertEquals(expectedOperations.keys, api.paths.keys)
+        expectedOperations.forEach { (path, expectedMethods) ->
+            val item = api.paths[path]!!
+            val actualMethods = item.readOperationsMap().keys.map { it.name }.toSet()
+            assertEquals(expectedMethods, actualMethods, "Methods mismatch for $path")
+        }
+
+        // Public routes must not require bearer auth; updates and trip routes must require bearerAuth.
+        assertTrue(api.paths["/health"]!!.get.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/info"]!!.get.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/auth/login"]!!.post.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/updates"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/snapshot"]!!.get.security.any { it.containsKey("bearerAuth") })
+
+        val updateSchema = api.components.schemas["UpdateStatus"]
+        assertNotNull(updateSchema, "Expected explicit UpdateStatus schema")
+        assertEquals(
+            setOf("installedVersion", "status", "channel", "pinned"),
+            updateSchema!!.required.toSet(),
+        )
+        assertEquals(
+            setOf("installedVersion", "latestVersion", "status", "channel", "pinned", "releaseUrl", "checkedAt"),
+            updateSchema.properties.keys,
+        )
+        assertEquals(
+            listOf("available", "current", "disabled", "unavailable", "checking"),
+            updateSchema.properties["status"]!!.enum,
+        )
+        assertEquals(true, updateSchema.properties["latestVersion"]!!.nullable)
+        assertEquals(true, updateSchema.properties["releaseUrl"]!!.nullable)
+        assertEquals(true, updateSchema.properties["checkedAt"]!!.nullable)
+    }
+}

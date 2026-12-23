@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folded paper plane centered inside the adaptive icon safe zone -->
+    <group
+        android:translateX="22"
+        android:translateY="22">
+        <path
+            android:fillColor="#81E5D5"
+            android:pathData="M25,36 L51,13 L30,49 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M10,28 L51,13 L25,36 Z" />
+        <path
+            android:fillColor="#D7F3ED"
+            android:pathData="M30,39 L51,13 L44,51 Z" />
+        <path
+            android:fillColor="#F9A765"
+            android:pathData="M30,39 l6,5 -6,5 Z" />
+    </group>
+</vector>

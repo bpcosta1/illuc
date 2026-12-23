@@ -1,0 +1,63 @@
+services:
+  init:
+    image: ${ILLUC_IMAGE:-ghcr.io/bpcosta1/illuc:latest}
+    command: ["init"]
+    restart: "no"
+    environment:
+      DB_PASSWORD:
+      ILLUC_PASSWORD:
+    volumes:
+      - secrets:/run/illuc-secrets
+
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: illuc
+      POSTGRES_USER: illuc
+      POSTGRES_PASSWORD_FILE: /run/illuc-secrets/db_password
+    volumes:
+      - data:/var/lib/postgresql/data
+      - secrets:/run/illuc-secrets:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "illuc", "-d", "illuc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    image: ${ILLUC_IMAGE:-ghcr.io/bpcosta1/illuc:latest}
+    restart: unless-stopped
+    ports:
+      - "${ILLUC_BIND:-127.0.0.1}:${ILLUC_PORT:-8080}:8080"
+    environment:
+      JDBC_DATABASE_URL: jdbc:postgresql://db:5432/illuc
+      DB_USER: illuc
+      DB_PASSWORD:
+      ILLUC_PASSWORD:
+      ILLUC_IMAGE: ${ILLUC_IMAGE:-ghcr.io/bpcosta1/illuc:latest}
+      ILLUC_UPDATE_CHECKS: ${ILLUC_UPDATE_CHECKS:-true}
+      ILLUC_UPDATE_REPOSITORY:
+      TRUST_FORWARDED_HEADERS:
+      SESSION_TTL_DAYS:
+      DB_MAX_POOL_SIZE:
+    volumes:
+      - secrets:/run/illuc-secrets:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  data:
+  secrets:

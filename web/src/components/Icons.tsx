@@ -1,0 +1,325 @@
+import type { SVGProps } from "react";
+import type { StopCategory } from "../api/types";
+
+type IconProps = SVGProps<SVGSVGElement> & {
+  size?: number;
+};
+
+function BaseIcon({ size = 20, children, ...props }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </BaseIcon>
+  );
+}
+
+export function ArrowLeftIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M19 12H5M11 6l-6 6 6 6" />
+    </BaseIcon>
+  );
+}
+
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+export function ChevronUpIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m6 14 6-6 6 6" />
+    </BaseIcon>
+  );
+}
+
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m6 10 6 6 6-6" />
+    </BaseIcon>
+  );
+}
+
+export function CalendarIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3" y="5" width="18" height="16" rx="3" />
+      <path d="M16 3v4M8 3v4M3 10h18" />
+    </BaseIcon>
+  );
+}
+
+export function ClockIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </BaseIcon>
+  );
+}
+
+export function GlobeIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </BaseIcon>
+  );
+}
+
+export function MapPinIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 21s-6.5-5.3-6.5-11a6.5 6.5 0 1 1 13 0c0 5.7-6.5 11-6.5 11Z" />
+      <circle cx="12" cy="10" r="2.2" />
+    </BaseIcon>
+  );
+}
+
+export function TicketIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z" />
+      <path d="M13 5v14" strokeDasharray="2.5 3" />
+    </BaseIcon>
+  );
+}
+
+export function EditIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M14.5 5.5 18.5 9.5M4 20l4.2-1 10.6-10.6a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5 15.8 4 20Z" />
+    </BaseIcon>
+  );
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    </BaseIcon>
+  );
+}
+
+export function SwapDaysIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M7 7h12l-3-3M17 17H5l3 3" />
+    </BaseIcon>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="9" y="9" width="11" height="11" rx="2.5" />
+      <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" />
+    </BaseIcon>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </BaseIcon>
+  );
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M14 5h5v5M19 5l-9 9M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3" />
+    </BaseIcon>
+  );
+}
+
+export function SunIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </BaseIcon>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z" />
+    </BaseIcon>
+  );
+}
+
+export function ContrastIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3v18M12 7l4 4M12 12l5 5" />
+    </BaseIcon>
+  );
+}
+
+export function LogOutIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M10 17l5-5-5-5M15 12H4M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+    </BaseIcon>
+  );
+}
+
+export function DevicesIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3" y="5" width="14" height="10" rx="2" />
+      <path d="M7 19h6M10 15v4" />
+      <rect x="15" y="10" width="6" height="9" rx="1.5" />
+    </BaseIcon>
+  );
+}
+
+export function RefreshIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M20 12a8 8 0 1 1-2.3-5.6L20 8.5M20 4v4.5h-4.5" />
+    </BaseIcon>
+  );
+}
+
+export function AlertIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3.5 21 19a1.5 1.5 0 0 1-1.3 2.2H4.3A1.5 1.5 0 0 1 3 19L12 3.5Z" />
+      <path d="M12 9.5v4.5M12 17.5h.01" />
+    </BaseIcon>
+  );
+}
+
+export function WifiOffIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.6M15.4 10.4a10 10 0 0 1 3.6 2.1M12 20h.01" />
+    </BaseIcon>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </BaseIcon>
+  );
+}
+
+export function LockIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="5" y="11" width="14" height="10" rx="2.5" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </BaseIcon>
+  );
+}
+
+export function NoteIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 4h12a2 2 0 0 1 2 2v9l-5 5H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+      <path d="M15 20v-5h5M8 9h8M8 13h5" />
+    </BaseIcon>
+  );
+}
+
+export function PlaneIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M21 16v-2l-8-5V3.8a1.3 1.3 0 0 0-2.6 0V9l-7.4 5v2l7.4-2.3V18l-2.2 1.7V21l3.5-1 3.5 1v-1.3L13 18v-4.3L21 16Z" />
+    </BaseIcon>
+  );
+}
+
+export function TrainIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="6" y="4" width="12" height="13" rx="3" />
+      <path d="M6 11h12M9 14h.01M15 14h.01M8 17l-2 3M16 17l2 3" />
+    </BaseIcon>
+  );
+}
+
+export function BedIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M7 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12 7v2" />
+    </BaseIcon>
+  );
+}
+
+export function UtensilsIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 3v7a2.5 2.5 0 0 0 2.5 2.5V21M9 3v6M12 3v7a2.5 2.5 0 0 1-3.5 2.5M17 3v18M17 3c2 1.5 2.5 4 2.5 7H17" />
+    </BaseIcon>
+  );
+}
+
+export function CompassIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.5 8.5-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z" />
+    </BaseIcon>
+  );
+}
+
+export function BookmarkIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z" />
+    </BaseIcon>
+  );
+}
+
+export function CategoryIcon({
+  category,
+  size = 18,
+  ...props
+}: IconProps & { category: StopCategory }) {
+  switch (category) {
+    case "flight":
+      return <PlaneIcon size={size} {...props} />;
+    case "transit":
+      return <TrainIcon size={size} {...props} />;
+    case "lodging":
+      return <BedIcon size={size} {...props} />;
+    case "food":
+      return <UtensilsIcon size={size} {...props} />;
+    case "activity":
+      return <CompassIcon size={size} {...props} />;
+    case "other":
+      return <BookmarkIcon size={size} {...props} />;
+  }
+}

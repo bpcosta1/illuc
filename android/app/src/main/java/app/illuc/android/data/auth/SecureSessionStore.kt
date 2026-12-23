@@ -1,0 +1,212 @@
+package app.illuc.android.data.auth
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.core.content.edit
+import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.ThemePreference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+interface SecretBox {
+    fun encrypt(plaintext: String): String
+    fun decrypt(ciphertext: String): String?
+}
+
+class AndroidKeystoreSecretBox(
+    private val keyAlias: String = "illuc_session_master_key_v1",
+) : SecretBox {
+
+    override fun encrypt(plaintext: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(1 + iv.size + encrypted.size)
+        combined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 1, iv.size)
+        System.arraycopy(encrypted, 0, combined, 1 + iv.size, encrypted.size)
+        return Base64.getEncoder().encodeToString(combined)
+    }
+
+    override fun decrypt(ciphertext: String): String? = try {
+        val combined = Base64.getDecoder().decode(ciphertext)
+        if (combined.size < 2) return null
+        val ivLength = combined[0].toInt() and 0xFF
+        if (ivLength <= 0 || combined.size <= 1 + ivLength) return null
+        val iv = combined.copyOfRange(1, 1 + ivLength)
+        val encrypted = combined.copyOfRange(1 + ivLength, combined.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(keyAlias, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            keyAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
+    }
+}
+
+interface SessionStore {
+    val activeSession: StateFlow<ActiveSession?>
+    val themePreference: StateFlow<ThemePreference>
+    val reduceTransparency: StateFlow<Boolean>
+    val lastServerUrl: StateFlow<String>
+
+    fun saveSession(session: ActiveSession)
+    fun clearSession()
+    fun setThemePreference(preference: ThemePreference)
+    fun setReduceTransparency(enabled: Boolean)
+    fun setLastServerUrl(url: String)
+}
+
+@Serializable
+private data class StoredSessionPayload(
+    val serverUrl: String,
+    val sessionId: String,
+    val token: String,
+    val deviceName: String? = null,
+    val createdAt: String,
+    val expiresAt: String,
+    val namespaceKey: String,
+)
+
+class SecureSessionStore(
+    private val prefs: SharedPreferences,
+    private val secretBox: SecretBox,
+    private val json: Json = Json { ignoreUnknownKeys = true },
+) : SessionStore {
+
+    private val _activeSession = MutableStateFlow(loadStoredSession())
+    override val activeSession: StateFlow<ActiveSession?> = _activeSession.asStateFlow()
+
+    private val _themePreference = MutableStateFlow(
+        ThemePreference.fromStorage(prefs.getString(KEY_THEME, null)),
+    )
+    override val themePreference: StateFlow<ThemePreference> = _themePreference.asStateFlow()
+
+    private val _reduceTransparency = MutableStateFlow(
+        prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false),
+    )
+    override val reduceTransparency: StateFlow<Boolean> = _reduceTransparency.asStateFlow()
+
+    private val _lastServerUrl = MutableStateFlow(
+        prefs.getString(KEY_LAST_SERVER_URL, "") ?: "",
+    )
+    override val lastServerUrl: StateFlow<String> = _lastServerUrl.asStateFlow()
+
+    override fun saveSession(session: ActiveSession) {
+        val payload = StoredSessionPayload(
+            serverUrl = session.serverUrl,
+            sessionId = session.sessionId,
+            token = session.token,
+            deviceName = session.deviceName,
+            createdAt = session.createdAt,
+            expiresAt = session.expiresAt,
+            namespaceKey = session.namespaceKey,
+        )
+        val encoded = json.encodeToString(StoredSessionPayload.serializer(), payload)
+        val encrypted = secretBox.encrypt(encoded)
+        prefs.edit {
+            putString(KEY_SESSION_CIPHERTEXT, encrypted)
+            putString(KEY_LAST_SERVER_URL, session.serverUrl)
+        }
+        _activeSession.value = session
+        _lastServerUrl.value = session.serverUrl
+    }
+
+    override fun clearSession() {
+        prefs.edit { remove(KEY_SESSION_CIPHERTEXT) }
+        _activeSession.value = null
+    }
+
+    override fun setThemePreference(preference: ThemePreference) {
+        prefs.edit { putString(KEY_THEME, preference.storageValue) }
+        _themePreference.value = preference
+    }
+
+    override fun setReduceTransparency(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_REDUCE_TRANSPARENCY, enabled) }
+        _reduceTransparency.value = enabled
+    }
+
+    override fun setLastServerUrl(url: String) {
+        prefs.edit { putString(KEY_LAST_SERVER_URL, url) }
+        _lastServerUrl.value = url
+    }
+
+    private fun loadStoredSession(): ActiveSession? {
+        val encrypted = prefs.getString(KEY_SESSION_CIPHERTEXT, null) ?: return null
+        val decrypted = secretBox.decrypt(encrypted) ?: run {
+            prefs.edit { remove(KEY_SESSION_CIPHERTEXT) }
+            return null
+        }
+        return try {
+            val payload = json.decodeFromString(StoredSessionPayload.serializer(), decrypted)
+            ActiveSession(
+                serverUrl = payload.serverUrl,
+                sessionId = payload.sessionId,
+                token = payload.token,
+                deviceName = payload.deviceName,
+                createdAt = payload.createdAt,
+                expiresAt = payload.expiresAt,
+                namespaceKey = payload.namespaceKey,
+            )
+        } catch (_: Exception) {
+            prefs.edit { remove(KEY_SESSION_CIPHERTEXT) }
+            null
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "illuc_secure_session_prefs"
+        private const val KEY_SESSION_CIPHERTEXT = "session_ciphertext_v1"
+        private const val KEY_THEME = "theme_preference"
+        private const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
+        private const val KEY_LAST_SERVER_URL = "last_server_url"
+
+        fun create(context: Context): SecureSessionStore {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return SecureSessionStore(prefs = prefs, secretBox = AndroidKeystoreSecretBox())
+        }
+
+        fun computeNamespaceKey(normalizedServerUrl: String, sessionId: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("$normalizedServerUrl\n$sessionId".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+    }
+}

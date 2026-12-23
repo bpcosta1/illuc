@@ -1,0 +1,434 @@
+package app.illuc.android.data.api
+
+import app.illuc.android.data.model.BookingReference
+import app.illuc.android.data.model.HealthInfo
+import app.illuc.android.data.model.ItineraryDay
+import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.ServerInfo
+import app.illuc.android.data.model.SessionInfo
+import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.data.model.TripSummary
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import java.time.Instant
+
+sealed interface PatchValue<out T> {
+    data object Unchanged : PatchValue<Nothing>
+    data object Clear : PatchValue<Nothing>
+    data class Set<T>(val value: T) : PatchValue<T>
+}
+
+@Serializable
+data class HealthResponseDto(
+    val status: String,
+    val database: String,
+    val version: String,
+) {
+    fun toDomain() = HealthInfo(status = status, database = database, version = version)
+}
+
+@Serializable
+data class ServerInfoResponseDto(
+    val name: String,
+    val version: String,
+    val apiVersions: List<String>,
+    val authMode: String,
+    val singleHousehold: Boolean,
+) {
+    fun toDomain() = ServerInfo(
+        name = name,
+        version = version,
+        apiVersions = apiVersions,
+        authMode = authMode,
+        singleHousehold = singleHousehold,
+    )
+}
+
+@Serializable
+data class FieldErrorDto(
+    val field: String,
+    val message: String,
+)
+
+@Serializable
+data class ApiErrorResponseDto(
+    val code: String = "error",
+    val message: String = "Request failed.",
+    val fields: List<FieldErrorDto>? = null,
+    val expectedRevision: Long? = null,
+    val currentRevision: Long? = null,
+)
+
+@Serializable
+data class LoginRequestDto(
+    val password: String,
+    val deviceName: String? = null,
+)
+
+@Serializable
+data class LoginResponseDto(
+    val token: String,
+    val sessionId: String,
+    val deviceName: String? = null,
+    val createdAt: String,
+    val expiresAt: String,
+)
+
+@Serializable
+data class SessionInfoDto(
+    val sessionId: String,
+    val deviceName: String? = null,
+    val createdAt: String,
+    val lastUsedAt: String,
+    val expiresAt: String,
+    val current: Boolean,
+) {
+    fun toDomain() = SessionInfo(
+        sessionId = sessionId,
+        deviceName = deviceName,
+        createdAt = createdAt,
+        lastUsedAt = lastUsedAt,
+        expiresAt = expiresAt,
+        current = current,
+    )
+}
+
+@Serializable
+data class SessionListResponseDto(
+    val sessions: List<SessionInfoDto>,
+)
+
+@Serializable
+data class LocalMomentDto(
+    val date: String,
+    val time: String,
+    val timeZone: String? = null,
+) {
+    fun toDomain() = LocalMoment(date = date, time = time, timeZone = timeZone)
+
+    companion object {
+        fun fromDomain(moment: LocalMoment) = LocalMomentDto(
+            date = moment.date,
+            time = moment.time,
+            timeZone = moment.timeZone,
+        )
+    }
+}
+
+@Serializable
+data class LocationDto(
+    val name: String,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+) {
+    fun toDomain() = PlaceLocation(
+        name = name,
+        address = address,
+        latitude = latitude,
+        longitude = longitude,
+    )
+
+    companion object {
+        fun fromDomain(location: PlaceLocation) = LocationDto(
+            name = location.name,
+            address = location.address,
+            latitude = location.latitude,
+            longitude = location.longitude,
+        )
+    }
+}
+
+@Serializable
+data class BookingReferenceDto(
+    val id: String,
+    val provider: String? = null,
+    val referenceCode: String,
+    val url: String? = null,
+    val notes: String? = null,
+) {
+    fun toDomain() = BookingReference(
+        id = id,
+        provider = provider,
+        referenceCode = referenceCode,
+        url = url,
+        notes = notes,
+    )
+}
+
+@Serializable
+data class BookingReferenceInputDto(
+    val id: String? = null,
+    val provider: String? = null,
+    val referenceCode: String,
+    val url: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class ItineraryStopDto(
+    val id: String,
+    val tripId: String,
+    val dayDate: String,
+    val position: Int,
+    val category: String,
+    val title: String,
+    val start: LocalMomentDto? = null,
+    val end: LocalMomentDto? = null,
+    val location: LocationDto? = null,
+    val arrivalLocation: LocationDto? = null,
+    val notes: String? = null,
+    val bookings: List<BookingReferenceDto> = emptyList(),
+    val createdAt: String,
+    val updatedAt: String,
+) {
+    fun toDomain() = ItineraryStop(
+        id = id,
+        tripId = tripId,
+        dayDate = dayDate,
+        position = position,
+        category = StopCategory.fromApi(category),
+        title = title,
+        start = start?.toDomain(),
+        end = end?.toDomain(),
+        location = location?.toDomain(),
+        arrivalLocation = arrivalLocation?.toDomain(),
+        notes = notes,
+        bookings = bookings.map { it.toDomain() },
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}
+
+@Serializable
+data class ItineraryDayDto(
+    val date: String,
+    val stops: List<ItineraryStopDto>,
+) {
+    fun toDomain() = ItineraryDay(
+        date = date,
+        stops = stops.sortedBy { it.position }.map { it.toDomain() },
+    )
+}
+
+@Serializable
+data class TripDto(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val homeTimeZone: String? = null,
+    val revision: Long,
+    val createdAt: String,
+    val updatedAt: String,
+) {
+    fun toDomain() = Trip(
+        id = id,
+        title = title,
+        description = description,
+        startDate = startDate,
+        endDate = endDate,
+        homeTimeZone = homeTimeZone,
+        revision = revision,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}
+
+@Serializable
+data class TripSummaryDto(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val homeTimeZone: String? = null,
+    val stopCount: Int,
+    val revision: Long,
+    val createdAt: String,
+    val updatedAt: String,
+) {
+    fun toDomain(lastRefreshedAt: Instant? = null) = TripSummary(
+        id = id,
+        title = title,
+        description = description,
+        startDate = startDate,
+        endDate = endDate,
+        homeTimeZone = homeTimeZone,
+        stopCount = stopCount,
+        revision = revision,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        lastRefreshedAt = lastRefreshedAt,
+    )
+}
+
+@Serializable
+data class TripListResponseDto(
+    val trips: List<TripSummaryDto>,
+)
+
+@Serializable
+data class TripSnapshotDto(
+    val trip: TripDto,
+    val days: List<ItineraryDayDto>,
+    val snapshotVersion: Int = 1,
+    val generatedAt: String,
+) {
+    fun toDomain(lastRefreshedAt: Instant? = null) = TripSnapshot(
+        trip = trip.toDomain(),
+        days = days.sortedBy { it.date }.map { it.toDomain() },
+        snapshotVersion = snapshotVersion,
+        generatedAt = generatedAt,
+        lastRefreshedAt = lastRefreshedAt,
+    )
+}
+
+@Serializable
+data class AllTripsSnapshotResponseDto(
+    val snapshotVersion: Int = 1,
+    val generatedAt: String,
+    val trips: List<TripSnapshotDto>,
+)
+
+@Serializable
+data class CreateTripRequestDto(
+    val title: String,
+    val description: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val homeTimeZone: String? = null,
+)
+
+data class UpdateTripPayload(
+    val expectedRevision: Long,
+    val title: PatchValue<String> = PatchValue.Unchanged,
+    val description: PatchValue<String> = PatchValue.Unchanged,
+    val startDate: PatchValue<String> = PatchValue.Unchanged,
+    val endDate: PatchValue<String> = PatchValue.Unchanged,
+    val homeTimeZone: PatchValue<String> = PatchValue.Unchanged,
+) {
+    fun toJsonObject(): JsonObject = buildJsonObject {
+        put("expectedRevision", JsonPrimitive(expectedRevision))
+        putStringPatch("title", title)
+        putStringPatch("description", description)
+        putStringPatch("startDate", startDate)
+        putStringPatch("endDate", endDate)
+        putStringPatch("homeTimeZone", homeTimeZone)
+    }
+}
+
+@Serializable
+data class CreateStopRequestDto(
+    val expectedRevision: Long,
+    val dayDate: String,
+    val position: Int? = null,
+    val category: String = StopCategory.ACTIVITY.apiValue,
+    val title: String,
+    val start: LocalMomentDto? = null,
+    val end: LocalMomentDto? = null,
+    val location: LocationDto? = null,
+    val arrivalLocation: LocationDto? = null,
+    val notes: String? = null,
+    val bookings: List<BookingReferenceInputDto> = emptyList(),
+)
+
+data class UpdateStopPayload(
+    val expectedRevision: Long,
+    val dayDate: PatchValue<String> = PatchValue.Unchanged,
+    val position: PatchValue<Int> = PatchValue.Unchanged,
+    val category: PatchValue<StopCategory> = PatchValue.Unchanged,
+    val title: PatchValue<String> = PatchValue.Unchanged,
+    val start: PatchValue<LocalMoment> = PatchValue.Unchanged,
+    val end: PatchValue<LocalMoment> = PatchValue.Unchanged,
+    val location: PatchValue<PlaceLocation> = PatchValue.Unchanged,
+    val arrivalLocation: PatchValue<PlaceLocation> = PatchValue.Unchanged,
+    val notes: PatchValue<String> = PatchValue.Unchanged,
+    val bookings: PatchValue<List<BookingReferenceInputDto>> = PatchValue.Unchanged,
+) {
+    fun toJsonObject(json: Json): JsonObject = buildJsonObject {
+        put("expectedRevision", JsonPrimitive(expectedRevision))
+        putStringPatch("dayDate", dayDate)
+        when (val p = position) {
+            PatchValue.Unchanged -> Unit
+            PatchValue.Clear -> put("position", JsonNull)
+            is PatchValue.Set -> put("position", JsonPrimitive(p.value))
+        }
+        when (val c = category) {
+            PatchValue.Unchanged -> Unit
+            PatchValue.Clear -> Unit
+            is PatchValue.Set -> put("category", JsonPrimitive(c.value.apiValue))
+        }
+        putStringPatch("title", title)
+        putObjectPatch("start", start) { json.encodeToJsonElement(LocalMomentDto.fromDomain(it)) }
+        putObjectPatch("end", end) { json.encodeToJsonElement(LocalMomentDto.fromDomain(it)) }
+        putObjectPatch("location", location) { json.encodeToJsonElement(LocationDto.fromDomain(it)) }
+        putObjectPatch("arrivalLocation", arrivalLocation) {
+            json.encodeToJsonElement(LocationDto.fromDomain(it))
+        }
+        putStringPatch("notes", notes)
+        when (val b = bookings) {
+            PatchValue.Unchanged -> Unit
+            PatchValue.Clear -> put("bookings", JsonArray(emptyList()))
+            is PatchValue.Set -> put(
+                "bookings",
+                JsonArray(b.value.map { json.encodeToJsonElement(it) }),
+            )
+        }
+    }
+}
+
+@Serializable
+data class MoveStopRequestDto(
+    val expectedRevision: Long,
+    val targetDayDate: String,
+    val targetPosition: Int? = null,
+)
+
+@Serializable
+data class ReorderDayStopsRequestDto(
+    val expectedRevision: Long,
+    val dayDate: String,
+    val stopIds: List<String>,
+)
+
+@Serializable
+data class StopMutationResponseDto(
+    val stop: ItineraryStopDto,
+    val snapshot: TripSnapshotDto,
+)
+
+private fun kotlinx.serialization.json.JsonObjectBuilder.putStringPatch(
+    key: String,
+    patch: PatchValue<String>,
+) {
+    when (patch) {
+        PatchValue.Unchanged -> Unit
+        PatchValue.Clear -> put(key, JsonNull)
+        is PatchValue.Set -> put(key, JsonPrimitive(patch.value))
+    }
+}
+
+private inline fun <T> kotlinx.serialization.json.JsonObjectBuilder.putObjectPatch(
+    key: String,
+    patch: PatchValue<T>,
+    encode: (T) -> JsonElement,
+) {
+    when (patch) {
+        PatchValue.Unchanged -> Unit
+        PatchValue.Clear -> put(key, JsonNull)
+        is PatchValue.Set -> put(key, encode(patch.value))
+    }
+}

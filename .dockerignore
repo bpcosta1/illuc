@@ -1,0 +1,11 @@
+**
+!backend/
+!backend/build/
+!backend/build/install/
+!backend/build/install/illuc/
+!backend/build/install/illuc/**
+!web/
+!web/dist/
+!web/dist/**
+!scripts/
+!scripts/docker-entrypoint.sh
