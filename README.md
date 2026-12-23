@@ -4,7 +4,7 @@
 
 A self-hosted travel planner for web and native Android. The first milestone is planning an itinerary in a browser and carrying a saved copy on your phone. The initial server is for a trusted group sharing one instance password. Everyone with the password can see and edit all trips.
 
-Maps use a keyless OpenFreeMap basemap by default. You can enter coordinates, save places, and add them to an itinerary without a provider account. Enable Geoapify for address search, nearby places, and routes, or connect your own regional data. The [map setup guide](docs/deployment.md#maps-and-place-providers) covers configuration, attribution, and what providers receive.
+Maps use a keyless OpenFreeMap basemap and keyless public OpenStreetMap lookup (`osm`: Photon for search/autocomplete/reverse and Overpass for Explore POIs) by default, so you can search addresses, explore nearby places, enter coordinates, save places, and add them to an itinerary without a provider account. Set `ILLUC_GEOAPIFY_API_KEY` to upgrade search and POIs to Geoapify and enable routing, or connect your own regional data. The [map setup guide](docs/deployment.md#maps-and-place-providers) covers configuration, attribution, and what providers receive.
 
 [Self-Hosting Wiki](https://github.com/bpcosta1/illuc/wiki/Self-Hosting) · [Self-hosting guide](docs/deployment.md) · [Architecture](docs/architecture.md) · [Design system](docs/design.md)
 

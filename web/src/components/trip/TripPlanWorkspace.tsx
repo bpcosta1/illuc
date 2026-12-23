@@ -219,6 +219,7 @@ export function TripPlanWorkspace({
   }
 
   const [placeStatus, setPlaceStatus] = useState("");
+  const [lookingUpAddress, setLookingUpAddress] = useState(false);
   const [edit, setEdit] = useState<EditPlace>();
   const [addingSaved, setAddingSaved] = useState<SavedPlace>();
   const [targetDay, setTargetDay] = useState(defaultDay);
@@ -398,6 +399,7 @@ export function TripPlanWorkspace({
   function choosePlace(location: PinnedLocation) {
     setPlace(location);
     setPlaceStatus("");
+    setLookingUpAddress(false);
     setSavedRouteView(undefined);
     request.cancel();
     if (!wide) setMobileSheet("map");
@@ -416,6 +418,80 @@ export function TripPlanWorkspace({
         setPlaceStatus("");
       },
       (error) => setPlaceStatus(mapError(error)),
+    );
+  }
+
+  function selectMapPoi(location: PinnedLocation) {
+    request.cancel();
+    setPlaceStatus("");
+    setLookingUpAddress(false);
+    if (locatingStop) {
+      onEditLocation(locatingStop, location);
+      setPlace(undefined);
+      setPinMode(false);
+      return;
+    }
+    onClearSelection();
+    setSavedRouteView(undefined);
+    setSelectedPlace({ location, savedPlaceId: undefined, selection: undefined });
+    if (!wide) setMobileSheet("map");
+  }
+
+  function handleMapBackgroundClick() {
+    if (pinMode || locatingStop) return;
+    if (place) {
+      request.cancel();
+      setPlaceStatus("");
+      setLookingUpAddress(false);
+      setPlace(undefined);
+    }
+  }
+
+  function lookupPlaceAddress() {
+    if (!place || !capabilities?.reverseGeocoding || !online || lookingUpAddress) return;
+    setLookingUpAddress(true);
+    setPlaceStatus("Looking up address...");
+    const current = place;
+    const currentSavedId = placeSavedId;
+    void request.run(
+      (signal) =>
+        api.reverseMapLocation(
+          { latitude: current.latitude, longitude: current.longitude, limit: 1 },
+          signal,
+        ),
+      ({ results }) => {
+        const match = results[0];
+        const resolvedAddress = match?.address ?? match?.name;
+        if (match && resolvedAddress) {
+          const mergedAttribution = Array.from(
+            new Set([
+              ...(current.metadata?.attribution ?? []),
+              ...(match.metadata?.attribution ?? []),
+            ]),
+          );
+          setPlace(
+            {
+              ...current,
+              address: resolvedAddress,
+              metadata: {
+                ...match.metadata,
+                ...current.metadata,
+                timeZone: current.metadata?.timeZone ?? match.metadata?.timeZone,
+                attribution: mergedAttribution.length ? mergedAttribution : undefined,
+              },
+            },
+            currentSavedId,
+          );
+          setPlaceStatus("");
+        } else {
+          setPlaceStatus("No address found at these coordinates.");
+        }
+        setLookingUpAddress(false);
+      },
+      (error) => {
+        setPlaceStatus(mapError(error));
+        setLookingUpAddress(false);
+      },
     );
   }
 
@@ -1104,8 +1180,12 @@ export function TripPlanWorkspace({
             }
             focus={archive ? undefined : placeFocus ?? selection}
             pinMode={pinMode || Boolean(locatingStop)}
+            selectPoiInPinMode={Boolean(locatingStop)}
+            basemapAttribution={style?.attribution}
             onPin={dropPin}
             onSelect={selectPin}
+            onSelectMapPoi={selectMapPoi}
+            onBackgroundClick={handleMapBackgroundClick}
             onViewport={setBounds}
             onRetry={() => setRetryMap((value) => value + 1)}
           />
@@ -1397,12 +1477,20 @@ export function TripPlanWorkspace({
               <>
                 <div className="plan-inspector-head">
                   <div className="plan-inspector-copy">
-                    <strong className="plan-inspector-title">{place.name}</strong>
-                    {(place.metadata?.category || place.address) && (
-                      <span className="plan-inspector-sub">
-                        {[place.metadata?.category, place.address].filter(Boolean).join(" · ")}
-                      </span>
+                    <div className="plan-inspector-title-row">
+                      <strong className="plan-inspector-title">{place.name}</strong>
+                      {place.metadata?.category && (
+                        <span className="plan-mini-pill plan-mini-pill--category">
+                          {place.metadata.category}
+                        </span>
+                      )}
+                    </div>
+                    {place.address && (
+                      <span className="plan-inspector-sub">{place.address}</span>
                     )}
+                    <span className="plan-inspector-sub tabular">
+                      {place.latitude.toFixed(5)}, {place.longitude.toFixed(5)}
+                    </span>
                     {place.metadata?.timeZone && (
                       <span className="plan-inspector-sub">
                         Suggested time zone · {place.metadata.timeZone}
@@ -1421,6 +1509,7 @@ export function TripPlanWorkspace({
                     aria-label="Close details"
                     onClick={() => {
                       request.cancel();
+                      setLookingUpAddress(false);
                       setPlace(undefined);
                     }}
                   >
@@ -1458,26 +1547,54 @@ export function TripPlanWorkspace({
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-compact"
-                      onClick={() => {
-                        request.cancel();
-                        setPlaceStatus("");
-                        setEdit({
-                          point: [place.longitude, place.latitude],
-                          revision: snapshot.trip.revision,
-                        });
-                      }}
-                    >
-                      Save place
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-compact"
+                        onClick={() => {
+                          request.cancel();
+                          setPlaceStatus("");
+                          setLookingUpAddress(false);
+                          setEdit({
+                            point: [place.longitude, place.latitude],
+                            revision: snapshot.trip.revision,
+                          });
+                        }}
+                      >
+                        Save place
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        onClick={() => {
+                          request.cancel();
+                          setPlaceStatus("");
+                          setLookingUpAddress(false);
+                          const target = selectedDay !== "all" ? selectedDay : defaultDay;
+                          onAddLocation(place, target);
+                          setPlace(undefined);
+                        }}
+                      >
+                        Add to day
+                      </button>
+                      {capabilities?.reverseGeocoding && !place.address && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-compact"
+                          disabled={!online || lookingUpAddress}
+                          onClick={lookupPlaceAddress}
+                        >
+                          Look up address
+                        </button>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
                     className="btn btn-secondary btn-compact"
                     onClick={() => {
                       request.cancel();
+                      setLookingUpAddress(false);
                       setPlace(undefined);
                     }}
                   >

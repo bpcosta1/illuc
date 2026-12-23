@@ -1,8 +1,10 @@
 package app.illuc.android.ui.maps
 
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteWaypoint
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -72,4 +74,65 @@ internal fun straightLine(a: MapPoint, b: MapPoint): List<List<List<Double>>> {
     val fraction = if (adjusted == a.longitude) 0.0 else (edge - a.longitude) / (adjusted - a.longitude)
     val latitude = a.latitude + (b.latitude - a.latitude) * fraction
     return listOf(listOf(a.geoJson(), listOf(edge, latitude)), listOf(listOf(-edge, latitude), b.geoJson()))
+}
+
+private const val POI_NAME_MAX_LENGTH = 200
+private val defaultPoiAttribution = listOf("OpenFreeMap", "© OpenMapTiles", "© OpenStreetMap contributors")
+private val poiNameKeys = listOf("name_en", "name:latin", "name", "name:en")
+private val poiSourceLayers = setOf("poi", "aerodrome_label", "mountain_peak", "park")
+private val whitespaceRun = Regex("\\s+")
+
+internal fun isPoiLayer(id: String, sourceLayer: String?): Boolean {
+    if (id.startsWith("illuc-")) return false
+    return id.startsWith("poi") || id == "airport" || sourceLayer in poiSourceLayers
+}
+
+internal fun mapPoiToPlaceLocation(
+    properties: Map<String, String?>,
+    point: MapPoint,
+    basemapAttribution: List<String> = emptyList(),
+): PlaceLocation? {
+    if (!point.latitude.isFinite() || !point.longitude.isFinite()) return null
+    if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) return null
+    val name = poiNameKeys
+        .firstNotNullOfOrNull { key -> sanitizePoiName(properties[key]) }
+        ?: return null
+    val category = formatPoiCategory(properties["subclass"]) ?: formatPoiCategory(properties["class"])
+    val attribution = basemapAttribution
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .distinct()
+        .ifEmpty { defaultPoiAttribution }
+    return PlaceLocation(
+        name = name,
+        latitude = point.latitude,
+        longitude = point.longitude,
+        metadata = LocationMetadata(
+            category = category,
+            source = "openfreemap",
+            attribution = attribution,
+        ),
+    )
+}
+
+private fun sanitizePoiName(raw: String?): String? {
+    if (raw == null) return null
+    val cleaned = buildString(raw.length) {
+        for (ch in raw) {
+            when {
+                ch == '\n' || ch == '\r' || ch == '\t' -> append(' ')
+                ch.isISOControl() -> Unit
+                else -> append(ch)
+            }
+        }
+    }.trim().replace(whitespaceRun, " ")
+    if (cleaned.isEmpty()) return null
+    return cleaned.take(POI_NAME_MAX_LENGTH).trimEnd().ifEmpty { null }
+}
+
+private fun formatPoiCategory(raw: String?): String? {
+    val cleaned = sanitizePoiName(raw)?.lowercase(Locale.ROOT) ?: return null
+    if (cleaned == "aerodrome") return "Airport"
+    val spaced = cleaned.replace('_', ' ').replace(whitespaceRun, " ").trim()
+    if (spaced.isEmpty()) return null
+    return spaced.replaceFirstChar { it.titlecase(Locale.ROOT) }
 }

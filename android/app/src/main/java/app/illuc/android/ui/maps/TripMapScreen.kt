@@ -219,6 +219,8 @@ internal fun TripMapScreen(
                 dropping = dropping,
                 canDrop = capabilities.manualPins,
                 onSelect = ::selectMarker,
+                onSelectMapPoi = { openPlace(it) },
+                basemapAttribution = config.style.attribution,
                 onDrop = {
                     if (capabilities.manualPins) openPlace(
                         PlaceLocation("", latitude = it.latitude, longitude = it.longitude), reverse = true,

@@ -75,9 +75,9 @@ curl -fsS -H "$auth" "$api/maps/config" | jq -e '
   .style.mode == "openfreemap" and .style.url == "https://tiles.openfreemap.org/styles/liberty"
   and (.style.attribution | length > 0) and
   (.capabilities | .manualPins and .savedPlaces and .savedRoutes
-   and ([.geocoding, .autocomplete, .reverseGeocoding, .places, .placeDetails, .routing, .optimizationPreview]
-        | all(. == false)))' > /dev/null
-status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/maps/geocode?q=Lisbon")
+   and .geocoding and .autocomplete and .reverseGeocoding and .places and .placeDetails
+   and ([.routing, .optimizationPreview] | all(. == false)))' > /dev/null
+status=$(curl -sS -H "$auth" --json '{"mode":"walking","waypoints":[{"latitude":38.711,"longitude":-9.13},{"latitude":38.72,"longitude":-9.14}]}' -o /dev/null -w '%{http_code}' "$api/routes")
 test "$status" = 503
 
 trip=$(curl -fsS -H "$auth" --json '{"title":"Lisbon to Tokyo"}' "$api/trips" | jq -er '.trip.id')
@@ -112,14 +112,17 @@ test "$status" = 401
 
 echo "[2/4] Testing persistence across down/up with maps disabled..."
 "${compose_zero[@]}" down
-ILLUC_MAP_STYLE_MODE=disabled "${compose_zero[@]}" up -d --wait --wait-timeout 120
+ILLUC_MAP_STYLE_MODE=disabled ILLUC_MAP_GEOCODER=disabled ILLUC_MAP_PLACES=disabled "${compose_zero[@]}" up -d --wait --wait-timeout 120
 url="http://$("${compose_zero[@]}" port app 8080)"
 api="$url/api/v1"
 token=$(curl -fsS --json "{\"password\":\"$generated_password\"}" "$api/auth/login" | jq -er '.token')
 auth="Authorization: Bearer $token"
 curl -fsS -H "$auth" "$api/maps/config" | jq -e '
   .style.mode == "disabled" and .style.url == null
-  and .capabilities.manualPins and .capabilities.savedPlaces' > /dev/null
+  and .capabilities.manualPins and .capabilities.savedPlaces
+  and (.capabilities.geocoding == false) and (.capabilities.places == false)' > /dev/null
+status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/maps/geocode?q=Lisbon")
+test "$status" = 503
 curl -fsS -H "$auth" "$api/trips/$trip/snapshot" | jq -e --arg place "$place" --arg stop "$stop" '
   .trip.title == "Lisbon to Tokyo" and .trip.revision == 4
   and (.savedPlaces[] | select(.id == $place) | .notes == "Sunset"

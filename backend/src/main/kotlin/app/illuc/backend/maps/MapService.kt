@@ -20,8 +20,20 @@ internal class MapService(
     private val http: MapProviderHttp = MapProviderHttp(clock),
 ) : AutoCloseable {
     val config = configuration.publicConfig()
-    val geocoder: GeocodingProvider? = configuration.geocoder?.let { GeoapifyProvider(it, http) }
-    val places: PlacesProvider? = configuration.places?.let { GeoapifyProvider(it, http) }
+    val geocoder: GeocodingProvider? = configuration.geocoder?.let {
+        when (it.kind) {
+            ProviderKind.OSM_PHOTON -> OsmPhotonProvider(it, http)
+            ProviderKind.GEOAPIFY, ProviderKind.LOCAL -> GeoapifyProvider(it, http)
+            ProviderKind.OSM_OVERPASS -> error("Overpass is not a geocoding provider.")
+        }
+    }
+    val places: PlacesProvider? = configuration.places?.let {
+        when (it.kind) {
+            ProviderKind.OSM_OVERPASS -> OsmOverpassProvider(it, http)
+            ProviderKind.GEOAPIFY, ProviderKind.LOCAL -> GeoapifyProvider(it, http)
+            ProviderKind.OSM_PHOTON -> error("Photon is not a places provider.")
+        }
+    }
     private val router: RoutingProvider? = configuration.router?.let { GeoapifyProvider(it, http) }
     private val sessions = LinkedHashMap<UUID, SessionBudget>(16, 0.75f, true)
     private data class SessionBudget(val bucket: MapTokenBucket, var lastUse: Long)

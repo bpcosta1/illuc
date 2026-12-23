@@ -23,7 +23,7 @@ For day-to-day operator documentation (options, custom version pins, backups, re
 
 ## Maps and place providers
 
-The default install provides OpenFreeMap Liberty and manual coordinate entry, saved places, and itinerary stops. Address search, autocomplete, reverse geocoding, nearby places, and routes become available when you configure their providers. Existing saved places and routes remain readable if you disable providers.
+The default zero-config install provides OpenFreeMap Liberty, keyless public OpenStreetMap lookup (`osm`: Photon for search/autocomplete/reverse and Overpass API for nearby Explore POIs and place details), and manual coordinate entry, saved places, and itinerary stops. Routing is disabled by default until you configure a routing provider. Setting `ILLUC_GEOAPIFY_API_KEY` automatically upgrades unset search, Explore POI, and routing selectors to Geoapify. Existing saved places and routes remain readable if you disable providers.
 
 Put overrides in `.env` with file mode `600`, then run `docker compose up -d` to apply them.
 
@@ -31,12 +31,14 @@ Put overrides in `.env` with file mode `600`, then run `docker compose up -d` to
 | --- | --- |
 | `ILLUC_MAP_STYLE_MODE` | `openfreemap` by default, or `custom` or `disabled`. |
 | `ILLUC_MAP_STYLE_URL` | Required for `custom`. Use a client-reachable HTTP(S) URL or a same-origin path such as `/maps/style.json`. Omit credentials, query strings, and fragments. |
-| `ILLUC_MAP_STYLE_ATTRIBUTION` | Required for `custom`. Supply 1–300 characters of plain credit text and keep any layer credits in the style. |
-| `ILLUC_GEOAPIFY_API_KEY` | Unset by default. With a key, unset provider selectors use Geoapify. Keep the key in the server's environment and restrict access to Docker inspection and rendered Compose output. |
-| `ILLUC_MAP_GEOCODER`, `ILLUC_MAP_PLACES`, `ILLUC_MAP_ROUTER` | Each accepts `geoapify`, `local`, or `disabled`. Leave a selector unset to use Geoapify when a key is present or to disable the capability when no key is present. Explicit empty values are invalid. |
+| `ILLUC_MAP_STYLE_ATTRIBUTION` | Required for `custom`. Supply 1-300 characters of plain credit text and keep any layer credits in the style. |
+| `ILLUC_GEOAPIFY_API_KEY` | Unset by default. When set, unset provider selectors automatically upgrade to Geoapify (search, Explore POIs, and routing). Keep the key in the server's environment and restrict access to Docker inspection and rendered Compose output. |
+| `ILLUC_MAP_GEOCODER`, `ILLUC_MAP_PLACES` | Each accepts `osm`, `geoapify`, `local`, or `disabled`. When unset, defaults to `osm` (keyless Photon / Overpass) without a Geoapify key, or `geoapify` when `ILLUC_GEOAPIFY_API_KEY` is set. Explicit empty values are invalid. |
+| `ILLUC_MAP_ROUTER` | Accepts `geoapify`, `local`, or `disabled` (`osm` is not supported for routing). When unset, defaults to `disabled` without a Geoapify key, or `geoapify` when `ILLUC_GEOAPIFY_API_KEY` is set. Explicit empty values are invalid. |
 | `ILLUC_MAP_LOCAL_GEOCODER_URL`, `ILLUC_MAP_LOCAL_PLACES_URL`, `ILLUC_MAP_LOCAL_ROUTER_URL` | Set the matching server-reachable HTTP(S) gateway base URL for each selector set to `local`. Omit credentials, query strings, and fragments. |
 
-- **Hosted.** Set `ILLUC_GEOAPIFY_API_KEY` in the server's `.env` and leave any selectors you want to use with Geoapify unset. Set individual selectors to `disabled` as needed. Keep data-source credits and the linked “Powered by Geoapify” attribution. [Geoapify plans and attribution](https://www.geoapify.com/pricing/)
+- **Zero-config (default).** Leave `ILLUC_GEOAPIFY_API_KEY` and all `ILLUC_MAP_*` selectors unset. Illuc uses OpenFreeMap for the basemap, Photon (`osm`) for search/autocomplete/reverse geocoding, and Overpass (`osm`) for Explore POIs and place details, with routing disabled.
+- **Hosted.** Set `ILLUC_GEOAPIFY_API_KEY` in the server's `.env` and leave any selectors you want to use with Geoapify unset. Set individual selectors to `osm` or `disabled` as needed. Keep data-source credits and the linked “Powered by Geoapify” attribution. [Geoapify plans and attribution](https://www.geoapify.com/pricing/)
 - **Manual.** Set `ILLUC_MAP_STYLE_MODE=disabled`, `ILLUC_MAP_GEOCODER=disabled`, `ILLUC_MAP_PLACES=disabled`, and `ILLUC_MAP_ROUTER=disabled` to avoid all map-provider requests. Clear the Geoapify key if you no longer use it. Enter coordinates directly. To keep the visual basemap while disabling search and routes, leave the style mode at `openfreemap`.
 - **Regional.** Follow the [local Photon, PostGIS, Valhalla, and vector basemap setup](regional-maps.md), or supply another service that implements the [local gateway contract](../backend/maps-contract.md#operator-configuration).
 

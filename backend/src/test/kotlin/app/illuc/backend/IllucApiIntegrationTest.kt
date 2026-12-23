@@ -885,7 +885,7 @@ class IllucApiIntegrationTest {
         assertEquals(1, fetchCount.get())
     }
     @Test
-    fun `maps default to a public style and durable manual pins without lookup providers`() = withIllucApp { client ->
+    fun `maps default to keyless OSM lookup with public style, durable manual pins, and disabled routing`() = withIllucApp { client ->
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/maps/config").status)
         val token = login(client).token
         val bearer = "Bearer $token"
@@ -895,12 +895,14 @@ class IllucApiIntegrationTest {
         val maps = configResponse.body<MapsConfig>()
         assertEquals(MapConfig.OPENFREEMAP_STYLE, maps.style.url)
         assertTrue(maps.capabilities.manualPins)
-        assertFalse(maps.capabilities.geocoding)
+        assertTrue(maps.capabilities.geocoding)
+        assertTrue(maps.capabilities.autocomplete)
+        assertTrue(maps.capabilities.reverseGeocoding)
+        assertTrue(maps.capabilities.places)
+        assertTrue(maps.capabilities.placeDetails)
         assertFalse(maps.capabilities.routing)
+        assertFalse(maps.capabilities.optimizationPreview)
 
-        val disabledSearch = client.get("/api/v1/maps/geocode?q=Lisbon") { header(HttpHeaders.Authorization, bearer) }
-        assertEquals(HttpStatusCode.ServiceUnavailable, disabledSearch.status)
-        assertEquals("maps_unavailable", disabledSearch.body<ApiErrorResponse>().code)
         for (invalid in listOf(
             "/api/v1/maps/autocomplete?q=L",
             "/api/v1/maps/geocode?q=Lisbon&limit=100",
@@ -1031,6 +1033,7 @@ class IllucApiIntegrationTest {
                 "ILLUC_MAP_STYLE_MODE" to "disabled",
                 "ILLUC_MAP_GEOCODER" to "local",
                 "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
+                "ILLUC_MAP_PLACES" to "disabled",
                 "ILLUC_MAP_ROUTER" to "local",
                 "ILLUC_MAP_LOCAL_ROUTER_URL" to provider.url,
             )))
@@ -1162,6 +1165,85 @@ class IllucApiIntegrationTest {
                 assertEquals(HttpStatusCode.TooManyRequests, search("Again").status)
                 assertEquals(2, provider.requests.size)
             }
+        }
+    }
+
+    @Test
+    fun `default osm providers wire Photon and Overpass endpoints and explicit disabled selectors return 503`() {
+        MapProviderFixture { exchange, _ ->
+            when (exchange.requestURI.path) {
+                "/api" -> exchange.reply(200, photonSearchFixture())
+                "/reverse" -> exchange.reply(200, photonReverseFixture())
+                "/api/interpreter" -> exchange.reply(200, overpassElementsFixture())
+                else -> exchange.reply(404)
+            }
+        }.use { osmFixture ->
+            val osmConfig = config.copy(
+                maps = MapConfig.fromEnv(
+                    env = emptyMap(),
+                    photonBaseUrl = osmFixture.url,
+                    overpassBaseUrl = osmFixture.url,
+                ),
+            )
+            withIllucApp(osmConfig) { client ->
+                val bearer = "Bearer ${login(client).token}"
+                val search = client.get("/api/v1/maps/geocode?q=Belem&latitude=38.70&longitude=-9.20") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, search.status)
+                assertEquals("Pastéis de Belém", search.body<MapSearchResponse>().results.first().name)
+
+                val reverse = client.get("/api/v1/maps/reverse?latitude=38.7139&longitude=-9.1334") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, reverse.status)
+                assertEquals("Castelo de São Jorge", reverse.body<MapSearchResponse>().results.single().name)
+
+                val places = client.get("/api/v1/maps/places?category=food&latitude=38.71&longitude=-9.14&radiusMeters=2000") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, places.status)
+                assertEquals("osm:node:101", places.body<MapSearchResponse>().results.first().metadata?.sourceId)
+
+                val detail = client.get("/api/v1/maps/places/detail?sourceId=osm:node:101") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, detail.status)
+                assertEquals("Cafe A Brasileira", detail.body<Location>().name)
+
+                val badDetail = client.get("/api/v1/maps/places/detail?sourceId=not-an-osm-id") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.NotFound, badDetail.status)
+            }
+        }
+
+        val disabledConfig = config.copy(
+            maps = MapConfig.fromEnv(
+                mapOf(
+                    "ILLUC_MAP_GEOCODER" to "disabled",
+                    "ILLUC_MAP_PLACES" to "disabled",
+                ),
+            ),
+        )
+        withIllucApp(disabledConfig) { client ->
+            val bearer = "Bearer ${login(client).token}"
+            val cfg = client.get("/api/v1/maps/config") { header(HttpHeaders.Authorization, bearer) }.body<MapsConfig>()
+            assertFalse(cfg.capabilities.geocoding)
+            assertFalse(cfg.capabilities.places)
+            assertFalse(cfg.capabilities.routing)
+
+            val disabledGeocode = client.get("/api/v1/maps/geocode?q=Lisbon") {
+                header(HttpHeaders.Authorization, bearer)
+            }
+            assertEquals(HttpStatusCode.ServiceUnavailable, disabledGeocode.status)
+            assertEquals("maps_unavailable", disabledGeocode.body<ApiErrorResponse>().code)
+
+            val disabledPlaces = client.get("/api/v1/maps/places?category=food&latitude=38.71&longitude=-9.14") {
+                header(HttpHeaders.Authorization, bearer)
+            }
+            assertEquals(HttpStatusCode.ServiceUnavailable, disabledPlaces.status)
+            assertEquals("maps_unavailable", disabledPlaces.body<ApiErrorResponse>().code)
         }
     }
 

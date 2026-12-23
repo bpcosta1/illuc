@@ -101,4 +101,69 @@ class MapGeometryTest {
         assertNull(day.map { it.copy(location = null).takeIf { value -> value.id == "2" } ?: it }
             .safePreviewOrder(listOf(0, 2, 1, 3, 4, 5)))
     }
+
+    @Test
+    fun `map poi extraction prefers English and Latin names, formats categories, filters control chars, and falls back attribution`() {
+        val point = MapPoint(48.8606, 2.3376)
+
+        val preferred = mapPoiToPlaceLocation(
+            properties = mapOf(
+                "name_en" to "  Louvre\nMuseum  ",
+                "name:latin" to "Musée du Louvre",
+                "name" to "Louvre",
+                "subclass" to "art_gallery",
+                "class" to "museum",
+            ),
+            point = point,
+            basemapAttribution = listOf("Custom Map Credit", "Custom Map Credit", "  "),
+        )!!
+        assertEquals("Louvre Museum", preferred.name)
+        assertEquals(48.8606, preferred.latitude!!, 0.0001)
+        assertEquals(2.3376, preferred.longitude!!, 0.0001)
+        assertEquals("Art gallery", preferred.metadata?.category)
+        assertEquals("openfreemap", preferred.metadata?.source)
+        assertEquals(listOf("Custom Map Credit"), preferred.metadata?.attribution)
+
+        val latinFallback = mapPoiToPlaceLocation(
+            properties = mapOf(
+                "name_en" to " \u0000\u0007 ",
+                "name:latin" to "Café\u0000 de Flore",
+                "class" to "aerodrome",
+            ),
+            point = point,
+        )!!
+        assertEquals("Café de Flore", latinFallback.name)
+        assertEquals("Airport", latinFallback.metadata?.category)
+        assertEquals(
+            listOf("OpenFreeMap", "© OpenMapTiles", "© OpenStreetMap contributors"),
+            latinFallback.metadata?.attribution,
+        )
+
+        val localAndEnFallback = mapPoiToPlaceLocation(
+            properties = mapOf("name" to "Gare du Nord", "subclass" to "  ", "class" to "railway"),
+            point = point,
+        )!!
+        assertEquals("Gare du Nord", localAndEnFallback.name)
+        assertEquals("Railway", localAndEnFallback.metadata?.category)
+
+        val colonEnFallback = mapPoiToPlaceLocation(
+            properties = mapOf("name:en" to "a".repeat(250)),
+            point = point,
+        )!!
+        assertEquals(200, colonEnFallback.name.length)
+        assertNull(colonEnFallback.metadata?.category)
+
+        assertNull(mapPoiToPlaceLocation(mapOf("name" to "   "), point))
+        assertNull(mapPoiToPlaceLocation(mapOf("name_en" to "\u0000\u001b\n\t"), point))
+        assertNull(mapPoiToPlaceLocation(emptyMap(), point))
+        assertNull(mapPoiToPlaceLocation(mapOf("name" to "Valid"), MapPoint(95.0, 2.0)))
+
+        assertTrue(isPoiLayer("poi_r20", "poi"))
+        assertTrue(isPoiLayer("poi_transit", "poi"))
+        assertTrue(isPoiLayer("airport", "aerodrome_label"))
+        assertTrue(isPoiLayer("custom_peaks", "mountain_peak"))
+        assertTrue(isPoiLayer("custom_parks", "park"))
+        assertFalse(isPoiLayer("illuc-pins", "poi"))
+        assertFalse(isPoiLayer("road_label", "transportation_name"))
+    }
 }

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.illuc.android.data.model.PlaceLocation
 import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -71,13 +73,19 @@ internal fun NativeTripMap(
     onViewport: (MapBounds) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectMapPoi: (PlaceLocation) -> Unit = {},
+    basemapAttribution: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val top = with(density) { topInset.roundToPx() }
     val bottom = with(density) { bottomInset.roundToPx() }
+    val poiTapRadiusPx = with(density) { 20.dp.toPx() }
     val tap by rememberUpdatedState(onSelect)
+    val selectPoi by rememberUpdatedState(onSelectMapPoi)
+    val poiAttribution by rememberUpdatedState(basemapAttribution)
+    val tapRadiusPx by rememberUpdatedState(poiTapRadiusPx)
     val drop by rememberUpdatedState(onDrop)
     val dropMode by rememberUpdatedState(dropping)
     val allowManual by rememberUpdatedState(canDrop)
@@ -119,11 +127,39 @@ internal fun NativeTripMap(
             map.addOnMapClickListener { location ->
                 val position = location.mapPoint()
                 if (dropMode) {
-                    drop(position)
-                    true
+                    if (allowManual) drop(position)
+                    allowManual
                 } else {
-                    val feature = map.queryRenderedFeatures(map.projection.toScreenLocation(location), PINS).firstOrNull()
-                    feature?.getStringProperty("id")?.also(tap) != null
+                    val screenPoint = map.projection.toScreenLocation(location)
+                    val pinId = map.queryRenderedFeatures(screenPoint, PINS)
+                        .firstOrNull()
+                        ?.safeStringProperty("id")
+                    if (pinId != null) {
+                        tap(pinId)
+                        true
+                    } else {
+                        val poiLayers = map.style?.poiLayerIds().orEmpty()
+                        if (poiLayers.isEmpty()) {
+                            false
+                        } else {
+                            val box = RectF(
+                                screenPoint.x - tapRadiusPx,
+                                screenPoint.y - tapRadiusPx,
+                                screenPoint.x + tapRadiusPx,
+                                screenPoint.y + tapRadiusPx,
+                            )
+                            val poi = map.queryRenderedFeatures(box, *poiLayers.toTypedArray())
+                                .firstNotNullOfOrNull { feature ->
+                                    feature.toMapPoiPlace(position, poiAttribution)
+                                }
+                            if (poi != null) {
+                                selectPoi(poi)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    }
                 }
             }
             map.addOnMapLongClickListener { location ->
@@ -266,6 +302,31 @@ private fun LatLng.mapPoint(): MapPoint =
     MapPoint(latitude, ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0)
 
 private fun MapPoint.geoPoint(): Point = Point.fromLngLat(longitude, mercatorLatitude)
+
+private val poiFeaturePropertyKeys = listOf("name_en", "name:latin", "name", "name:en", "subclass", "class")
+
+private fun Feature.safeStringProperty(key: String): String? {
+    val value = properties()?.get(key) ?: return null
+    return if (value.isJsonPrimitive && value.asJsonPrimitive.isString) value.asString else null
+}
+
+private fun Feature.toMapPoiPlace(fallback: MapPoint, basemapAttribution: List<String>): PlaceLocation? {
+    val coordinates = (geometry() as? Point)
+        ?.takeIf { it.latitude().isFinite() && it.longitude().isFinite() && it.latitude() in -90.0..90.0 }
+        ?.let { LatLng(it.latitude(), it.longitude()).mapPoint() }
+        ?: fallback
+    val props = buildMap(poiFeaturePropertyKeys.size) {
+        for (key in poiFeaturePropertyKeys) {
+            safeStringProperty(key)?.let { put(key, it) }
+        }
+    }
+    return mapPoiToPlaceLocation(props, coordinates, basemapAttribution)
+}
+
+private fun Style.poiLayerIds(): List<String> = layers
+    .filterIsInstance<SymbolLayer>()
+    .filter { isPoiLayer(it.id, it.sourceLayer) }
+    .map { it.id }
 
 private fun markerBitmap(label: String, color: Int, selected: Boolean): Bitmap {
     val size = if (selected) 54 else 43

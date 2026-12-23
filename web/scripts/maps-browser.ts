@@ -77,6 +77,9 @@ const mapStyle: StyleSpecification = {
           { type: "Feature", properties: { kind: "park" }, geometry: { type: "Polygon", coordinates: [
             [[20.992, 52.227], [21.004, 52.225], [21.01, 52.238], [20.998, 52.239], [20.992, 52.227]],
           ] } },
+          { type: "Feature", properties: { kind: "poi", name_en: "Copernicus Science Centre", subclass: "science_museum", class: "museum" }, geometry: {
+            type: "Point", coordinates: [21.026, 52.237],
+          } },
           ...Array.from({ length: 16 }, (_, index) => {
             const lng = 20.966 + index * 0.006;
             const lat = 52.198 + index * 0.005;
@@ -94,6 +97,7 @@ const mapStyle: StyleSpecification = {
     { id: "parks", type: "fill", source: "city", filter: ["==", ["get", "kind"], "park"], paint: { "fill-color": "#c7dfbe" } },
     { id: "roads", type: "line", source: "city", filter: ["==", ["get", "kind"], "road"], paint: { "line-color": "#fffdf1", "line-width": 3 } },
     { id: "river", type: "line", source: "city", filter: ["==", ["get", "kind"], "water"], paint: { "line-color": "#a8d1d9", "line-width": 25 } },
+    { id: "poi_r1", type: "circle", source: "city", filter: ["==", ["get", "kind"], "poi"], paint: { "circle-radius": 10, "circle-color": "#7b4f2c" } },
   ],
 };
 
@@ -394,6 +398,45 @@ try {
     await map.getByRole("button", { name: `Map pin for ${point.name}`, exact: true }).waitFor();
   }
   await screenshot(page, "maps-desktop-keyless");
+
+  // Clickable map POI on OpenFreeMap canvas in keyless mode (zero external requests)
+  const keylessCanvas = map.locator(".maplibregl-canvas");
+  const canvasBox = (await keylessCanvas.boundingBox())!;
+  const museumBox = (await map.getByRole("button", { name: "Map pin for City Museum", exact: true }).boundingBox())!;
+  const gardenBox = (await map.getByRole("button", { name: "Map pin for Botanical Garden", exact: true }).boundingBox())!;
+  const initialPoiPos = {
+    x: Math.round((museumBox.x + museumBox.width / 2 + gardenBox.x + gardenBox.width / 2) / 2 - canvasBox.x),
+    y: Math.round((museumBox.y + museumBox.height / 2 + gardenBox.y + gardenBox.height / 2) / 2 - canvasBox.y),
+  };
+  await keylessCanvas.click({ position: initialPoiPos });
+  const poiInspector = map.getByRole("region", { name: "Selected place details" });
+  await poiInspector.getByText("Copernicus Science Centre", { exact: true }).waitFor();
+  await poiInspector.getByText("Science museum", { exact: true }).waitFor();
+  await poiInspector.getByText("52.23700, 21.02600", { exact: true }).waitFor();
+  await poiInspector.getByRole("button", { name: "Save place", exact: true }).click();
+  let poiDialog = page.getByRole("dialog", { name: "Name this pin" });
+  assert.equal(await poiDialog.getByLabel("Place name").inputValue(), "Copernicus Science Centre");
+  await poiDialog.getByRole("button", { name: "Save place", exact: true }).click();
+  await poiDialog.waitFor({ state: "hidden" });
+  await rightPanel.getByRole("button", { name: "Copernicus Science Centre", exact: true }).waitFor();
+  await rightPanel.getByRole("button", { name: "Delete place" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await rightPanel.getByText(/Save places from a pin/).waitFor();
+
+  // Map is now focused on the POI at zoom 16 (padded center); click again to test Add to day & background dismissal
+  const focusedPoiPos = { x: Math.round(canvasBox.width / 2 + 10), y: Math.round(canvasBox.height / 2 + 14) };
+  await keylessCanvas.click({ position: focusedPoiPos });
+  await poiInspector.getByText("Copernicus Science Centre", { exact: true }).waitFor();
+  await poiInspector.getByRole("button", { name: "Add to day", exact: true }).click();
+  poiDialog = page.getByRole("dialog");
+  assert.equal(await poiDialog.getByLabel(/Stop title/).inputValue(), "Copernicus Science Centre");
+  await poiDialog.getByRole("button", { name: "Close dialog" }).click();
+  await poiDialog.waitFor({ state: "hidden" });
+
+  await keylessCanvas.click({ position: focusedPoiPos });
+  await poiInspector.getByText("Copernicus Science Centre", { exact: true }).waitFor();
+  await keylessCanvas.click({ position: { x: focusedPoiPos.x - 140, y: focusedPoiPos.y } });
+  await poiInspector.waitFor({ state: "hidden" });
 
   // Collapsing and expanding floating side panels
   await map.getByRole("button", { name: "Collapse Days panel" }).click();

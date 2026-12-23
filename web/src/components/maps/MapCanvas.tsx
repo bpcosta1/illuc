@@ -4,7 +4,9 @@ import type { GeoJSONSource, Map as LibreMap, Marker as LibreMarker } from "mapl
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
+import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
+import { extractMapPoi } from "../../lib/mapPoi";
 
 export interface MapPin {
   id: string;
@@ -38,12 +40,16 @@ interface MapCanvasProps {
   initialCenter?: Coordinates | null;
   cameraPadding?: CameraPadding;
   pinMode: boolean;
+  selectPoiInPinMode?: boolean;
+  basemapAttribution?: string[];
   hideBuiltInActions?: boolean;
   controlsRef?: MutableRefObject<MapCanvasControls | null>;
   onPhaseChange?: (phase: "loading" | "ready" | "failed") => void;
   onTogglePin?: () => void;
   onPin: (point: Coordinates) => void;
   onSelect: (id: string) => void;
+  onSelectMapPoi?: (location: PinnedLocation) => void;
+  onBackgroundClick?: () => void;
   onViewport: (bounds: MapBounds | null) => void;
   onRetry: () => void;
 }
@@ -144,9 +150,65 @@ export function MapCanvas(props: MapCanvasProps) {
       });
       active.on("webglcontextlost", () => queueMicrotask(fail));
       active.on("click", (event) => {
-        if (!stateRef.current.pinMode || !loaded) return;
+        if (!loaded) return;
         const { lng, lat } = event.lngLat.wrap();
-        stateRef.current.onPin(normalizedPoint(lng, lat));
+        const clickPoint = normalizedPoint(lng, lat);
+        const {
+          pinMode: isPinMode,
+          selectPoiInPinMode,
+          basemapAttribution,
+          onPin,
+          onSelectMapPoi,
+          onBackgroundClick,
+        } = stateRef.current;
+        if (isPinMode) {
+          if (selectPoiInPinMode && onSelectMapPoi) {
+            const features = active.queryRenderedFeatures([
+              [event.point.x - 8, event.point.y - 8],
+              [event.point.x + 8, event.point.y + 8],
+            ]);
+            const poi = extractMapPoi(features, clickPoint, basemapAttribution);
+            if (poi) {
+              onSelectMapPoi(poi);
+              return;
+            }
+          }
+          onPin(clickPoint);
+          return;
+        }
+        const features = active.queryRenderedFeatures([
+          [event.point.x - 8, event.point.y - 8],
+          [event.point.x + 8, event.point.y + 8],
+        ]);
+        const poi = extractMapPoi(features, clickPoint, basemapAttribution);
+        if (poi) {
+          onSelectMapPoi?.(poi);
+        } else {
+          onBackgroundClick?.();
+        }
+      });
+
+      let lastHoverCheck = 0;
+      active.on("mousemove", (event) => {
+        if (!loaded || stateRef.current.pinMode || active.isMoving()) return;
+        const now = performance.now();
+        if (now - lastHoverCheck < 40) return;
+        lastHoverCheck = now;
+        const features = active.queryRenderedFeatures([
+          [event.point.x - 4, event.point.y - 4],
+          [event.point.x + 4, event.point.y + 4],
+        ]);
+        const { lng, lat } = event.lngLat.wrap();
+        const poi = extractMapPoi(
+          features,
+          normalizedPoint(lng, lat),
+          stateRef.current.basemapAttribution,
+        );
+        const nextCursor = poi ? "pointer" : "";
+        const canvas = active.getCanvas();
+        if (canvas.style.cursor !== nextCursor) {
+          canvas.style.cursor = nextCursor;
+        }
       });
 
       function redrawPins() {
@@ -309,6 +371,12 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     if (phase === "ready") mapRef.current?.getSource<GeoJSONSource>(lineSource)?.setData(lines);
   }, [phase, lines]);
+
+  useEffect(() => {
+    if (phase === "ready" && pinMode && mapRef.current) {
+      mapRef.current.getCanvas().style.cursor = "";
+    }
+  }, [phase, pinMode]);
 
   return (
     <div className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}>
