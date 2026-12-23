@@ -4,16 +4,23 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.illuc.android.data.api.AddSavedPlace
+import app.illuc.android.data.api.MapLookup
+import app.illuc.android.data.api.SaveRoute
+import app.illuc.android.data.api.WriteSavedPlace
 import app.illuc.android.data.api.ApiError
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MoveStopRequestDto
 import app.illuc.android.data.api.ReorderDayStopsRequestDto
 import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
+import app.illuc.android.ui.maps.point
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NetworkStatusMonitor
 import app.illuc.android.util.TimeZoneCatalog
@@ -21,6 +28,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +45,7 @@ class IllucViewModel(
     defaultDeviceName: String = defaultAndroidDeviceName(),
 ) : ViewModel() {
 
+    private var mapsConfigRefresh: Job? = null
     private val selectedTripIdFlow = MutableStateFlow<String?>(null)
 
     private val _uiState = MutableStateFlow(
@@ -55,14 +65,19 @@ class IllucViewModel(
         viewModelScope.launch {
             repository.activeSession.collect { session ->
                 _uiState.update { state ->
-                    if (session == null) {
+                    if (session?.namespaceKey != state.activeSession?.namespaceKey) {
+                        mapsConfigRefresh?.cancel()
                         selectedTripIdFlow.value = null
                         state.copy(
-                            activeSession = null,
+                            activeSession = session,
                             trips = emptyList(),
                             selectedTripId = null,
                             selectedTripSnapshot = null,
                             selectedDayFilter = null,
+                            tripMapOpen = false,
+                            mapSelectedStopId = null,
+                            mapsConfig = null,
+                            mapsConfigError = null,
                             tripEditor = null,
                             stopEditor = null,
                             moveStopDialog = null,
@@ -80,6 +95,10 @@ class IllucViewModel(
                     }
                 }
             }
+        }
+
+        viewModelScope.launch {
+            repository.observeMapsConfig().collect { config -> _uiState.update { it.copy(mapsConfig = config) } }
         }
 
         viewModelScope.launch {
@@ -299,12 +318,74 @@ class IllucViewModel(
         _uiState.update {
             it.copy(
                 selectedTripId = tripId,
+                selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
                 selectedDayFilter = null,
+                tripMapOpen = false,
+                mapSelectedStopId = null,
                 tripDetailError = null,
             )
         }
         if (tripId != null && _uiState.value.isOnline) {
             refreshSelectedTrip()
+        }
+    }
+
+    fun openTripMap(stopId: String? = null) {
+        if (_uiState.value.selectedTripSnapshot == null) return
+        _uiState.update { it.copy(tripMapOpen = true, mapSelectedStopId = stopId) }
+    }
+
+    fun closeTripMap() {
+        _uiState.update { it.copy(tripMapOpen = false) }
+    }
+
+    fun refreshMapsConfig() {
+        if (!_uiState.value.isOnline || mapsConfigRefresh?.isActive == true) return
+        val owner = _uiState.value.activeSession?.namespaceKey ?: return
+        mapsConfigRefresh = viewModelScope.launch {
+            val result = repository.refreshMapsConfig()
+            _uiState.update {
+                if (it.activeSession?.namespaceKey != owner) it
+                else it.copy(mapsConfigError = (result as? ApiResult.Failure)?.error?.userMessage)
+            }
+        }
+    }
+
+    suspend fun mapLookup(type: MapLookup, parameters: Map<String, String>) = repository.lookupLocations(type, parameters)
+
+    suspend fun mapPlaceDetail(sourceId: String) = repository.getPlaceDetail(sourceId)
+
+    suspend fun calculateMapRoute(request: RouteRequest) = repository.calculateRoute(request)
+
+    suspend fun writeMapPlace(tripId: String, placeId: String?, request: WriteSavedPlace) =
+        completeMapWrite { repository.writeSavedPlace(tripId, placeId, request) }
+
+    suspend fun addMapPlace(tripId: String, placeId: String, request: AddSavedPlace) =
+        completeMapWrite { repository.addSavedPlace(tripId, placeId, request) }
+
+    suspend fun saveMapRoute(tripId: String, request: SaveRoute) =
+        completeMapWrite { repository.saveMapRoute(tripId, request) }
+
+    suspend fun deleteMapItem(tripId: String, id: String, revision: Long, route: Boolean) =
+        completeMapWrite { repository.deleteMapItem(tripId, id, revision, route) }
+
+    suspend fun applyMapOrder(tripId: String, request: ReorderDayStopsRequestDto) =
+        completeMapWrite { repository.reorderDayStops(tripId, request) }
+
+    private suspend fun <T> completeMapWrite(action: suspend () -> ApiResult<T>): ApiResult<T> =
+        viewModelScope.async { action() }.await()
+
+    fun openStopFromMap(dayDate: String, location: PlaceLocation) {
+        openNewStopEditor(dayDate)
+        updateStopDraft {
+            it.copy(
+                title = location.name.take(200),
+                locationName = location.name,
+                locationAddress = location.address.orEmpty(),
+                locationLatitude = location.latitude?.toString().orEmpty(),
+                locationLongitude = location.longitude?.toString().orEmpty(),
+                locationMetadata = location.metadata,
+            )
         }
     }
 
@@ -503,6 +584,11 @@ class IllucViewModel(
                                 cur.draft.copy(
                                     baseRevision = latestTrip.revision,
                                     original = latestTrip,
+                                    destination = if (cur.draft.destination == cur.draft.original?.destination) {
+                                        latestTrip.destination
+                                    } else {
+                                        cur.draft.destination
+                                    },
                                 )
                             } else {
                                 TripDraft.fromTrip(latestTrip)
@@ -1038,6 +1124,10 @@ class IllucViewModel(
         val errors = linkedMapOf<String, String>()
         if (draft.title.trim().isEmpty()) {
             errors["title"] = "Trip title is required."
+        }
+        val destination = draft.destination
+        if (destination != null && (destination.name.isBlank() || destination.point() == null)) {
+            errors["destination"] = "Choose a destination with valid coordinates."
         }
         val startStr = draft.startDate.trim()
         val endStr = draft.endDate.trim()

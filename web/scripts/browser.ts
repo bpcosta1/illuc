@@ -4,11 +4,40 @@ import assert from "node:assert/strict";
 const url = process.env.ILLUC_TEST_URL;
 const password = process.env.ILLUC_PASSWORD;
 assert(url && password, "Run this test through scripts/smoke.sh with BROWSER_TEST=1");
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 } });
 page.setDefaultTimeout(7500);
 const errors: Error[] = [];
 page.on("pageerror", (error) => errors.push(error));
+const externalRequests: string[] = [];
+await page.route("**/*", (route) => {
+  const request = new URL(route.request().url());
+  if (request.origin === new URL(url).origin) return route.continue();
+  if (request.href === "https://tiles.openfreemap.org/styles/liberty") {
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: {
+        version: 8,
+        sources: {
+          openmaptiles: {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+            attribution:
+              '<a href="https://openfreemap.org">OpenFreeMap</a> ' +
+              '<a href="https://www.openmaptiles.org/">© OpenMapTiles</a> ' +
+              'Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          },
+        },
+        layers: [
+          { id: "land", type: "background", paint: { "background-color": "#eeeee3" } },
+          { id: "openmaptiles-layer", type: "fill", source: "openmaptiles", paint: { "fill-opacity": 0 } },
+        ],
+      },
+    });
+  }
+  externalRequests.push(request.href);
+  return route.abort();
+});
 
 const tzListbox = page.getByRole("listbox", { name: "Time zones" });
 const warsawOption = tzListbox.getByRole("option").first();
@@ -89,6 +118,27 @@ try {
   await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "detached" });
+
+  const map = page.getByRole("complementary", { name: "Trip map planner" });
+  await map.getByRole("link", { name: "OpenFreeMap", exact: true }).waitFor();
+  await map.getByRole("button", { name: "Drop pin", exact: true }).click();
+  await map.getByRole("button", { name: "Pin map center" }).click();
+  await dialog.getByLabel("Place name").fill("Kyoto riverside");
+  await dialog.getByLabel("Latitude", { exact: true }).fill("35.012");
+  await dialog.getByLabel("Longitude", { exact: true }).fill("135.77");
+  await dialog.getByRole("button", { name: "Save place", exact: true }).click();
+  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await page.reload();
+  await map.getByRole("button", { name: "Saved", exact: true }).click();
+  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await map.getByRole("button", { name: "Add to day", exact: true }).click();
+  await dialog.getByLabel("Itinerary day").selectOption("2027-10-11");
+  await dialog.getByRole("button", { name: "Add to itinerary", exact: true }).click();
+  await page.getByRole("heading", { name: "Kyoto riverside" }).waitFor();
+  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await inspect("keyless-saved-place");
+  await page.getByRole("button", { name: "All days" }).click();
+
   await page.setViewportSize({width: 375, height: 812});
   await inspect("phone");
   await page.getByRole("button", { name: /Edit Nishiki Market/ }).click();
@@ -97,6 +147,7 @@ try {
   await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
   await inspect("edit");
   assert.deepEqual(errors, []);
+  assert.deepEqual(externalRequests, []);
 } finally {
   await browser.close();
 }

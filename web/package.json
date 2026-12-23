@@ -13,9 +13,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:maps-browser": "bun run scripts/maps-browser.ts"
   },
   "dependencies": {
+    "maplibre-gl": "^6.23.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

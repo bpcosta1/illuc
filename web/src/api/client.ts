@@ -1,4 +1,15 @@
+import type { paths } from "./generated";
 import type {
+  AddSavedPlaceToItineraryRequest,
+  MapSearchResponse,
+  MapsConfig,
+  PinnedLocation,
+  RouteRequest,
+  RouteResponse,
+  SaveRouteRequest,
+  SavedPlaceMutation,
+  SavedRouteMutation,
+  WriteSavedPlaceRequest,
   ApiErrorResponse,
   CreateStopRequest,
   CreateTripRequest,
@@ -34,6 +45,7 @@ export class ApiError extends Error {
   readonly fields: FieldError[];
   readonly expectedRevision: number | null;
   readonly currentRevision: number | null;
+  readonly retryAt: number | null;
 
   constructor(params: {
     kind: ApiErrorKind;
@@ -43,6 +55,7 @@ export class ApiError extends Error {
     fields?: FieldError[];
     expectedRevision?: number | null;
     currentRevision?: number | null;
+    retryAt?: number | null;
   }) {
     super(params.message);
     this.name = "ApiError";
@@ -52,6 +65,7 @@ export class ApiError extends Error {
     this.fields = params.fields ?? [];
     this.expectedRevision = params.expectedRevision ?? null;
     this.currentRevision = params.currentRevision ?? null;
+    this.retryAt = params.retryAt ?? null;
   }
 }
 
@@ -115,7 +129,12 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
       ? payload.message
       : fallbackMessage;
 
+  const retryAfter = response.headers.get("Retry-After");
+  const retryAt = retryAfter && /^\d+$/.test(retryAfter)
+    ? Date.now() + Number(retryAfter) * 1000
+    : Date.parse(retryAfter ?? "");
   return new ApiError({
+    retryAt: Number.isFinite(retryAt) ? retryAt : null,
     kind: classifyStatus(status, code),
     status,
     code,
@@ -129,16 +148,23 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 }
 
 export function createApiClient(config: ApiClientConfig) {
-  async function rawRequest(
-    path: string,
-    init: {
-      method?: string;
-      body?: unknown;
-      auth?: boolean;
-      headers?: Record<string, string>;
-    } = {},
-  ): Promise<Response> {
-    const { method = "GET", body, auth = true, headers = {} } = init;
+  let providerCooldown: ApiError | null = null;
+
+  interface RequestOptions {
+    method?: string;
+    body?: unknown;
+    auth?: boolean;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    provider?: boolean;
+  }
+
+  async function rawRequest(path: string, init: RequestOptions = {}): Promise<Response> {
+    const { method = "GET", body, auth = true, headers = {}, signal, provider } = init;
+    signal?.throwIfAborted();
+    if (provider && providerCooldown && (providerCooldown.retryAt ?? 0) > Date.now()) {
+      throw providerCooldown;
+    }
     const requestHeaders: Record<string, string> = {
       Accept: "application/json",
       ...headers,
@@ -159,10 +185,12 @@ export function createApiClient(config: ApiClientConfig) {
     try {
       response = await fetch(path, {
         method,
+        signal,
         headers: requestHeaders,
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch {
+      signal?.throwIfAborted();
       throw new ApiError({
         kind: "network",
         status: null,
@@ -173,6 +201,16 @@ export function createApiClient(config: ApiClientConfig) {
 
     if (!response.ok && response.status !== 304) {
       const error = await parseErrorResponse(response);
+      if (provider && error.status === 429) {
+        providerCooldown = new ApiError({
+          kind: error.kind,
+          code: error.code,
+          status: 429,
+          retryAt: error.retryAt ?? Date.now() + 30_000,
+          message: "Map services are busy.",
+        });
+        throw providerCooldown;
+      }
       if (error.kind === "unauthorized" && auth) {
         config.onUnauthorized?.(error);
       }
@@ -182,20 +220,101 @@ export function createApiClient(config: ApiClientConfig) {
     return response;
   }
 
-  async function requestJson<T>(
-    path: string,
-    init?: {
-      method?: string;
-      body?: unknown;
-      auth?: boolean;
-      headers?: Record<string, string>;
-    },
-  ): Promise<T> {
+  async function requestJson<T>(path: string, init?: RequestOptions): Promise<T> {
     const response = await rawRequest(path, init);
     return (await response.json()) as T;
   }
 
+  function mapQuery<T>(
+    endpoint: string,
+    params: Record<string, string | number | undefined>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) query.set(key, String(value));
+    }
+    return requestJson(`/api/v1/maps/${endpoint}?${query}`, { signal, provider: true });
+  }
+
+  function tripCollection(tripId: string, collection: "saved-places" | "saved-routes", id?: string) {
+    const suffix = id ? `/${encodeURIComponent(id)}` : "";
+    return `/api/v1/trips/${encodeURIComponent(tripId)}/${collection}${suffix}`;
+  }
+
   return {
+    getMapsConfig(signal?: AbortSignal): Promise<MapsConfig> {
+      return requestJson("/api/v1/maps/config", { signal });
+    },
+
+    searchMapLocations(
+      mode: "geocode" | "autocomplete",
+      params: paths["/api/v1/maps/geocode"]["get"]["parameters"]["query"],
+      signal: AbortSignal,
+    ): Promise<MapSearchResponse> {
+      return mapQuery(mode, params, signal);
+    },
+
+    reverseMapLocation(
+      params: paths["/api/v1/maps/reverse"]["get"]["parameters"]["query"],
+      signal: AbortSignal,
+    ): Promise<MapSearchResponse> {
+      return mapQuery("reverse", params, signal);
+    },
+
+    searchMapPlaces(
+      params: NonNullable<paths["/api/v1/maps/places"]["get"]["parameters"]["query"]>,
+      signal: AbortSignal,
+    ): Promise<MapSearchResponse> {
+      return mapQuery("places", params, signal);
+    },
+
+    getMapPlaceDetail(sourceId: string, signal: AbortSignal): Promise<PinnedLocation> {
+      return mapQuery("places/detail", { sourceId }, signal);
+    },
+
+    calculateRoute(body: RouteRequest, signal: AbortSignal): Promise<RouteResponse> {
+      return requestJson("/api/v1/routes", { method: "POST", body, signal, provider: true });
+    },
+
+    writeSavedPlace(
+      tripId: string,
+      body: WriteSavedPlaceRequest,
+      id?: string,
+    ): Promise<SavedPlaceMutation> {
+      return requestJson(tripCollection(tripId, "saved-places", id), {
+        method: id ? "PUT" : "POST", body,
+      });
+    },
+
+    deleteSavedPlace(tripId: string, id: string, revision: number): Promise<TripSnapshot> {
+      return requestJson(tripCollection(tripId, "saved-places", id), {
+        method: "DELETE", headers: { "If-Match": `"rev-${revision}"` },
+      });
+    },
+
+    addSavedPlaceToItinerary(
+      tripId: string,
+      id: string,
+      body: AddSavedPlaceToItineraryRequest,
+    ): Promise<StopMutationResponse> {
+      return requestJson(`${tripCollection(tripId, "saved-places", id)}/add-to-itinerary`, {
+        method: "POST", body,
+      });
+    },
+
+    saveRoute(tripId: string, body: SaveRouteRequest): Promise<SavedRouteMutation> {
+      return requestJson(tripCollection(tripId, "saved-routes"), {
+        method: "POST", body, provider: true,
+      });
+    },
+
+    deleteSavedRoute(tripId: string, id: string, revision: number): Promise<TripSnapshot> {
+      return requestJson(tripCollection(tripId, "saved-routes", id), {
+        method: "DELETE", headers: { "If-Match": `"rev-${revision}"` },
+      });
+    },
+
     getHealth(): Promise<HealthResponse> {
       return requestJson<HealthResponse>("/health", { auth: false });
     },

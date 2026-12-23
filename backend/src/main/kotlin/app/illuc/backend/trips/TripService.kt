@@ -7,10 +7,15 @@ import app.illuc.backend.http.PatchValue
 import app.illuc.backend.http.Validation
 import app.illuc.backend.http.ValidationException
 import app.illuc.backend.itinerary.CreateStopRequest
+import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.ItineraryValidator
+import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.UpdateStopRequest
+import app.illuc.backend.itinerary.ValidatedLocation
+import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
+import app.illuc.backend.maps.SavedMapRepository
 import java.sql.Connection
 import java.time.Clock
 import java.time.Instant
@@ -50,6 +55,13 @@ class TripService(
         }
     }
 
+    internal fun getRoutingContext(tripId: UUID, includeStops: Boolean): TripRoutingContext =
+        database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
+            val trip = repository.findTrip(conn, tripId) ?: throw NotFoundException("Trip was not found.")
+            val stops = if (includeStops) repository.loadTripStops(conn, tripId) else emptyList()
+            TripRoutingContext(trip.revision, stops)
+        }
+
     fun createTrip(request: CreateTripRequest): TripSnapshot {
         val errors = mutableListOf<FieldError>()
         val title = Validation.validateRequiredText(request.title, "title", 200, errors)
@@ -57,6 +69,7 @@ class TripService(
         val startDate = request.startDate?.let { Validation.parseLocalDate(it, "startDate", errors) }
         val endDate = request.endDate?.let { Validation.parseLocalDate(it, "endDate", errors) }
         val homeTimeZone = Validation.validateTimeZone(request.homeTimeZone, "homeTimeZone", errors)
+        val destination = validateDestination(request.destination, errors)
 
         if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
             errors.add(FieldError("endDate", "Must not be earlier than startDate."))
@@ -76,6 +89,7 @@ class TripService(
                 startDate = startDate,
                 endDate = endDate,
                 homeTimeZone = homeTimeZone,
+                destination = destination,
                 now = now,
             )
             TripSnapshot(
@@ -128,6 +142,12 @@ class TripService(
                 is PatchValue.Present -> Validation.validateTimeZone(patch.value, "homeTimeZone", errors)
             }
 
+            val destination = when (val patch = request.destination) {
+                PatchValue.Unset -> existing.destination
+                PatchValue.Null -> null
+                is PatchValue.Present -> validateDestination(patch.value, errors)
+            }
+
             if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
                 errors.add(FieldError("endDate", "Must not be earlier than startDate."))
             }
@@ -143,10 +163,19 @@ class TripService(
                 startDate = startDate,
                 endDate = endDate,
                 homeTimeZone = homeTimeZone,
+                destination = destination,
                 now = now,
             )
             repository.loadTripSnapshot(conn, tripId, now)
         }
+    }
+
+    private fun validateDestination(destination: Location?, errors: MutableList<FieldError>): Location? {
+        val location = ItineraryValidator.validateLocation(destination, "destination", errors) ?: return null
+        if (location.latitude == null && location.longitude == null) {
+            errors.add(FieldError("destination", "Provide latitude and longitude."))
+        }
+        return location.toDto()
     }
 
     fun deleteTrip(tripId: UUID, expectedRevision: Long) {
@@ -163,6 +192,46 @@ class TripService(
     }
 
     fun createStop(tripId: UUID, request: CreateStopRequest): StopMutationResponse {
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            insertStop(conn, tripId, request, now) {
+                repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            }
+        }
+    }
+
+    fun addSavedPlaceToItinerary(
+        tripId: UUID,
+        placeId: UUID,
+        request: AddSavedPlaceToItineraryRequest,
+    ): StopMutationResponse {
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            val errors = mutableListOf<FieldError>()
+            Validation.validateExpectedRevision(request.expectedRevision, errors)
+            if (errors.isNotEmpty()) throw ValidationException(errors)
+            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            val place = SavedMapRepository.places.get(conn, tripId, placeId)
+            val stop = CreateStopRequest(
+                expectedRevision = request.expectedRevision,
+                dayDate = request.dayDate,
+                position = request.position,
+                category = request.category,
+                title = place.location.name,
+                location = place.location,
+                notes = place.notes,
+            )
+            insertStop(conn, tripId, stop, now) {}
+        }
+    }
+
+    private fun insertStop(
+        conn: Connection,
+        tripId: UUID,
+        request: CreateStopRequest,
+        now: Instant,
+        lockTrip: () -> Unit,
+    ): StopMutationResponse {
         val errors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(request.expectedRevision, errors)
         val dayDate = Validation.parseLocalDate(request.dayDate, "dayDate", errors)
@@ -182,43 +251,39 @@ class TripService(
             throw ValidationException(errors)
         }
 
-        val now = Instant.now(clock)
+        lockTrip()
         val stopId = UUID.randomUUID()
-        return database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
-
-            val dayIds = repository.listStopIdsForDay(conn, tripId, dayDate)
-            val targetIndex = request.position ?: dayIds.size
-            if (targetIndex > dayIds.size) {
-                throw ValidationException(
-                    listOf(FieldError("position", "Must be between 0 and ${dayIds.size} for day $dayDate.")),
-                )
-            }
-
-            repository.insertStop(
-                conn = conn,
-                id = stopId,
-                tripId = tripId,
-                dayDate = dayDate,
-                position = targetIndex,
-                category = request.category,
-                title = title,
-                start = start,
-                end = end,
-                location = location,
-                arrivalLocation = arrivalLocation,
-                notes = notes,
-                now = now,
+        val dayIds = repository.listStopIdsForDay(conn, tripId, dayDate)
+        val targetIndex = request.position ?: dayIds.size
+        if (targetIndex > dayIds.size) {
+            throw ValidationException(
+                listOf(FieldError("position", "Must be between 0 and ${dayIds.size} for day $dayDate.")),
             )
-            dayIds.add(targetIndex, stopId)
-            repository.reindexDayStops(conn, tripId, dayDate, dayIds, now)
-            repository.replaceStopBookings(conn, stopId, bookings, now)
-            repository.bumpTripRevision(conn, tripId, now)
-
-            val snapshot = repository.loadTripSnapshot(conn, tripId, now)
-            val createdStop = findStopInSnapshot(snapshot, stopId)
-            StopMutationResponse(stop = createdStop, snapshot = snapshot)
         }
+
+        repository.insertStop(
+            conn = conn,
+            id = stopId,
+            tripId = tripId,
+            dayDate = dayDate,
+            position = targetIndex,
+            category = request.category,
+            title = title,
+            start = start,
+            end = end,
+            location = location,
+            arrivalLocation = arrivalLocation,
+            notes = notes,
+            now = now,
+        )
+        dayIds.add(targetIndex, stopId)
+        repository.reindexDayStops(conn, tripId, dayDate, dayIds, now)
+        repository.replaceStopBookings(conn, stopId, bookings, now)
+        repository.bumpTripRevision(conn, tripId, now)
+
+        val snapshot = repository.loadTripSnapshot(conn, tripId, now)
+        val createdStop = findStopInSnapshot(snapshot, stopId)
+        return StopMutationResponse(stop = createdStop, snapshot = snapshot)
     }
 
     fun updateStop(tripId: UUID, stopId: UUID, request: UpdateStopRequest): StopMutationResponse {
@@ -281,11 +346,13 @@ class TripService(
                 PatchValue.Unset -> existing.location
                 PatchValue.Null -> null
                 is PatchValue.Present -> ItineraryValidator.validateLocation(patch.value, "location", errors)
+                    ?.withExistingMetadata(existing.location)
             }
             val arrivalLocation = when (val patch = request.arrivalLocation) {
                 PatchValue.Unset -> existing.arrivalLocation
                 PatchValue.Null -> null
                 is PatchValue.Present -> ItineraryValidator.validateLocation(patch.value, "arrivalLocation", errors)
+                    ?.withExistingMetadata(existing.arrivalLocation)
             }
             val notes = when (val patch = request.notes) {
                 PatchValue.Unset -> existing.notes
@@ -438,6 +505,13 @@ class TripService(
         }
     }
 
+    private fun ValidatedLocation.withExistingMetadata(previous: ValidatedLocation?): ValidatedLocation {
+        if (metadata != null || previous?.metadata == null) return this
+        val samePin = latitude != null && latitude == previous.latitude && longitude == previous.longitude
+        val sameLabel = latitude == null && previous.latitude == null && name == previous.name && address == previous.address
+        return if (samePin || sameLabel) copy(metadata = previous.metadata) else this
+    }
+
     private fun relocateStop(
         conn: Connection,
         tripId: UUID,
@@ -482,3 +556,5 @@ class TripService(
             .firstOrNull { it.id == stopId.toString() }
             ?: throw IllegalStateException("Stop '$stopId' missing from freshly loaded snapshot.")
 }
+
+internal data class TripRoutingContext(val revision: Long, val stops: List<ItineraryStop>)

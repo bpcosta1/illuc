@@ -1,0 +1,136 @@
+import { useId, useState } from "react";
+import type { IllucApiClient } from "../../api/client";
+import type { PinnedLocation, SavedPlace } from "../../api/types";
+import { getTodayIsoDate, formatLocalDateLong } from "../../lib/dates";
+import { mapError, useMapRequest, type Coordinates } from "../../lib/maps";
+import { Modal } from "../Modal";
+import { Attribution } from "./Attribution";
+
+interface PlaceEditorProps {
+  api: IllucApiClient;
+  point: Coordinates | null;
+  place?: SavedPlace;
+  initial?: PinnedLocation;
+  days: string[];
+  defaultDay: string;
+  savedPlaces?: boolean;
+  reverseGeocoding?: boolean;
+  busy: boolean;
+  online: boolean;
+  feedback?: React.ReactNode;
+  onClose: () => void;
+  onAdd?: (location: PinnedLocation, dayDate: string) => void;
+  onSave?: (location: PinnedLocation, notes?: string) => Promise<boolean>;
+}
+
+export function PlaceEditor({
+  api, point, place, initial, days, defaultDay, savedPlaces, reverseGeocoding, busy, online, feedback, onClose, onAdd, onSave,
+}: PlaceEditorProps) {
+  const id = useId();
+  const request = useMapRequest();
+  const location = place?.location ?? initial;
+  const [name, setName] = useState(location?.name ?? "");
+  const [address, setAddress] = useState(location?.address ?? "");
+  const [longitude, setLongitude] = useState(point ? String(point[0]) : "");
+  const [latitude, setLatitude] = useState(point ? String(point[1]) : "");
+  const [notes, setNotes] = useState(place?.notes ?? "");
+  const [metadata, setMetadata] = useState(location?.metadata);
+  const [day, setDay] = useState(defaultDay);
+  const [status, setStatus] = useState("");
+  const [lookingUp, setLookingUp] = useState(false);
+  const validPoint = Boolean(latitude.trim() && longitude.trim() && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180);
+  const locationDraft: PinnedLocation = {
+    name: name.trim(), address: address.trim() || undefined, latitude: Number(latitude), longitude: Number(longitude), metadata,
+  };
+
+  function updateCoordinate(set: (value: string) => void, value: string) {
+    request.cancel();
+    setLookingUp(false);
+    setStatus("");
+    setMetadata(undefined);
+    set(value);
+  }
+
+  function lookupAddress() {
+    setStatus("Looking up address…");
+    setLookingUp(true);
+    void request.run(
+      (signal) => api.reverseMapLocation({ latitude: Number(latitude), longitude: Number(longitude), limit: 1 }, signal),
+      ({ results }) => {
+        const match = results[0];
+        if (match) {
+          setName((current) => current.trim() ? current : match.name);
+          setAddress(match.address ?? match.name);
+          setMetadata(match.metadata);
+        }
+        setStatus(match ? "Address added. You can edit it below." : "No address found at these coordinates.");
+        setLookingUp(false);
+      },
+      (error) => { setStatus(mapError(error)); setLookingUp(false); },
+    );
+  }
+
+  return (
+    <Modal title={place ? "Edit saved place" : "Name this pin"} onClose={() => { if (!busy) onClose(); }}>
+      <form className="form-stack" onSubmit={(event) => {
+        event.preventDefault();
+        if (busy || !validPoint || !locationDraft.name) return;
+        if (place) void onSave?.(locationDraft, notes.trim() || undefined);
+        else onAdd?.(locationDraft, day);
+      }}>
+        {feedback}
+        <div className="field">
+          <label className="field-label" htmlFor={`${id}-name`}>Place name</label>
+          <input id={`${id}-name`} className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} required />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor={`${id}-address`}>Address</label>
+          <input id={`${id}-address`} className="input" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} />
+          {reverseGeocoding && (
+            <button type="button" className="btn-link" disabled={!validPoint || lookingUp || !online} onClick={lookupAddress}>Look up address</button>
+          )}
+          {status && <p className="field-hint" role="status">{status}</p>}
+          <Attribution labels={metadata?.attribution} />
+          {metadata?.timeZone && <p className="field-hint">Suggested time zone · {metadata.timeZone}</p>}
+        </div>
+        <div className="field-grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-latitude`}>Latitude</label>
+            <input id={`${id}-latitude`} className="input" inputMode="decimal" value={latitude} onChange={(event) => updateCoordinate(setLatitude, event.target.value)} required />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-longitude`}>Longitude</label>
+            <input id={`${id}-longitude`} className="input" inputMode="decimal" value={longitude} onChange={(event) => updateCoordinate(setLongitude, event.target.value)} required />
+          </div>
+        </div>
+        {!validPoint && <p className="field-error">Enter a latitude from −90 to 90 and a longitude from −180 to 180.</p>}
+        {place && (
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-notes`}>Notes</label>
+            <textarea id={`${id}-notes`} className="textarea" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={10000} />
+          </div>
+        )}
+        {!place && onAdd && (
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-day`}>Itinerary day</label>
+            {days.length ? (
+              <select id={`${id}-day`} className="input" value={day} onChange={(event) => setDay(event.target.value)}>
+                {days.map((date) => <option value={date} key={date}>{formatLocalDateLong(date)}</option>)}
+              </select>
+            ) : <input id={`${id}-day`} className="input" type="date" value={day} onChange={(event) => setDay(event.target.value || getTodayIsoDate())} required />}
+          </div>
+        )}
+        <div className="map-action-row">
+          {!place && onAdd && <button className="btn btn-primary" type="submit" disabled={busy || !validPoint || !locationDraft.name}>Add to itinerary</button>}
+          {onSave && (place || savedPlaces) && (
+            <button className={`btn ${place ? "btn-primary" : "btn-secondary"}`} type="button"
+              disabled={busy || !online || !validPoint || !locationDraft.name}
+              onClick={() => void onSave(locationDraft, notes.trim() || undefined)}>
+              {place ? "Save changes" : "Save place"}
+            </button>
+          )}
+        </div>
+      </form>
+    </Modal>
+  );
+}

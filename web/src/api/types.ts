@@ -51,3 +51,21 @@ export const STOP_CATEGORY_LABELS: Record<StopCategory, string> = {
   food: "Food & drink",
   other: "Other",
 };
+
+export type MapsConfig = components["schemas"]["MapsConfig"];
+export type MapStyle = components["schemas"]["MapStyle"];
+export type MapPlaceCategory = components["schemas"]["MapPlaceCategory"];
+export type PinnedLocation = components["schemas"]["PinnedLocation"];
+export type MapSearchResponse = components["schemas"]["MapSearchResponse"];
+export type RouteMode = components["schemas"]["RouteMode"];
+export type RouteRequest = components["schemas"]["RouteRequest"];
+export type RouteResponse = components["schemas"]["RouteResponse"];
+export type RouteLeg = components["schemas"]["RouteLeg"];
+export type CalculatedRoute = components["schemas"]["CalculatedRoute"];
+export type SavedPlace = components["schemas"]["SavedPlace"];
+export type SavedRoute = components["schemas"]["SavedRoute"];
+export type WriteSavedPlaceRequest = components["schemas"]["WriteSavedPlaceRequest"];
+export type AddSavedPlaceToItineraryRequest = components["schemas"]["AddSavedPlaceToItineraryRequest"];
+export type SaveRouteRequest = components["schemas"]["SaveRouteRequest"];
+export type SavedPlaceMutation = components["schemas"]["SavedPlaceMutation"];
+export type SavedRouteMutation = components["schemas"]["SavedRouteMutation"];

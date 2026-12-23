@@ -1,0 +1,517 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "bf5dc3e4aed115fde9f40d58cdbd29da",
+    "entities": [
+      {
+        "tableName": "sync_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`))",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastRefreshedAtEpochMillis",
+            "columnName": "lastRefreshedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey"
+          ]
+        }
+      },
+      {
+        "tableName": "trips",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, `mapsSynced` INTEGER NOT NULL DEFAULT 0, `destinationJson` TEXT, PRIMARY KEY(`namespaceKey`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startDate",
+            "columnName": "startDate",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endDate",
+            "columnName": "endDate",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "homeTimeZone",
+            "columnName": "homeTimeZone",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "revision",
+            "columnName": "revision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "snapshotVersion",
+            "columnName": "snapshotVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generatedAt",
+            "columnName": "generatedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastRefreshedAtEpochMillis",
+            "columnName": "lastRefreshedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mapsSynced",
+            "columnName": "mapsSynced",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "destinationJson",
+            "columnName": "destinationJson",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_trips_namespaceKey_startDate_updatedAt",
+            "unique": false,
+            "columnNames": [
+              "namespaceKey",
+              "startDate",
+              "updatedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_trips_namespaceKey_startDate_updatedAt` ON `${TABLE_NAME}` (`namespaceKey`, `startDate`, `updatedAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "stops",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `locationMetadataJson` TEXT, `arrivalMetadataJson` TEXT, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tripId",
+            "columnName": "tripId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayDate",
+            "columnName": "dayDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startDate",
+            "columnName": "startDate",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startTime",
+            "columnName": "startTime",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startTimeZone",
+            "columnName": "startTimeZone",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endDate",
+            "columnName": "endDate",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endTime",
+            "columnName": "endTime",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endTimeZone",
+            "columnName": "endTimeZone",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "locationName",
+            "columnName": "locationName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "locationAddress",
+            "columnName": "locationAddress",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "locationLatitude",
+            "columnName": "locationLatitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "locationLongitude",
+            "columnName": "locationLongitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "arrivalLocationName",
+            "columnName": "arrivalLocationName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "arrivalLocationAddress",
+            "columnName": "arrivalLocationAddress",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "arrivalLocationLatitude",
+            "columnName": "arrivalLocationLatitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "arrivalLocationLongitude",
+            "columnName": "arrivalLocationLongitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "locationMetadataJson",
+            "columnName": "locationMetadataJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "arrivalMetadataJson",
+            "columnName": "arrivalMetadataJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_stops_namespaceKey_tripId_dayDate_position",
+            "unique": false,
+            "columnNames": [
+              "namespaceKey",
+              "tripId",
+              "dayDate",
+              "position"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_stops_namespaceKey_tripId_dayDate_position` ON `${TABLE_NAME}` (`namespaceKey`, `tripId`, `dayDate`, `position`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "trips",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "namespaceKey",
+              "tripId"
+            ],
+            "referencedColumns": [
+              "namespaceKey",
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "bookings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `stopId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `provider` TEXT, `referenceCode` TEXT NOT NULL, `url` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `stopId`) REFERENCES `stops`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tripId",
+            "columnName": "tripId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopId",
+            "columnName": "stopId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "referenceCode",
+            "columnName": "referenceCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_bookings_namespaceKey_stopId",
+            "unique": false,
+            "columnNames": [
+              "namespaceKey",
+              "stopId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_stopId` ON `${TABLE_NAME}` (`namespaceKey`, `stopId`)"
+          },
+          {
+            "name": "index_bookings_namespaceKey_tripId_stopId_sortOrder",
+            "unique": false,
+            "columnNames": [
+              "namespaceKey",
+              "tripId",
+              "stopId",
+              "sortOrder"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_tripId_stopId_sortOrder` ON `${TABLE_NAME}` (`namespaceKey`, `tripId`, `stopId`, `sortOrder`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "stops",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "namespaceKey",
+              "stopId"
+            ],
+            "referencedColumns": [
+              "namespaceKey",
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "map_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `kind` TEXT NOT NULL, `id` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `kind`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tripId",
+            "columnName": "tripId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey",
+            "tripId",
+            "kind",
+            "id"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "trips",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "namespaceKey",
+              "tripId"
+            ],
+            "referencedColumns": [
+              "namespaceKey",
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "maps_config",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`namespaceKey` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`))",
+        "fields": [
+          {
+            "fieldPath": "namespaceKey",
+            "columnName": "namespaceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payload",
+            "columnName": "payload",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "namespaceKey"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'bf5dc3e4aed115fde9f40d58cdbd29da')"
+    ]
+  }
+}

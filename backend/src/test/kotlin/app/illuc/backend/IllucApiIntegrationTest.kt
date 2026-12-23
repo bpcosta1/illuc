@@ -17,6 +17,23 @@ import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
+import app.illuc.backend.maps.LocationMetadata
+import app.illuc.backend.maps.MapConfig
+import app.illuc.backend.maps.MapSearchResponse
+import app.illuc.backend.maps.MapsConfig
+import app.illuc.backend.maps.RouteMode
+import app.illuc.backend.maps.RouteRequest
+import app.illuc.backend.maps.RouteResponse
+import app.illuc.backend.maps.RouteWaypoint
+import app.illuc.backend.maps.SaveRouteRequest
+import app.illuc.backend.maps.SavedPlace
+import app.illuc.backend.maps.SavedPlaceMutation
+import app.illuc.backend.maps.SavedPlaces
+import app.illuc.backend.maps.SavedRoute
+import app.illuc.backend.maps.SavedRouteMutation
+import app.illuc.backend.maps.SavedRoutes
+import app.illuc.backend.maps.WriteSavedPlaceRequest
 import app.illuc.backend.trips.AllTripsSnapshotResponse
 import app.illuc.backend.trips.CreateTripRequest
 import app.illuc.backend.trips.StopMutationResponse
@@ -134,9 +151,12 @@ class IllucApiIntegrationTest {
         }
     }
 
-    private fun withIllucApp(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
+    private fun withIllucApp(
+        appConfig: AppConfig = config,
+        block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
+    ) = testApplication {
         application {
-            illucModule(config = config, database = database)
+            illucModule(config = appConfig, database = database)
         }
         val client = createClient {
             install(ContentNegotiation) {
@@ -349,6 +369,79 @@ class IllucApiIntegrationTest {
         val notFoundBody = afterDelete.body<ApiErrorResponse>()
         assertEquals("not_found", notFoundBody.code)
         assertTrue(notFoundBody.message.contains(tripId))
+    }
+
+    @Test
+    fun `trip destination persists in reads and supports legacy writes, replacements and clear`() = withIllucApp { client ->
+        val bearer = "Bearer ${login(client).token}"
+        val destination = Location(
+            name = "Lisbon",
+            address = "Portugal",
+            latitude = 38.7223,
+            longitude = -9.1393,
+            metadata = LocationMetadata(
+                timeZone = "Europe/Lisbon",
+                source = "Fixture Gazetteer",
+                sourceId = "lisbon",
+                attribution = listOf("Fixture attribution"),
+            ),
+        )
+        val legacy = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"title":"Legacy trip"}""")
+        }
+        assertEquals(HttpStatusCode.Created, legacy.status)
+        assertFalse("destination" in AppJson.parseToJsonElement(legacy.bodyAsText()).jsonObject.getValue("trip").jsonObject)
+
+        val created = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Portugal holiday", destination = destination))
+        }
+        assertEquals(HttpStatusCode.Created, created.status)
+        val snapshot = created.body<TripSnapshot>()
+        val path = "/api/v1/trips/${snapshot.trip.id}"
+        assertEquals(destination, snapshot.trip.destination)
+        assertNull(snapshot.trip.homeTimeZone)
+        assertTrue(snapshot.days.isEmpty())
+
+        suspend fun read(path: String) = client.get(path) { header(HttpHeaders.Authorization, bearer) }
+        suspend fun edit(body: String) = client.patch(path) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+        assertEquals(destination, read(path).body<TripSnapshot>().trip.destination)
+        assertEquals(destination, read("$path/snapshot").body<TripSnapshot>().trip.destination)
+        val offline = read("/api/v1/snapshot").body<AllTripsSnapshotResponse>()
+        assertEquals(1, offline.snapshotVersion)
+        assertEquals(destination, offline.trips.single { it.trip.id == snapshot.trip.id }.trip.destination)
+        val summaries = read("/api/v1/trips").body<TripListResponse>().trips
+        assertEquals(destination, summaries.single { it.id == snapshot.trip.id }.destination)
+        assertNull(summaries.single { it.title == "Legacy trip" }.destination)
+
+        val unrelated = edit("""{"expectedRevision":1,"title":"Updated by a legacy client"}""")
+        assertEquals(HttpStatusCode.OK, unrelated.status)
+        assertEquals(destination, unrelated.body<TripSnapshot>().trip.destination)
+
+        val invalid = edit("""{"expectedRevision":2,"destination":{"name":"Unknown"}}""")
+        assertEquals(HttpStatusCode.BadRequest, invalid.status)
+        assertTrue(invalid.body<ApiErrorResponse>().fields.orEmpty().any { it.field == "destination" })
+
+        val replacement = Location(name = "Null Island", latitude = 0.0, longitude = 0.0)
+        val replaced = edit("""{"expectedRevision":2,"destination":${AppJson.encodeToString(replacement)}}""")
+        assertEquals(HttpStatusCode.OK, replaced.status)
+        assertEquals(replacement, replaced.body<TripSnapshot>().trip.destination)
+        assertEquals(HttpStatusCode.Conflict, edit("""{"expectedRevision":2,"destination":null}""").status)
+        assertEquals(replacement, read(path).body<TripSnapshot>().trip.destination)
+
+        val cleared = edit("""{"expectedRevision":3,"destination":null}""")
+        assertEquals(HttpStatusCode.OK, cleared.status)
+        assertEquals("\"rev-4\"", cleared.headers[HttpHeaders.ETag])
+        val reloaded = AppJson.parseToJsonElement(read("$path/snapshot").bodyAsText()).jsonObject
+        assertFalse("destination" in reloaded.getValue("trip").jsonObject)
     }
 
     @Test
@@ -791,4 +884,285 @@ class IllucApiIntegrationTest {
         }
         assertEquals(1, fetchCount.get())
     }
+    @Test
+    fun `maps default to a public style and durable manual pins without lookup providers`() = withIllucApp { client ->
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/maps/config").status)
+        val token = login(client).token
+        val bearer = "Bearer $token"
+
+        val configResponse = client.get("/api/v1/maps/config") { header(HttpHeaders.Authorization, bearer) }
+        assertEquals("private, no-store", configResponse.headers[HttpHeaders.CacheControl])
+        val maps = configResponse.body<MapsConfig>()
+        assertEquals(MapConfig.OPENFREEMAP_STYLE, maps.style.url)
+        assertTrue(maps.capabilities.manualPins)
+        assertFalse(maps.capabilities.geocoding)
+        assertFalse(maps.capabilities.routing)
+
+        val disabledSearch = client.get("/api/v1/maps/geocode?q=Lisbon") { header(HttpHeaders.Authorization, bearer) }
+        assertEquals(HttpStatusCode.ServiceUnavailable, disabledSearch.status)
+        assertEquals("maps_unavailable", disabledSearch.body<ApiErrorResponse>().code)
+        for (invalid in listOf(
+            "/api/v1/maps/autocomplete?q=L",
+            "/api/v1/maps/geocode?q=Lisbon&limit=100",
+            "/api/v1/maps/reverse?latitude=NaN&longitude=0",
+            "/api/v1/maps/places?category=food&west=170&south=0&east=-170&north=1",
+            "/api/v1/maps/places?category=food&latitude=0&longitude=0&radiusMeters=0",
+        )) {
+            val response = client.get(invalid) { header(HttpHeaders.Authorization, bearer) }
+            assertEquals(HttpStatusCode.BadRequest, response.status, invalid)
+            assertEquals("validation_error", response.body<ApiErrorResponse>().code)
+        }
+        val routeRequest = RouteRequest(RouteMode.WALKING, listOf(RouteWaypoint(0.0, 0.0), RouteWaypoint(0.0, 1.0)))
+        val unavailableRoute = client.post("/api/v1/routes") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(routeRequest)
+        }
+        assertEquals(HttpStatusCode.ServiceUnavailable, unavailableRoute.status)
+        val oversized = client.post("/api/v1/routes") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(" ".repeat(65_537))
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, oversized.status)
+
+        suspend fun createTrip(title: String) = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title))
+        }.body<TripSnapshot>()
+
+        val trip = createTrip("Lisbon")
+        val other = createTrip("Porto")
+        val base = "/api/v1/trips/${trip.trip.id}"
+        val placeLocation = Location(
+            name = "Miradouro",
+            address = "Alfama",
+            latitude = 38.711,
+            longitude = -9.13,
+            metadata = LocationMetadata("sights", "Europe/Lisbon", "fixture", "point-17", listOf("Fixture attribution")),
+        )
+        val createdResponse = client.post("$base/saved-places") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteSavedPlaceRequest(1, placeLocation, "Sunset"))
+        }
+        assertEquals(HttpStatusCode.Created, createdResponse.status)
+        assertEquals("\"rev-2\"", createdResponse.headers[HttpHeaders.ETag])
+        val created = createdResponse.body<SavedPlaceMutation>()
+        val place = created.savedPlace
+        val path = "$base/saved-places/${place.id}"
+        assertEquals(listOf(place), created.snapshot.savedPlaces)
+        assertTrue(created.snapshot.days.isEmpty())
+        assertEquals(place, client.get(path) { header(HttpHeaders.Authorization, bearer) }.body<SavedPlace>())
+        assertEquals(listOf(place), client.get("$base/saved-places") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<SavedPlaces>().savedPlaces)
+        val wrongTrip = client.get("/api/v1/trips/${other.trip.id}/saved-places/${place.id}") {
+            header(HttpHeaders.Authorization, bearer)
+        }
+        assertEquals(HttpStatusCode.NotFound, wrongTrip.status)
+
+        val add = client.post("$path/add-to-itinerary") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddSavedPlaceToItineraryRequest(2, "2026-03-16", category = StopCategory.ACTIVITY))
+        }.body<StopMutationResponse>()
+        assertEquals(placeLocation, add.stop.location)
+        assertEquals("Sunset", add.stop.notes)
+        assertEquals(listOf(place), add.snapshot.savedPlaces)
+        assertEquals(3L, add.snapshot.trip.revision)
+        assertNotEquals(place.id, add.stop.id)
+
+        suspend fun replace(revision: Long) = client.put(path) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteSavedPlaceRequest(revision, placeLocation.copy(name = "Lookout")))
+        }
+        assertEquals(HttpStatusCode.Conflict, replace(2).status)
+        val updated = replace(3).body<SavedPlaceMutation>()
+        assertEquals("Lookout", updated.savedPlace.location.name)
+        assertNull(updated.savedPlace.notes)
+        assertEquals(place.createdAt, updated.savedPlace.createdAt)
+        assertEquals(4L, updated.snapshot.trip.revision)
+        val cached = client.get(base) {
+            header(HttpHeaders.Authorization, bearer)
+            header(HttpHeaders.IfNoneMatch, "\"rev-4\"")
+        }
+        assertEquals(HttpStatusCode.NotModified, cached.status)
+        val offline = client.get("/api/v1/snapshot") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<AllTripsSnapshotResponse>().trips.first { it.trip.id == trip.trip.id }
+        assertEquals(listOf(updated.savedPlace), offline.savedPlaces)
+        assertEquals(placeLocation, offline.days.single().stops.single().location)
+        assertEquals(1, offline.snapshotVersion)
+
+        val deleted = client.delete(path) {
+            header(HttpHeaders.Authorization, bearer)
+            header(HttpHeaders.IfMatch, "\"rev-4\"")
+        }.body<TripSnapshot>()
+        assertEquals(5L, deleted.trip.revision)
+        assertTrue(deleted.savedPlaces.isEmpty())
+        assertEquals(placeLocation, deleted.days.single().stops.single().location)
+
+        val legacyEdit = client.patch("$base/stops/${add.stop.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":5,"location":{"name":"Renamed","latitude":38.711,"longitude":-9.13}}""")
+        }.body<StopMutationResponse>()
+        assertEquals("Renamed", legacyEdit.stop.location?.name)
+        assertEquals(placeLocation.metadata, legacyEdit.stop.location?.metadata)
+    }
+
+    @Test
+    fun `local gateways provide route previews without moving timed or booked stops and saved routes read offline`() {
+        MapProviderFixture { exchange, query ->
+            when (exchange.requestURI.path) {
+                "/v1/geocode/reverse" -> exchange.reply(200, lisbonFeature())
+                "/v1/routing" -> {
+                    val waypoints = query.getValue("waypoints")
+                    val seconds = if (waypoints.startsWith("0.0,0.0|0.0,1.0")) 15 else 30
+                    exchange.reply(200, routeFixture(waypoints, seconds))
+                }
+                else -> exchange.reply(500)
+            }
+        }.use { provider ->
+            val fixtureConfig = config.copy(maps = MapConfig.fromEnv(mapOf(
+                "ILLUC_MAP_STYLE_MODE" to "disabled",
+                "ILLUC_MAP_GEOCODER" to "local",
+                "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
+                "ILLUC_MAP_ROUTER" to "local",
+                "ILLUC_MAP_LOCAL_ROUTER_URL" to provider.url,
+            )))
+            withIllucApp(fixtureConfig) { client ->
+                val bearer = "Bearer ${login(client).token}"
+                val config = client.get("/api/v1/maps/config") { header(HttpHeaders.Authorization, bearer) }.body<MapsConfig>()
+                assertEquals("disabled", config.style.mode)
+                assertTrue(config.capabilities.routing)
+                assertFalse(config.capabilities.places)
+                val reverse = client.get("/api/v1/maps/reverse?latitude=38.72&longitude=-9.13") {
+                    header(HttpHeaders.Authorization, bearer)
+                }.body<MapSearchResponse>().results.single()
+                assertEquals("Europe/Lisbon", reverse.metadata?.timeZone)
+
+                val trip = client.post("/api/v1/trips") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(CreateTripRequest("Documented stop order"))
+                }.body<TripSnapshot>()
+                val base = "/api/v1/trips/${trip.trip.id}"
+                val day = "2026-10-12"
+                suspend fun createStop(revision: Long, name: String, lon: Double): StopMutationResponse =
+                    client.post("$base/stops") {
+                        header(HttpHeaders.Authorization, bearer)
+                        contentType(ContentType.Application.Json)
+                        setBody(CreateStopRequest(
+                            expectedRevision = revision,
+                            dayDate = day,
+                            title = name,
+                            start = if (name == "Timed") LocalMoment(day, "10:00", "Europe/Lisbon") else null,
+                            location = Location(name, latitude = 0.0, longitude = lon),
+                            bookings = if (name == "Booked") listOf(BookingReferenceInput(referenceCode = "PRIVATE-CODE")) else emptyList(),
+                        ))
+                    }.body()
+
+                val timed = createStop(1, "Timed", 3.0).stop
+                val booked = createStop(2, "Booked", 6.0).stop
+                val coordinates = listOf(0, 2, 1, 3, 5, 4, 6, 8, 7, 9)
+                val waypoints = coordinates.map { lon ->
+                    when (lon) {
+                        3 -> RouteWaypoint(stopId = timed.id)
+                        6 -> RouteWaypoint(stopId = booked.id)
+                        else -> RouteWaypoint(0.0, lon.toDouble())
+                    }
+                }
+                val request = RouteRequest(RouteMode.WALKING, waypoints, trip.trip.id, 3, optimize = true)
+                val result = client.post("/api/v1/routes") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(request)
+                }.body<RouteResponse>()
+                assertEquals(waypoints.indices.toList(), result.route.order)
+                assertEquals(listOf(0, 2, 1, 3, 5, 4, 6, 8, 7, 9), result.optimizationPreview?.order)
+                assertEquals(3L, result.tripRevision)
+                assertEquals(3, result.route.legs[2].toIndex)
+                assertEquals(listOf(2.0, 0.0), result.route.geometry.coordinates[0][1])
+                assertEquals(listOf("Route fixture data"), result.route.attribution)
+                assertEquals(3, provider.requests.size)
+                assertTrue(provider.requests.all { (_, params) ->
+                    "apiKey" !in params && params.values.none { "PRIVATE-CODE" in it || timed.id in it || booked.id in it }
+                })
+
+                val savedResponse = client.post("$base/saved-routes") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(SaveRouteRequest("Walk", 3, request.copy(optimize = false)))
+                }
+                assertEquals(HttpStatusCode.Created, savedResponse.status)
+                val saved = savedResponse.body<SavedRouteMutation>()
+                assertEquals(4L, saved.snapshot.trip.revision)
+                assertEquals(result.route, saved.savedRoute.route)
+                assertTrue(saved.savedRoute.waypoints[3].fixed)
+                assertTrue(saved.savedRoute.waypoints[6].fixed)
+                assertEquals(6.0, saved.savedRoute.waypoints[6].longitude)
+                val list = client.get("$base/saved-routes") { header(HttpHeaders.Authorization, bearer) }
+                assertEquals(listOf(saved.savedRoute), list.body<SavedRoutes>().savedRoutes)
+                val stored = "$base/saved-routes/${saved.savedRoute.id}"
+                assertEquals(saved.savedRoute, client.get(stored) {
+                    header(HttpHeaders.Authorization, bearer)
+                }.body<SavedRoute>())
+                val offline = client.get("/api/v1/snapshot") { header(HttpHeaders.Authorization, bearer) }
+                    .body<AllTripsSnapshotResponse>().trips.single()
+                assertEquals(saved.savedRoute, offline.savedRoutes.single())
+                assertEquals(listOf(timed.id, booked.id), offline.days.single().stops.map { it.id })
+
+                val stale = client.post("/api/v1/routes") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(request)
+                }
+                assertEquals(HttpStatusCode.Conflict, stale.status)
+                assertEquals(4, provider.requests.size)
+                val deleted = client.delete("$stored?expectedRevision=4") { header(HttpHeaders.Authorization, bearer) }
+                    .body<TripSnapshot>()
+                assertTrue(deleted.savedRoutes.isEmpty())
+                assertEquals(5L, deleted.trip.revision)
+            }
+        }
+    }
+
+    @Test
+    fun `upstream provider errors produce a bounded Retry-After and redacted API errors`() {
+        MapProviderFixture { exchange, query ->
+            when (query["text"]) {
+                "Broken" -> exchange.reply(500, "private provider data")
+                "Limited" -> {
+                    exchange.responseHeaders.add("Retry-After", "3")
+                    exchange.reply(429, "private rate limit details")
+                }
+                else -> exchange.reply(200, lisbonFeature())
+            }
+        }.use { provider ->
+            val fixtureConfig = config.copy(maps = MapConfig.fromEnv(mapOf(
+                "ILLUC_MAP_GEOCODER" to "local",
+                "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
+            )))
+            withIllucApp(fixtureConfig) { client ->
+                val bearer = "Bearer ${login(client).token}"
+                suspend fun search(text: String) = client.get("/api/v1/maps/geocode?q=$text") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                val failure = search("Broken")
+                assertEquals(HttpStatusCode.BadGateway, failure.status)
+                assertFalse(failure.bodyAsText().contains("private provider data"))
+                val limited = search("Limited")
+                assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+                assertEquals("3", limited.headers[HttpHeaders.RetryAfter])
+                assertEquals("maps_rate_limited", limited.body<ApiErrorResponse>().code)
+                assertEquals(HttpStatusCode.TooManyRequests, search("Again").status)
+                assertEquals(2, provider.requests.size)
+            }
+        }
+    }
+
 }

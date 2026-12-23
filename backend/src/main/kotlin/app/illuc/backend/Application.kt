@@ -7,10 +7,13 @@ import app.illuc.backend.config.AppConfig
 import app.illuc.backend.db.Database
 import app.illuc.backend.http.ApiErrorResponse
 import app.illuc.backend.http.ApiException
-import app.illuc.backend.http.NotFoundException
+import app.illuc.backend.http.MapsException
 import app.illuc.backend.http.healthRoutes
 import app.illuc.backend.http.infoRoute
 import app.illuc.backend.http.spaRoutes
+import app.illuc.backend.maps.MapService
+import app.illuc.backend.maps.SavedMapsService
+import app.illuc.backend.maps.mapRoutes
 import app.illuc.backend.trips.TripService
 import app.illuc.backend.trips.tripRoutes
 import app.illuc.backend.updates.GitHubReleaseFeedClient
@@ -18,6 +21,7 @@ import app.illuc.backend.updates.ReleaseFeedClient
 import app.illuc.backend.updates.UpdateService
 import app.illuc.backend.updates.updateRoutes
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStarted
@@ -35,10 +39,13 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
@@ -95,6 +102,8 @@ fun Application.illucModule(
         database = database,
         clock = clock,
     )
+    val mapService = MapService(config.maps, tripService, clock)
+    val savedMapsService = SavedMapsService(database, clock, mapService)
     val ownedReleaseClient = if (releaseFeedClient == null && config.isUpdateCheckingEnabled) {
         GitHubReleaseFeedClient()
     } else {
@@ -119,6 +128,7 @@ fun Application.illucModule(
     }
     monitor.subscribe(ApplicationStopped) {
         updateService.close()
+        mapService.close()
         if (closeDatabaseOnStop) {
             runCatching { database.close() }
         }
@@ -135,12 +145,16 @@ fun Application.illucModule(
     install(CallLogging) {
         level = Level.INFO
         filter { call -> call.request.path() != "/health" }
+        format { call -> "${call.response.status()} ${call.request.httpMethod.value} ${call.request.path()}" }
     }
     install(ContentNegotiation) {
         json(AppJson)
     }
     install(StatusPages) {
         exception<ApiException> { call, cause ->
+            if (cause is MapsException) {
+                cause.retryAfter?.let { call.response.header(HttpHeaders.RetryAfter, it.toString()) }
+            }
             call.respond(cause.status, cause.toResponse())
         }
         exception<BadRequestException> { call, _ ->
@@ -180,6 +194,7 @@ fun Application.illucModule(
             )
         }
         exception<Throwable> { call, cause ->
+            if (cause is CancellationException) throw cause
             logger.error("Unhandled exception on {}", call.request.path(), cause)
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -223,6 +238,7 @@ fun Application.illucModule(
                 authenticated(authService) {
                     updateRoutes(updateService)
                     tripRoutes(tripService)
+                    mapRoutes(mapService, savedMapsService, tripService)
                 }
             }
         }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { STOP_CATEGORY_LABELS, type ItineraryStop, type Location } from "../api/types";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { Attribution } from "./maps/Attribution";
 import { formatStopSchedule } from "../lib/dates";
 import {
   ArrowRightIcon,
@@ -24,6 +25,10 @@ interface StopCardProps {
   index: number;
   totalOnDay: number;
   busy: boolean;
+  mapSelected?: boolean;
+  mapColor?: string;
+  onShowOnMap?: (stop: ItineraryStop) => void;
+  onLocate?: (stop: ItineraryStop) => void;
   onEdit: (stop: ItineraryStop) => void;
   onMoveUp: (stop: ItineraryStop) => void;
   onMoveDown: (stop: ItineraryStop) => void;
@@ -41,6 +46,10 @@ export function StopCard({
   index,
   totalOnDay,
   busy,
+  mapSelected,
+  mapColor,
+  onShowOnMap,
+  onLocate,
   onEdit,
   onMoveUp,
   onMoveDown,
@@ -64,12 +73,12 @@ export function StopCard({
     <li className="timeline-item">
       <div className="timeline-rail" aria-hidden="true">
         <span className={`timeline-node timeline-node--${stop.category}`}>
-          <CategoryIcon category={stop.category} size={17} />
+          {onShowOnMap ? <span className="timeline-number" style={{ backgroundColor: mapColor }}>{index + 1}</span> : <CategoryIcon category={stop.category} size={17} />}
         </span>
         {index < totalOnDay - 1 && <span className="timeline-connector" />}
       </div>
 
-      <article className="stop-card" aria-label={stop.title}>
+      <article className={`stop-card${mapSelected ? " stop-card--map-selected" : ""}`} id={`itinerary-stop-${stop.id}`} tabIndex={-1} aria-label={stop.title}>
         <div className="stop-card-header">
           <div className="stop-card-title-group">
             <div className="stop-card-badges">
@@ -85,6 +94,10 @@ export function StopCard({
             </div>
             <h4 className="stop-card-title">{stop.title}</h4>
           </div>
+          {onShowOnMap && <button type="button" className="btn-action-subtle stop-map-button" aria-label={`Show ${stop.title} on map`} aria-pressed={Boolean(mapSelected)} onClick={() => onShowOnMap(stop)}><MapPinIcon size={18} /></button>}
+          {!onShowOnMap && onLocate && (
+            <button type="button" className="btn-action-subtle stop-map-button" onClick={() => onLocate(stop)} aria-label={`Set location for ${stop.title}`} title="Set location"><MapPinIcon size={18} /></button>
+          )}
         </div>
 
         {(schedule.startText || schedule.endText) && (
@@ -135,6 +148,7 @@ export function StopCard({
                       </button>
                     </div>
                   )}
+                  <Attribution labels={stop.location.metadata?.attribution} />
                   {formatCoords(stop.location) && (
                     <span className="location-coords tabular">{formatCoords(stop.location)}</span>
                   )}
@@ -175,6 +189,7 @@ export function StopCard({
                       </button>
                     </div>
                   )}
+                  <Attribution labels={stop.arrivalLocation.metadata?.attribution} />
                   {formatCoords(stop.arrivalLocation) && (
                     <span className="location-coords tabular">
                       {formatCoords(stop.arrivalLocation)}

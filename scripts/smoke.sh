@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise Illuc's zero-config first start, persistence across restarts, env
-# password override, and explicit-credential first start in isolated Compose projects.
+# password override, and map configuration in isolated Compose projects.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,9 @@ export ILLUC_UPDATE_CHECKS=false
 
 # Ensure ambient shell secrets never contaminate the zero-config test.
 unset ILLUC_PASSWORD DB_PASSWORD ILLUC_UPDATE_REPOSITORY
+unset ILLUC_GEOAPIFY_API_KEY ILLUC_MAP_STYLE_MODE ILLUC_MAP_STYLE_URL ILLUC_MAP_STYLE_ATTRIBUTION
+unset ILLUC_MAP_GEOCODER ILLUC_MAP_PLACES ILLUC_MAP_ROUTER
+unset ILLUC_MAP_LOCAL_GEOCODER_URL ILLUC_MAP_LOCAL_PLACES_URL ILLUC_MAP_LOCAL_ROUTER_URL
 
 project_zero="illuc-test-$(openssl rand -hex 6)"
 project_explicit="illuc-test-env-$(openssl rand -hex 6)"
@@ -26,7 +29,8 @@ on_error() {
   echo "=== zero-config logs ===" >&2
   "${compose_zero[@]}" logs --tail 100 >&2 || true
   echo "=== explicit-env logs ===" >&2
-  "${compose_explicit[@]}" logs --tail 100 >&2 || true
+  "${compose_explicit[@]}" logs --tail 100 |
+    sed -E 's/illuc-smoke-sentinel-[0-9a-f]{24}/[redacted]/g' >&2 || true
 }
 trap cleanup EXIT
 trap on_error ERR
@@ -47,7 +51,7 @@ generated_password=$("${compose_zero[@]}" exec -T app cat /run/illuc-secrets/ins
 test "${#generated_password}" -ge 24
 
 # Generated credentials must never be printed into container logs.
-if "${compose_zero[@]}" logs init app db | grep -Fq "$generated_password"; then
+if "${compose_zero[@]}" logs init app db | grep -F -- "$generated_password" >/dev/null; then
   echo "error: generated instance password leaked into container logs" >&2
   exit 1
 fi
@@ -65,6 +69,17 @@ api="$url/api/v1"
 curl -fsS "$api/info" | jq -e '.apiVersions | index("v1") != null' > /dev/null
 token=$(curl -fsS --json "{\"password\":\"$generated_password\"}" "$api/auth/login" | jq -er '.token')
 auth="Authorization: Bearer $token"
+status=$(curl -sS -o /dev/null -w '%{http_code}' "$api/maps/config")
+test "$status" = 401
+curl -fsS -H "$auth" "$api/maps/config" | jq -e '
+  .style.mode == "openfreemap" and .style.url == "https://tiles.openfreemap.org/styles/liberty"
+  and (.style.attribution | length > 0) and
+  (.capabilities | .manualPins and .savedPlaces and .savedRoutes
+   and ([.geocoding, .autocomplete, .reverseGeocoding, .places, .placeDetails, .routing, .optimizationPreview]
+        | all(. == false)))' > /dev/null
+status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/maps/geocode?q=Lisbon")
+test "$status" = 503
+
 trip=$(curl -fsS -H "$auth" --json '{"title":"Lisbon to Tokyo"}' "$api/trips" | jq -er '.trip.id')
 curl -fsS -H "$auth" --json @- "$api/trips/$trip/stops" <<'JSON' | jq -e '.snapshot.trip.revision == 2' > /dev/null
 {
@@ -77,17 +92,40 @@ curl -fsS -H "$auth" --json @- "$api/trips/$trip/stops" <<'JSON' | jq -e '.snaps
 JSON
 curl -fsS -H "$auth" "$api/trips/$trip/snapshot" | jq -e '
   .days[0].stops[0] | .end.timeZone == "Asia/Tokyo" and .bookings[0].referenceCode == "ILLUC1"' > /dev/null
+
+place=$(curl -fsS -H "$auth" --json @- "$api/trips/$trip/saved-places" <<'JSON' | jq -er '
+  select(.snapshot.trip.revision == 3 and .savedPlace.location.name == "Manual pin") | .savedPlace.id'
+{
+  "expectedRevision": 2,
+  "location": {"name": "Manual pin", "latitude": 38.711, "longitude": -9.13},
+  "notes": "Sunset"
+}
+JSON
+)
+stop=$(curl -fsS -H "$auth" --json '{"expectedRevision":3,"dayDate":"2027-04-04","category":"activity"}' \
+  "$api/trips/$trip/saved-places/$place/add-to-itinerary" | jq -er --arg place "$place" '
+  select(.snapshot.trip.revision == 4 and .snapshot.savedPlaces[0].id == $place) | .stop.id')
+
 curl -fsS -H "$auth" -X POST "$api/auth/logout" > /dev/null
 status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/trips")
 test "$status" = 401
 
-echo "[2/4] Testing credential and data persistence across down/up..."
+echo "[2/4] Testing persistence across down/up with maps disabled..."
 "${compose_zero[@]}" down
-"${compose_zero[@]}" up -d --wait --wait-timeout 120
+ILLUC_MAP_STYLE_MODE=disabled "${compose_zero[@]}" up -d --wait --wait-timeout 120
 url="http://$("${compose_zero[@]}" port app 8080)"
 api="$url/api/v1"
 token=$(curl -fsS --json "{\"password\":\"$generated_password\"}" "$api/auth/login" | jq -er '.token')
-curl -fsS -H "Authorization: Bearer $token" "$api/trips/$trip/snapshot" | jq -e '.trip.title == "Lisbon to Tokyo"' > /dev/null
+auth="Authorization: Bearer $token"
+curl -fsS -H "$auth" "$api/maps/config" | jq -e '
+  .style.mode == "disabled" and .style.url == null
+  and .capabilities.manualPins and .capabilities.savedPlaces' > /dev/null
+curl -fsS -H "$auth" "$api/trips/$trip/snapshot" | jq -e --arg place "$place" --arg stop "$stop" '
+  .trip.title == "Lisbon to Tokyo" and .trip.revision == 4
+  and (.savedPlaces[] | select(.id == $place) | .notes == "Sunset"
+       and .location == {"name":"Manual pin","latitude":38.711,"longitude":-9.13})
+  and (.days[].stops[] | select(.id == $stop) | .title == "Manual pin" and .notes == "Sunset"
+       and .location == {"name":"Manual pin","latitude":38.711,"longitude":-9.13})' > /dev/null
 
 echo "[3/4] Testing ILLUC_PASSWORD env override while preserving persisted DB_PASSWORD..."
 override_password=$(openssl rand -hex 24)
@@ -101,15 +139,37 @@ curl -fsS -H "Authorization: Bearer $token" "$api/trips/$trip/snapshot" | jq -e 
 
 "${compose_zero[@]}" down -v
 
-echo "[4/4] Testing explicit DB_PASSWORD and ILLUC_PASSWORD on first start..."
+echo "[4/4] Testing explicit credentials and independent map overrides..."
 explicit_app_pw=$(openssl rand -hex 24)
 explicit_db_pw=$(openssl rand -hex 24)
+fake_key="illuc-smoke-sentinel-$(openssl rand -hex 12)"
+local_gateway=http://internal-map-smoke.invalid:8090
 ILLUC_PASSWORD="$explicit_app_pw" DB_PASSWORD="$explicit_db_pw" \
+  ILLUC_GEOAPIFY_API_KEY="$fake_key" \
+  ILLUC_MAP_STYLE_MODE=custom ILLUC_MAP_STYLE_URL=/maps/style.json ILLUC_MAP_STYLE_ATTRIBUTION="Fixture map" \
+  ILLUC_MAP_GEOCODER=local ILLUC_MAP_LOCAL_GEOCODER_URL="$local_gateway" ILLUC_MAP_ROUTER=disabled \
   "${compose_explicit[@]}" up -d --wait --wait-timeout 120
 url="http://$("${compose_explicit[@]}" port app 8080)"
 api="$url/api/v1"
 token=$(curl -fsS --json "{\"password\":\"$explicit_app_pw\"}" "$api/auth/login" | jq -er '.token')
 curl -fsS -H "Authorization: Bearer $token" "$api/trips" | jq -e '.trips | type == "array"' > /dev/null
+# Configuration is sufficient to check key-based capability selection. Never
+# invoke a hosted provider with this synthetic key.
+map_config=$(curl -fsS -H "Authorization: Bearer $token" "$api/maps/config")
+html=$(curl -fsS "$url/")
+explicit_logs=$("${compose_explicit[@]}" logs --no-color)
+jq -e '
+  .style == {mode:"custom", url:"/maps/style.json", attribution:["Fixture map"]}
+  and (.capabilities | .geocoding and .autocomplete and .reverseGeocoding
+       and .places and .placeDetails and (.routing == false))' <<< "$map_config" > /dev/null
+for private in "$fake_key" "$local_gateway"; do
+  if grep -Fq "$private" <<< "$map_config" ||
+     grep -Fq "$private" <<< "$html" ||
+     grep -Fq "$private" <<< "$explicit_logs"; then
+    echo "error: private map configuration leaked into a response or container logs" >&2
+    exit 1
+  fi
+done
 "${compose_explicit[@]}" down -v
 
 echo "All smoke checks passed."

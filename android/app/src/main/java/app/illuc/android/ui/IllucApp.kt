@@ -23,10 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.illuc.android.ui.maps.OfflineTripStore
+import app.illuc.android.ui.maps.TripMapScreen
 import app.illuc.android.ui.screens.AccountSheet
 import app.illuc.android.ui.screens.MoveStopDialog
 import app.illuc.android.ui.screens.SignInScreen
@@ -45,6 +51,29 @@ fun IllucApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current.applicationContext
+    val mapStateHolder = rememberSaveableStateHolder()
+    val mapStateKey = if (state.tripMapOpen && state.activeSession != null && state.selectedTripId != null) {
+        "${state.activeSession?.namespaceKey}/${state.selectedTripId}"
+    } else null
+    var lastMapKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(mapStateKey) {
+        lastMapKey?.takeIf { it != mapStateKey }?.let(mapStateHolder::removeState)
+        lastMapKey = mapStateKey
+    }
+
+    LaunchedEffect(state.activeSession?.namespaceKey) {
+        try {
+            OfflineTripStore(context).clearOtherSessions(state.activeSession?.namespaceKey)
+        } catch (_: java.io.IOException) {
+            viewModel.showNotice("Old offline map downloads could not be removed.")
+        } catch (_: LinkageError) {
+            // The accessible itinerary remains available if MapLibre cannot initialize.
+        } catch (e: RuntimeException) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            viewModel.showNotice("Offline map storage is unavailable.")
+        }
+    }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage
@@ -79,13 +108,19 @@ fun IllucApp(
             } else {
                 val tripEditor = state.tripEditor
                 val stopEditor = state.stopEditor
+                val mapSnapshot = state.selectedTripSnapshot
 
                 when {
                     tripEditor != null -> {
                         BackHandler(onBack = viewModel::closeTripEditor)
+                        LaunchedEffect(state.isOnline) {
+                            if (state.isOnline) viewModel.refreshMapsConfig()
+                        }
                         TripEditorScreen(
                             state = tripEditor,
                             isOnline = state.isOnline,
+                            mapsCapabilities = state.mapsConfig?.capabilities,
+                            onLocationLookup = viewModel::mapLookup,
                             onUpdateDraft = viewModel::updateTripDraft,
                             onSave = viewModel::saveTripDraft,
                             onReloadConflict = viewModel::reloadTripConflict,
@@ -99,16 +134,37 @@ fun IllucApp(
                                 DateTimeFormatting.buildDisplayDays(it).map { d -> d.date }
                             }.orEmpty()
                         }
+                        LaunchedEffect(state.isOnline) {
+                            if (state.isOnline) viewModel.refreshMapsConfig()
+                        }
                         StopEditorScreen(
                             state = stopEditor,
                             availableDays = availableDays,
                             tripHomeTimeZone = state.selectedTripSnapshot?.trip?.homeTimeZone,
+                            tripDestination = state.selectedTripSnapshot?.trip?.destination,
                             isOnline = state.isOnline,
                             onUpdateDraft = viewModel::updateStopDraft,
                             onSave = viewModel::saveStopDraft,
+                            mapsCapabilities = state.mapsConfig?.capabilities,
+                            onLocationLookup = viewModel::mapLookup,
                             onReloadConflict = viewModel::reloadStopConflict,
                             onClose = viewModel::closeStopEditor,
                         )
+                    }
+                    mapStateKey != null && mapSnapshot != null -> {
+                        mapStateHolder.SaveableStateProvider(mapStateKey) {
+                            TripMapScreen(
+                                snapshot = mapSnapshot,
+                                session = session,
+                                config = state.mapsConfig,
+                                configError = state.mapsConfigError,
+                                initialDay = state.selectedDayFilter,
+                                initialStopId = state.mapSelectedStopId,
+                                tripTitles = remember(state.trips) { state.trips.associate { it.id to it.title } },
+                                isOnline = state.isOnline,
+                                viewModel = viewModel,
+                            )
+                        }
                     }
                     else -> {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -151,6 +207,7 @@ fun IllucApp(
                                                 onBack = { viewModel.selectTrip(null) },
                                                 onRefresh = viewModel::refreshSelectedTrip,
                                                 onEditTrip = viewModel::openEditTripEditor,
+                                                onOpenTripMap = { viewModel.openTripMap(it) },
                                                 onDeleteTrip = viewModel::deleteTrip,
                                                 onSelectDayFilter = viewModel::selectDayFilter,
                                                 onAddStop = viewModel::openNewStopEditor,
@@ -212,6 +269,7 @@ fun IllucApp(
                                         onBack = { viewModel.selectTrip(null) },
                                         onRefresh = viewModel::refreshSelectedTrip,
                                         onEditTrip = viewModel::openEditTripEditor,
+                                        onOpenTripMap = { viewModel.openTripMap(it) },
                                         onDeleteTrip = viewModel::deleteTrip,
                                         onSelectDayFilter = viewModel::selectDayFilter,
                                         onAddStop = viewModel::openNewStopEditor,

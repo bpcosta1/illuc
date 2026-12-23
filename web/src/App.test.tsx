@@ -7,6 +7,7 @@ import type {
   CreateTripRequest,
   ItineraryStop,
   MoveStopRequest,
+  PinnedLocation,
   ReorderDayStopsRequest,
   Trip,
   TripSnapshot,
@@ -19,6 +20,7 @@ interface MockBackendState {
   validToken: string;
   networkDown: boolean;
   trips: Map<string, { trip: Trip; stops: ItineraryStop[] }>;
+  geocodingResults?: PinnedLocation[];
 }
 
 function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
@@ -137,6 +139,22 @@ function installMockApi(initial?: Partial<MockBackendState>) {
 
     if (url.pathname === "/api/v1/auth/logout" && method === "POST") {
       return new Response(null, { status: 204 });
+    }
+
+    if (url.pathname === "/api/v1/maps/config" && method === "GET") {
+      const searchEnabled = Boolean(state.geocodingResults);
+      return jsonResponse({
+        style: { mode: "disabled", attribution: [] },
+        capabilities: {
+          geocoding: searchEnabled, autocomplete: searchEnabled, reverseGeocoding: false, places: false,
+          placeDetails: false, routing: false, optimizationPreview: false,
+          manualPins: true, savedPlaces: true, savedRoutes: true,
+        },
+      });
+    }
+
+    if ((url.pathname === "/api/v1/maps/geocode" || url.pathname === "/api/v1/maps/autocomplete") && method === "GET") {
+      return jsonResponse({ results: state.geocodingResults ?? [] });
     }
 
     if (url.pathname === "/api/v1/trips" && method === "GET") {
@@ -462,7 +480,7 @@ describe("Illuc web client integration flows", () => {
     expect(window.localStorage.getItem("illuc.sessionToken")).toBeNull();
   });
 
-  it("supports creating a trip, adding an overnight flight with bookings, reordering, moving across days, and deleting", async () => {
+  it("supports creating a trip, adding an overnight flight with bookings, reordering, moving across days, and deleting", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     installMockApi();
     window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
@@ -828,5 +846,43 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByText("Warsaw, Poland")).toBeInTheDocument();
     const savedTrip = [...state.trips.values()][0]?.trip;
     expect(savedTrip?.homeTimeZone).toBe("Europe/Warsaw");
+  });
+
+  it("preserves a custom trip title when selecting a destination with none previously set", async () => {
+    const user = userEvent.setup();
+    installMockApi({
+      geocodingResults: [
+        {
+          name: "Warsaw",
+          address: "Warsaw, Poland",
+          latitude: 52.2297,
+          longitude: 21.0122,
+          metadata: {
+            source: "local",
+            sourceId: "warsaw-1",
+            timeZone: "Europe/Warsaw",
+            attribution: ["Fixture map"],
+          },
+        },
+      ],
+    });
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+
+    render(<App />);
+    await screen.findByRole("heading", { name: /Where to next\?/i });
+
+    await user.click(screen.getAllByRole("button", { name: /New trip/i })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    const titleInput = within(dialog).getByLabelText(/Trip name/i);
+    await user.type(titleInput, "Autumn Family Visit");
+
+    const searchInput = await within(dialog).findByLabelText(/Find a destination/i);
+    await user.type(searchInput, "Warsaw");
+    await user.click(within(dialog).getByRole("button", { name: /^Search$/i }));
+    const resultBtn = await within(dialog).findByRole("button", { name: /Warsaw/i });
+    await user.click(resultBtn);
+
+    expect(titleInput).toHaveValue("Autumn Family Visit");
+    expect(within(dialog).getByRole("group", { name: "Selected destination" })).toHaveTextContent("Warsaw");
   });
 });

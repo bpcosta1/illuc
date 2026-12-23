@@ -1,5 +1,6 @@
 package app.illuc.backend.trips
 
+import app.illuc.backend.AppJson
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
 import app.illuc.backend.itinerary.BookingReference
@@ -11,6 +12,10 @@ import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.ValidatedBooking
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
+import app.illuc.backend.maps.LocationMetadata
+import app.illuc.backend.maps.SavedMapRepository
+import app.illuc.backend.maps.SavedPlace
+import app.illuc.backend.maps.SavedRoute
 import java.sql.Connection
 import java.sql.Date
 import java.sql.ResultSet
@@ -30,6 +35,7 @@ data class TripRecord(
     val startDate: LocalDate?,
     val endDate: LocalDate?,
     val homeTimeZone: String?,
+    val destination: Location?,
     val revision: Long,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -42,6 +48,7 @@ data class TripRecord(
             startDate = startDate?.toString(),
             endDate = endDate?.toString(),
             homeTimeZone = homeTimeZone,
+            destination = destination,
             revision = revision,
             createdAt = createdAt.toString(),
             updatedAt = updatedAt.toString(),
@@ -77,6 +84,7 @@ class TripRepository {
                 t.start_date,
                 t.end_date,
                 t.home_time_zone,
+                t.destination,
                 t.revision,
                 t.created_at,
                 t.updated_at,
@@ -98,6 +106,7 @@ class TripRepository {
                                 startDate = rs.getDate("start_date")?.toLocalDate()?.toString(),
                                 endDate = rs.getDate("end_date")?.toLocalDate()?.toString(),
                                 homeTimeZone = rs.getString("home_time_zone"),
+                                destination = rs.getString("destination")?.let(AppJson::decodeFromString),
                                 stopCount = rs.getInt("stop_count"),
                                 revision = rs.getLong("revision"),
                                 createdAt = rs.getTimestamp("created_at").toInstant().toString(),
@@ -117,12 +126,13 @@ class TripRepository {
         startDate: LocalDate?,
         endDate: LocalDate?,
         homeTimeZone: String?,
+        destination: Location?,
         now: Instant,
     ): TripRecord {
         conn.prepareStatement(
             """
-            INSERT INTO trips (id, title, description, start_date, end_date, home_time_zone, revision, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+            INSERT INTO trips (id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, 1, ?, ?)
             """.trimIndent(),
         ).use { stmt ->
             stmt.setObject(1, id)
@@ -131,8 +141,9 @@ class TripRepository {
             setNullableDate(stmt, 4, startDate)
             setNullableDate(stmt, 5, endDate)
             stmt.setString(6, homeTimeZone)
-            stmt.setTimestamp(7, Timestamp.from(now))
+            stmt.setString(7, destination?.let(AppJson::encodeToString))
             stmt.setTimestamp(8, Timestamp.from(now))
+            stmt.setTimestamp(9, Timestamp.from(now))
             stmt.executeUpdate()
         }
         return TripRecord(
@@ -142,6 +153,7 @@ class TripRepository {
             startDate = startDate,
             endDate = endDate,
             homeTimeZone = homeTimeZone,
+            destination = destination,
             revision = 1L,
             createdAt = now,
             updatedAt = now,
@@ -151,7 +163,7 @@ class TripRepository {
     fun findTrip(conn: Connection, tripId: UUID): TripRecord? =
         conn.prepareStatement(
             """
-            SELECT id, title, description, start_date, end_date, home_time_zone, revision, created_at, updated_at
+            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
             FROM trips
             WHERE id = ?
             """.trimIndent(),
@@ -165,7 +177,7 @@ class TripRepository {
     fun lockTripForUpdate(conn: Connection, tripId: UUID, expectedRevision: Long): TripRecord {
         val trip = conn.prepareStatement(
             """
-            SELECT id, title, description, start_date, end_date, home_time_zone, revision, created_at, updated_at
+            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
             FROM trips
             WHERE id = ?
             FOR UPDATE
@@ -191,6 +203,7 @@ class TripRepository {
         startDate: LocalDate?,
         endDate: LocalDate?,
         homeTimeZone: String?,
+        destination: Location?,
         now: Instant,
     ) {
         conn.prepareStatement(
@@ -201,6 +214,7 @@ class TripRepository {
                 start_date = ?,
                 end_date = ?,
                 home_time_zone = ?,
+                destination = ?::jsonb,
                 revision = revision + 1,
                 updated_at = ?
             WHERE id = ?
@@ -211,8 +225,9 @@ class TripRepository {
             setNullableDate(stmt, 3, startDate)
             setNullableDate(stmt, 4, endDate)
             stmt.setString(5, homeTimeZone)
-            stmt.setTimestamp(6, Timestamp.from(now))
-            stmt.setObject(7, tripId)
+            stmt.setString(6, destination?.let(AppJson::encodeToString))
+            stmt.setTimestamp(7, Timestamp.from(now))
+            stmt.setObject(8, tripId)
             stmt.executeUpdate()
         }
     }
@@ -248,7 +263,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata
             FROM itinerary_stops
             WHERE trip_id = ? AND id = ?
             """.trimIndent(),
@@ -303,8 +318,8 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
             """.trimIndent(),
         ).use { stmt ->
             stmt.setObject(1, id)
@@ -330,6 +345,8 @@ class TripRepository {
             stmt.setString(21, notes)
             stmt.setTimestamp(22, Timestamp.from(now))
             stmt.setTimestamp(23, Timestamp.from(now))
+            stmt.setString(24, location?.metadata?.let(AppJson::encodeToString))
+            stmt.setString(25, arrivalLocation?.metadata?.let(AppJson::encodeToString))
             stmt.executeUpdate()
         }
     }
@@ -367,7 +384,9 @@ class TripRepository {
                 arrival_location_latitude = ?,
                 arrival_location_longitude = ?,
                 notes = ?,
-                updated_at = ?
+                updated_at = ?,
+                location_metadata = ?::jsonb,
+                arrival_location_metadata = ?::jsonb
             WHERE id = ? AND trip_id = ?
             """.trimIndent(),
         ).use { stmt ->
@@ -389,8 +408,10 @@ class TripRepository {
             setNullableDouble(stmt, 16, arrivalLocation?.longitude)
             stmt.setString(17, notes)
             stmt.setTimestamp(18, Timestamp.from(now))
-            stmt.setObject(19, stopId)
-            stmt.setObject(20, tripId)
+            stmt.setString(19, location?.metadata?.let(AppJson::encodeToString))
+            stmt.setString(20, arrivalLocation?.metadata?.let(AppJson::encodeToString))
+            stmt.setObject(21, stopId)
+            stmt.setObject(22, tripId)
             stmt.executeUpdate()
         }
     }
@@ -462,16 +483,21 @@ class TripRepository {
         }
     }
 
+    fun loadTripStops(conn: Connection, tripId: UUID): List<ItineraryStop> =
+        loadStopsForTrips(conn, listOf(tripId))[tripId].orEmpty()
+
     fun loadTripSnapshot(conn: Connection, tripId: UUID, generatedAt: Instant): TripSnapshot {
         val trip = findTrip(conn, tripId) ?: throw NotFoundException("Trip '$tripId' was not found.")
-        val stops = loadStopsForTrips(conn, listOf(trip.id))[trip.id].orEmpty()
-        return buildSnapshot(trip, stops, generatedAt)
+        val stops = loadTripStops(conn, trip.id)
+        val places = SavedMapRepository.places.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
+        val routes = SavedMapRepository.routes.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
+        return buildSnapshot(trip, stops, generatedAt, places, routes)
     }
 
     fun loadAllTripSnapshots(conn: Connection, generatedAt: Instant): AllTripsSnapshotResponse {
         val trips = conn.prepareStatement(
             """
-            SELECT id, title, description, start_date, end_date, home_time_zone, revision, created_at, updated_at
+            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
             FROM trips
             ORDER BY COALESCE(start_date, DATE '9999-12-31') ASC, updated_at DESC, id ASC
             """.trimIndent(),
@@ -485,12 +511,21 @@ class TripRepository {
             }
         }
 
-        val stopsByTrip = loadStopsForTrips(conn, trips.map { it.id })
+        val tripIds = trips.map { it.id }
+        val stopsByTrip = loadStopsForTrips(conn, tripIds)
+        val placesByTrip = SavedMapRepository.places.loadByTrip(conn, tripIds)
+        val routesByTrip = SavedMapRepository.routes.loadByTrip(conn, tripIds)
         return AllTripsSnapshotResponse(
             snapshotVersion = 1,
             generatedAt = generatedAt.toString(),
             trips = trips.map { trip ->
-                buildSnapshot(trip, stopsByTrip[trip.id].orEmpty(), generatedAt)
+                buildSnapshot(
+                    trip,
+                    stopsByTrip[trip.id].orEmpty(),
+                    generatedAt,
+                    placesByTrip[trip.id].orEmpty(),
+                    routesByTrip[trip.id].orEmpty(),
+                )
             },
         )
     }
@@ -499,6 +534,8 @@ class TripRepository {
         trip: TripRecord,
         stops: List<ItineraryStop>,
         generatedAt: Instant,
+        places: List<SavedPlace>,
+        routes: List<SavedRoute>,
     ): TripSnapshot {
         val days = stops
             .groupBy { it.dayDate }
@@ -516,6 +553,8 @@ class TripRepository {
             days = days,
             snapshotVersion = 1,
             generatedAt = generatedAt.toString(),
+            savedPlaces = places,
+            savedRoutes = routes,
         )
     }
 
@@ -531,7 +570,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata
             FROM itinerary_stops
             WHERE trip_id IN ($placeholders)
             ORDER BY day_date ASC, position ASC, id ASC
@@ -600,22 +639,8 @@ class TripRepository {
                             timeZone = it.timeZone,
                         )
                     },
-                    location = record.location?.let {
-                        Location(
-                            name = it.name,
-                            address = it.address,
-                            latitude = it.latitude,
-                            longitude = it.longitude,
-                        )
-                    },
-                    arrivalLocation = record.arrivalLocation?.let {
-                        Location(
-                            name = it.name,
-                            address = it.address,
-                            latitude = it.latitude,
-                            longitude = it.longitude,
-                        )
-                    },
+                    location = record.location?.toDto(),
+                    arrivalLocation = record.arrivalLocation?.toDto(),
                     notes = record.notes,
                     bookings = bookingsByStop[record.id].orEmpty(),
                     createdAt = record.createdAt.toString(),
@@ -633,6 +658,7 @@ class TripRepository {
             startDate = rs.getDate("start_date")?.toLocalDate(),
             endDate = rs.getDate("end_date")?.toLocalDate(),
             homeTimeZone = rs.getString("home_time_zone"),
+            destination = rs.getString("destination")?.let(AppJson::decodeFromString),
             revision = rs.getLong("revision"),
             createdAt = rs.getTimestamp("created_at").toInstant(),
             updatedAt = rs.getTimestamp("updated_at").toInstant(),
@@ -662,6 +688,7 @@ class TripRepository {
                 address = rs.getString("location_address"),
                 latitude = getNullableDouble(rs, "location_latitude"),
                 longitude = getNullableDouble(rs, "location_longitude"),
+                metadata = rs.getString("location_metadata")?.let { AppJson.decodeFromString<LocationMetadata>(it) },
             )
         } else {
             null
@@ -674,6 +701,7 @@ class TripRepository {
                 address = rs.getString("arrival_location_address"),
                 latitude = getNullableDouble(rs, "arrival_location_latitude"),
                 longitude = getNullableDouble(rs, "arrival_location_longitude"),
+                metadata = rs.getString("arrival_location_metadata")?.let { AppJson.decodeFromString<LocationMetadata>(it) },
             )
         } else {
             null

@@ -82,3 +82,10 @@ class StaleRevisionException(
     expectedRevision = expectedRevision,
     currentRevision = currentRevision,
 )
+
+class MapsException(
+    status: HttpStatusCode,
+    code: String,
+    message: String,
+    val retryAfter: Int? = null,
+) : ApiException(status, code, message)

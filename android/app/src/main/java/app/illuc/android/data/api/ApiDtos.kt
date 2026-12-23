@@ -4,6 +4,9 @@ import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.HealthInfo
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.SavedRoute
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
@@ -132,12 +135,14 @@ data class LocationDto(
     val address: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val metadata: LocationMetadata? = null,
 ) {
     fun toDomain() = PlaceLocation(
         name = name,
         address = address,
         latitude = latitude,
         longitude = longitude,
+        metadata = metadata,
     )
 
     companion object {
@@ -146,6 +151,7 @@ data class LocationDto(
             address = location.address,
             latitude = location.latitude,
             longitude = location.longitude,
+            metadata = location.metadata,
         )
     }
 }
@@ -233,6 +239,7 @@ data class TripDto(
     val revision: Long,
     val createdAt: String,
     val updatedAt: String,
+    val destination: PlaceLocation? = null,
 ) {
     fun toDomain() = Trip(
         id = id,
@@ -244,6 +251,7 @@ data class TripDto(
         revision = revision,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        destination = destination,
     )
 }
 
@@ -259,6 +267,7 @@ data class TripSummaryDto(
     val revision: Long,
     val createdAt: String,
     val updatedAt: String,
+    val destination: PlaceLocation? = null,
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSummary(
         id = id,
@@ -272,6 +281,7 @@ data class TripSummaryDto(
         createdAt = createdAt,
         updatedAt = updatedAt,
         lastRefreshedAt = lastRefreshedAt,
+        destination = destination,
     )
 }
 
@@ -286,6 +296,8 @@ data class TripSnapshotDto(
     val days: List<ItineraryDayDto>,
     val snapshotVersion: Int = 1,
     val generatedAt: String,
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    val savedRoutes: List<SavedRoute> = emptyList(),
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSnapshot(
         trip = trip.toDomain(),
@@ -293,6 +305,8 @@ data class TripSnapshotDto(
         snapshotVersion = snapshotVersion,
         generatedAt = generatedAt,
         lastRefreshedAt = lastRefreshedAt,
+        savedPlaces = savedPlaces,
+        savedRoutes = savedRoutes,
     )
 }
 
@@ -310,6 +324,7 @@ data class CreateTripRequestDto(
     val startDate: String? = null,
     val endDate: String? = null,
     val homeTimeZone: String? = null,
+    val destination: PlaceLocation? = null,
 )
 
 data class UpdateTripPayload(
@@ -319,14 +334,16 @@ data class UpdateTripPayload(
     val startDate: PatchValue<String> = PatchValue.Unchanged,
     val endDate: PatchValue<String> = PatchValue.Unchanged,
     val homeTimeZone: PatchValue<String> = PatchValue.Unchanged,
+    val destination: PatchValue<PlaceLocation> = PatchValue.Unchanged,
 ) {
-    fun toJsonObject(): JsonObject = buildJsonObject {
+    fun toJsonObject(json: Json): JsonObject = buildJsonObject {
         put("expectedRevision", JsonPrimitive(expectedRevision))
         putStringPatch("title", title)
         putStringPatch("description", description)
         putStringPatch("startDate", startDate)
         putStringPatch("endDate", endDate)
         putStringPatch("homeTimeZone", homeTimeZone)
+        putObjectPatch("destination", destination) { json.encodeToJsonElement(it) }
     }
 }
 

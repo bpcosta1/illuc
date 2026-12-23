@@ -4,6 +4,8 @@
 
 A self-hosted travel planner for web and native Android. The first milestone is planning an itinerary in a browser and carrying a saved copy on your phone. The initial server is for a trusted group sharing one instance password. Everyone with the password can see and edit all trips.
 
+Maps use a keyless OpenFreeMap basemap by default. You can enter coordinates, save places, and add them to an itinerary without a provider account. Enable Geoapify for address search, nearby places, and routes, or connect your own regional data. The [map setup guide](docs/deployment.md#maps-and-place-providers) covers configuration, attribution, and what providers receive.
+
 [Self-Hosting Wiki](https://github.com/bpcosta1/illuc/wiki/Self-Hosting) · [Self-hosting guide](docs/deployment.md) · [Architecture](docs/architecture.md) · [Design system](docs/design.md)
 
 ## Quick start
@@ -38,6 +40,8 @@ docker build -t illuc:local .
 ```
 
 To keep a local source-built instance, run `ILLUC_IMAGE=illuc:local docker compose up -d --wait` (or copy `.env.example` to `.env`, set `ILLUC_IMAGE=illuc:local`, and optionally set custom passwords). Retrieve the generated password with `docker compose exec app cat /run/illuc-secrets/instance_password` if you did not set `ILLUC_PASSWORD`, then open [http://127.0.0.1:8080](http://127.0.0.1:8080). The smoke test uses separate temporary Compose projects.
+
+The Compose smoke test covers authenticated map configuration, manual saved places, adding them to the itinerary, and persistence with the basemap disabled. The optional [regional fixture smoke test](docs/regional-maps.md#integration-check) also exercises local provider requests and serves a small vector tile.
 
 With the Android SDK installed and `ANDROID_HOME` set, run the Android checks and build a debug APK.
 

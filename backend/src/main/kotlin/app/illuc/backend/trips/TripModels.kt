@@ -3,6 +3,9 @@ package app.illuc.backend.trips
 import app.illuc.backend.http.PatchValue
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
+import app.illuc.backend.itinerary.Location
+import app.illuc.backend.maps.SavedPlace
+import app.illuc.backend.maps.SavedRoute
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -16,6 +19,7 @@ data class Trip(
     val revision: Long,
     val createdAt: String,
     val updatedAt: String,
+    val destination: Location? = null,
 )
 
 @Serializable
@@ -30,6 +34,7 @@ data class TripSummary(
     val revision: Long,
     val createdAt: String,
     val updatedAt: String,
+    val destination: Location? = null,
 )
 
 @Serializable
@@ -43,6 +48,8 @@ data class TripSnapshot(
     val days: List<ItineraryDay>,
     val snapshotVersion: Int = 1,
     val generatedAt: String,
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    val savedRoutes: List<SavedRoute> = emptyList(),
 )
 
 @Serializable
@@ -65,6 +72,7 @@ data class CreateTripRequest(
     val startDate: String? = null,
     val endDate: String? = null,
     val homeTimeZone: String? = null,
+    val destination: Location? = null,
 )
 
 @Serializable
@@ -75,4 +83,5 @@ data class UpdateTripRequest(
     val startDate: PatchValue<String> = PatchValue.Unset,
     val endDate: PatchValue<String> = PatchValue.Unset,
     val homeTimeZone: PatchValue<String> = PatchValue.Unset,
+    val destination: PatchValue<Location> = PatchValue.Unset,
 )

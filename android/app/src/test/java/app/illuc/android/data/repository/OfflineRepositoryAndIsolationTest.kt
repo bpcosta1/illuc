@@ -1,6 +1,7 @@
 package app.illuc.android.data.repository
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.illuc.android.data.api.ApiResult
@@ -9,8 +10,13 @@ import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.auth.SecretBox
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.PlaceLocation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
@@ -210,6 +216,269 @@ class OfflineRepositoryAndIsolationTest {
         val snap = repo.observeTripSnapshot("trip-1").first()!!
         assertEquals(t2, snap.lastRefreshedAt)
         assertEquals(2, snap.allStops.size)
+    }
+
+    @Test
+    fun `legacy Room rows request a full map-aware snapshot before using the revision ETag`() = runTest {
+        val store = SecureSessionStore(
+            prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE),
+            secretBox = secretBox,
+        )
+        val dao = database.illucDao()
+        val repo = IllucRepository(IllucApiClient(), dao, store)
+        server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+        server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+        server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+        repeat(3) { server.takeRequest() }
+
+        val namespace = repo.activeSession.value!!.namespaceKey
+        val cached = dao.getTrip(namespace, "trip-1")!!
+        dao.upsertTrips(listOf(cached.copy(mapsSynced = false)))
+        val fullSnapshot = Json.parseToJsonElement(ALL_TRIPS_SNAPSHOT_JSON).jsonObject
+            .getValue("trips").jsonArray.single().toString()
+        server.enqueue(jsonResponse(200, fullSnapshot))
+        assertTrue(repo.refreshTrip("trip-1") is ApiResult.Success)
+        assertNull(server.takeRequest().headers["If-None-Match"])
+        assertTrue(dao.getTrip(namespace, "trip-1")!!.mapsSynced)
+
+        server.enqueue(MockResponse.Builder().code(304).build())
+        assertTrue(repo.refreshTrip("trip-1") is ApiResult.Success)
+        assertEquals("\"rev-${cached.revision}\"", server.takeRequest().headers["If-None-Match"])
+    }
+
+    @Test
+    fun `disk snapshots retain destination and map items on failed sync and isolate them across sessions`() = runTest {
+        val name = "maps-storage-test.db"
+        context.deleteDatabase(name)
+        val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
+        val store = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+        val destination = PlaceLocation(
+            name = "Lisbon",
+            address = "Portugal",
+            latitude = 38.72,
+            longitude = -9.14,
+            metadata = LocationMetadata("city", "Europe/Lisbon", "local", "lisbon", listOf("Data credit")),
+        )
+        val mapsSnapshot = ALL_TRIPS_SNAPSHOT_JSON.replaceFirst(
+            "\"trip\": {",
+            "\"trip\": {\"destination\": ${IllucApiClient.defaultJson().encodeToString(destination)},",
+        ).replaceFirst(
+            "\"days\": [",
+            """
+            "savedPlaces": [{
+                "id": "p1", "tripId": "trip-1",
+                "location": {"name": "Museum", "latitude": 38.7, "longitude": -9.1,
+                    "metadata": {"source": "local", "timeZone": "Europe/Lisbon", "attribution": ["Data credit"]}},
+                "createdAt": "2026-10-09T14:00:00Z", "updatedAt": "2026-10-09T14:00:00Z"
+            }],
+            "savedRoutes": [{
+                "id": "r1", "tripId": "trip-1", "name": "Morning walk", "mode": "walking",
+                "waypoints": [{"latitude":38.7,"longitude":-9.1,"fixed":false},
+                    {"latitude":38.71,"longitude":-9.12,"fixed":false}],
+                "route": {"order":[0,1],"geometry":{"type":"MultiLineString","coordinates":[[[-9.1,38.7],[-9.12,38.71]]]},
+                    "distanceMeters":2200,"durationSeconds":1400,"attribution":["Route credit"],
+                    "legs":[{"fromIndex":0,"toIndex":1,"distanceMeters":2200,"durationSeconds":1400}]},
+                "createdAt": "2026-10-09T14:00:00Z"
+            }],
+            "days": [
+            """.trimIndent(),
+        )
+        try {
+            val initialDisk = Room.databaseBuilder(context, IllucDatabase::class.java, name).build()
+            try {
+                val disk = initialDisk
+                val first = IllucRepository(IllucApiClient(), disk.illucDao(), store)
+                server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+                server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+                server.enqueue(jsonResponse(200, mapsSnapshot))
+                assertTrue(first.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+                server.enqueue(jsonResponse(200, """{"style":{"mode":"disabled","attribution":[]},"capabilities":{"manualPins":true,"savedPlaces":true}}"""))
+                assertTrue(first.refreshMapsConfig() is ApiResult.Success)
+            } finally {
+                initialDisk.close()
+            }
+            val reopenedDisk = Room.databaseBuilder(context, IllucDatabase::class.java, name).build()
+            try {
+                val disk = reopenedDisk
+                val reopened = IllucRepository(IllucApiClient(), disk.illucDao(), store)
+                val before = reopened.observeTripSnapshot("trip-1").first()!!
+                assertEquals(destination, before.trip.destination)
+                assertEquals(destination, reopened.observeTrips().first().single().destination)
+                assertEquals("Europe/Lisbon", before.savedPlaces.single().location.metadata?.timeZone)
+                assertEquals(listOf(-9.12, 38.71), before.savedRoutes.single().route.geometry.coordinates.single().last())
+                val config = reopened.observeMapsConfig().first()!!
+                assertEquals("disabled", config.style.mode)
+                assertTrue(config.capabilities.manualPins && !config.capabilities.routing)
+
+                server.enqueue(jsonResponse(503, "{}"))
+                assertTrue(reopened.refreshAllTrips() is ApiResult.Failure)
+                assertEquals(before, reopened.observeTripSnapshot("trip-1").first())
+                val oldNamespace = reopened.activeSession.value!!.namespaceKey
+
+                server.enqueue(jsonResponse(204, ""))
+                reopened.signOut()
+                assertNull(reopened.observeMapsConfig().first())
+                assertTrue(disk.illucDao().observeMapItems(oldNamespace, "trip-1").first().isEmpty())
+
+                server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+                server.enqueue(jsonResponse(200, LOGIN_SESSION_2_JSON))
+                server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+                assertTrue(reopened.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+                val next = reopened.observeTripSnapshot("trip-1").first()!!
+                assertNull(next.trip.destination)
+                assertNull(reopened.observeTrips().first().single().destination)
+                assertTrue(next.savedPlaces.isEmpty() && next.savedRoutes.isEmpty())
+            } finally {
+                reopenedDisk.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `cached saved places and routes preserve creation order instead of id order`() = runTest {
+        val store = SecureSessionStore(
+            prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE),
+            secretBox = secretBox,
+        )
+        val repo = IllucRepository(IllucApiClient(), database.illucDao(), store)
+        val orderedSnapshot = ALL_TRIPS_SNAPSHOT_JSON.replaceFirst(
+            "\"days\": [",
+            """
+            "savedPlaces": [
+                {
+                    "id": "z-early", "tripId": "trip-1",
+                    "location": {"name": "First Spot", "latitude": 38.7, "longitude": -9.1},
+                    "createdAt": "2026-10-09T10:00:00Z", "updatedAt": "2026-10-09T10:00:00Z"
+                },
+                {
+                    "id": "a-late", "tripId": "trip-1",
+                    "location": {"name": "Second Spot", "latitude": 38.72, "longitude": -9.14},
+                    "createdAt": "2026-10-09T12:00:00Z", "updatedAt": "2026-10-09T12:00:00Z"
+                }
+            ],
+            "savedRoutes": [
+                {
+                    "id": "z-route", "tripId": "trip-1", "name": "Morning walk", "mode": "walking",
+                    "waypoints": [{"latitude":38.7,"longitude":-9.1,"fixed":false},{"latitude":38.71,"longitude":-9.12,"fixed":false}],
+                    "route": {"order":[0,1],"geometry":{"type":"MultiLineString","coordinates":[[[-9.1,38.7],[-9.12,38.71]]]},
+                        "distanceMeters":1200,"durationSeconds":900,"attribution":["Route credit"],
+                        "legs":[{"fromIndex":0,"toIndex":1,"distanceMeters":1200,"durationSeconds":900}]},
+                    "createdAt": "2026-10-09T09:00:00Z"
+                },
+                {
+                    "id": "a-route", "tripId": "trip-1", "name": "Evening walk", "mode": "walking",
+                    "waypoints": [{"latitude":38.71,"longitude":-9.12,"fixed":false},{"latitude":38.72,"longitude":-9.14,"fixed":false}],
+                    "route": {"order":[0,1],"geometry":{"type":"MultiLineString","coordinates":[[[-9.12,38.71],[-9.14,38.72]]]},
+                        "distanceMeters":1400,"durationSeconds":1000,"attribution":["Route credit"],
+                        "legs":[{"fromIndex":0,"toIndex":1,"distanceMeters":1400,"durationSeconds":1000}]},
+                    "createdAt": "2026-10-09T18:00:00Z"
+                }
+            ],
+            "days": [
+            """.trimIndent(),
+        )
+        server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+        server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+        server.enqueue(jsonResponse(200, orderedSnapshot))
+        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+
+        val snapshot = repo.observeTripSnapshot("trip-1").first()!!
+        assertEquals(listOf("z-early", "a-late"), snapshot.savedPlaces.map { it.id })
+        assertEquals(listOf("z-route", "a-route"), snapshot.savedRoutes.map { it.id })
+    }
+
+    @Test
+    fun `Room migrations 1 to 2 to 3 preserve cached data and reset mapsSynced on v2 upgrade`() = runTest {
+        val dbName = "migration-1-to-3-test.db"
+        context.deleteDatabase(dbName)
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        try {
+            // Seed a real v1 SQLite database matching schemas/1.json.
+            SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sqlite ->
+                sqlite.execSQL("CREATE TABLE IF NOT EXISTS `sync_metadata` (`namespaceKey` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`))")
+                sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`, `id`))")
+                sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_namespaceKey_startDate_updatedAt` ON `trips` (`namespaceKey`, `startDate`, `updatedAt`)")
+                sqlite.execSQL("CREATE TABLE IF NOT EXISTS `stops` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_stops_namespaceKey_tripId_dayDate_position` ON `stops` (`namespaceKey`, `tripId`, `dayDate`, `position`)")
+                sqlite.execSQL("CREATE TABLE IF NOT EXISTS `bookings` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `stopId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `provider` TEXT, `referenceCode` TEXT NOT NULL, `url` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `stopId`) REFERENCES `stops`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_stopId` ON `bookings` (`namespaceKey`, `stopId`)")
+                sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_tripId_stopId_sortOrder` ON `bookings` (`namespaceKey`, `tripId`, `stopId`, `sortOrder`)")
+                sqlite.execSQL("INSERT INTO sync_metadata VALUES ('ns1', 1700000000000)")
+                sqlite.execSQL("INSERT INTO trips VALUES ('ns1', 'trip-legacy', 'Warsaw Legacy', 'Saved in v1', '2026-10-10', '2026-10-12', 'Europe/Warsaw', 3, '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 1, '2026-10-01T10:00:00Z', 1700000000000)")
+                sqlite.execSQL("INSERT INTO stops VALUES ('ns1', 'stop-1', 'trip-legacy', '2026-10-10', 0, 'activity', 'Old Town', '2026-10-10', '10:00', 'Europe/Warsaw', NULL, NULL, NULL, 'Old Town', 'Warsaw', 52.249, 21.012, NULL, NULL, NULL, NULL, 'Walk', '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z')")
+                sqlite.execSQL("INSERT INTO bookings VALUES ('ns1', 'book-1', 'trip-legacy', 'stop-1', 0, 'Museum', 'REF-99', NULL, NULL)")
+                sqlite.version = 1
+            }
+
+            val migrated = Room.databaseBuilder(context, IllucDatabase::class.java, dbName)
+                .addMigrations(IllucDatabase.migration1To2, IllucDatabase.migration2To3)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val dao = migrated.illucDao()
+                val trip = dao.getTrip("ns1", "trip-legacy")
+                assertNotNull(trip)
+                assertEquals("Warsaw Legacy", trip!!.title)
+                assertEquals(false, trip.mapsSynced)
+                assertNull(trip.destinationJson)
+                assertEquals(1, dao.observeStopsForTrip("ns1", "trip-legacy").first().size)
+                assertEquals("REF-99", dao.observeBookingsForTrip("ns1", "trip-legacy").first().single().referenceCode)
+                assertTrue(dao.observeMapItems("ns1", "trip-legacy").first().isEmpty())
+            } finally {
+                migrated.close()
+            }
+
+            // Also verify v2 -> v3 resets mapsSynced = 1 back to 0 so destination is backfilled.
+            val v2Name = "migration-2-to-3-test.db"
+            context.deleteDatabase(v2Name)
+            val v2File = context.getDatabasePath(v2Name)
+            try {
+                SQLiteDatabase.openOrCreateDatabase(v2File, null).use { sqlite ->
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `sync_metadata` (`namespaceKey` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`))")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, `mapsSynced` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`namespaceKey`, `id`))")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_namespaceKey_startDate_updatedAt` ON `trips` (`namespaceKey`, `startDate`, `updatedAt`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `stops` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `locationMetadataJson` TEXT, `arrivalMetadataJson` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_stops_namespaceKey_tripId_dayDate_position` ON `stops` (`namespaceKey`, `tripId`, `dayDate`, `position`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `bookings` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `stopId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `provider` TEXT, `referenceCode` TEXT NOT NULL, `url` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `stopId`) REFERENCES `stops`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_stopId` ON `bookings` (`namespaceKey`, `stopId`)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_tripId_stopId_sortOrder` ON `bookings` (`namespaceKey`, `tripId`, `stopId`, `sortOrder`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `map_items` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `kind` TEXT NOT NULL, `id` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `kind`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `maps_config` (`namespaceKey` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`))")
+                    sqlite.execSQL("INSERT INTO trips VALUES ('ns1', 'trip-v2', 'Lisbon v2', NULL, NULL, NULL, NULL, 4, '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 1, '2026-10-01T10:00:00Z', 1700000000000, 1)")
+                    sqlite.version = 2
+                }
+
+                val migratedV3 = Room.databaseBuilder(context, IllucDatabase::class.java, v2Name)
+                    .addMigrations(IllucDatabase.migration1To2, IllucDatabase.migration2To3)
+                    .allowMainThreadQueries()
+                    .build()
+                try {
+                    val trip = migratedV3.illucDao().getTrip("ns1", "trip-v2")
+                    assertNotNull(trip)
+                    assertEquals(false, trip!!.mapsSynced)
+                    assertNull(trip.destinationJson)
+                } finally {
+                    migratedV3.close()
+                }
+            } finally {
+                context.deleteDatabase(v2Name)
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    private suspend fun withDiskDatabase(name: String, run: suspend (IllucDatabase) -> Unit) {
+        val disk = Room.databaseBuilder(context, IllucDatabase::class.java, name).build()
+        try {
+            run(disk)
+        } finally {
+            disk.close()
+        }
     }
 
     private fun jsonResponse(code: Int, body: String): MockResponse = MockResponse.Builder()

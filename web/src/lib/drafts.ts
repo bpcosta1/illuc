@@ -6,6 +6,7 @@ import type {
   ItineraryStop,
   LocalMoment,
   Location,
+  PinnedLocation,
   StopCategory,
   Trip,
   UpdateStopRequest,
@@ -19,6 +20,7 @@ export interface TripDraft {
   startDate: string;
   endDate: string;
   homeTimeZone: string;
+  destination?: PinnedLocation | null;
 }
 
 export interface BookingDraft {
@@ -35,6 +37,7 @@ export interface LocationDraft {
   address: string;
   latitude: string;
   longitude: string;
+  metadata?: Location["metadata"];
 }
 
 export interface MomentDraft {
@@ -118,6 +121,7 @@ export function draftToCreateTripRequest(draft: TripDraft): CreateTripRequest {
     startDate: draft.startDate.trim() ? draft.startDate.trim() : null,
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,
     homeTimeZone: draft.homeTimeZone.trim() ? draft.homeTimeZone.trim() : null,
+    ...(draft.destination !== undefined && { destination: draft.destination }),
   };
 }
 
@@ -132,6 +136,7 @@ export function draftToUpdateTripRequest(
     startDate: draft.startDate.trim() ? draft.startDate.trim() : null,
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,
     homeTimeZone: draft.homeTimeZone.trim() ? draft.homeTimeZone.trim() : null,
+    ...(draft.destination !== undefined && { destination: draft.destination }),
   };
 }
 
@@ -210,24 +215,8 @@ export function stopToDraft(stop: ItineraryStop, defaultTimeZone = ""): StopDraf
           time: "10:30",
           timeZone: stop.start?.timeZone ?? defaultTimeZone,
         },
-    location: stop.location
-      ? {
-          name: stop.location.name,
-          address: stop.location.address ?? "",
-          latitude: stop.location.latitude != null ? String(stop.location.latitude) : "",
-          longitude: stop.location.longitude != null ? String(stop.location.longitude) : "",
-        }
-      : createEmptyLocationDraft(),
-    arrivalLocation: stop.arrivalLocation
-      ? {
-          name: stop.arrivalLocation.name,
-          address: stop.arrivalLocation.address ?? "",
-          latitude:
-            stop.arrivalLocation.latitude != null ? String(stop.arrivalLocation.latitude) : "",
-          longitude:
-            stop.arrivalLocation.longitude != null ? String(stop.arrivalLocation.longitude) : "",
-        }
-      : createEmptyLocationDraft(),
+    location: stop.location ? locationToDraft(stop.location) : createEmptyLocationDraft(),
+    arrivalLocation: stop.arrivalLocation ? locationToDraft(stop.arrivalLocation) : createEmptyLocationDraft(),
     notes: stop.notes ?? "",
     bookings: stop.bookings.map((booking) => ({
       clientKey: booking.id,
@@ -237,6 +226,16 @@ export function stopToDraft(stop: ItineraryStop, defaultTimeZone = ""): StopDraf
       url: booking.url ?? "",
       notes: booking.notes ?? "",
     })),
+  };
+}
+
+export function locationToDraft(location: Location): LocationDraft {
+  return {
+    name: location.name,
+    address: location.address ?? "",
+    latitude: location.latitude == null ? "" : String(location.latitude),
+    longitude: location.longitude == null ? "" : String(location.longitude),
+    metadata: location.metadata,
   };
 }
 
@@ -291,6 +290,7 @@ function buildLocation(
     address: address || null,
     latitude,
     longitude,
+    ...(draft.metadata && { metadata: draft.metadata }),
   };
 }
 

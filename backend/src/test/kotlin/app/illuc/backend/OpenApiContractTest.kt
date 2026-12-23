@@ -41,6 +41,18 @@ class OpenApiContractTest {
             "/api/v1/trips/{tripId}/stops/reorder" to setOf("POST"),
             "/api/v1/trips/{tripId}/stops/{stopId}" to setOf("PATCH", "DELETE"),
             "/api/v1/trips/{tripId}/stops/{stopId}/move" to setOf("POST"),
+            "/api/v1/maps/config" to setOf("GET"),
+            "/api/v1/maps/geocode" to setOf("GET"),
+            "/api/v1/maps/autocomplete" to setOf("GET"),
+            "/api/v1/maps/reverse" to setOf("GET"),
+            "/api/v1/maps/places" to setOf("GET"),
+            "/api/v1/maps/places/detail" to setOf("GET"),
+            "/api/v1/routes" to setOf("POST"),
+            "/api/v1/trips/{tripId}/saved-places" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}/saved-places/{placeId}" to setOf("GET", "PUT", "DELETE"),
+            "/api/v1/trips/{tripId}/saved-places/{placeId}/add-to-itinerary" to setOf("POST"),
+            "/api/v1/trips/{tripId}/saved-routes" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}/saved-routes/{routeId}" to setOf("GET", "DELETE"),
         )
 
         assertEquals(expectedOperations.keys, api.paths.keys)
@@ -48,6 +60,9 @@ class OpenApiContractTest {
             val item = api.paths[path]!!
             val actualMethods = item.readOperationsMap().keys.map { it.name }.toSet()
             assertEquals(expectedMethods, actualMethods, "Methods mismatch for $path")
+            if (item.readOperations().any { "Maps" in it.tags.orEmpty() }) {
+                assertTrue(item.readOperations().all { operation -> operation.security.any { it.containsKey("bearerAuth") } })
+            }
         }
 
         // Public routes must not require bearer auth; updates and trip routes must require bearerAuth.

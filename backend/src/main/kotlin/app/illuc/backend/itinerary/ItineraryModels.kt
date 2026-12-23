@@ -1,6 +1,7 @@
 package app.illuc.backend.itinerary
 
 import app.illuc.backend.http.PatchValue
+import app.illuc.backend.maps.LocationMetadata
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -44,6 +45,7 @@ data class Location(
     val address: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val metadata: LocationMetadata? = null,
 )
 
 @Serializable

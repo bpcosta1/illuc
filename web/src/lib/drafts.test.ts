@@ -3,7 +3,9 @@ import {
   createEmptyBookingDraft,
   createEmptyStopDraft,
   createEmptyTripDraft,
+  draftToCreateTripRequest,
   draftToUpdateTripRequest,
+  tripToDraft,
   parseStopDraft,
   validateTripDraft,
 } from "./drafts";
@@ -33,6 +35,20 @@ describe("draft validation and serialization", () => {
       endDate: null,
       homeTimeZone: "Europe/Lisbon",
     });
+  });
+
+  it("only sends destination changes and carries the selected location in new trips", () => {
+    const destination = {
+      name: "Lisbon", latitude: 38.7223, longitude: -9.1393,
+      metadata: { attribution: ["Fixture attribution"] },
+    };
+    const draft = tripToDraft({
+      id: "trip", title: "Portugal", revision: 1, destination,
+      createdAt: "2026-10-10T00:00:00Z", updatedAt: "2026-10-10T00:00:00Z",
+    });
+    expect(draftToUpdateTripRequest(draft, 1)).not.toHaveProperty("destination");
+    expect(draftToUpdateTripRequest({ ...draft, destination: null }, 1)).toHaveProperty("destination", null);
+    expect(draftToCreateTripRequest({ ...draft, destination })).toHaveProperty("destination", destination);
   });
 
   it("validates stop coordinates pairing, moment ordering, and booking URLs", () => {

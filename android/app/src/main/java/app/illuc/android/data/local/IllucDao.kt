@@ -19,6 +19,7 @@ data class TripWithStopCountRow(
     val updatedAt: String,
     val lastRefreshedAtEpochMillis: Long,
     val stopCount: Int,
+    val destinationJson: String?,
 )
 
 @Dao
@@ -26,7 +27,7 @@ interface IllucDao {
     @Query(
         """
         SELECT t.id, t.title, t.description, t.startDate, t.endDate, t.homeTimeZone,
-               t.revision, t.createdAt, t.updatedAt, t.lastRefreshedAtEpochMillis,
+               t.revision, t.createdAt, t.updatedAt, t.lastRefreshedAtEpochMillis, t.destinationJson,
                (SELECT COUNT(*) FROM stops s WHERE s.namespaceKey = t.namespaceKey AND s.tripId = t.id) AS stopCount
         FROM trips t
         WHERE t.namespaceKey = :namespaceKey
@@ -76,14 +77,32 @@ interface IllucDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBookings(bookings: List<BookingEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMapItems(items: List<MapItemEntity>)
+
+    @Query("SELECT * FROM map_items WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY kind, id")
+    fun observeMapItems(namespaceKey: String, tripId: String): Flow<List<MapItemEntity>>
+
+    @Query("SELECT * FROM maps_config WHERE namespaceKey = :namespaceKey")
+    fun observeMapsConfig(namespaceKey: String): Flow<MapsConfigEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMapsConfig(config: MapsConfigEntity)
+
+    @Query("DELETE FROM maps_config WHERE namespaceKey = :namespaceKey")
+    suspend fun deleteMapsConfig(namespaceKey: String)
+
+    @Query("DELETE FROM maps_config")
+    suspend fun deleteAllMapsConfig()
+
+    @Query("SELECT * FROM trips WHERE namespaceKey = :namespaceKey")
+    suspend fun getTrips(namespaceKey: String): List<TripEntity>
+
     @Query("DELETE FROM trips WHERE namespaceKey = :namespaceKey")
     suspend fun deleteTripsForNamespace(namespaceKey: String)
 
     @Query("DELETE FROM trips WHERE namespaceKey = :namespaceKey AND id = :tripId")
     suspend fun deleteTrip(namespaceKey: String, tripId: String)
-
-    @Query("DELETE FROM stops WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
-    suspend fun deleteStopsForTrip(namespaceKey: String, tripId: String)
 
     @Query("DELETE FROM sync_metadata WHERE namespaceKey = :namespaceKey")
     suspend fun deleteSyncMetadata(namespaceKey: String)
@@ -114,16 +133,23 @@ interface IllucDao {
         stops: List<StopEntity>,
         bookings: List<BookingEntity>,
         refreshedAtEpochMillis: Long,
+        mapItems: List<MapItemEntity> = emptyList(),
     ) {
-        deleteTripsForNamespace(namespaceKey)
-        if (trips.isNotEmpty()) {
-            upsertTrips(trips)
+        val knownTrips = getTrips(namespaceKey).associateBy { it.id }
+        val serverIds = trips.mapTo(mutableSetOf()) { it.id }
+        for (cached in knownTrips.values) {
+            if (cached.id !in serverIds && cached.lastRefreshedAtEpochMillis < refreshedAtEpochMillis) {
+                deleteTrip(namespaceKey, cached.id)
+            }
         }
-        if (stops.isNotEmpty()) {
-            upsertStops(stops)
-        }
-        if (bookings.isNotEmpty()) {
-            upsertBookings(bookings)
+        val stopsByTrip = stops.groupBy { it.tripId }
+        val bookingsByTrip = bookings.groupBy { it.tripId }
+        val mapItemsByTrip = mapItems.groupBy { it.tripId }
+        for (trip in trips) {
+            replaceTripSnapshot(
+                namespaceKey, trip, stopsByTrip[trip.id].orEmpty(), bookingsByTrip[trip.id].orEmpty(),
+                refreshedAtEpochMillis, mapItemsByTrip[trip.id].orEmpty(),
+            )
         }
         upsertSyncMetadata(
             SyncMetadataEntity(
@@ -140,9 +166,13 @@ interface IllucDao {
         stops: List<StopEntity>,
         bookings: List<BookingEntity>,
         refreshedAtEpochMillis: Long,
+        mapItems: List<MapItemEntity> = emptyList(),
     ) {
-        // Delete existing stops (cascades bookings) and upsert trip/stops/bookings atomically.
-        deleteStopsForTrip(namespaceKey, trip.id)
+        val cached = getTrip(namespaceKey, trip.id)
+        if (cached != null && (cached.revision > trip.revision ||
+                cached.revision == trip.revision && cached.mapsSynced && cached.lastRefreshedAtEpochMillis > refreshedAtEpochMillis)
+        ) return
+        // Replacing the trip atomically cascades its prior stops, bookings and map items.
         upsertTrips(listOf(trip))
         if (stops.isNotEmpty()) {
             upsertStops(stops)
@@ -150,6 +180,7 @@ interface IllucDao {
         if (bookings.isNotEmpty()) {
             upsertBookings(bookings)
         }
+        if (mapItems.isNotEmpty()) upsertMapItems(mapItems)
         upsertSyncMetadata(
             SyncMetadataEntity(
                 namespaceKey = namespaceKey,
@@ -162,11 +193,13 @@ interface IllucDao {
     suspend fun clearNamespace(namespaceKey: String) {
         deleteTripsForNamespace(namespaceKey)
         deleteSyncMetadata(namespaceKey)
+        deleteMapsConfig(namespaceKey)
     }
 
     @Transaction
     suspend fun clearAll() {
         deleteAllTrips()
         deleteAllSyncMetadata()
+        deleteAllMapsConfig()
     }
 }

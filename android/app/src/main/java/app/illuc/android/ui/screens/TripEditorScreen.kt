@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -40,12 +41,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import app.illuc.android.data.api.ApiResult
+import app.illuc.android.data.api.MapLookup
+import app.illuc.android.data.model.MapCapabilities
+import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.ui.components.ConflictDraftBanner
 import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.TimeZonePickerField
 import app.illuc.android.ui.components.TimeZonePickerSheet
 import app.illuc.android.ui.components.TimeZoneQuickPick
+import app.illuc.android.ui.maps.LocationProvenance
+import app.illuc.android.ui.maps.LocationSearch
+import app.illuc.android.ui.maps.TimeZoneSuggestion
+import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.TripDraft
 import app.illuc.android.ui.state.TripEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
@@ -59,6 +68,8 @@ private enum class TripDateTarget { START, END }
 fun TripEditorScreen(
     state: TripEditorUiState,
     isOnline: Boolean,
+    mapsCapabilities: MapCapabilities?,
+    onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onUpdateDraft: ((TripDraft) -> TripDraft) -> Unit,
     onSave: () -> Unit,
     onReloadConflict: (keepDraft: Boolean) -> Unit,
@@ -66,6 +77,7 @@ fun TripEditorScreen(
 ) {
     val colors = LocalIllucColors.current
     val draft = state.draft
+    var showDestinationSearch by remember { mutableStateOf(false) }
     var showTimeZonePicker by remember { mutableStateOf(false) }
     var dateTarget by remember { mutableStateOf<TripDateTarget?>(null) }
 
@@ -291,6 +303,55 @@ fun TripEditorScreen(
                 )
             }
 
+            Column {
+                val destination = draft.destination
+                val canEditDestination = !state.isSaving && !state.isReloading
+                val searchCapabilities = mapsCapabilities?.takeIf { it.geocoding || it.autocomplete }
+                Text("Destination", style = MaterialTheme.typography.titleSmall)
+                if (destination != null) {
+                    Text(destination.name)
+                    destination.address?.takeIf { it != destination.name }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                    }
+                    LocationProvenance(destination)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isOnline && searchCapabilities != null) {
+                        TextButton(
+                            enabled = canEditDestination,
+                            onClick = { showDestinationSearch = !showDestinationSearch },
+                        ) {
+                            Text(when {
+                                showDestinationSearch -> "Hide search"
+                                destination != null -> "Change destination"
+                                else -> "Find a destination"
+                            })
+                        }
+                    }
+                    if (destination != null) {
+                        TextButton(enabled = canEditDestination, onClick = {
+                            onUpdateDraft { it.copy(destination = null) }
+                            showDestinationSearch = false
+                        }) { Text("Clear destination") }
+                    }
+                }
+                if (showDestinationSearch && canEditDestination && isOnline && searchCapabilities != null) {
+                    LocationSearch(
+                        capabilities = searchCapabilities,
+                        lookup = onLocationLookup,
+                        onSelect = { place ->
+                            onUpdateDraft { it.copy(destination = place) }
+                            showDestinationSearch = false
+                        },
+                        bias = destination.point(),
+                    )
+                } else if (destination == null && mapsCapabilities != null && searchCapabilities == null) {
+                    Text("Destination search is unavailable on this server.", style = MaterialTheme.typography.bodySmall)
+                }
+                state.fieldErrors.filterKeys { it == "destination" || it.startsWith("destination.") }
+                    .values.forEach { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
+            }
+
             TimeZonePickerField(
                 label = "Home time zone",
                 timeZoneId = draft.homeTimeZone,
@@ -306,6 +367,11 @@ fun TripEditorScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            if (!state.isSaving && !state.isReloading) {
+                val suggestion = draft.destination?.takeUnless { it.metadata?.timeZone == draft.homeTimeZone }
+                TimeZoneSuggestion(suggestion) { zone -> onUpdateDraft { it.copy(homeTimeZone = zone) } }
+            }
 
             OutlinedTextField(
                 value = draft.description,

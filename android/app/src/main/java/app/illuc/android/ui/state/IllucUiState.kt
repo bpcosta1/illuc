@@ -12,6 +12,8 @@ import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReferenceDraft
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
@@ -49,6 +51,7 @@ data class TripDraft(
     val startDate: String = "",
     val endDate: String = "",
     val homeTimeZone: String = "",
+    val destination: PlaceLocation? = null,
 ) {
     val isEditing: Boolean get() = tripId != null
 
@@ -58,6 +61,7 @@ data class TripDraft(
         startDate = startDate.trim().ifEmpty { null },
         endDate = endDate.trim().ifEmpty { null },
         homeTimeZone = homeTimeZone.trim().ifEmpty { null },
+        destination = destination,
     )
 
     fun toUpdatePayload(): UpdateTripPayload {
@@ -74,6 +78,7 @@ data class TripDraft(
             startDate = diffNullableString(orig?.startDate, startDate.trim().ifEmpty { null }),
             endDate = diffNullableString(orig?.endDate, endDate.trim().ifEmpty { null }),
             homeTimeZone = diffNullableString(orig?.homeTimeZone, homeTimeZone.trim().ifEmpty { null }),
+            destination = diffNullableObject(orig?.destination, destination),
         )
     }
 
@@ -87,6 +92,7 @@ data class TripDraft(
             startDate = trip.startDate.orEmpty(),
             endDate = trip.endDate.orEmpty(),
             homeTimeZone = trip.homeTimeZone.orEmpty(),
+            destination = trip.destination,
         )
     }
 }
@@ -122,6 +128,8 @@ data class StopDraft(
     val arrivalLocationAddress: String = "",
     val arrivalLocationLatitude: String = "",
     val arrivalLocationLongitude: String = "",
+    val locationMetadata: LocationMetadata? = null,
+    val arrivalLocationMetadata: LocationMetadata? = null,
     val notes: String = "",
     val bookings: List<BookingReferenceDraft> = emptyList(),
 ) {
@@ -157,6 +165,7 @@ data class StopDraft(
             address = locationAddress.trim().ifEmpty { null },
             latitude = locationLatitude.trim().toDoubleOrNull(),
             longitude = locationLongitude.trim().toDoubleOrNull(),
+            metadata = locationMetadata,
         )
     }
 
@@ -168,6 +177,7 @@ data class StopDraft(
             address = arrivalLocationAddress.trim().ifEmpty { null },
             latitude = arrivalLocationLatitude.trim().toDoubleOrNull(),
             longitude = arrivalLocationLongitude.trim().toDoubleOrNull(),
+            metadata = arrivalLocationMetadata,
         )
     }
 
@@ -257,6 +267,8 @@ data class StopDraft(
             endTime = stop.end?.time.orEmpty(),
             endTimeZone = stop.end?.timeZone.orEmpty(),
             locationName = stop.location?.name.orEmpty(),
+            locationMetadata = stop.location?.metadata,
+            arrivalLocationMetadata = stop.arrivalLocation?.metadata,
             locationAddress = stop.location?.address.orEmpty(),
             locationLatitude = stop.location?.latitude?.toString().orEmpty(),
             locationLongitude = stop.location?.longitude?.toString().orEmpty(),
@@ -318,6 +330,10 @@ data class IllucUiState(
     val selectedTripId: String? = null,
     val selectedTripSnapshot: TripSnapshot? = null,
     val selectedDayFilter: String? = null,
+    val tripMapOpen: Boolean = false,
+    val mapSelectedStopId: String? = null,
+    val mapsConfig: MapsConfig? = null,
+    val mapsConfigError: String? = null,
     val isRefreshingSelectedTrip: Boolean = false,
     val tripDetailError: String? = null,
     val isMutatingTrip: Boolean = false,

@@ -46,6 +46,18 @@ No `.env` file is required for a default installation. If you want to customize 
 | `SESSION_TTL_DAYS` | `30` | Active session lifetime in days (`1` to `3650`). |
 | `DB_MAX_POOL_SIZE` | `10` | Maximum PostgreSQL connection pool size (`1` to `100`). |
 
+## Maps
+
+The default install uses a keyless OpenFreeMap Liberty basemap. Enter coordinates to save a place, then add it to your itinerary. Search, discovery, and route calculation require providers. Existing saved places and routes are available with providers disabled.
+
+- **Hosted.** Set `ILLUC_GEOAPIFY_API_KEY` in the server's `.env` and run `docker compose up -d`. Unset selectors will use Geoapify. Configure `ILLUC_MAP_GEOCODER`, `ILLUC_MAP_PLACES`, and `ILLUC_MAP_ROUTER` individually with `geoapify`, `local`, or `disabled`. Keep the key out of client-visible URLs, shared configuration output, and logs. Preserve data-source credits and the linked “Powered by Geoapify” attribution. [Geoapify attribution and plans](https://www.geoapify.com/pricing/)
+- **Manual.** Set all three provider selectors to `disabled`. Set `ILLUC_MAP_STYLE_MODE=disabled` if you also want to stop basemap requests. Coordinates can still be entered and saved.
+- **Local.** Point the matching `ILLUC_MAP_LOCAL_GEOCODER_URL`, `ILLUC_MAP_LOCAL_PLACES_URL`, or `ILLUC_MAP_LOCAL_ROUTER_URL` at a private gateway and set each corresponding selector to `local`. For a regional basemap, set `ILLUC_MAP_STYLE_MODE=custom` plus `ILLUC_MAP_STYLE_URL` and `ILLUC_MAP_STYLE_ATTRIBUTION`. The assets must be reachable from clients. [Regional setup guide](https://github.com/bpcosta1/illuc/blob/main/docs/regional-maps.md)
+
+Clients load basemap assets directly. The asset host receives the client's IP and can infer the viewed area from tile requests. The default style credits OpenFreeMap, OpenMapTiles, and OpenStreetMap contributors. The Illuc server forwards lookup text and coordinates, or route mode and waypoint coordinates, only to the configured provider for that request. Trip titles, bookings, identities, and notes stay in Illuc. [OpenFreeMap setup](https://openfreemap.org/quick_start/) · [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+
+For a blank map, check the client can reach the style and its sources, including HTTPS and cross-origin access. For missing lookup or routing controls, check the selector and key or local URL. See the [map configuration and troubleshooting guide](https://github.com/bpcosta1/illuc/blob/main/docs/deployment.md#maps-and-place-providers).
+
 ## Image Tags and Pinning
 
 Official multi-platform images (`linux/amd64` and `linux/arm64`) are published to GitHub Container Registry (`ghcr.io/bpcosta1/illuc`).
@@ -110,7 +122,7 @@ Your database (`data` volume) and generated credentials (`secrets` volume) persi
 
 Illuc stores application state in two named Docker volumes:
 
-- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing trips, stops, bookings, and sessions.
+- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing trips, stops, saved places and routes, bookings, and sessions.
 - `secrets` - Generated credentials (`/run/illuc-secrets/db_password` and `/run/illuc-secrets/instance_password`) when not overridden via `.env`.
 
 ### Create a verified database backup

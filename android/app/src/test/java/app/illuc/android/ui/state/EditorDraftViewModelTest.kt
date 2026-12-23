@@ -7,6 +7,8 @@ import app.illuc.android.data.api.IllucApiClient
 import app.illuc.android.data.auth.SecretBox
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NetworkStatusMonitor
@@ -92,7 +94,7 @@ class EditorDraftViewModelTest {
     }
 
     @Test
-    fun `new trip editor defaults to valid IANA time zone and saves chosen Europe Warsaw ID`() = runTest(testDispatcher) {
+    fun `new trip editor keeps a chosen time zone when a destination suggests a different zone`() = runTest(testDispatcher) {
         val vm = createViewModel()
         signInEmptyAccount(vm)
 
@@ -111,6 +113,15 @@ class EditorDraftViewModelTest {
             )
         }
 
+        val destination = PlaceLocation(
+            name = "Tokyo",
+            latitude = 35.68,
+            longitude = 139.65,
+            metadata = LocationMetadata(timeZone = "Asia/Tokyo"),
+        )
+        vm.updateTripDraft { it.copy(destination = destination) }
+        assertEquals("Europe/Warsaw", vm.uiState.value.tripEditor!!.draft.homeTimeZone)
+
         server.enqueue(jsonResponse(201, CREATED_WARSAW_TRIP_JSON))
         vm.saveTripDraft()
         advanceUntilIdle()
@@ -120,6 +131,7 @@ class EditorDraftViewModelTest {
         val payload = Json.parseToJsonElement(createRequest.body!!.utf8()).jsonObject
         assertEquals("Warsaw to Tokyo", payload["title"]!!.jsonPrimitive.content)
         assertEquals("Europe/Warsaw", payload["homeTimeZone"]!!.jsonPrimitive.content)
+        assertEquals("Tokyo", payload["destination"]!!.jsonObject["name"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -182,6 +194,35 @@ class EditorDraftViewModelTest {
         val payload = Json.parseToJsonElement(stopRequest.body!!.utf8()).jsonObject
         assertEquals("Europe/Warsaw", payload["start"]!!.jsonObject["timeZone"]!!.jsonPrimitive.content)
         assertEquals("Asia/Tokyo", payload["end"]!!.jsonObject["timeZone"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `map navigation opens stop editor with pin provenance and leaves time zone as a suggestion`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInEmptyAccount(vm)
+        vm.openNewTripEditor(defaultTimeZone = "Europe/Warsaw")
+        vm.updateTripDraft { it.copy(title = "Warsaw to Tokyo", startDate = "2026-10-10", endDate = "2026-10-18") }
+        server.enqueue(jsonResponse(201, CREATED_WARSAW_TRIP_JSON))
+        vm.saveTripDraft()
+        advanceUntilIdle()
+
+        vm.selectDayFilter("2026-10-12")
+        vm.openTripMap()
+        assertTrue(vm.uiState.value.tripMapOpen)
+        assertEquals("2026-10-12", vm.uiState.value.selectedDayFilter)
+        val pin = PlaceLocation("Museum", latitude = 35.71, longitude = 139.77,
+            metadata = LocationMetadata(timeZone = "Asia/Tokyo", source = "manual"))
+        vm.openStopFromMap("2026-10-12", pin)
+        val draft = vm.uiState.value.stopEditor!!.draft
+        assertEquals(pin, draft.buildLocation())
+        assertEquals("Europe/Warsaw", draft.startTimeZone)
+        assertEquals("2026-10-12", draft.dayDate)
+
+        vm.closeStopEditor()
+        assertTrue(vm.uiState.value.tripMapOpen)
+        vm.closeTripMap()
+        assertTrue(!vm.uiState.value.tripMapOpen)
+        assertEquals("trip-warsaw", vm.uiState.value.selectedTripId)
     }
 
     private suspend fun kotlinx.coroutines.test.TestScope.signInEmptyAccount(vm: IllucViewModel) {

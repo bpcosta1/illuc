@@ -133,5 +133,11 @@ All API errors return JSON:
 - `app.illuc.backend.auth` - Instance password verification, hashed opaque bearer tokens, session revocation
 - `app.illuc.backend.trips` - Trip lifecycle, transactional repository, and offline snapshots
 - `app.illuc.backend.itinerary` - Ordered itinerary stops, local travel moments, locations, and booking validation
+- `app.illuc.backend.maps` - Map configuration, provider adapters (Geoapify/local), geocoding, POI discovery, routing, and saved places/routes
 - `app.illuc.backend.updates` - Periodic GitHub release checks, channel/pinning parsing, in-memory caching, and `GET /api/v1/updates`
 - `app.illuc.backend.http` - Structured errors, `PatchValue` deserialization, validation, `/health`, `/api/v1/info`, and SPA serving
+
+## Maps and saved trip data
+
+The [maps contract](maps-contract.md) covers capability discovery, server-side providers,
+attribution, privacy, and the saved places and routes included in trip snapshots.

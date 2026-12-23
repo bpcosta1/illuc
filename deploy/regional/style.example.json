@@ -1,0 +1,18 @@
+{
+  "version": 8,
+  "name": "Regional streets",
+  "sources": {
+    "regional": {
+      "type": "vector",
+      "tiles": ["https://trips.example.com/maps/tiles/{z}/{x}/{y}.pbf"],
+      "minzoom": 0,
+      "maxzoom": 14,
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#f0eee7"}},
+    {"id": "water", "type": "fill", "source": "regional", "source-layer": "water", "paint": {"fill-color": "#bbdce9"}},
+    {"id": "roads", "type": "line", "source": "regional", "source-layer": "transportation", "paint": {"line-color": "#92877b", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.5, 14, 2]}}
+  ]
+}

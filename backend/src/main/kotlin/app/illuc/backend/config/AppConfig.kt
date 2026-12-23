@@ -1,5 +1,6 @@
 package app.illuc.backend.config
 
+import app.illuc.backend.maps.MapConfig
 import java.nio.file.Path
 
 data class AppConfig(
@@ -17,6 +18,7 @@ data class AppConfig(
     val updateRepository: String? = null,
     val updateChecksEnabled: Boolean = true,
     val imageReference: String? = null,
+    val maps: MapConfig = MapConfig.fromEnv(emptyMap()),
 ) {
     val isUpdateCheckingEnabled: Boolean
         get() = updateChecksEnabled && !updateRepository.isNullOrBlank()
@@ -91,6 +93,7 @@ data class AppConfig(
                 updateRepository = updateRepository,
                 updateChecksEnabled = updateChecksEnabled,
                 imageReference = imageReference,
+                maps = MapConfig.fromEnv(env),
             )
         }
 

@@ -1,0 +1,151 @@
+package app.illuc.backend.maps
+
+import app.illuc.backend.http.FieldError
+import app.illuc.backend.http.MapsException
+import app.illuc.backend.http.NotFoundException
+import app.illuc.backend.http.StaleRevisionException
+import app.illuc.backend.http.ValidationException
+import app.illuc.backend.itinerary.ItineraryStop
+import app.illuc.backend.trips.TripService
+import java.time.Clock
+import java.util.UUID
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+internal class MapService(
+    configuration: MapConfig,
+    private val trips: TripService,
+    private val clock: Clock,
+    private val http: MapProviderHttp = MapProviderHttp(clock),
+) : AutoCloseable {
+    val config = configuration.publicConfig()
+    val geocoder: GeocodingProvider? = configuration.geocoder?.let { GeoapifyProvider(it, http) }
+    val places: PlacesProvider? = configuration.places?.let { GeoapifyProvider(it, http) }
+    private val router: RoutingProvider? = configuration.router?.let { GeoapifyProvider(it, http) }
+    private val sessions = LinkedHashMap<UUID, SessionBudget>(16, 0.75f, true)
+    private data class SessionBudget(val bucket: MapTokenBucket, var lastUse: Long)
+
+    @Synchronized
+    fun checkBudget(sessionId: UUID) {
+        val now = clock.millis()
+        sessions.values.removeIf { now - it.lastUse >= 120_000 }
+        val session = sessions.getOrPut(sessionId) { SessionBudget(MapTokenBucket(8, 400, clock), now) }
+        if (sessions.size > 256) sessions.remove(sessions.keys.first())
+        session.lastUse = now
+        session.bucket.take()
+    }
+
+    suspend fun calculate(request: RouteRequest, sessionId: UUID): ResolvedRoute {
+        if (request.waypoints.size !in 2..12) invalidMapField("waypoints", "Provide 2 to 12 waypoints.")
+        if ((request.tripId == null) != (request.expectedRevision == null) ||
+            request.expectedRevision?.let { it < 1 } == true
+        ) invalidMapField("expectedRevision", "Provide a trip ID and a positive revision together.")
+
+        val stopIds = request.waypoints.mapIndexed { index, waypoint ->
+            val field = "waypoints[$index]"
+            val id = waypoint.stopId?.let { parseMapUuid(it, "$field.stopId") }
+            if (id == null) {
+                requiredCoordinates(waypoint.latitude, waypoint.longitude, field)
+            } else if (waypoint.latitude != null || waypoint.longitude != null || request.tripId == null) {
+                invalidMapField(field, "A stop reference requires a trip ID and replaces manual coordinates.")
+            }
+            id
+        }
+        val ids = stopIds.filterNotNull()
+        if (ids.size != ids.distinct().size) invalidMapField("waypoints", "Each itinerary stop may appear only once.")
+        val tripId = request.tripId?.let { parseMapUuid(it, "tripId") }
+        val provider = router ?: throw mapsUnavailable()
+        val context = tripId?.let { trips.getRoutingContext(it, includeStops = ids.isNotEmpty()) }
+        val tripRevision = context?.revision
+        if (tripRevision != null && request.expectedRevision != tripRevision) {
+            throw StaleRevisionException(requireNotNull(request.expectedRevision), tripRevision)
+        }
+        val stops = context?.stops?.associateBy { it.id }.orEmpty()
+        val resolved = request.waypoints.mapIndexed { index, waypoint ->
+            val stopId = stopIds[index] ?: return@mapIndexed waypoint
+            val stop = stops[stopId.toString()] ?: throw NotFoundException("Route stop was not found in this trip.")
+            val point = requiredCoordinates(stop.location?.latitude, stop.location?.longitude, "waypoints[$index]")
+            waypoint.copy(
+                stopId = stop.id,
+                latitude = point.latitude,
+                longitude = point.longitude,
+                fixed = waypoint.fixed || stop.isRouteAnchor(),
+            )
+        }
+        val points = resolved.map { Coordinates(requireNotNull(it.latitude), requireNotNull(it.longitude)) }
+        val order = points.indices.toList()
+        checkBudget(sessionId)
+        val route = provider.route(request.mode, points, order)
+        val referencedStops = ids.map { stops.getValue(it.toString()) }
+        val preview = if (request.optimize && canOptimize(referencedStops, stops.values)) {
+            val alternative = nearestNeighborOrder(points, resolved)
+            if (alternative == order) null else try {
+                provider.route(request.mode, points, alternative).takeIf { it.durationSeconds < route.durationSeconds }
+            } catch (_: MapsException) {
+                // A failed optional candidate must not discard the ordered route.
+                null
+            }
+        } else {
+            null
+        }
+        return ResolvedRoute(resolved, RouteResponse(route, preview, tripRevision))
+    }
+
+    override fun close() = http.close()
+}
+
+private fun ItineraryStop.isRouteAnchor() = start != null || end != null || bookings.isNotEmpty()
+
+private fun canOptimize(referenced: List<ItineraryStop>, allStops: Collection<ItineraryStop>): Boolean {
+    if (referenced.isEmpty()) return true
+    val first = referenced.first()
+    val last = referenced.last()
+    if (referenced.any { it.dayDate != first.dayDate } || referenced.zipWithNext().any { (a, b) -> a.position >= b.position }) {
+        return false
+    }
+    val included = referenced.mapTo(hashSetOf()) { it.id }
+    return allStops.none {
+        it.dayDate == first.dayDate && it.position in first.position..last.position && it.isRouteAnchor() && it.id !in included
+    }
+}
+
+internal data class ResolvedRoute(val waypoints: List<RouteWaypoint>, val response: RouteResponse)
+
+internal fun nearestNeighborOrder(points: List<Coordinates>, waypoints: List<RouteWaypoint>): List<Int> {
+    val anchors = points.indices.filter { it == 0 || it == points.lastIndex || waypoints[it].fixed }
+    return buildList {
+        add(0)
+        anchors.zipWithNext().forEach { (start, end) ->
+            val remaining = (start + 1 until end).toMutableList()
+            while (remaining.isNotEmpty()) {
+                val previous = points[last()]
+                val closest = remaining.minBy { distanceScore(previous, points[it]) }
+                add(closest)
+                remaining.remove(closest)
+            }
+            add(end)
+        }
+    }
+}
+
+private fun distanceScore(from: Coordinates, to: Coordinates): Double {
+    val fromLat = Math.toRadians(from.latitude)
+    val toLat = Math.toRadians(to.latitude)
+    val lonDelta = Math.toRadians(to.longitude - from.longitude)
+    return sin((toLat - fromLat) / 2).pow(2) + cos(fromLat) * cos(toLat) * sin(lonDelta / 2).pow(2)
+}
+
+internal fun requiredCoordinates(latitude: Double?, longitude: Double?, field: String): Coordinates {
+    if (latitude == null || longitude == null) invalidMapField(field, "Provide latitude and longitude.")
+    return Coordinates(latitude, longitude).also {
+        if (!it.isValid()) invalidMapField(field, "Latitude must be within ±90 and longitude within ±180.")
+    }
+}
+
+internal fun parseMapUuid(value: String, field: String): UUID =
+    runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) }
+        ?: invalidMapField(field, "Must be a valid UUID.")
+
+internal fun invalidMapField(field: String, reason: String): Nothing =
+    throw ValidationException(listOf(FieldError(field, reason)))

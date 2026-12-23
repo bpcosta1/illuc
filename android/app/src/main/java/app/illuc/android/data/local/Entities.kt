@@ -1,5 +1,6 @@
 package app.illuc.android.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -34,6 +35,9 @@ data class TripEntity(
     val snapshotVersion: Int,
     val generatedAt: String,
     val lastRefreshedAtEpochMillis: Long,
+    @ColumnInfo(defaultValue = "0")
+    val mapsSynced: Boolean = false,
+    val destinationJson: String? = null,
 )
 
 @Entity(
@@ -73,6 +77,8 @@ data class StopEntity(
     val arrivalLocationAddress: String?,
     val arrivalLocationLatitude: Double?,
     val arrivalLocationLongitude: Double?,
+    val locationMetadataJson: String? = null,
+    val arrivalMetadataJson: String? = null,
     val notes: String?,
     val createdAt: String,
     val updatedAt: String,
@@ -105,3 +111,26 @@ data class BookingEntity(
     val url: String?,
     val notes: String?,
 )
+
+@Entity(
+    tableName = "map_items",
+    primaryKeys = ["namespaceKey", "tripId", "kind", "id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["namespaceKey", "id"],
+            childColumns = ["namespaceKey", "tripId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class MapItemEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val kind: String,
+    val id: String,
+    val payload: String,
+)
+
+@Entity(tableName = "maps_config", primaryKeys = ["namespaceKey"])
+data class MapsConfigEntity(val namespaceKey: String, val payload: String)

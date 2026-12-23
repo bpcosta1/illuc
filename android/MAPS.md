@@ -1,0 +1,15 @@
+# Trip maps on Android
+
+Open a trip and choose **Open trip map**. The map uses the server's authenticated maps configuration. The **List** action opens the same itinerary, Explore, saved places and routes without the renderer. A disabled or failed basemap opens this view automatically. Release builds load custom basemaps over HTTPS. **Drop a pin** is in the map options. In list mode, enter coordinates directly. Search, place details and routing need the corresponding server capability. A suggested time zone changes a stop's schedule only when selected in the stop editor.
+
+Saved places, saved routes and provider provenance sync with the itinerary. They remain readable offline and are stored separately per signed-in session. Changing saved data and calculating routes require a server connection. Routes without provider geometry show straight-line distances and a dashed line. A proposed reorder requires confirmation and leaves timed stops, booked stops and both endpoints at their original positions.
+
+Set an optional destination in the trip editor using the server's place search. The editor displays the provider's attribution and lets you change or clear the destination. You can apply its time zone suggestion yourself. The destination syncs with the trip and remains readable offline. It gives the map and offline download area a starting point for trips without other pins.
+
+## Offline basemaps
+
+Choose **Options → Offline trip map → Download map** to download a compact area around trip pins. The download runs in the foreground and stops if the screen closes or the app goes to the background. It covers zoom levels 0 through 14. Android limits downloads to 3,000 resources and 50 MB each, with up to four concurrent requests and six stored regions per device. It uses an identifying `Illuc-Android` User-Agent. The same dialog lists the session's downloads, including regions for other trips, and lets you delete them. The map uses its regular on-device cache for incidental tiles, so deleting a download removes the region's offline guarantee. [OpenFreeMap terms](https://openfreemap.org/tos/)
+
+The public OpenFreeMap Liberty style is enabled for downloads under OpenFreeMap's published terms. Android does not infer permission from a custom style URL. To distribute a build for a tile host you operate or have permission to download from, set `-Pilluc.offlineStyleUrl=https://maps.example.org/styles/trips` and configure the server to advertise that exact HTTPS style. Use the same HTTPS origin for all tile, TileJSON, glyph and sprite resources, with HTTP/1.1 support and final URLs that do not redirect. Verify that the host allows the zoom, area, resource count, data volume and concurrency used by the app. Configure attribution on the server and in the style sources.
+
+The current server config has no field to advertise custom offline permission. A deployment that needs to change approved hosts or limits without rebuilding Android would need an explicit backend capability and policy for the selected style.

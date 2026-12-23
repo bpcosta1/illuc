@@ -21,6 +21,33 @@ For day-to-day operator documentation (options, custom version pins, backups, re
 
 5. For Android clients, place a reverse proxy with a trusted HTTPS certificate in front of `127.0.0.1:8080`, set `TRUST_FORWARDED_HEADERS=true`, and keep the instance on a trusted network or VPN.
 
+## Maps and place providers
+
+The default install provides OpenFreeMap Liberty and manual coordinate entry, saved places, and itinerary stops. Address search, autocomplete, reverse geocoding, nearby places, and routes become available when you configure their providers. Existing saved places and routes remain readable if you disable providers.
+
+Put overrides in `.env` with file mode `600`, then run `docker compose up -d` to apply them.
+
+| Setting | Default and options |
+| --- | --- |
+| `ILLUC_MAP_STYLE_MODE` | `openfreemap` by default, or `custom` or `disabled`. |
+| `ILLUC_MAP_STYLE_URL` | Required for `custom`. Use a client-reachable HTTP(S) URL or a same-origin path such as `/maps/style.json`. Omit credentials, query strings, and fragments. |
+| `ILLUC_MAP_STYLE_ATTRIBUTION` | Required for `custom`. Supply 1–300 characters of plain credit text and keep any layer credits in the style. |
+| `ILLUC_GEOAPIFY_API_KEY` | Unset by default. With a key, unset provider selectors use Geoapify. Keep the key in the server's environment and restrict access to Docker inspection and rendered Compose output. |
+| `ILLUC_MAP_GEOCODER`, `ILLUC_MAP_PLACES`, `ILLUC_MAP_ROUTER` | Each accepts `geoapify`, `local`, or `disabled`. Leave a selector unset to use Geoapify when a key is present or to disable the capability when no key is present. Explicit empty values are invalid. |
+| `ILLUC_MAP_LOCAL_GEOCODER_URL`, `ILLUC_MAP_LOCAL_PLACES_URL`, `ILLUC_MAP_LOCAL_ROUTER_URL` | Set the matching server-reachable HTTP(S) gateway base URL for each selector set to `local`. Omit credentials, query strings, and fragments. |
+
+- **Hosted.** Set `ILLUC_GEOAPIFY_API_KEY` in the server's `.env` and leave any selectors you want to use with Geoapify unset. Set individual selectors to `disabled` as needed. Keep data-source credits and the linked “Powered by Geoapify” attribution. [Geoapify plans and attribution](https://www.geoapify.com/pricing/)
+- **Manual.** Set `ILLUC_MAP_STYLE_MODE=disabled`, `ILLUC_MAP_GEOCODER=disabled`, `ILLUC_MAP_PLACES=disabled`, and `ILLUC_MAP_ROUTER=disabled` to avoid all map-provider requests. Clear the Geoapify key if you no longer use it. Enter coordinates directly. To keep the visual basemap while disabling search and routes, leave the style mode at `openfreemap`.
+- **Regional.** Follow the [local Photon, PostGIS, Valhalla, and vector basemap setup](regional-maps.md), or supply another service that implements the [local gateway contract](../backend/maps-contract.md#operator-configuration).
+
+Clients fetch style JSON, tiles, fonts, and sprites directly. The asset host can see the client's IP and infer the map area requested. OpenFreeMap's style credits OpenFreeMap, OpenMapTiles, and OpenStreetMap contributors. A custom style can make third-party requests through its sources, even when the style JSON itself is hosted locally. [OpenFreeMap setup and attribution](https://openfreemap.org/quick_start/)
+
+Android can download a compact area around trip pins with the default style. A custom HTTPS style requires an Android build with `-Pilluc.offlineStyleUrl=https://trips.example.com/maps/style.json` set to the exact resolved style URL. Keep all of that style's offline resources on the same origin. An offline tile pack does not provide search or route calculation.
+
+The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. For routing it sends the mode and waypoint coordinates. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores selected places and saved routes in PostgreSQL. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+
+If the basemap is blank, check the client can reach the style and every referenced asset over HTTPS on an HTTPS installation. Check CORS on each cross-origin asset host. For missing search or route controls, inspect `GET /api/v1/maps/config` with an authenticated session and check the matching selector and key or local URL. An enabled capability reports configuration and can still fail if its upstream is down. Wait for the retry interval after a 429, and check provider connectivity for 502/504. For a regional 422, check that the waypoints fall within a connected part of the routing graph. A map outage does not prevent manual edits.
+
 ## Upgrade on your schedule
 
 Illuc queries the public GitHub Releases API (requiring an uploaded `illuc-version.json` asset) when `ILLUC_UPDATE_CHECKS=true` (default) to inform operators when a newer stable version exists, but it never installs updates automatically.

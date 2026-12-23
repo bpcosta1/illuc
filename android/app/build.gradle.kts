@@ -19,6 +19,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        val offlineStyle = providers.gradleProperty("illuc.offlineStyleUrl").orElse("").get()
+        require(offlineStyle.matches(Regex("[A-Za-z0-9._:/%~-]*"))) { "Invalid offline style URL" }
+        buildConfigField("String", "OFFLINE_STYLE_URL", "\"$offlineStyle\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -94,6 +98,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
+    implementation(libs.maplibre)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

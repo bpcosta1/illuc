@@ -8,6 +8,7 @@ lifecycle = "2.11.1"
 composeBom = "2026.06.01"
 room = "2.8.5"
 okhttp = "5.5.1"
+maplibre = "13.8.1"
 serializationJson = "1.13.0"
 coroutines = "1.11.0"
 junit4 = "4.13.2"
@@ -15,6 +16,7 @@ robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
 
 [libraries]
+maplibre = { group = "org.maplibre.gl", name = "android-sdk-opengl", version.ref = "maplibre" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

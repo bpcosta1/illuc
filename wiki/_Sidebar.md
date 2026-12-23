@@ -2,6 +2,7 @@
 - [Self-Hosting](Self-Hosting)
   - [Quick Start](Self-Hosting#quick-start)
   - [Configuration Options](Self-Hosting#configuration-options)
+  - [Maps](Self-Hosting#maps)
   - [Image Tags and Pinning](Self-Hosting#image-tags-and-pinning)
   - [Updating Illuc](Self-Hosting#updating-illuc)
   - [Backups and Restore](Self-Hosting#backups-and-restore)

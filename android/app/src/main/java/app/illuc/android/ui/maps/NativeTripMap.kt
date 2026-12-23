@@ -1,0 +1,286 @@
+package app.illuc.android.ui.maps
+
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PointF
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.MultiLineString
+import org.maplibre.geojson.Point
+
+internal data class MapMarker(val id: String, val label: String, val point: MapPoint, val color: Int)
+
+internal data class CameraRequest(val points: List<MapPoint>, val sequence: Int)
+
+private const val PINS = "illuc-pins"
+private const val ROUTE = "illuc-route"
+
+@Composable
+internal fun NativeTripMap(
+    styleUrl: String,
+    markers: List<MapMarker>,
+    selectedId: String?,
+    route: List<List<List<Double>>>,
+    dashed: Boolean,
+    camera: CameraRequest?,
+    initialPoints: List<MapPoint>,
+    savedCamera: CameraPosition?,
+    onCameraIdle: (CameraPosition) -> Unit,
+    onCameraApplied: (CameraRequest) -> Unit,
+    topInset: Dp,
+    bottomInset: Dp,
+    dropping: Boolean,
+    canDrop: Boolean,
+    onSelect: (String) -> Unit,
+    onDrop: (MapPoint) -> Unit,
+    onViewport: (MapBounds) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val density = LocalDensity.current
+    val top = with(density) { topInset.roundToPx() }
+    val bottom = with(density) { bottomInset.roundToPx() }
+    val tap by rememberUpdatedState(onSelect)
+    val drop by rememberUpdatedState(onDrop)
+    val dropMode by rememberUpdatedState(dropping)
+    val allowManual by rememberUpdatedState(canDrop)
+    val viewport by rememberUpdatedState(onViewport)
+    val cameraIdle by rememberUpdatedState(onCameraIdle)
+    val initialFit by rememberUpdatedState(initialPoints)
+    val restoreCamera by rememberUpdatedState(savedCamera)
+    val failure by rememberUpdatedState(onError)
+    val inset by rememberUpdatedState(top to bottom)
+    val widget = remember(context, styleUrl) {
+        try {
+            TileTransport.initialize(context)
+            MapView(context, MapLibreMapOptions.createFromAttributes(context)
+                .textureMode(true).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(false)
+                .rotateGesturesEnabled(false))
+        } catch (_: RuntimeException) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+    var ready by remember(widget) { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
+    var positioned by remember(widget) { mutableStateOf(false) }
+    val mapView = widget
+    if (mapView == null) {
+        LaunchedEffect(styleUrl) { failure("The native map renderer is unavailable on this device.") }
+        return
+    }
+
+    DisposableEffect(mapView, owner) {
+        var disposed = false
+        mapView.onCreate(null)
+        val listener = MapView.OnDidFailLoadingMapListener {
+            if (!disposed) failure("The basemap could not load. The itinerary and saved places are available below.")
+        }
+        mapView.addOnDidFailLoadingMapListener(listener)
+        mapView.getMapAsync { map ->
+            if (disposed) return@getMapAsync
+            map.addOnMapClickListener { location ->
+                val position = location.mapPoint()
+                if (dropMode) {
+                    drop(position)
+                    true
+                } else {
+                    val feature = map.queryRenderedFeatures(map.projection.toScreenLocation(location), PINS).firstOrNull()
+                    feature?.getStringProperty("id")?.also(tap) != null
+                }
+            }
+            map.addOnMapLongClickListener { location ->
+                if (allowManual) drop(location.mapPoint())
+                allowManual
+            }
+            map.addOnCameraIdleListener {
+                if (positioned) cameraIdle(map.cameraPosition)
+                map.visibleWithoutSheet(inset.first, inset.second)?.let(viewport)
+            }
+            map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
+                if (!disposed) {
+                    style.addSource(GeoJsonSource(PINS))
+                    style.addSource(GeoJsonSource(ROUTE))
+                    style.addLayer(LineLayer(ROUTE, ROUTE).withProperties(
+                        lineColor(0xff006d65.toInt()), lineWidth(4f), lineCap("round"), lineJoin("round"),
+                    ))
+                    style.addLayer(SymbolLayer(PINS, PINS).withProperties(
+                        iconImage(get("image")), iconAllowOverlap(true), iconIgnorePlacement(true),
+                        symbolSortKey(get("priority")),
+                    ))
+                    ready = map to style
+                }
+            }
+        }
+        val observer = object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = mapView.onStart()
+            override fun onResume(owner: LifecycleOwner) = mapView.onResume()
+            override fun onPause(owner: LifecycleOwner) = mapView.onPause()
+            override fun onStop(owner: LifecycleOwner) = mapView.onStop()
+        }
+        owner.lifecycle.addObserver(observer)
+        val memory = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Used by Android versions that still dispatch onLowMemory")
+            override fun onLowMemory() = mapView.onLowMemory()
+        }
+        context.applicationContext.registerComponentCallbacks(memory)
+        onDispose {
+            disposed = true
+            val state = owner.lifecycle.currentState
+            owner.lifecycle.removeObserver(observer)
+            context.applicationContext.unregisterComponentCallbacks(memory)
+            if (state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) mapView.onPause()
+            if (state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) mapView.onStop()
+            mapView.removeOnDidFailLoadingMapListener(listener)
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(ready) {
+        if (ready == null) {
+            delay(15_000)
+            failure("The basemap took too long to load.")
+        }
+    }
+    val registeredImages = remember(ready) { mutableSetOf<String>() }
+    LaunchedEffect(ready, markers, selectedId) {
+        val style = ready?.second ?: return@LaunchedEffect
+        val features = markers.map { marker ->
+            val selected = marker.id == selectedId
+            val image = "illuc/${marker.color}/${marker.label}/$selected"
+            if (registeredImages.add(image)) style.addImage(image, markerBitmap(marker.label, marker.color, selected))
+            Feature.fromGeometry(marker.point.geoPoint()).apply {
+                addStringProperty("id", marker.id)
+                addStringProperty("image", image)
+                addNumberProperty("priority", if (selected) 1 else 0)
+            }
+        }
+        style.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+    LaunchedEffect(ready, route, dashed) {
+        val style = ready?.second ?: return@LaunchedEffect
+        val lines = route.map { line ->
+            line.mapNotNull { p -> p.takeIf { it.size == 2 }?.let { MapPoint(it[1], it[0]).geoPoint() } }
+        }.filter { it.size >= 2 }
+        val features = if (lines.isEmpty()) emptyList() else listOf(Feature.fromGeometry(MultiLineString.fromLngLats(lines)))
+        style.getSourceAs<GeoJsonSource>(ROUTE)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        // Two layers would leave a stale line during a source change. Update one layer in place.
+        style.getLayerAs<LineLayer>(ROUTE)?.setProperties(
+            if (dashed) lineDasharray(arrayOf(1.5f, 1.8f)) else lineDasharray(null as Array<Float>?),
+        )
+    }
+    LaunchedEffect(ready, camera) {
+        val map = ready?.first ?: return@LaunchedEffect
+        // MapLibre needs the laid-out viewport to fit a padded bounds.
+        while (map.width < 1 || map.height < 1) delay(16)
+        if (camera != null) {
+            positioned = true
+            map.fit(camera.points, inset.first, inset.second)
+            onCameraApplied(camera)
+        } else if (!positioned) {
+            positioned = true
+            val previous = restoreCamera
+            if (previous != null) {
+                map.moveCamera(CameraUpdateFactory.newCameraPosition(previous))
+            } else {
+                map.fit(initialFit, inset.first, inset.second)
+            }
+        }
+    }
+    LaunchedEffect(ready, top, bottom) {
+        ready?.first?.visibleWithoutSheet(top, bottom)?.let(viewport)
+    }
+
+    key(mapView) { AndroidView(factory = { mapView }, modifier = modifier) }
+}
+
+private fun MapLibreMap.visibleWithoutSheet(top: Int, bottom: Int): MapBounds? {
+    if (height <= top + bottom + 24 || width <= 0) return null
+    val northwest = projection.fromScreenLocation(PointF(0f, top.toFloat())).mapPoint()
+    val southeast = projection.fromScreenLocation(PointF(width, height - bottom)).mapPoint()
+    return MapBounds(northwest.latitude, southeast.longitude, southeast.latitude, northwest.longitude)
+}
+
+private fun MapLibreMap.fit(points: List<MapPoint>, top: Int, bottom: Int) {
+    val distinct = points.distinct()
+    if (distinct.isEmpty()) return
+    val room = (height.toInt() - top - 48).coerceAtLeast(0)
+    val bottomPadding = bottom.coerceAtMost(minOf(room, (height * 0.58f).toInt()))
+    val padding = intArrayOf(54, top + 16, 54, bottomPadding + 16)
+    val geometry = if (distinct.size == 1) distinct.first().geoPoint() else {
+        org.maplibre.geojson.MultiPoint.fromLngLats(distinct.map { it.geoPoint() })
+    }
+    val position = getCameraForGeometry(geometry, padding)
+    if (position != null && position.zoom.isFinite() && position.zoom <= 16) {
+        animateCamera(CameraUpdateFactory.newCameraPosition(position), 240)
+    } else {
+        // At a single point the fit may be degenerate. Apply the same visible-area padding.
+        val first = distinct.first()
+        animateCamera(CameraUpdateFactory.newCameraPosition(
+            org.maplibre.android.camera.CameraPosition.Builder()
+                .target(LatLng(first.mercatorLatitude, first.longitude))
+                .zoom(15.5).padding(0.0, top.toDouble(), 0.0, bottomPadding.toDouble()).build(),
+        ), 240)
+    }
+}
+
+private fun LatLng.mapPoint(): MapPoint =
+    MapPoint(latitude, ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0)
+
+private fun MapPoint.geoPoint(): Point = Point.fromLngLat(longitude, mercatorLatitude)
+
+private fun markerBitmap(label: String, color: Int, selected: Boolean): Bitmap {
+    val size = if (selected) 54 else 43
+    val bitmap = createBitmap(size, size)
+    val canvas = Canvas(bitmap)
+    val center = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(center, center, center - 1f, paint)
+    paint.color = color
+    canvas.drawCircle(center, center, center - if (selected) 5f else 3f, paint)
+    paint.color = android.graphics.Color.WHITE
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    paint.textAlign = Paint.Align.CENTER
+    paint.textSize = if (label.length > 2) 14f else 19f
+    canvas.drawText(label, center, center - (paint.ascent() + paint.descent()) / 2, paint)
+    return bitmap
+}

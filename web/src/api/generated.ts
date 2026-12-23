@@ -280,10 +280,382 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/maps/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read maps configuration */
+        get: operations["getMapsConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/geocode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search for addresses and named places */
+        get: operations["geocode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/autocomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search for addresses and named places */
+        get: operations["autocompletePlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest an address and time zone */
+        get: operations["reverseGeocode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find places by text or category within an area
+         * @description Provide a category or text query and a coordinate pair with optional radius or all four bounds. Bounds must have positive spans up to five degrees per axis.
+         */
+        get: operations["searchMapPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/places/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a provider place ID */
+        get: operations["getMapPlaceDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calculate an ordered route with optional preview */
+        post: operations["calculateRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/saved-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved places */
+        get: operations["listSavedPlaces"];
+        put?: never;
+        /** Create a saved place */
+        post: operations["createSavedPlace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/saved-places/{placeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a saved place */
+        get: operations["getSavedPlace"];
+        /** Replace a saved place */
+        put: operations["replaceSavedPlace"];
+        post?: never;
+        /** Delete a saved place */
+        delete: operations["deleteSavedPlace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/saved-places/{placeId}/add-to-itinerary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy a saved place into the itinerary */
+        post: operations["addSavedPlaceToItinerary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/saved-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved routes */
+        get: operations["listSavedRoutes"];
+        put?: never;
+        /** Create a saved route */
+        post: operations["createSavedRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/saved-routes/{routeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a saved route */
+        get: operations["getSavedRoute"];
+        put?: never;
+        post?: never;
+        /** Delete a saved route */
+        delete: operations["deleteSavedRoute"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        MapPlaceCategory: "food" | "lodging" | "sights" | "shopping" | "transport" | "outdoors";
+        /** @enum {string} */
+        RouteMode: "walking" | "cycling" | "driving";
+        MapStyle: {
+            /** @enum {string} */
+            mode: "openfreemap" | "custom" | "disabled";
+            /** Format: uri-reference */
+            url?: string;
+            attribution: string[];
+        };
+        MapCapabilities: {
+            geocoding: boolean;
+            autocomplete: boolean;
+            reverseGeocoding: boolean;
+            places: boolean;
+            placeDetails: boolean;
+            routing: boolean;
+            optimizationPreview: boolean;
+            manualPins: boolean;
+            savedPlaces: boolean;
+            savedRoutes: boolean;
+        };
+        MapsConfig: {
+            style: components["schemas"]["MapStyle"];
+            capabilities: components["schemas"]["MapCapabilities"];
+        };
+        LocationMetadata: {
+            category?: string;
+            timeZone?: string;
+            source?: string;
+            sourceId?: string;
+            attribution?: string[];
+        };
+        PinnedLocation: {
+            name: string;
+            address?: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            metadata?: components["schemas"]["LocationMetadata"];
+        };
+        MapSearchResponse: {
+            results: components["schemas"]["PinnedLocation"][];
+        };
+        RouteWaypoint: {
+            /** Format: double */
+            latitude?: number;
+            /** Format: double */
+            longitude?: number;
+            /** Format: uuid */
+            stopId?: string;
+            /** @default false */
+            fixed: boolean;
+        };
+        /** @description Resolved coordinates at the time of saving, with an optional original stop reference. */
+        SavedRouteWaypoint: {
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            /** Format: uuid */
+            stopId?: string;
+            fixed: boolean;
+        };
+        RouteRequest: {
+            mode: components["schemas"]["RouteMode"];
+            waypoints: components["schemas"]["RouteWaypoint"][];
+            /** Format: uuid */
+            tripId?: string;
+            /** Format: int64 */
+            expectedRevision?: number;
+            /** @default false */
+            optimize: boolean;
+        };
+        MultiLineGeometry: {
+            /** @enum {string} */
+            type: "MultiLineString";
+            /** @description One line per leg in route order. Each position is longitude followed by latitude. */
+            coordinates: number[][][];
+        };
+        RouteLeg: {
+            fromIndex: number;
+            toIndex: number;
+            distanceMeters: number;
+            durationSeconds: number;
+        };
+        CalculatedRoute: {
+            order: number[];
+            geometry: components["schemas"]["MultiLineGeometry"];
+            legs: components["schemas"]["RouteLeg"][];
+            attribution: string[];
+            distanceMeters: number;
+            durationSeconds: number;
+        };
+        RouteResponse: {
+            route: components["schemas"]["CalculatedRoute"];
+            optimizationPreview?: components["schemas"]["CalculatedRoute"];
+            /** Format: int64 */
+            tripRevision?: number;
+        };
+        WriteSavedPlaceRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            location: components["schemas"]["PinnedLocation"];
+            notes?: string;
+        };
+        AddSavedPlaceToItineraryRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            /** Format: date */
+            dayDate: string;
+            position?: number;
+            category?: components["schemas"]["StopCategory"];
+        };
+        SavedPlace: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tripId: string;
+            location: components["schemas"]["PinnedLocation"];
+            notes?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SavedRoute: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tripId: string;
+            name: string;
+            mode: components["schemas"]["RouteMode"];
+            waypoints: components["schemas"]["SavedRouteWaypoint"][];
+            route: components["schemas"]["CalculatedRoute"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SaveRouteRequest: {
+            name: string;
+            /** Format: int64 */
+            expectedRevision: number;
+            route: components["schemas"]["RouteRequest"];
+        };
+        SavedPlaces: {
+            savedPlaces: components["schemas"]["SavedPlace"][];
+        };
+        SavedPlaceMutation: {
+            savedPlace: components["schemas"]["SavedPlace"];
+            snapshot: components["schemas"]["TripSnapshot"];
+        };
+        SavedRoutes: {
+            savedRoutes: components["schemas"]["SavedRoute"][];
+        };
+        SavedRouteMutation: {
+            savedRoute: components["schemas"]["SavedRoute"];
+            snapshot: components["schemas"]["TripSnapshot"];
+        };
         HealthResponse: {
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -399,6 +771,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Selected destination, omitted when unset. */
+            destination?: components["schemas"]["PinnedLocation"];
         };
         TripSummary: {
             /** Format: uuid */
@@ -417,6 +791,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @description Selected destination, omitted when unset. */
+            destination?: components["schemas"]["PinnedLocation"];
         };
         TripListResponse: {
             trips: components["schemas"]["TripSummary"][];
@@ -430,6 +806,8 @@ export interface components {
             endDate?: string | null;
             /** @example Europe/Lisbon */
             homeTimeZone?: string | null;
+            /** @description Optional destination. Omission or null creates a trip without a destination. */
+            destination?: components["schemas"]["PinnedLocation"] | (never | null);
         };
         /** @description Omitted fields remain unchanged; nullable fields set to null are cleared. */
         UpdateTripRequest: {
@@ -442,6 +820,8 @@ export interface components {
             /** Format: date */
             endDate?: string | null;
             homeTimeZone?: string | null;
+            /** @description Omit to preserve the destination, send null to clear it, or send an object to replace it. */
+            destination?: components["schemas"]["PinnedLocation"] | (never | null);
         };
         /** @enum {string} */
         StopCategory: "activity" | "flight" | "transit" | "lodging" | "food" | "other";
@@ -463,6 +843,7 @@ export interface components {
             latitude?: number | null;
             /** Format: double */
             longitude?: number | null;
+            metadata?: components["schemas"]["LocationMetadata"];
         };
         BookingReferenceInput: {
             /** Format: uuid */
@@ -511,6 +892,8 @@ export interface components {
         TripSnapshot: {
             trip: components["schemas"]["Trip"];
             days: components["schemas"]["ItineraryDay"][];
+            savedPlaces?: components["schemas"]["SavedPlace"][];
+            savedRoutes?: components["schemas"]["SavedRoute"][];
             /** @example 1 */
             snapshotVersion: number;
             /** Format: date-time */
@@ -578,6 +961,71 @@ export interface components {
         };
     };
     responses: {
+        /** @description Request body exceeds 64 KiB. */
+        MapBodyTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Request body must use application/json. */
+        MapUnsupportedContentType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Request budget exceeded (maps_rate_limited). */
+        MapRateLimited: {
+            headers: {
+                /** @description Seconds before retrying. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Provider failure or invalid response (maps_upstream_error). */
+        MapUpstreamError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Selected provider is unavailable (maps_unavailable). */
+        MapUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Provider deadline expired (maps_timeout). */
+        MapTimeout: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description The waypoint sequence is unroutable (route_not_found). */
+        MapNoRoute: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
         /** @description Validation error, malformed JSON, or invalid parameter. */
         BadRequest: {
             headers: {
@@ -1164,6 +1612,530 @@ export interface operations {
         };
         responses: {
             /** @description Stop moved and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    getMapsConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapsConfig"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    geocode: {
+        parameters: {
+            query: {
+                q: string;
+                latitude?: number;
+                longitude?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    autocompletePlaces: {
+        parameters: {
+            query: {
+                q: string;
+                latitude?: number;
+                longitude?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    reverseGeocode: {
+        parameters: {
+            query: {
+                latitude: number;
+                longitude: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    searchMapPlaces: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["MapPlaceCategory"];
+                q?: string;
+                latitude?: number;
+                longitude?: number;
+                radiusMeters?: number;
+                west?: number;
+                south?: number;
+                east?: number;
+                north?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    getMapPlaceDetail: {
+        parameters: {
+            query: {
+                sourceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinnedLocation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    calculateRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+            422: components["responses"]["MapNoRoute"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    listSavedPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlaces"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSavedPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteSavedPlaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlaceMutation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+        };
+    };
+    getSavedPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                placeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlace"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replaceSavedPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                placeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteSavedPlaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPlaceMutation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+        };
+    };
+    deleteSavedPlace: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                placeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    addSavedPlaceToItinerary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                placeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddSavedPlaceToItineraryRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopMutationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+        };
+    };
+    listSavedRoutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRoutes"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSavedRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRouteMutation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+            422: components["responses"]["MapNoRoute"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    getSavedRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRoute"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteSavedRoute: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
             200: {
                 headers: {
                     ETag: components["headers"]["TripRevisionETag"];

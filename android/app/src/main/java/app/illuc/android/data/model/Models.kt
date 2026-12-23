@@ -66,11 +66,13 @@ data class LocalMoment(
     val timeZone: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class PlaceLocation(
     val name: String,
     val address: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val metadata: LocationMetadata? = null,
 )
 
 data class BookingReference(
@@ -121,6 +123,7 @@ data class Trip(
     val revision: Long,
     val createdAt: String,
     val updatedAt: String,
+    val destination: PlaceLocation? = null,
 )
 
 data class TripSummary(
@@ -135,6 +138,7 @@ data class TripSummary(
     val createdAt: String,
     val updatedAt: String,
     val lastRefreshedAt: Instant? = null,
+    val destination: PlaceLocation? = null,
 )
 
 data class TripSnapshot(
@@ -143,6 +147,8 @@ data class TripSnapshot(
     val snapshotVersion: Int = 1,
     val generatedAt: String,
     val lastRefreshedAt: Instant? = null,
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    val savedRoutes: List<SavedRoute> = emptyList(),
 ) {
     val allStops: List<ItineraryStop>
         get() = days.flatMap { it.stops }

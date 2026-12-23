@@ -5,6 +5,8 @@ import {
   STOP_CATEGORY_LABELS,
   type FieldError,
   type ItineraryStop,
+  type MapsConfig,
+  type PinnedLocation,
   type Trip,
   type TripSnapshot,
 } from "../api/types";
@@ -20,6 +22,7 @@ import {
   createEmptyBookingDraft,
   createEmptyStopDraft,
   loadDraftBackup,
+  locationToDraft,
   parseStopDraft,
   saveDraftBackup,
   stopToDraft,
@@ -39,6 +42,10 @@ import {
   TicketIcon,
   TrashIcon,
 } from "./Icons";
+import { isValidIanaTimeZone } from "../lib/dates";
+import { coordinates, type Coordinates } from "../lib/maps";
+import { Attribution } from "./maps/Attribution";
+import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
 import { TimeZoneCombobox } from "./TimeZoneCombobox";
 
@@ -48,6 +55,10 @@ interface StopFormModalProps {
   availableDays: string[];
   defaultDayDate: string;
   initialStop?: ItineraryStop;
+  initialLocation?: PinnedLocation;
+  revealCoordinates?: boolean;
+  mapsConfig?: MapsConfig;
+  searchBias?: Coordinates | null;
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot, savedStop: ItineraryStop) => void;
   onReloadLatest: () => Promise<TripSnapshot | null>;
@@ -67,6 +78,10 @@ export function StopFormModal({
   availableDays,
   defaultDayDate,
   initialStop,
+  initialLocation,
+  revealCoordinates,
+  mapsConfig,
+  searchBias,
   onClose,
   onSaved,
   onReloadLatest,
@@ -80,20 +95,22 @@ export function StopFormModal({
 
   const [draft, setDraft] = useState<StopDraft>(() => {
     const restored = loadDraftBackup<StopDraft>(backupKey);
-    if (restored) return restored;
-    if (mode === "edit" && initialStop) {
-      return stopToDraft(initialStop, trip.homeTimeZone ?? "");
-    }
-    return createEmptyStopDraft(
-      defaultDayDate || trip.startDate || getTodayIsoDate(),
-      trip.homeTimeZone ?? "",
-    );
+    const base = restored ?? (mode === "edit" && initialStop
+      ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
+      : createEmptyStopDraft(defaultDayDate || trip.startDate || getTodayIsoDate(), trip.homeTimeZone ?? ""));
+    if (!initialLocation) return base;
+    return {
+      ...base,
+      title: base.title || initialLocation.name,
+      dayDate: mode === "create" ? defaultDayDate : base.dayDate,
+      location: locationToDraft(initialLocation),
+    };
   });
 
   const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() =>
     Boolean(
-      initialStop?.location?.latitude != null ||
+      revealCoordinates || initialLocation || initialStop?.location?.latitude != null ||
         initialStop?.location?.longitude != null ||
         initialStop?.arrivalLocation?.latitude != null ||
         initialStop?.arrivalLocation?.longitude != null,
@@ -152,8 +169,36 @@ export function StopFormModal({
   ) => {
     setDraft((prev) => ({
       ...prev,
-      [key]: { ...prev[key], ...patch },
+      [key]: {
+        ...prev[key],
+        ...(patch.latitude !== undefined || patch.longitude !== undefined ? { metadata: undefined } : {}),
+        ...patch,
+      },
     }));
+  };
+
+  const pickLocation = (key: "location" | "arrivalLocation", location: PinnedLocation) => {
+    updateLocation(key, locationToDraft(location));
+    setShowCoordinates(true);
+  };
+
+  const suggestZone = (key: "location" | "arrivalLocation", moment: "start" | "end") => {
+    const zone = draft[key].metadata?.timeZone;
+    return (
+      <>
+        <Attribution labels={draft[key].metadata?.attribution} />
+        {zone && isValidIanaTimeZone(zone) && (
+          <div className="map-zone-suggestion">
+            <span>Suggested time zone · {zone}</span>
+            {draft[moment].enabled && draft[moment].timeZone !== zone && (
+              <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({
+                ...prev, [moment]: { ...prev[moment], timeZone: zone },
+              }))}>Use time zone for {moment === "start" ? "start" : "end"}</button>
+            )}
+          </div>
+        )}
+      </>
+    );
   };
 
   const updateBooking = (clientKey: string, patch: Partial<BookingDraft>) => {
@@ -811,6 +856,10 @@ export function StopFormModal({
             </div>
           </div>
 
+          <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
+            bias={coordinates(initialStop?.location) ?? searchBias} label="Find a stop location"
+            onSelect={(location) => pickLocation("location", location)} />
+          {suggestZone("location", "start")}
           <div className="field-grid-2">
             <div className="field">
               <label htmlFor={`${formId}-loc-name`} className="field-label">
@@ -899,6 +948,10 @@ export function StopFormModal({
           {showArrivalLocation && (
             <div className="sub-panel">
               <p className="sub-panel-title">Arrival place</p>
+              <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
+                bias={coordinates(initialStop?.arrivalLocation) ?? searchBias} label="Find an arrival location"
+                onSelect={(location) => pickLocation("arrivalLocation", location)} />
+              {suggestZone("arrivalLocation", "end")}
               <div className="field-grid-2">
                 <div className="field">
                   <label htmlFor={`${formId}-arr-name`} className="field-label">

@@ -2,6 +2,7 @@ package app.illuc.backend.itinerary
 
 import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.Validation
+import app.illuc.backend.maps.LocationMetadata
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -20,7 +21,10 @@ data class ValidatedLocation(
     val address: String?,
     val latitude: Double?,
     val longitude: Double?,
-)
+    val metadata: LocationMetadata? = null,
+) {
+    fun toDto() = Location(name, address, latitude, longitude, metadata)
+}
 
 data class ValidatedBooking(
     val id: UUID,
@@ -95,6 +99,27 @@ object ItineraryValidator {
             address = address,
             latitude = lat,
             longitude = lng,
+            metadata = location.metadata?.let { validateMetadata(it, "$fieldPrefix.metadata", errors) },
+        )
+    }
+
+    private fun validateMetadata(
+        metadata: LocationMetadata,
+        prefix: String,
+        errors: MutableList<FieldError>,
+    ): LocationMetadata {
+        if (metadata.attribution.size > 8) {
+            errors.add(FieldError("$prefix.attribution", "At most 8 attribution labels are allowed."))
+        }
+        val attribution = metadata.attribution.take(8).mapIndexed { index, label ->
+            Validation.validateRequiredText(label, "$prefix.attribution[$index]", 300, errors)
+        }
+        return LocationMetadata(
+            category = Validation.normalizeOptionalText(metadata.category, "$prefix.category", 120, errors),
+            timeZone = Validation.validateTimeZone(metadata.timeZone, "$prefix.timeZone", errors),
+            source = Validation.normalizeOptionalText(metadata.source, "$prefix.source", 64, errors),
+            sourceId = Validation.normalizeOptionalText(metadata.sourceId, "$prefix.sourceId", 2048, errors),
+            attribution = attribution.distinct(),
         )
     }
 

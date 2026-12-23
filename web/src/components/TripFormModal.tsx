@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
-import type { FieldError, Trip, TripSnapshot } from "../api/types";
+import type { FieldError, MapsConfig, Trip, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { computeTripDayCount, formatDateRange, getBrowserTimeZone } from "../lib/dates";
+import { computeTripDayCount, formatDateRange, getBrowserTimeZone, isValidIanaTimeZone } from "../lib/dates";
 import {
   clearDraftBackup,
   createEmptyTripDraft,
@@ -16,12 +16,17 @@ import {
 } from "../lib/drafts";
 import { formatTimeZoneFriendly } from "../lib/timezones";
 import { AlertIcon, GlobeIcon, RefreshIcon } from "./Icons";
+import { coordinates, useMapsConfig, type Coordinates } from "../lib/maps";
+import { Attribution } from "./maps/Attribution";
+import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
 import { TimeZoneCombobox } from "./TimeZoneCombobox";
 
 interface TripFormModalProps {
   mode: "create" | "edit";
   initialTrip?: Trip;
+  mapsConfig?: MapsConfig;
+  searchBias?: Coordinates | null;
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot) => void;
   onReloadLatest?: () => Promise<TripSnapshot | null>;
@@ -37,11 +42,14 @@ interface ConflictState {
 export function TripFormModal({
   mode,
   initialTrip,
+  mapsConfig,
+  searchBias,
   onClose,
   onSaved,
   onReloadLatest,
 }: TripFormModalProps) {
   const { api } = useAuth();
+  const maps = useMapsConfig(api, mode === "create");
   const formId = useId();
   const backupKey =
     mode === "edit" && initialTrip ? `illuc.draft.trip.${initialTrip.id}` : "illuc.draft.trip.new";
@@ -59,6 +67,9 @@ export function TripFormModal({
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const savedDestination = (conflict?.reloadedTrip ?? initialTrip)?.destination;
+  const destination = draft.destination === undefined ? savedDestination : draft.destination;
+  const zone = destination?.metadata?.timeZone;
   const [saving, setSaving] = useState(false);
   const [reloading, setReloading] = useState(false);
 
@@ -272,6 +283,32 @@ export function TripFormModal({
           </div>
         )}
 
+        <LocationSearch api={api} capabilities={(mapsConfig ?? maps.config)?.capabilities} bias={coordinates(destination) ?? searchBias}
+          label={destination ? "Change destination" : "Find a destination"} onSelect={(location) => {
+            setDraft((prev) => ({
+              ...prev,
+              title: !prev.title.trim() || (destination && prev.title === destination.name) ? location.name : prev.title,
+              destination: location,
+            }));
+          }} />
+        {destination && (
+          <div className="map-zone-suggestion" role="group" aria-label="Selected destination">
+            <strong>{destination.name}</strong>
+            {destination.address && <span>{destination.address}</span>}
+            <Attribution labels={destination.metadata?.attribution} />
+            <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({ ...prev, destination: null }))}>
+              Clear destination
+            </button>
+            {zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone && (
+              <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: zone }))}>
+                Use {zone} as trip time zone
+              </button>
+            )}
+          </div>
+        )}
+        {fieldErrors.filter(({ field }) => field === "destination" || field.startsWith("destination.")).map(({ field, message }) => (
+          <p key={field} className="field-error" role="alert">{message}</p>
+        ))}
         <div className="field">
           <label htmlFor={`${formId}-title`} className="field-label">
             Trip name <span className="required-mark">*</span>

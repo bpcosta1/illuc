@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import coastUrl from "@assets/coast.svg";
 import iconUrl from "@assets/icon.svg";
 import { isApiError, isStaleRevisionError } from "../api/client";
-import type { ItineraryStop, TripSnapshot } from "../api/types";
+import type { ItineraryStop, PinnedLocation, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   buildTripDaySlots,
@@ -13,6 +13,8 @@ import {
   getTodayIsoDate,
 } from "../lib/dates";
 import { formatTimeZoneFriendly } from "../lib/timezones";
+import { coordinates, dayColors, mapError, useMapsConfig, type Coordinates } from "../lib/maps";
+import { TripMap } from "../components/maps/TripMap";
 import { useOnlineStatus } from "../lib/useOnline";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
@@ -42,15 +44,32 @@ interface TripDetailViewProps {
 }
 
 type StopEditorState =
-  | { mode: "create"; defaultDayDate: string }
-  | { mode: "edit"; stop: ItineraryStop };
+  | { mode: "create"; defaultDayDate: string; initialLocation?: PinnedLocation }
+  | { mode: "edit"; stop: ItineraryStop; initialLocation?: PinnedLocation; showCoordinates?: boolean };
 
 export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const { api, signOut } = useAuth();
   const online = useOnlineStatus();
+  const maps = useMapsConfig(api);
+  const [plannerView, setPlannerView] = useState<"itinerary" | "map">("itinerary");
+  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 900px)").matches);
+  const [selection, setSelection] = useState<{ stopId: string; point: Coordinates }>();
+  const [locatingStop, setLocatingStop] = useState<ItineraryStop>();
+  const [mapWriteError, setMapWriteError] = useState<string>();
+  const [mapConflict, setMapConflict] = useState(false);
+  const mapWriteLock = useRef(false);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 900px)");
+    const change = () => setWide(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+
 
   const [snapshot, setSnapshot] = useState<TripSnapshot | null>(null);
   const etagRef = useRef<string | null>(null);
+  const latestSnapshot = useRef<TripSnapshot | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -80,6 +99,17 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     }, 3200);
   }, []);
 
+  const acceptSnapshot = useCallback((next: TripSnapshot, etag?: string | null) => {
+    if (latestSnapshot.current && latestSnapshot.current.trip.revision > next.trip.revision) {
+      return latestSnapshot.current;
+    }
+    latestSnapshot.current = next;
+    setSnapshot(next);
+    etagRef.current = etag ?? `"rev-${next.trip.revision}"`;
+    setConflictNotice(null);
+    return next;
+  }, []);
+
   const fetchSnapshot = useCallback(
     async (options?: { force?: boolean; silent?: boolean }): Promise<TripSnapshot | null> => {
       const force = options?.force ?? false;
@@ -93,18 +123,8 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
 
       try {
         const result = await api.getTripSnapshot(tripId, force ? null : etagRef.current);
-        if (result.etag) {
-          etagRef.current = result.etag;
-        }
-        if (result.notModified) {
-          return snapshot;
-        }
-        if (result.snapshot) {
-          setSnapshot(result.snapshot);
-          etagRef.current = result.etag ?? `"rev-${result.snapshot.trip.revision}"`;
-          setConflictNotice(null);
-          return result.snapshot;
-        }
+        if (result.notModified) return latestSnapshot.current;
+        if (result.snapshot) return acceptSnapshot(result.snapshot, result.etag);
         return null;
       } catch (err) {
         if (isApiError(err) && err.kind === "not_found") {
@@ -120,7 +140,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         setRefreshing(false);
       }
     },
-    [api, snapshot, tripId],
+    [acceptSnapshot, api, tripId],
   );
 
   useEffect(() => {
@@ -130,11 +150,9 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
       .then((result) => {
         if (cancelled) return;
         if (result.snapshot) {
-          setSnapshot(result.snapshot);
-          etagRef.current = result.etag ?? `"rev-${result.snapshot.trip.revision}"`;
+          acceptSnapshot(result.snapshot, result.etag);
           setLoadError(null);
           setNotFound(false);
-          setConflictNotice(null);
         }
         setLoading(false);
       })
@@ -153,14 +171,12 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [api, tripId]);
+  }, [acceptSnapshot, api, tripId]);
 
   const applySnapshot = useCallback((next: TripSnapshot) => {
-    setSnapshot(next);
-    etagRef.current = `"rev-${next.trip.revision}"`;
-    setConflictNotice(null);
+    acceptSnapshot(next);
     setActionError(null);
-  }, []);
+  }, [acceptSnapshot]);
 
   const daySlots = useMemo(() => {
     if (!snapshot) return [];
@@ -279,11 +295,85 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     }
   };
 
+  function selectDay(day: string) {
+    setSelectedDay(day);
+    setSelection(undefined);
+    setLocatingStop(undefined);
+  }
+
+  function focusStop(stop: ItineraryStop, switchPane: boolean) {
+    if (switchPane) setPlannerView("itinerary");
+    requestAnimationFrame(() => {
+      const row = document.getElementById(`itinerary-stop-${stop.id}`);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView?.({ block: "nearest" });
+    });
+  }
+
+  function showOnMap(stop: ItineraryStop) {
+    const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
+    if (!point) return;
+    setSelection({ stopId: stop.id, point });
+    setPlannerView("map");
+    if (!wide) requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".trip-map-title h2")?.focus({ preventScroll: true });
+      document.querySelector(".trip-map")?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function locateStop(stop?: ItineraryStop) {
+    setLocatingStop(stop);
+    if (!stop) return;
+    setPlannerView("map");
+    showOnMap(stop);
+  }
+
+  function reportMapConflict() {
+    setMapConflict(true);
+    setMapWriteError("The trip changed elsewhere. Reload the latest itinerary and review your changes.");
+  }
+
+  async function writeMapChange(write: () => Promise<TripSnapshot>, message: string) {
+    if (mutating || mapWriteLock.current) return false;
+    mapWriteLock.current = true;
+    setMutating(true);
+    setMapWriteError(undefined);
+    setMapConflict(false);
+    try {
+      applySnapshot(await write());
+      flashStatus(message);
+      return true;
+    } catch (error) {
+      if (isStaleRevisionError(error)) reportMapConflict();
+      else setMapWriteError(mapError(error));
+      return false;
+    } finally {
+      mapWriteLock.current = false;
+      setMutating(false);
+    }
+  }
+
+  async function reloadMapChanges() {
+    const latest = await fetchSnapshot({ force: true });
+    if (latest) {
+      setMapWriteError(undefined);
+      setMapConflict(false);
+    }
+    return latest;
+  }
+
+  const mapFeedback = mapWriteError && (
+    <div className="inline-banner inline-banner--error" role="alert">
+      <span>{mapWriteError}</span>
+      {mapConflict && <button className="btn-link" type="button" disabled={refreshing} onClick={() => void reloadMapChanges()}>Reload trip</button>}
+    </div>
+  );
+
   const dayCount = computeTripDayCount(snapshot?.trip.startDate, snapshot?.trip.endDate);
 
   return (
     <div className="page-shell">
-      <header className="coastal-hero coastal-hero--detail">
+      <header className="coastal-hero coastal-hero--detail planner-hero">
         <img
           src={coastUrl}
           alt="Coastal travel illustration"
@@ -343,7 +433,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         </div>
       </header>
 
-      <main id="main-content" className="container detail-main">
+      <main id="main-content" className="container detail-main planner-main">
         {loading ? (
           <section className="trip-overview-card" aria-busy="true" aria-label="Loading trip">
             <div className="skeleton-line skeleton-line--title" />
@@ -504,8 +594,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
               )}
             </div>
 
-            {/* Itinerary workspace: desktop day sidebar + spacious timeline */}
-            <div className="itinerary-workspace">
+            <div className="itinerary-workspace planner-workspace">
               {daySlots.length > 0 && (
                 <aside className="day-nav-rail" aria-label="Trip days">
                   <div className="day-nav-card">
@@ -521,7 +610,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                         type="button"
                         className={`day-nav-item ${activeSelectedDay === "all" ? "day-nav-item--selected" : ""}`}
                         aria-current={activeSelectedDay === "all" ? "page" : undefined}
-                        onClick={() => setSelectedDay("all")}
+                        onClick={() => selectDay("all")}
                       >
                         <span className="day-nav-item-label">All days</span>
                         <span className="day-nav-count tabular">{totalStops}</span>
@@ -536,10 +625,11 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                             type="button"
                             className={`day-nav-item ${active ? "day-nav-item--selected" : ""}`}
                             aria-current={active ? "page" : undefined}
-                            onClick={() => setSelectedDay(slot.date)}
+                            onClick={() => selectDay(slot.date)}
                           >
                             <span className="day-nav-item-text">
                               <strong className="day-nav-item-label tabular">
+                                <i className="day-color-dot" aria-hidden="true" style={{ backgroundColor: dayColors[daySlots.indexOf(slot) % dayColors.length] }} />
                                 {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday}
                               </strong>
                               <span className="day-nav-item-sub tabular">
@@ -559,7 +649,13 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 </aside>
               )}
 
-              <section className="itinerary-stream" aria-label="Day-by-day itinerary">
+              {!wide && (
+                <div className="map-segments planner-view-toggle" role="group" aria-label="Planner view">
+                  <button type="button" aria-pressed={plannerView === "itinerary"} onClick={() => setPlannerView("itinerary")}>Itinerary</button>
+                  <button type="button" aria-pressed={plannerView === "map"} onClick={() => setPlannerView("map")}>Map</button>
+                </div>
+              )}
+              <section className="itinerary-stream" aria-label="Day-by-day itinerary" hidden={!wide && plannerView !== "itinerary"}>
                 {daySlots.length === 0 ? (
                   <div className="empty-journal-card">
                     <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
@@ -640,6 +736,10 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                                 index={idx}
                                 totalOnDay={slot.stops.length}
                                 busy={mutating}
+                                mapSelected={selection?.stopId === stop.id}
+                                mapColor={dayColors[daySlots.indexOf(slot) % dayColors.length]}
+                                onShowOnMap={maps.config?.style.url && (coordinates(stop.location) || coordinates(stop.arrivalLocation)) ? showOnMap : undefined}
+                                onLocate={(maps.config?.capabilities.manualPins || maps.config?.capabilities.geocoding) ? locateStop : undefined}
                                 onEdit={(item) => setStopEditor({ mode: "edit", stop: item })}
                                 onMoveUp={(item) => void handleReorder(item, -1)}
                                 onMoveDown={(item) => void handleReorder(item, 1)}
@@ -657,6 +757,27 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                   </div>
                 )}
               </section>
+              <div className="planner-map-pane" hidden={!wide && plannerView !== "map"}>
+                {mapFeedback}
+                <TripMap api={api} config={maps.config} configError={maps.error} retryConfig={maps.retry}
+                  snapshot={snapshot} days={daySlots} selectedDay={activeSelectedDay} defaultDay={defaultAddDayDate}
+                  selection={selection} locatingStop={locatingStop} online={online} busy={mutating}
+                  feedback={mapWriteError} reload={mapConflict ? reloadMapChanges : undefined}
+                  write={writeMapChange} onConflict={reportMapConflict}
+                  onMapSelect={(stop, point) => {
+                    setSelection({ stopId: stop.id, point });
+                    if (wide) focusStop(stop, false);
+                  }}
+                  onViewStop={(stop) => focusStop(stop, true)}
+                  onLocate={locateStop}
+                  onEditLocation={(stop, initialLocation) => {
+                    setLocatingStop(undefined);
+                    setStopEditor({ mode: "edit", stop, initialLocation, showCoordinates: true });
+                  }}
+                  onAddLocation={(initialLocation, defaultDayDate) => setStopEditor({ mode: "create", initialLocation, defaultDayDate })}
+                  onAddedSavedPlace={selectDay}
+                  visible={wide || plannerView === "map"} />
+              </div>
             </div>
           </>
         ) : null}
@@ -666,6 +787,8 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         <TripFormModal
           mode="edit"
           initialTrip={snapshot.trip}
+          mapsConfig={maps.config}
+          searchBias={daySlots.flatMap((day) => day.stops).map((stop) => coordinates(stop.location)).find(Boolean)}
           onClose={() => setShowEditTrip(false)}
           onSaved={(updated) => {
             setShowEditTrip(false);
@@ -685,10 +808,19 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
             stopEditor.mode === "create" ? stopEditor.defaultDayDate : stopEditor.stop.dayDate
           }
           initialStop={stopEditor.mode === "edit" ? stopEditor.stop : undefined}
+          initialLocation={stopEditor.initialLocation}
+          revealCoordinates={stopEditor.mode === "edit" && stopEditor.showCoordinates}
+          mapsConfig={maps.config}
+          searchBias={visibleSlots.flatMap((day) => day.stops).map((stop) => coordinates(stop.location)).find(Boolean)
+            ?? coordinates(snapshot.trip.destination)}
           onClose={() => setStopEditor(null)}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);
             applySnapshot(updated);
+            if (stopEditor.initialLocation || selection?.stopId === savedStop.id) {
+              const point = coordinates(savedStop.location) ?? coordinates(savedStop.arrivalLocation);
+              setSelection(point ? { stopId: savedStop.id, point } : undefined);
+            }
             if (selectedDay !== "all" && selectedDay !== savedStop.dayDate) {
               setSelectedDay(savedStop.dayDate);
             }

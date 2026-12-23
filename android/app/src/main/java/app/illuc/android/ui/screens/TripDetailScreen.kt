@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +86,7 @@ import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.OfflineAndSyncStrip
 import app.illuc.android.ui.components.stopCategoryIcon
 import app.illuc.android.ui.state.MoveStopDialogState
+import app.illuc.android.ui.maps.LocationProvenance
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
@@ -103,6 +105,7 @@ fun TripDetailScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onEditTrip: (Trip) -> Unit,
+    onOpenTripMap: (String?) -> Unit,
     onDeleteTrip: (Trip) -> Unit,
     onSelectDayFilter: (String?) -> Unit,
     onAddStop: (dayDate: String?) -> Unit,
@@ -303,6 +306,12 @@ fun TripDetailScreen(
                         )
                     }
 
+                    OutlinedButton(onClick = { onOpenTripMap(null) }) {
+                        Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open trip map")
+                    }
+
                     OfflineAndSyncStrip(
                         isOnline = isOnline,
                         lastRefreshedLabel = DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt),
@@ -372,7 +381,14 @@ fun TripDetailScreen(
                                     copyToClipboard(context, label, value)
                                     onCopiedFeedback("$label copied.")
                                 },
-                                onOpenMap = { loc -> openLocationInMaps(context, loc) },
+                                onOpenMap = { location ->
+                                    val arrival = stop.arrivalLocation
+                                    val departure = stop.location
+                                    val arrivalPin = location === arrival && arrival.latitude != null && arrival.longitude != null &&
+                                        departure?.latitude != null && departure.longitude != null &&
+                                        (arrival.latitude != departure.latitude || arrival.longitude != departure.longitude)
+                                    onOpenTripMap(if (arrivalPin) "arrival/${stop.id}" else stop.id)
+                                },
                                 onOpenUrl = { url -> openExternalUrl(context, url) },
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
@@ -843,6 +859,7 @@ private fun LocationDetailBlock(
                     color = colors.secondaryText,
                 )
             }
+            LocationProvenance(location)
         }
         Row {
             IconButton(
@@ -862,7 +879,7 @@ private fun LocationDetailBlock(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Map,
-                    contentDescription = "Open in Maps",
+                    contentDescription = "Show on trip map",
                     tint = colors.action,
                     modifier = Modifier.size(18.dp),
                 )
@@ -1122,20 +1139,6 @@ fun MoveStopDialog(
 private fun copyToClipboard(context: Context, label: String, value: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-}
-
-private fun openLocationInMaps(context: Context, location: PlaceLocation) {
-    val query = Uri.encode(location.address ?: location.name)
-    val uri = if (location.latitude != null && location.longitude != null) {
-        "geo:${location.latitude},${location.longitude}?q=${location.latitude},${location.longitude}($query)".toUri()
-    } else {
-        "geo:0,0?q=$query".toUri()
-    }
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-    } catch (_: Exception) {
-        // Ignore if no map handler is installed.
-    }
 }
 
 private fun openExternalUrl(context: Context, url: String) {

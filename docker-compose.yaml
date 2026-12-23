@@ -44,6 +44,16 @@ services:
       TRUST_FORWARDED_HEADERS:
       SESSION_TTL_DAYS:
       DB_MAX_POOL_SIZE:
+      ILLUC_MAP_STYLE_MODE:
+      ILLUC_MAP_STYLE_URL:
+      ILLUC_MAP_STYLE_ATTRIBUTION:
+      ILLUC_GEOAPIFY_API_KEY:
+      ILLUC_MAP_GEOCODER:
+      ILLUC_MAP_PLACES:
+      ILLUC_MAP_ROUTER:
+      ILLUC_MAP_LOCAL_GEOCODER_URL:
+      ILLUC_MAP_LOCAL_PLACES_URL:
+      ILLUC_MAP_LOCAL_ROUTER_URL:
     volumes:
       - secrets:/run/illuc-secrets:ro
     depends_on:

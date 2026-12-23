@@ -1,6 +1,10 @@
 package app.illuc.android.data.repository
 
 import app.illuc.android.BuildConfig
+import app.illuc.android.data.api.AddSavedPlace
+import app.illuc.android.data.api.SaveRoute
+import app.illuc.android.data.api.WriteSavedPlace
+import app.illuc.android.data.api.MapLookup
 import app.illuc.android.data.api.ApiError
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.CreateStopRequestDto
@@ -19,6 +23,8 @@ import app.illuc.android.data.auth.SessionStore
 import app.illuc.android.data.local.BookingEntity
 import app.illuc.android.data.local.IllucDao
 import app.illuc.android.data.local.StopEntity
+import app.illuc.android.data.local.MapItemEntity
+import app.illuc.android.data.local.MapsConfigEntity
 import app.illuc.android.data.local.SyncMetadataEntity
 import app.illuc.android.data.local.TripEntity
 import app.illuc.android.data.model.ActiveSession
@@ -26,6 +32,11 @@ import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.MapsConfig
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.RouteRequest
+import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.SavedRoute
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
@@ -44,6 +55,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.Instant
 
@@ -63,6 +77,10 @@ class IllucRepository(
     private val clock: Clock = Clock.systemUTC(),
     private val allowDebugLocalHttp: Boolean = BuildConfig.DEBUG,
 ) {
+    private val cacheJson = IllucApiClient.defaultJson()
+    private val cacheMutex = Mutex()
+    private val providerBackoff = MutableStateFlow<ProviderBackoff?>(null)
+
     val activeSession: StateFlow<ActiveSession?> = sessionStore.activeSession
     val themePreference: StateFlow<ThemePreference> = sessionStore.themePreference
     val reduceTransparency: StateFlow<Boolean> = sessionStore.reduceTransparency
@@ -101,6 +119,7 @@ class IllucRepository(
                         createdAt = row.createdAt,
                         updatedAt = row.updatedAt,
                         lastRefreshedAt = Instant.ofEpochMilli(row.lastRefreshedAtEpochMillis),
+                        destination = row.destinationJson?.let { cacheJson.decodeFromString<PlaceLocation>(it) },
                     )
                 }
             }
@@ -128,15 +147,107 @@ class IllucRepository(
                     dao.observeTrip(session.namespaceKey, tripId),
                     dao.observeStopsForTrip(session.namespaceKey, tripId),
                     dao.observeBookingsForTrip(session.namespaceKey, tripId),
-                ) { tripEntity, stopEntities, bookingEntities ->
+                    dao.observeMapItems(session.namespaceKey, tripId),
+                ) { tripEntity, stopEntities, bookingEntities, mapItems ->
                     if (tripEntity == null) {
                         null
                     } else {
-                        assembleSnapshot(tripEntity, stopEntities, bookingEntities)
+                        assembleSnapshot(tripEntity, stopEntities, bookingEntities, mapItems)
                     }
                 }
             }
         }
+
+    fun observeMapsConfig(): Flow<MapsConfig?> = activeSession.flatMapLatest { session ->
+        if (session == null) flowOf(null)
+        else dao.observeMapsConfig(session.namespaceKey).map { row ->
+            row?.let { cacheJson.decodeFromString<MapsConfig>(it.payload) }
+        }
+    }
+
+    suspend fun refreshMapsConfig(): ApiResult<MapsConfig> = mapsCall { session ->
+        apiClient.getMapsConfig(session).also { response ->
+            cacheMutex.withLock {
+                if (activeSession.value != session) return@withLock
+                when (response) {
+                    is ApiResult.Success -> dao.upsertMapsConfig(
+                        MapsConfigEntity(session.namespaceKey, cacheJson.encodeToString(response.data)),
+                    )
+                    is ApiResult.Failure -> if (response.error is ApiError.NotFound) {
+                        dao.deleteMapsConfig(session.namespaceKey)
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun lookupLocations(lookup: MapLookup, parameters: Map<String, String>) = providerCall {
+        apiClient.lookupLocations(it, lookup, parameters)
+    }
+
+    suspend fun getPlaceDetail(sourceId: String) = providerCall { apiClient.getPlaceDetail(it, sourceId) }
+
+    suspend fun calculateRoute(request: RouteRequest) = providerCall { apiClient.calculateRoute(it, request) }
+
+    suspend fun writeSavedPlace(tripId: String, placeId: String?, request: WriteSavedPlace) =
+        mapsWrite { apiClient.writeSavedPlace(it, tripId, placeId, request) }
+
+    suspend fun addSavedPlace(tripId: String, placeId: String, request: AddSavedPlace) =
+        mapsWrite { apiClient.addSavedPlaceToItinerary(it, tripId, placeId, request) }
+
+    suspend fun saveMapRoute(tripId: String, request: SaveRoute) =
+        mapsWrite(provider = true) { apiClient.saveRoute(it, tripId, request) }
+
+    suspend fun deleteMapItem(tripId: String, itemId: String, revision: Long, route: Boolean) =
+        mapsWrite { apiClient.deleteMapItem(it, tripId, itemId, revision, route) }
+
+    private suspend fun <T> mapsCall(block: suspend (ActiveSession) -> ApiResult<T>): ApiResult<T> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val result = block(session)
+        if (activeSession.value != session) return notSignedInFailure()
+        if (result is ApiResult.Failure) handleAuthFailureIfNeeded(session, result.error)
+        return result
+    }
+
+    private suspend fun <T> providerCall(block: suspend (ActiveSession) -> ApiResult<T>): ApiResult<T> =
+        mapsCall { session -> withProviderBudget(session, block) }
+
+    private suspend fun <T> withProviderBudget(
+        session: ActiveSession,
+        block: suspend (ActiveSession) -> ApiResult<T>,
+    ): ApiResult<T> {
+        val backoff = providerBackoff.value?.takeIf { it.namespace == session.namespaceKey }
+        val remaining = backoff?.untilMillis?.minus(clock.millis()) ?: 0L
+        if (remaining > 0) {
+            val seconds = (remaining + 999) / 1000
+            return ApiResult.Failure(ApiError.ServerError(
+                429, "maps_rate_limited", "Map provider requests are paused. Try again in $seconds seconds.", seconds,
+            ))
+        }
+
+        return block(session).also { result ->
+            val error = (result as? ApiResult.Failure)?.error as? ApiError.ServerError
+            val retry = error?.retryAfterSeconds
+            if (retry != null && activeSession.value == session) {
+                val next = ProviderBackoff(session.namespaceKey, clock.millis() + retry.coerceAtMost(86_400) * 1000)
+                providerBackoff.update { old ->
+                    if (old?.namespace == next.namespace && old.untilMillis > next.untilMillis) old else next
+                }
+            }
+        }
+    }
+
+    private suspend fun mapsWrite(
+        provider: Boolean = false,
+        block: suspend (ActiveSession) -> ApiResult<TripSnapshot>,
+    ): ApiResult<TripSnapshot> = mapsCall { session ->
+        val startedAt = clock.millis()
+        val result = if (provider) withProviderBudget(session, block) else block(session)
+        if (result is ApiResult.Success) persistSingleSnapshot(session.namespaceKey, result.data, startedAt)
+        result
+    }
+
+    private data class ProviderBackoff(val namespace: String, val untilMillis: Long)
 
     suspend fun probeServer(rawServerUrl: String): ApiResult<ServerInfo> {
         val normalized = when (val validation = ServerUrlNormalizer.normalize(rawServerUrl, allowDebugLocalHttp)) {
@@ -197,9 +308,7 @@ class IllucRepository(
                 val dto = loginResult.data
                 val namespaceKey = SecureSessionStore.computeNamespaceKey(normalizedUrl, dto.sessionId)
                 val previous = sessionStore.activeSession.value
-                if (previous != null && previous.namespaceKey != namespaceKey) {
-                    dao.clearNamespace(previous.namespaceKey)
-                }
+
                 val newSession = ActiveSession(
                     serverUrl = normalizedUrl,
                     sessionId = dto.sessionId,
@@ -210,7 +319,12 @@ class IllucRepository(
                     namespaceKey = namespaceKey,
                 )
                 _sessionExpiredMessage.value = null
-                sessionStore.saveSession(newSession)
+                cacheMutex.withLock {
+                    if (previous != null && previous.namespaceKey != namespaceKey) {
+                        dao.clearNamespace(previous.namespaceKey)
+                    }
+                    sessionStore.saveSession(newSession)
+                }
 
                 // Immediately cache an initial offline snapshot of all trips.
                 val syncWarning = when (val snap = refreshAllTrips()) {
@@ -227,11 +341,12 @@ class IllucRepository(
         if (current != null) {
             // Best-effort remote session revocation; sign-out must always succeed even when offline.
             apiClient.logout(current.serverUrl, current.token)
-            dao.clearNamespace(current.namespaceKey)
         }
-        // Ensure zero offline itineraries remain readable after sign-out.
-        dao.clearAll()
-        sessionStore.clearSession()
+        cacheMutex.withLock {
+            if (activeSession.value != current) return@withLock
+            sessionStore.clearSession()
+            dao.clearAll()
+        }
     }
 
     suspend fun refreshAllTrips(): ApiResult<List<TripSnapshot>> {
@@ -256,7 +371,8 @@ class IllucRepository(
             ApiError.Unauthorized("not_signed_in", "Sign in to refresh this trip."),
         )
         val cached = dao.getTrip(session.namespaceKey, tripId)
-        val ifNoneMatch = cached?.let { "\"rev-${it.revision}\"" }
+        // After a cache upgrade, refresh once without an ETag to backfill newly supported fields.
+        val ifNoneMatch = cached?.takeIf { it.mapsSynced }?.let { "\"rev-${it.revision}\"" }
         val now = clock.instant()
 
         return when (
@@ -273,7 +389,8 @@ class IllucRepository(
                     is TripFetchResult.Updated -> {
                         persistSingleSnapshot(session.namespaceKey, payload.snapshot, now.toEpochMilli())
                     }
-                    is TripFetchResult.NotModified -> {
+                    is TripFetchResult.NotModified -> cacheMutex.withLock {
+                        if (activeSession.value != session) return@withLock
                         dao.touchTripRefreshedAt(session.namespaceKey, tripId, now.toEpochMilli())
                         dao.upsertSyncMetadata(
                             SyncMetadataEntity(
@@ -454,8 +571,11 @@ class IllucRepository(
         return when (val result = apiClient.revokeSession(session.serverUrl, session.token, sessionId)) {
             is ApiResult.Success -> {
                 if (sessionId == session.sessionId) {
-                    dao.clearAll()
-                    sessionStore.clearSession()
+                    cacheMutex.withLock {
+                        if (activeSession.value != session) return@withLock
+                        sessionStore.clearSession()
+                        dao.clearAll()
+                    }
                 }
                 result
             }
@@ -472,10 +592,11 @@ class IllucRepository(
         ApiResult.Failure(ApiError.Unauthorized("not_signed_in", "Sign in to continue."))
 
     private suspend fun handleAuthFailureIfNeeded(session: ActiveSession, error: ApiError) {
-        if (error is ApiError.Unauthorized) {
-            dao.clearNamespace(session.namespaceKey)
-            dao.clearAll()
+        if (error !is ApiError.Unauthorized) return
+        cacheMutex.withLock {
+            if (activeSession.value != session) return@withLock
             sessionStore.clearSession()
+            dao.clearAll()
             _sessionExpiredMessage.value =
                 "Your session expired or was revoked. Local cached trips were cleared; sign in again to continue."
         }
@@ -486,24 +607,30 @@ class IllucRepository(
         snapshots: List<TripSnapshot>,
         refreshedAtMillis: Long,
     ) {
+        val mapItems = mutableListOf<MapItemEntity>()
         val tripEntities = mutableListOf<TripEntity>()
         val stopEntities = mutableListOf<StopEntity>()
         val bookingEntities = mutableListOf<BookingEntity>()
 
         for (snapshot in snapshots) {
+            mapItems += snapshot.toMapItems(namespaceKey)
             tripEntities += snapshot.toTripEntity(namespaceKey, refreshedAtMillis)
             val (stops, bookings) = snapshot.toStopAndBookingEntities(namespaceKey)
             stopEntities += stops
             bookingEntities += bookings
         }
 
-        dao.replaceNamespaceSnapshots(
-            namespaceKey = namespaceKey,
-            trips = tripEntities,
-            stops = stopEntities,
-            bookings = bookingEntities,
-            refreshedAtEpochMillis = refreshedAtMillis,
-        )
+        cacheMutex.withLock {
+            if (activeSession.value?.namespaceKey != namespaceKey) return@withLock
+            dao.replaceNamespaceSnapshots(
+                namespaceKey = namespaceKey,
+                trips = tripEntities,
+                stops = stopEntities,
+                bookings = bookingEntities,
+                refreshedAtEpochMillis = refreshedAtMillis,
+                mapItems = mapItems,
+            )
+        }
     }
 
     private suspend fun persistSingleSnapshot(
@@ -513,13 +640,26 @@ class IllucRepository(
     ) {
         val tripEntity = snapshot.toTripEntity(namespaceKey, refreshedAtMillis)
         val (stops, bookings) = snapshot.toStopAndBookingEntities(namespaceKey)
-        dao.replaceTripSnapshot(
-            namespaceKey = namespaceKey,
-            trip = tripEntity,
-            stops = stops,
-            bookings = bookings,
-            refreshedAtEpochMillis = refreshedAtMillis,
-        )
+        cacheMutex.withLock {
+            if (activeSession.value?.namespaceKey != namespaceKey) return@withLock
+            dao.replaceTripSnapshot(
+                namespaceKey = namespaceKey,
+                trip = tripEntity,
+                stops = stops,
+                bookings = bookings,
+                refreshedAtEpochMillis = refreshedAtMillis,
+                mapItems = snapshot.toMapItems(namespaceKey),
+            )
+        }
+    }
+
+    private fun TripSnapshot.toMapItems(namespaceKey: String): List<MapItemEntity> = buildList {
+        savedPlaces.forEach {
+            add(MapItemEntity(namespaceKey, trip.id, "place", it.id, cacheJson.encodeToString(it)))
+        }
+        savedRoutes.forEach {
+            add(MapItemEntity(namespaceKey, trip.id, "route", it.id, cacheJson.encodeToString(it)))
+        }
     }
 
     private fun TripSnapshot.toTripEntity(
@@ -539,6 +679,8 @@ class IllucRepository(
         snapshotVersion = snapshotVersion,
         generatedAt = generatedAt,
         lastRefreshedAtEpochMillis = refreshedAtMillis,
+        mapsSynced = true,
+        destinationJson = trip.destination?.let { cacheJson.encodeToString(it) },
     )
 
     private fun TripSnapshot.toStopAndBookingEntities(
@@ -566,10 +708,12 @@ class IllucRepository(
                     locationAddress = stop.location?.address,
                     locationLatitude = stop.location?.latitude,
                     locationLongitude = stop.location?.longitude,
+                    locationMetadataJson = stop.location?.metadata?.let { cacheJson.encodeToString(it) },
                     arrivalLocationName = stop.arrivalLocation?.name,
                     arrivalLocationAddress = stop.arrivalLocation?.address,
                     arrivalLocationLatitude = stop.arrivalLocation?.latitude,
                     arrivalLocationLongitude = stop.arrivalLocation?.longitude,
+                    arrivalMetadataJson = stop.arrivalLocation?.metadata?.let { cacheJson.encodeToString(it) },
                     notes = stop.notes,
                     createdAt = stop.createdAt,
                     updatedAt = stop.updatedAt,
@@ -596,6 +740,7 @@ class IllucRepository(
         tripEntity: TripEntity,
         stopEntities: List<StopEntity>,
         bookingEntities: List<BookingEntity>,
+        mapItems: List<MapItemEntity>,
     ): TripSnapshot {
         val bookingsByStop = bookingEntities.groupBy { it.stopId }
         val domainStops = stopEntities.map { s ->
@@ -615,6 +760,7 @@ class IllucRepository(
                     address = s.locationAddress,
                     latitude = s.locationLatitude,
                     longitude = s.locationLongitude,
+                    metadata = s.locationMetadataJson?.let { cacheJson.decodeFromString<LocationMetadata>(it) },
                 )
             }
             val arrLoc = s.arrivalLocationName?.let {
@@ -623,6 +769,7 @@ class IllucRepository(
                     address = s.arrivalLocationAddress,
                     latitude = s.arrivalLocationLatitude,
                     longitude = s.arrivalLocationLongitude,
+                    metadata = s.arrivalMetadataJson?.let { cacheJson.decodeFromString<LocationMetadata>(it) },
                 )
             }
             val stopBookings = bookingsByStop[s.id].orEmpty()
@@ -677,8 +824,17 @@ class IllucRepository(
                 revision = tripEntity.revision,
                 createdAt = tripEntity.createdAt,
                 updatedAt = tripEntity.updatedAt,
+                destination = tripEntity.destinationJson?.let { cacheJson.decodeFromString<PlaceLocation>(it) },
             ),
             days = days,
+            savedPlaces = mapItems
+                .filter { it.kind == "place" }
+                .map { cacheJson.decodeFromString<SavedPlace>(it.payload) }
+                .sortedWith(compareBy({ it.createdAt }, { it.id })),
+            savedRoutes = mapItems
+                .filter { it.kind == "route" }
+                .map { cacheJson.decodeFromString<SavedRoute>(it.payload) }
+                .sortedWith(compareBy({ it.createdAt }, { it.id })),
             snapshotVersion = tripEntity.snapshotVersion,
             generatedAt = tripEntity.generatedAt,
             lastRefreshedAt = Instant.ofEpochMilli(tripEntity.lastRefreshedAtEpochMillis),

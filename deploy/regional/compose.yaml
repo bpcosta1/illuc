@@ -1,0 +1,86 @@
+# Use with -f docker-compose.yaml -f deploy/regional/compose.yaml.
+services:
+  app:
+    networks: [default, map-services]
+
+  map-gateway:
+    build: ./deploy/regional
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    environment:
+      PHOTON_URL: http://map-photon:2322
+      VALHALLA_URL: http://map-valhalla:8002
+      PGHOST: map-db
+      PGDATABASE: regional
+      PGUSER: regional_reader
+      PGPASSWORD: ${REGIONAL_READER_PASSWORD:?Set REGIONAL_READER_PASSWORD}
+    networks: [map-services]
+
+  map-db:
+    image: ${REGIONAL_POSTGIS_IMAGE:-postgis/postgis:17-3.7-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: regional
+      POSTGRES_PASSWORD: ${REGIONAL_DB_PASSWORD:?Set REGIONAL_DB_PASSWORD}
+      REGIONAL_READER_PASSWORD: ${REGIONAL_READER_PASSWORD:?Set REGIONAL_READER_PASSWORD}
+    volumes:
+      - regional-data:/var/lib/postgresql/data
+      - ./deploy/regional/places.sql:/docker-entrypoint-initdb.d/20-places.sql:ro
+    networks: [map-services]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "regional"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  map-photon:
+    image: eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f
+    restart: unless-stopped
+    user: "${REGIONAL_DATA_UID:-1000}:${REGIONAL_DATA_GID:-1000}"
+    command: ["java", "-Xmx${REGIONAL_PHOTON_HEAP:-2g}", "-jar", "/photon/photon.jar", "serve", "-listen-ip", "0.0.0.0", "-data-dir", "/photon"]
+    volumes:
+      - type: bind
+        source: ${REGIONAL_DATA_DIR:?Set REGIONAL_DATA_DIR}/photon
+        target: /photon
+        bind:
+          create_host_path: false
+    networks: [map-services]
+
+  map-valhalla:
+    image: ${REGIONAL_VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla:latest}
+    restart: unless-stopped
+    entrypoint: ["valhalla_service"]
+    command: ["/valhalla-data/valhalla.json", "${REGIONAL_VALHALLA_THREADS:-2}"]
+    volumes:
+      - type: bind
+        source: ${REGIONAL_DATA_DIR:?Set REGIONAL_DATA_DIR}/valhalla
+        target: /valhalla-data
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [map-services]
+
+  map-assets:
+    image: ${REGIONAL_ASSETS_IMAGE:-nginx:1.31.8-alpine3.24}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REGIONAL_ASSETS_PORT:-8081}:8080"
+    volumes:
+      - ./deploy/regional/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - type: bind
+        source: ${REGIONAL_DATA_DIR:?Set REGIONAL_DATA_DIR}/assets
+        target: /usr/share/nginx/html/maps
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [map-assets]
+
+networks:
+  map-services:
+    internal: true
+  map-assets:
+
+volumes:
+  regional-data:

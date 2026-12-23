@@ -4,6 +4,7 @@ import iconUrl from "@assets/icon.svg";
 import { App } from "./App";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/maps.css";
 
 function attachFavicon() {
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

@@ -1,8 +1,15 @@
 package app.illuc.android.data.api
 
+import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.RouteMode
+import app.illuc.android.data.model.RouteRequest
+import app.illuc.android.data.model.RouteWaypoint
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
@@ -10,6 +17,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +38,65 @@ class IllucApiClientTest {
     @After
     fun tearDown() {
         server.close()
+    }
+
+    @Test
+    fun `maps use the session and preserve disabled providers and retry-after`() = runTest {
+        val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{"style":{"mode":"disabled","attribution":[]},"capabilities":{"manualPins":true,"savedPlaces":true}}""",
+        ).build())
+        val config = client.getMapsConfig(session) as ApiResult.Success
+        assertEquals("disabled", config.data.style.mode)
+        assertFalse(config.data.capabilities.places)
+        assertTrue(config.data.capabilities.savedPlaces)
+        assertEquals("/api/v1/maps/config", server.takeRequest().target)
+
+        server.enqueue(MockResponse.Builder().code(429).addHeader("Retry-After", "8")
+            .body("""{"code":"maps_rate_limited","message":"Please wait."}""").build())
+        val result = client.lookupLocations(session, MapLookup.AUTOCOMPLETE, mapOf("q" to "Praça & pier"))
+        val error = (result as ApiResult.Failure).error as ApiError.ServerError
+        assertEquals(8L, error.retryAfterSeconds)
+        assertEquals("maps_rate_limited", error.code)
+        val request = server.takeRequest()
+        assertEquals("Bearer token", request.headers["Authorization"])
+        assertEquals("Praça & pier", request.url.queryParameter("q"))
+    }
+
+    @Test
+    fun `routes decode geometry and legs and pin writes propagate revision conflicts`() = runTest {
+        val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{
+                "tripRevision":7,
+                "route":{"order":[0,1],"geometry":{"type":"MultiLineString","coordinates":[[[-9.14,38.7],[-9.1,38.71]]]},
+                    "distanceMeters":4200,"durationSeconds":800,"attribution":["Route credit"],
+                    "legs":[{"fromIndex":0,"toIndex":1,"distanceMeters":4200,"durationSeconds":800}]}
+            }""",
+        ).build())
+        val result = client.calculateRoute(session, RouteRequest(
+            RouteMode.CYCLING, listOf(RouteWaypoint(stopId = "one"), RouteWaypoint(stopId = "two", fixed = true)), "trip", 7,
+        )) as ApiResult.Success
+        assertEquals(7L, result.data.tripRevision)
+        assertEquals(listOf(-9.14, 38.7), result.data.route.geometry.coordinates.single().first())
+        assertEquals(800.0, result.data.route.legs.single().durationSeconds, 0.0)
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/routes", recorded.target)
+        assertEquals("POST", recorded.method)
+        val payload = Json.parseToJsonElement(recorded.body!!.utf8()).jsonObject
+        assertEquals("cycling", payload["mode"]!!.jsonPrimitive.content)
+        assertEquals("7", payload["expectedRevision"]!!.jsonPrimitive.content)
+
+        server.enqueue(MockResponse.Builder().code(409).body(
+            """{"code":"stale_revision","message":"Trip changed","expectedRevision":7,"currentRevision":8}""",
+        ).build())
+        val write = client.writeSavedPlace(session, "trip", "place", WriteSavedPlace(
+            7, PlaceLocation("Manual pin", latitude = 38.7, longitude = -9.1),
+        ))
+        assertEquals(8L, ((write as ApiResult.Failure).error as ApiError.StaleRevision).currentRevision)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/trips/trip/saved-places/place", request.target)
+        assertEquals("PUT", request.method)
     }
 
     @Test
@@ -73,7 +140,7 @@ class IllucApiClientTest {
             ),
         )
 
-        assertTrue(result is ApiResult.Success)
+        assertTrue("Unexpected trip update result: $result", result is ApiResult.Success)
         val recorded = server.takeRequest()
         assertEquals("PATCH", recorded.method)
         assertEquals("/api/v1/trips/trip-1", recorded.target)
@@ -85,6 +152,54 @@ class IllucApiClientTest {
         assertEquals(JsonNull, bodyJson["description"])
         assertFalse(bodyJson.containsKey("startDate"))
         assertFalse(bodyJson.containsKey("homeTimeZone"))
+        assertFalse(bodyJson.containsKey("destination"))
+        assertNull((result as ApiResult.Success).data.trip.destination)
+    }
+
+    @Test
+    fun `create and patch send destination while snapshot and trip list preserve its provenance`() = runTest {
+        val destination = PlaceLocation(
+            name = "Lisbon",
+            address = "Portugal",
+            latitude = 38.72,
+            longitude = -9.14,
+            metadata = LocationMetadata("city", "Europe/Lisbon", "local", "lisbon", listOf("Data credit")),
+        )
+        val json = IllucApiClient.defaultJson()
+        val destinationJson = json.encodeToJsonElement(destination)
+        val tripFields = """
+            "id": "trip-1", "title": "Summer holiday", "revision": 2,
+            "createdAt": "2026-10-01T10:00:00Z", "updatedAt": "2026-10-02T10:00:00Z"
+        """.trimIndent()
+        val snapshot = """{"trip":{$tripFields,"destination":$destinationJson},"days":[],"generatedAt":"2026-10-02T10:00:00Z"}"""
+        server.enqueue(MockResponse.Builder().code(201).body(snapshot).build())
+        val created = client.createTrip(baseUrl, "tok", CreateTripRequestDto("Summer holiday", destination = destination))
+        assertEquals(destination, (created as ApiResult.Success).data.trip.destination)
+        val create = server.takeRequest()
+        assertEquals("POST", create.method)
+        assertEquals(destinationJson, Json.parseToJsonElement(create.body!!.utf8()).jsonObject["destination"])
+
+        server.enqueue(MockResponse.Builder().code(200).body(snapshot).build())
+        client.updateTrip(baseUrl, "tok", "trip-1", UpdateTripPayload(1, destination = PatchValue.Set(destination)))
+        val replace = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("1", replace["expectedRevision"]?.jsonPrimitive?.content)
+        assertEquals(destinationJson, replace["destination"])
+
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{"trips":[{$tripFields,"stopCount":0,"destination":$destinationJson},{$tripFields,"stopCount":0}]}""",
+        ).build())
+        val trips = (client.listTrips(baseUrl, "tok") as ApiResult.Success).data
+        assertEquals(listOf(destination, null), trips.map { it.destination })
+        server.takeRequest()
+
+        val clearedSnapshot = """{"trip":{$tripFields},"days":[],"generatedAt":"2026-10-02T10:00:00Z"}"""
+        server.enqueue(MockResponse.Builder().code(200).body(clearedSnapshot).build())
+        val cleared = client.updateTrip(baseUrl, "tok", "trip-1", UpdateTripPayload(2, destination = PatchValue.Clear))
+        val clear = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("2", clear["expectedRevision"]?.jsonPrimitive?.content)
+        assertEquals(JsonNull, clear["destination"])
+        assertNull((cleared as ApiResult.Success).data.trip.destination)
+        assertFalse(json.encodeToJsonElement(CreateTripRequestDto("No destination")).jsonObject.containsKey("destination"))
     }
 
     @Test

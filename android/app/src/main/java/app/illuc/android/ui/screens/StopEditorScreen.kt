@@ -46,12 +46,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.illuc.android.data.api.ApiResult
+import app.illuc.android.data.api.MapLookup
+import app.illuc.android.data.model.MapCapabilities
+import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.BookingReferenceDraft
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.ui.components.ConflictDraftBanner
@@ -63,6 +69,10 @@ import app.illuc.android.ui.components.TimeZonePickerField
 import app.illuc.android.ui.components.TimeZonePickerSheet
 import app.illuc.android.ui.components.TimeZoneQuickPick
 import app.illuc.android.ui.components.stopCategoryIcon
+import app.illuc.android.ui.maps.LocationSearch
+import app.illuc.android.ui.maps.LocationProvenance
+import app.illuc.android.ui.maps.TimeZoneSuggestion
+import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.StopDraft
 import app.illuc.android.ui.state.StopEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
@@ -80,9 +90,12 @@ fun StopEditorScreen(
     state: StopEditorUiState,
     availableDays: List<String>,
     tripHomeTimeZone: String?,
+    tripDestination: PlaceLocation?,
     isOnline: Boolean,
     onUpdateDraft: ((StopDraft) -> StopDraft) -> Unit,
     onSave: () -> Unit,
+    mapsCapabilities: MapCapabilities?,
+    onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onReloadConflict: (keepDraft: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -789,6 +802,26 @@ fun StopEditorScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            StopLocationLookup(
+                place = draft.buildLocation(),
+                tripDestination = tripDestination,
+                capabilities = mapsCapabilities,
+                online = isOnline,
+                lookup = onLocationLookup,
+                onSelected = { place ->
+                    showCoordinates = true
+                    onUpdateDraft {
+                        it.copy(
+                            locationName = place.name, locationAddress = place.address.orEmpty(),
+                            locationLatitude = place.latitude?.toString().orEmpty(),
+                            locationLongitude = place.longitude?.toString().orEmpty(),
+                            locationMetadata = place.metadata,
+                        )
+                    }
+                },
+                onUseZone = { zone -> onUpdateDraft { it.copy(startTimeZone = zone) } },
+            )
+
             if (coordinatesVisible) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -796,7 +829,7 @@ fun StopEditorScreen(
                 ) {
                     OutlinedTextField(
                         value = draft.locationLatitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v) } },
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v, locationMetadata = null) } },
                         label = { Text("Latitude") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -809,7 +842,7 @@ fun StopEditorScreen(
                     )
                     OutlinedTextField(
                         value = draft.locationLongitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v) } },
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v, locationMetadata = null) } },
                         label = { Text("Longitude") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -860,6 +893,26 @@ fun StopEditorScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                StopLocationLookup(
+                    place = draft.buildArrivalLocation(),
+                    tripDestination = tripDestination,
+                    capabilities = mapsCapabilities,
+                    online = isOnline,
+                    lookup = onLocationLookup,
+                    onSelected = { place ->
+                        showCoordinates = true
+                        onUpdateDraft {
+                            it.copy(
+                                arrivalLocationName = place.name, arrivalLocationAddress = place.address.orEmpty(),
+                                arrivalLocationLatitude = place.latitude?.toString().orEmpty(),
+                                arrivalLocationLongitude = place.longitude?.toString().orEmpty(),
+                                arrivalLocationMetadata = place.metadata,
+                            )
+                        }
+                    },
+                    onUseZone = { zone -> onUpdateDraft { it.copy(endTimeZone = zone) } },
+                )
+
                 if (coordinatesVisible) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -867,7 +920,7 @@ fun StopEditorScreen(
                     ) {
                         OutlinedTextField(
                             value = draft.arrivalLocationLatitude,
-                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLatitude = v) } },
+                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLatitude = v, arrivalLocationMetadata = null) } },
                             label = { Text("Latitude") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -880,7 +933,7 @@ fun StopEditorScreen(
                         )
                         OutlinedTextField(
                             value = draft.arrivalLocationLongitude,
-                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLongitude = v) } },
+                            onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationLongitude = v, arrivalLocationMetadata = null) } },
                             label = { Text("Longitude") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1058,5 +1111,49 @@ fun StopEditorScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StopLocationLookup(
+    place: PlaceLocation?,
+    tripDestination: PlaceLocation?,
+    capabilities: MapCapabilities?,
+    online: Boolean,
+    lookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
+    onSelected: (PlaceLocation) -> Unit,
+    onUseZone: (String) -> Unit,
+) {
+    var searchOpen by remember { mutableStateOf(false) }
+    val point = place.point()
+    var reverse by remember(point) { mutableStateOf<PlaceLocation?>(null) }
+    var message by remember(point) { mutableStateOf<String?>(null) }
+    var loading by remember(point) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (online && capabilities != null && (capabilities.autocomplete || capabilities.geocoding)) {
+        TextButton(onClick = { searchOpen = !searchOpen }) { Text(if (searchOpen) "Hide location search" else "Look up a place") }
+        if (searchOpen) LocationSearch(capabilities, lookup, { onSelected(it); searchOpen = false }, point ?: tripDestination.point())
+    }
+    if (place != null) LocationProvenance(place)
+    TimeZoneSuggestion(place, onUseZone)
+    if (online && capabilities?.reverseGeocoding == true && point != null && place?.metadata?.timeZone == null) {
+        TextButton(enabled = !loading, onClick = {
+            loading = true
+            message = null
+            scope.launch {
+                try {
+                    when (val result = lookup(MapLookup.REVERSE, point.apiParameters())) {
+                        is ApiResult.Success -> {
+                            reverse = result.data.firstOrNull()
+                            if (reverse?.metadata?.timeZone == null) message = "No time zone suggestion was found."
+                        }
+                        is ApiResult.Failure -> message = result.error.userMessage
+                    }
+                } finally { loading = false }
+            }
+        }) { Text(if (loading) "Looking up time zone…" else "Look up time zone from coordinates") }
+        reverse?.let { LocationProvenance(it) }
+        TimeZoneSuggestion(reverse, onUseZone)
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }

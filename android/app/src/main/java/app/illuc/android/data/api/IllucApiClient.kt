@@ -1,7 +1,12 @@
 package app.illuc.android.data.api
 
 import app.illuc.android.BuildConfig
+import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.HealthInfo
+import app.illuc.android.data.model.MapsConfig
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.RouteRequest
+import app.illuc.android.data.model.RouteResponse
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
@@ -9,8 +14,14 @@ import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -22,6 +33,8 @@ import java.net.UnknownHostException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 sealed class ApiError(open val userMessage: String) {
     data class ConnectionFailed(
@@ -53,6 +66,7 @@ sealed class ApiError(open val userMessage: String) {
         val statusCode: Int,
         val code: String,
         override val userMessage: String,
+        val retryAfterSeconds: Long? = null,
     ) : ApiError(userMessage)
 }
 
@@ -278,7 +292,7 @@ class IllucApiClient(
         payload: UpdateTripPayload,
         now: Instant = Instant.now(),
     ): ApiResult<TripSnapshot> {
-        val rawJson = payload.toJsonObject().toString()
+        val rawJson = payload.toJsonObject(json).toString()
         return execute(
             request = authorizedRequest(serverUrl, token, "/api/v1/trips/$tripId")
                 .patch(rawJson.toRequestBody(jsonMediaType))
@@ -442,6 +456,112 @@ class IllucApiClient(
         }
     }
 
+    suspend fun getMapsConfig(session: ActiveSession): ApiResult<MapsConfig> =
+        mapsRequest(session, "/api/v1/maps/config")
+
+    suspend fun lookupLocations(
+        session: ActiveSession,
+        lookup: MapLookup,
+        parameters: Map<String, String>,
+    ): ApiResult<List<PlaceLocation>> = when (
+        val response = mapsRequest<LocationResults>(session, lookup.path, parameters)
+    ) {
+        is ApiResult.Success -> ApiResult.Success(response.data.results, response.etag)
+        is ApiResult.Failure -> response
+    }
+
+    suspend fun getPlaceDetail(session: ActiveSession, sourceId: String): ApiResult<PlaceLocation> =
+        mapsRequest(session, "/api/v1/maps/places/detail", mapOf("sourceId" to sourceId))
+
+    suspend fun calculateRoute(session: ActiveSession, request: RouteRequest): ApiResult<RouteResponse> =
+        mapsRequest(session, "/api/v1/routes", method = "POST", payload = json.encodeToString(request))
+
+    suspend fun writeSavedPlace(
+        session: ActiveSession,
+        tripId: String,
+        placeId: String?,
+        request: WriteSavedPlace,
+    ): ApiResult<TripSnapshot> = mapsMutation(
+        session,
+        path = savedPath(tripId, "saved-places", placeId),
+        method = if (placeId == null) "POST" else "PUT",
+        payload = json.encodeToString(request),
+    )
+
+    suspend fun addSavedPlaceToItinerary(
+        session: ActiveSession,
+        tripId: String,
+        placeId: String,
+        request: AddSavedPlace,
+    ): ApiResult<TripSnapshot> = mapsMutation(
+        session,
+        path = "${savedPath(tripId, "saved-places", placeId)}/add-to-itinerary",
+        method = "POST",
+        payload = json.encodeToString(request),
+    )
+
+    suspend fun saveRoute(session: ActiveSession, tripId: String, request: SaveRoute): ApiResult<TripSnapshot> =
+        mapsMutation(session, savedPath(tripId, "saved-routes"), "POST", json.encodeToString(request))
+
+    suspend fun deleteMapItem(
+        session: ActiveSession,
+        tripId: String,
+        itemId: String,
+        revision: Long,
+        route: Boolean,
+    ): ApiResult<TripSnapshot> = when (
+        val response = mapsRequest<TripSnapshotDto>(
+            session,
+            path = savedPath(tripId, if (route) "saved-routes" else "saved-places", itemId),
+            parameters = mapOf("expectedRevision" to revision.toString()),
+            method = "DELETE",
+        )
+    ) {
+        is ApiResult.Success -> ApiResult.Success(response.data.toDomain(), response.etag)
+        is ApiResult.Failure -> response
+    }
+
+    private fun savedPath(tripId: String, collection: String, itemId: String? = null): String {
+        // IDs come from snapshots. Encode them as path segments even if a server sends a malformed ID.
+        val path = "https://placeholder.invalid/api/v1/trips".toHttpUrl().newBuilder()
+            .addPathSegment(tripId)
+            .addPathSegment(collection)
+        itemId?.let(path::addPathSegment)
+        return path.build().encodedPath
+    }
+
+    private suspend fun mapsMutation(
+        session: ActiveSession,
+        path: String,
+        method: String,
+        payload: String,
+    ): ApiResult<TripSnapshot> = when (
+        val response = mapsRequest<MapSnapshotMutation>(session, path, method = method, payload = payload)
+    ) {
+        is ApiResult.Success -> ApiResult.Success(response.data.snapshot.toDomain(), response.etag)
+        is ApiResult.Failure -> response
+    }
+
+    private suspend inline fun <reified T> mapsRequest(
+        session: ActiveSession,
+        path: String,
+        parameters: Map<String, String> = emptyMap(),
+        method: String = "GET",
+        payload: String? = null,
+    ): ApiResult<T> {
+        val url = "${session.serverUrl.trimEnd('/')}$path".toHttpUrl().newBuilder().apply {
+            parameters.forEach { (name, value) -> addQueryParameter(name, value) }
+        }.build()
+        val request = authorizedRequest(session.serverUrl, session.token, path)
+            .url(url)
+            .method(method, payload?.toRequestBody(jsonMediaType))
+            .build()
+        return execute(request, cancellable = true) { code, body, etag ->
+            if (code in 200..299) ApiResult.Success(json.decodeFromString<T>(body), etag)
+            else parseError(code, body)
+        }
+    }
+
     private fun authorizedRequest(
         serverUrl: String,
         token: String,
@@ -453,6 +573,7 @@ class IllucApiClient(
 
     private suspend fun <T> execute(
         request: Request,
+        cancellable: Boolean = false,
         parser: (code: Int, body: String, etag: String?) -> ApiResult<T>,
     ): ApiResult<T> = withContext(ioDispatcher) {
         val scheme = request.url.scheme.lowercase()
@@ -465,12 +586,19 @@ class IllucApiClient(
             return@withContext ApiResult.Failure(ApiError.ConnectionFailed(message))
         }
         try {
-            httpClient.newCall(request).execute().use { response ->
-                val body = response.body.string()
-                val etag = response.header("ETag")
+            val response = if (cancellable) awaitResponse(request) else httpClient.newCall(request).execute().use(::readResponse)
+            with(response) {
                 try {
-                    parser(response.code, body, etag)
-                } catch (e: Exception) {
+                    val result = parser(code, body, etag)
+                    val error = (result as? ApiResult.Failure)?.error as? ApiError.ServerError
+                    val retry = retryAfter?.toLongOrNull()?.takeIf { it > 0 }
+                    if (code == 429 && error != null && retry != null) {
+                        ApiResult.Failure(error.copy(
+                            retryAfterSeconds = retry,
+                            userMessage = "${error.userMessage} Try again in $retry seconds.",
+                        ))
+                    } else result
+                } catch (_: Exception) {
                     ApiResult.Failure(
                         ApiError.ServerError(
                             statusCode = response.code,
@@ -517,6 +645,34 @@ class IllucApiClient(
             )
         }
     }
+
+    private suspend fun awaitResponse(request: Request): HttpReply = suspendCancellableCoroutine { continuation ->
+        val call = httpClient.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val reply = try {
+                        readResponse(it)
+                    } catch (e: IOException) {
+                        continuation.resumeWithException(e)
+                        return
+                    }
+                    continuation.resume(reply)
+                }
+            }
+        })
+    }
+
+    private fun readResponse(response: Response) = HttpReply(
+        response.code, response.body.string(), response.header("ETag"), response.header("Retry-After"),
+    )
+
+    private data class HttpReply(val code: Int, val body: String, val etag: String?, val retryAfter: String?)
 
     private fun parseError(code: Int, body: String): ApiResult.Failure {
         val parsed = try {
@@ -567,3 +723,26 @@ class IllucApiClient(
         }
     }
 }
+
+
+enum class MapLookup(val path: String) {
+    AUTOCOMPLETE("/api/v1/maps/autocomplete"),
+    GEOCODE("/api/v1/maps/geocode"),
+    REVERSE("/api/v1/maps/reverse"),
+    EXPLORE("/api/v1/maps/places"),
+}
+
+@Serializable
+private data class LocationResults(val results: List<PlaceLocation>)
+
+@Serializable
+private data class MapSnapshotMutation(val snapshot: TripSnapshotDto)
+
+@Serializable
+data class WriteSavedPlace(val expectedRevision: Long, val location: PlaceLocation, val notes: String? = null)
+
+@Serializable
+data class AddSavedPlace(val expectedRevision: Long, val dayDate: String, val category: String? = null)
+
+@Serializable
+data class SaveRoute(val name: String, val expectedRevision: Long, val route: RouteRequest)

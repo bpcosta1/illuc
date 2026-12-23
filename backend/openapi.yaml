@@ -19,6 +19,8 @@ tags:
     description: Trip management and offline snapshots
   - name: Itinerary
     description: Ordered itinerary stops and booking references within a trip
+  - name: Maps
+    description: Map configuration, location discovery, routing and saved trip data
 paths:
   /health:
     get:
@@ -506,6 +508,422 @@ paths:
         "409":
           $ref: "#/components/responses/StaleRevision"
 
+  /api/v1/maps/config:
+    get:
+      tags: [Maps]
+      operationId: getMapsConfig
+      summary: Read maps configuration
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MapsConfig" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/maps/geocode:
+    get:
+      tags: [Maps]
+      operationId: geocode
+      summary: Search for addresses and named places
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 160 } }
+        - { name: latitude, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 20, default: 8 } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MapSearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/maps/autocomplete:
+    get:
+      tags: [Maps]
+      operationId: autocompletePlaces
+      summary: Search for addresses and named places
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 160 } }
+        - { name: latitude, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 20, default: 8 } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MapSearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/maps/reverse:
+    get:
+      tags: [Maps]
+      operationId: reverseGeocode
+      summary: Suggest an address and time zone
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: latitude, in: query, required: true, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: true, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 5, default: 1 } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MapSearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/maps/places:
+    get:
+      tags: [Maps]
+      operationId: searchMapPlaces
+      summary: Find places by text or category within an area
+      description: Provide a category or text query and a coordinate pair with optional radius or all four bounds. Bounds must have positive spans up to five degrees per axis.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: category, in: query, required: false, schema: { $ref: "#/components/schemas/MapPlaceCategory" } }
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 2, maxLength: 160 } }
+        - { name: latitude, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: radiusMeters, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 25000, default: 2000 } }
+        - { name: west, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: south, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: east, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: north, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 20, default: 8 } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MapSearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/maps/places/detail:
+    get:
+      tags: [Maps]
+      operationId: getMapPlaceDetail
+      summary: Look up a provider place ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: sourceId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 2048 } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PinnedLocation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/routes:
+    post:
+      tags: [Maps]
+      operationId: calculateRoute
+      summary: Calculate an ordered route with optional preview
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RouteResponse" }
+        "413": { $ref: "#/components/responses/MapBodyTooLarge" }
+        "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+        "422": { $ref: "#/components/responses/MapNoRoute" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/trips/{tripId}/saved-places:
+    get:
+      tags: [Maps]
+      operationId: listSavedPlaces
+      summary: List saved places
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedPlaces" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Maps]
+      operationId: createSavedPlace
+      summary: Create a saved place
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteSavedPlaceRequest" }
+      responses:
+        "201":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedPlaceMutation" }
+        "413": { $ref: "#/components/responses/MapBodyTooLarge" }
+        "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/saved-places/{placeId}:
+    get:
+      tags: [Maps]
+      operationId: getSavedPlace
+      summary: Read a saved place
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: placeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedPlace" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Maps]
+      operationId: replaceSavedPlace
+      summary: Replace a saved place
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: placeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteSavedPlaceRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedPlaceMutation" }
+        "413": { $ref: "#/components/responses/MapBodyTooLarge" }
+        "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Maps]
+      operationId: deleteSavedPlace
+      summary: Delete a saved place
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: placeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/saved-places/{placeId}/add-to-itinerary:
+    post:
+      tags: [Maps]
+      operationId: addSavedPlaceToItinerary
+      summary: Copy a saved place into the itinerary
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: placeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddSavedPlaceToItineraryRequest" }
+      responses:
+        "201":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StopMutationResponse" }
+        "413": { $ref: "#/components/responses/MapBodyTooLarge" }
+        "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/saved-routes:
+    get:
+      tags: [Maps]
+      operationId: listSavedRoutes
+      summary: List saved routes
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedRoutes" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Maps]
+      operationId: createSavedRoute
+      summary: Create a saved route
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveRouteRequest" }
+      responses:
+        "201":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedRouteMutation" }
+        "413": { $ref: "#/components/responses/MapBodyTooLarge" }
+        "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+        "422": { $ref: "#/components/responses/MapNoRoute" }
+        "429": { $ref: "#/components/responses/MapRateLimited" }
+        "502": { $ref: "#/components/responses/MapUpstreamError" }
+        "503": { $ref: "#/components/responses/MapUnavailable" }
+        "504": { $ref: "#/components/responses/MapTimeout" }
+
+  /api/v1/trips/{tripId}/saved-routes/{routeId}:
+    get:
+      tags: [Maps]
+      operationId: getSavedRoute
+      summary: Read a saved route
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: routeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedRoute" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Maps]
+      operationId: deleteSavedRoute
+      summary: Delete a saved route
+      security:
+        - bearerAuth: []
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: routeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Request succeeded.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -567,6 +985,52 @@ components:
         type: string
 
   responses:
+    MapBodyTooLarge:
+      description: Request body exceeds 64 KiB.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapUnsupportedContentType:
+      description: Request body must use application/json.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapRateLimited:
+      description: Request budget exceeded (maps_rate_limited).
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+          description: Seconds before retrying.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapUpstreamError:
+      description: Provider failure or invalid response (maps_upstream_error).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapUnavailable:
+      description: Selected provider is unavailable (maps_unavailable).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapTimeout:
+      description: Provider deadline expired (maps_timeout).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    MapNoRoute:
+      description: The waypoint sequence is unroutable (route_not_found).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
     BadRequest:
       description: Validation error, malformed JSON, or invalid parameter.
       content:
@@ -593,6 +1057,216 @@ components:
             $ref: "#/components/schemas/ApiErrorResponse"
 
   schemas:
+    MapPlaceCategory:
+      type: string
+      enum: [food, lodging, sights, shopping, transport, outdoors]
+
+    RouteMode:
+      type: string
+      enum: [walking, cycling, driving]
+
+    MapStyle:
+      type: object
+      required: [mode, attribution]
+      properties:
+        mode: { type: string, enum: [openfreemap, custom, disabled] }
+        url: { type: string, format: uri-reference }
+        attribution: { type: array, items: { type: string } }
+
+    MapCapabilities:
+      type: object
+      required: [geocoding, autocomplete, reverseGeocoding, places, placeDetails, routing, optimizationPreview, manualPins, savedPlaces, savedRoutes]
+      properties:
+        geocoding: { type: boolean }
+        autocomplete: { type: boolean }
+        reverseGeocoding: { type: boolean }
+        places: { type: boolean }
+        placeDetails: { type: boolean }
+        routing: { type: boolean }
+        optimizationPreview: { type: boolean }
+        manualPins: { type: boolean }
+        savedPlaces: { type: boolean }
+        savedRoutes: { type: boolean }
+
+    MapsConfig:
+      type: object
+      required: [style, capabilities]
+      properties:
+        style: { $ref: "#/components/schemas/MapStyle" }
+        capabilities: { $ref: "#/components/schemas/MapCapabilities" }
+
+    LocationMetadata:
+      type: object
+      properties:
+        category: { type: string, minLength: 1, maxLength: 120 }
+        timeZone: { type: string, minLength: 1, maxLength: 100 }
+        source: { type: string, minLength: 1, maxLength: 64 }
+        sourceId: { type: string, minLength: 1, maxLength: 2048 }
+        attribution: { type: array, items: { type: string, minLength: 1, maxLength: 300 }, maxItems: 8 }
+
+    PinnedLocation:
+      type: object
+      required: [name, latitude, longitude]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        address: { type: string, minLength: 1, maxLength: 500 }
+        latitude: { type: number, format: double, minimum: -90, maximum: 90 }
+        longitude: { type: number, format: double, minimum: -180, maximum: 180 }
+        metadata: { $ref: "#/components/schemas/LocationMetadata" }
+
+    MapSearchResponse:
+      type: object
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/PinnedLocation" } }
+
+    RouteWaypoint:
+      type: object
+      properties:
+        latitude: { type: number, format: double, minimum: -90, maximum: 90 }
+        longitude: { type: number, format: double, minimum: -180, maximum: 180 }
+        stopId: { type: string, format: uuid }
+        fixed: { type: boolean, default: false }
+
+    SavedRouteWaypoint:
+      type: object
+      required: [latitude, longitude, fixed]
+      properties:
+        latitude: { type: number, format: double, minimum: -90, maximum: 90 }
+        longitude: { type: number, format: double, minimum: -180, maximum: 180 }
+        stopId: { type: string, format: uuid }
+        fixed: { type: boolean }
+      description: Resolved coordinates at the time of saving, with an optional original stop reference.
+
+    RouteRequest:
+      type: object
+      required: [mode, waypoints]
+      properties:
+        mode: { $ref: "#/components/schemas/RouteMode" }
+        waypoints: { type: array, items: { $ref: "#/components/schemas/RouteWaypoint" }, minItems: 2, maxItems: 12 }
+        tripId: { type: string, format: uuid }
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        optimize: { type: boolean, default: false }
+
+    MultiLineGeometry:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type: { type: string, enum: [MultiLineString] }
+        coordinates:
+          description: One line per leg in route order. Each position is longitude followed by latitude.
+          type: array
+          items:
+            type: array
+            minItems: 2
+            items:
+              type: array
+              minItems: 2
+              maxItems: 2
+              items: { type: number, format: double }
+
+    RouteLeg:
+      type: object
+      required: [fromIndex, toIndex, distanceMeters, durationSeconds]
+      properties:
+        fromIndex: { type: integer, minimum: 0, maximum: 11 }
+        toIndex: { type: integer, minimum: 0, maximum: 11 }
+        distanceMeters: { type: number, minimum: 0 }
+        durationSeconds: { type: number, minimum: 0 }
+
+    CalculatedRoute:
+      type: object
+      required: [order, geometry, legs, attribution, distanceMeters, durationSeconds]
+      properties:
+        order: { type: array, items: { type: integer, minimum: 0, maximum: 11 } }
+        geometry: { $ref: "#/components/schemas/MultiLineGeometry" }
+        legs: { type: array, items: { $ref: "#/components/schemas/RouteLeg" } }
+        attribution: { type: array, items: { type: string, minLength: 1, maxLength: 300 } }
+        distanceMeters: { type: number, minimum: 0 }
+        durationSeconds: { type: number, minimum: 0 }
+
+    RouteResponse:
+      type: object
+      required: [route]
+      properties:
+        route: { $ref: "#/components/schemas/CalculatedRoute" }
+        optimizationPreview: { $ref: "#/components/schemas/CalculatedRoute" }
+        tripRevision: { type: integer, format: int64, minimum: 1 }
+
+    WriteSavedPlaceRequest:
+      type: object
+      required: [expectedRevision, location]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        location: { $ref: "#/components/schemas/PinnedLocation" }
+        notes: { type: string, minLength: 1, maxLength: 10000 }
+
+    AddSavedPlaceToItineraryRequest:
+      type: object
+      required: [expectedRevision, dayDate]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        dayDate: { type: string, format: date }
+        position: { type: integer, minimum: 0 }
+        category: { $ref: "#/components/schemas/StopCategory" }
+
+    SavedPlace:
+      type: object
+      required: [id, tripId, location, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        tripId: { type: string, format: uuid }
+        location: { $ref: "#/components/schemas/PinnedLocation" }
+        notes: { type: string, minLength: 1, maxLength: 10000 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SavedRoute:
+      type: object
+      required: [id, tripId, name, mode, waypoints, route, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        tripId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        mode: { $ref: "#/components/schemas/RouteMode" }
+        waypoints: { type: array, items: { $ref: "#/components/schemas/SavedRouteWaypoint" } }
+        route: { $ref: "#/components/schemas/CalculatedRoute" }
+        createdAt: { type: string, format: date-time }
+
+    SaveRouteRequest:
+      type: object
+      required: [name, expectedRevision, route]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        route: { $ref: "#/components/schemas/RouteRequest" }
+
+    SavedPlaces:
+      type: object
+      required: [savedPlaces]
+      properties:
+        savedPlaces: { type: array, items: { $ref: "#/components/schemas/SavedPlace" } }
+
+    SavedPlaceMutation:
+      type: object
+      required: [savedPlace, snapshot]
+      properties:
+        savedPlace: { $ref: "#/components/schemas/SavedPlace" }
+        snapshot: { $ref: "#/components/schemas/TripSnapshot" }
+
+    SavedRoutes:
+      type: object
+      required: [savedRoutes]
+      properties:
+        savedRoutes: { type: array, items: { $ref: "#/components/schemas/SavedRoute" } }
+
+    SavedRouteMutation:
+      type: object
+      required: [savedRoute, snapshot]
+      properties:
+        savedRoute: { $ref: "#/components/schemas/SavedRoute" }
+        snapshot: { $ref: "#/components/schemas/TripSnapshot" }
+
     HealthResponse:
       type: object
       required: [status, database, version]
@@ -793,6 +1467,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        destination:
+          description: Selected destination, omitted when unset.
+          allOf:
+            - $ref: "#/components/schemas/PinnedLocation"
 
     TripSummary:
       type: object
@@ -830,6 +1508,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        destination:
+          description: Selected destination, omitted when unset.
+          allOf:
+            - $ref: "#/components/schemas/PinnedLocation"
 
     TripListResponse:
       type: object
@@ -864,6 +1546,13 @@ components:
           type: string
           nullable: true
           example: Europe/Lisbon
+        destination:
+          description: Optional destination. Omission or null creates a trip without a destination.
+          anyOf:
+            - $ref: "#/components/schemas/PinnedLocation"
+            - type: object
+              nullable: true
+              enum: [null]
 
     UpdateTripRequest:
       type: object
@@ -893,6 +1582,13 @@ components:
         homeTimeZone:
           type: string
           nullable: true
+        destination:
+          description: Omit to preserve the destination, send null to clear it, or send an object to replace it.
+          anyOf:
+            - $ref: "#/components/schemas/PinnedLocation"
+            - type: object
+              nullable: true
+              enum: [null]
 
     StopCategory:
       type: string
@@ -939,6 +1635,8 @@ components:
           minimum: -180
           maximum: 180
           nullable: true
+
+        metadata: { $ref: "#/components/schemas/LocationMetadata" }
 
     BookingReferenceInput:
       type: object
@@ -1058,6 +1756,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ItineraryDay"
+        savedPlaces: { type: array, items: { $ref: "#/components/schemas/SavedPlace" } }
+        savedRoutes: { type: array, items: { $ref: "#/components/schemas/SavedRoute" } }
         snapshotVersion:
           type: integer
           example: 1
