@@ -119,7 +119,8 @@ try {
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "detached" });
 
-  const map = page.getByRole("complementary", { name: "Trip map planner" });
+  const map = page.getByRole("region", { name: "Trip map planner" });
+  const rightPanel = map.getByRole("complementary", { name: "Places and explore" });
   await map.getByRole("link", { name: "OpenFreeMap", exact: true }).waitFor();
   await map.getByRole("button", { name: "Drop pin", exact: true }).click();
   await map.getByRole("button", { name: "Pin map center" }).click();
@@ -127,20 +128,20 @@ try {
   await dialog.getByLabel("Latitude", { exact: true }).fill("35.012");
   await dialog.getByLabel("Longitude", { exact: true }).fill("135.77");
   await dialog.getByRole("button", { name: "Save place", exact: true }).click();
-  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
   await page.reload();
-  await map.getByRole("button", { name: "Saved", exact: true }).click();
-  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
-  await map.getByRole("button", { name: "Add to day", exact: true }).click();
+  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await rightPanel.getByRole("button", { name: "Add to day", exact: true }).click();
   await dialog.getByLabel("Itinerary day").selectOption("2027-10-11");
   await dialog.getByRole("button", { name: "Add to itinerary", exact: true }).click();
-  await page.getByRole("heading", { name: "Kyoto riverside" }).waitFor();
-  await map.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await map.getByText("Kyoto riverside", { exact: true }).first().waitFor();
+  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
   await inspect("keyless-saved-place");
   await page.getByRole("button", { name: "All days" }).click();
 
   await page.setViewportSize({width: 375, height: 812});
   await inspect("phone");
+  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
   await page.getByRole("button", { name: /Edit Nishiki Market/ }).click();
   await dialog.getByLabel(/Stop title/).waitFor();
   assert.equal(await stopTz.inputValue(), "Warsaw, Poland");

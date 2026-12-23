@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import coastUrl from "@assets/coast.svg";
 import iconUrl from "@assets/icon.svg";
 import { isApiError, isStaleRevisionError } from "../api/client";
-import type { ItineraryStop, PinnedLocation, TripSnapshot } from "../api/types";
+import type {
+  ItineraryStop,
+  PinnedLocation,
+  StopCategory,
+  TripSnapshot,
+} from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   buildTripDaySlots,
   computeTripDayCount,
   formatDateRange,
   formatLocalDateLong,
-  formatLocalDatePill,
   getTodayIsoDate,
 } from "../lib/dates";
+import { coordinates, mapError, useMapsConfig, type Coordinates } from "../lib/maps";
 import { formatTimeZoneFriendly } from "../lib/timezones";
-import { coordinates, dayColors, mapError, useMapsConfig, type Coordinates } from "../lib/maps";
-import { TripMap } from "../components/maps/TripMap";
 import { useOnlineStatus } from "../lib/useOnline";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
@@ -24,35 +26,63 @@ import {
   DevicesIcon,
   EditIcon,
   GlobeIcon,
+  InfoIcon,
+  ListIcon,
   LogOutIcon,
+  MapIcon,
   MapPinIcon,
-  PlusIcon,
+  PlaneIcon,
   RefreshIcon,
-  TrashIcon,
+  TicketIcon,
   WifiOffIcon,
 } from "../components/Icons";
 import { MoveStopModal } from "../components/MoveStopModal";
 import { SessionsDialog } from "../components/SessionsDialog";
-import { StopCard } from "../components/StopCard";
 import { StopFormModal } from "../components/StopFormModal";
 import { ThemeButton } from "../components/ThemeButton";
 import { TripFormModal } from "../components/TripFormModal";
+import { TripBookingsTab } from "../components/trip/TripBookingsTab";
+import { TripDetailsTab } from "../components/trip/TripDetailsTab";
+import { TripItineraryTab } from "../components/trip/TripItineraryTab";
+import { TripPlanWorkspace } from "../components/trip/TripPlanWorkspace";
+import { TripTransportsTab } from "../components/trip/TripTransportsTab";
 
 interface TripDetailViewProps {
   tripId: string;
   onBack: () => void;
 }
 
+type WorkspaceTab = "plan" | "itinerary" | "transports" | "bookings" | "details";
+
 type StopEditorState =
-  | { mode: "create"; defaultDayDate: string; initialLocation?: PinnedLocation }
-  | { mode: "edit"; stop: ItineraryStop; initialLocation?: PinnedLocation; showCoordinates?: boolean };
+  | {
+      mode: "create";
+      defaultDayDate: string;
+      defaultCategory?: StopCategory;
+      initialLocation?: PinnedLocation;
+    }
+  | {
+      mode: "edit";
+      stop: ItineraryStop;
+      initialLocation?: PinnedLocation;
+      showCoordinates?: boolean;
+    };
 
 export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const { api, signOut } = useAuth();
   const online = useOnlineStatus();
   const maps = useMapsConfig(api);
-  const [plannerView, setPlannerView] = useState<"itinerary" | "map">("itinerary");
-  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 900px)").matches);
+
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("plan");
+  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 960px)").matches);
+  const [basemap, setBasemap] = useState(() => {
+    try {
+      return localStorage.getItem("illuc.basemap") !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+
   const [selection, setSelection] = useState<{ stopId: string; point: Coordinates }>();
   const [locatingStop, setLocatingStop] = useState<ItineraryStop>();
   const [mapWriteError, setMapWriteError] = useState<string>();
@@ -60,12 +90,11 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const mapWriteLock = useRef(false);
 
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 900px)");
+    const media = window.matchMedia("(min-width: 960px)");
     const change = () => setWide(media.matches);
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
-
 
   const [snapshot, setSnapshot] = useState<TripSnapshot | null>(null);
   const etagRef = useRef<string | null>(null);
@@ -80,7 +109,6 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  // "all" shows every day in order; a YYYY-MM-DD focuses one day.
   const [selectedDay, setSelectedDay] = useState<string>("all");
 
   const [showEditTrip, setShowEditTrip] = useState(false);
@@ -173,10 +201,13 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     };
   }, [acceptSnapshot, api, tripId]);
 
-  const applySnapshot = useCallback((next: TripSnapshot) => {
-    acceptSnapshot(next);
-    setActionError(null);
-  }, [acceptSnapshot]);
+  const applySnapshot = useCallback(
+    (next: TripSnapshot) => {
+      acceptSnapshot(next);
+      setActionError(null);
+    },
+    [acceptSnapshot],
+  );
 
   const daySlots = useMemo(() => {
     if (!snapshot) return [];
@@ -200,11 +231,44 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     [daySlots],
   );
 
+  const transportCount = useMemo(
+    () =>
+      daySlots.reduce(
+        (sum, slot) =>
+          sum +
+          slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
+            .length,
+        0,
+      ),
+    [daySlots],
+  );
+
+  const bookingCount = useMemo(
+    () =>
+      daySlots.reduce(
+        (sum, slot) => sum + slot.stops.reduce((acc, stop) => acc + stop.bookings.length, 0),
+        0,
+      ),
+    [daySlots],
+  );
+
   const defaultAddDayDate = useMemo(() => {
     if (activeSelectedDay !== "all") return activeSelectedDay;
     if (daySlots[0]) return daySlots[0].date;
     return snapshot?.trip.startDate ?? getTodayIsoDate();
   }, [daySlots, activeSelectedDay, snapshot?.trip.startDate]);
+
+  const handleToggleBasemap = () => {
+    setBasemap((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("illuc.basemap", next ? "shown" : "hidden");
+      } catch {
+        // Storage may be disabled.
+      }
+      return next;
+    });
+  };
 
   const handleReorder = async (stop: ItineraryStop, direction: -1 | 1) => {
     if (!snapshot) return;
@@ -256,6 +320,9 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
       );
       const removedTitle = deletingStop.title;
       setDeletingStop(null);
+      if (selection?.stopId === deletingStop.id) {
+        setSelection(undefined);
+      }
       applySnapshot(updated);
       flashStatus(`Removed "${removedTitle}".`);
     } catch (err) {
@@ -301,8 +368,8 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     setLocatingStop(undefined);
   }
 
-  function focusStop(stop: ItineraryStop, switchPane: boolean) {
-    if (switchPane) setPlannerView("itinerary");
+  function focusStopInDom(stop: ItineraryStop, switchToItinerary: boolean) {
+    if (switchToItinerary) setWorkspaceTab("itinerary");
     requestAnimationFrame(() => {
       const row = document.getElementById(`itinerary-stop-${stop.id}`);
       row?.focus({ preventScroll: true });
@@ -314,23 +381,22 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
     if (!point) return;
     setSelection({ stopId: stop.id, point });
-    setPlannerView("map");
-    if (!wide) requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(".trip-map-title h2")?.focus({ preventScroll: true });
-      document.querySelector(".trip-map")?.scrollIntoView({ block: "nearest" });
-    });
+    setWorkspaceTab("plan");
   }
 
   function locateStop(stop?: ItineraryStop) {
     setLocatingStop(stop);
     if (!stop) return;
-    setPlannerView("map");
-    showOnMap(stop);
+    setWorkspaceTab("plan");
+    const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
+    if (point) setSelection({ stopId: stop.id, point });
   }
 
   function reportMapConflict() {
     setMapConflict(true);
-    setMapWriteError("The trip changed elsewhere. Reload the latest itinerary and review your changes.");
+    setMapWriteError(
+      "The trip changed elsewhere. Reload the latest itinerary and review your changes.",
+    );
   }
 
   async function writeMapChange(write: () => Promise<TripSnapshot>, message: string) {
@@ -362,423 +428,413 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     return latest;
   }
 
-  const mapFeedback = mapWriteError && (
-    <div className="inline-banner inline-banner--error" role="alert">
-      <span>{mapWriteError}</span>
-      {mapConflict && <button className="btn-link" type="button" disabled={refreshing} onClick={() => void reloadMapChanges()}>Reload trip</button>}
-    </div>
-  );
-
   const dayCount = computeTripDayCount(snapshot?.trip.startDate, snapshot?.trip.endDate);
+  const homeTzLabel = snapshot?.trip.homeTimeZone
+    ? formatTimeZoneFriendly(snapshot.trip.homeTimeZone)
+    : null;
+  const destinationLabel = snapshot?.trip.destination?.name?.trim() || null;
+  const showDestinationChip = Boolean(
+    destinationLabel && destinationLabel.toLowerCase() !== homeTzLabel?.toLowerCase(),
+  );
+  const isPlanMode = Boolean(snapshot && workspaceTab === "plan");
+
+  const hasFeedback = Boolean(!online || conflictNotice || actionError || mapWriteError || statusMessage);
 
   return (
-    <div className="page-shell">
-      <header className="coastal-hero coastal-hero--detail planner-hero">
-        <img
-          src={coastUrl}
-          alt="Coastal travel illustration"
-          className="coastal-hero-img"
-        />
-        <div className="artwork-scrim artwork-scrim--detail" aria-hidden="true" />
-
-        <div className="coastal-hero-bar">
-          <div className="hero-nav-left">
+    <div
+      className={`trip-workspace-shell ${isPlanMode ? "trip-workspace-shell--plan" : ""}`}
+      data-revision={snapshot?.trip.revision}
+    >
+      {/* Compact Two-Tier Trip Workspace Header */}
+      <header className="trip-header">
+        <div className="trip-header-top">
+          <div className="trip-header-left">
+            <img src={iconUrl} alt="" className="trip-header-brand-icon" width={28} height={28} />
             <button
               type="button"
-              className="glass-control glass-btn"
+              className="trip-header-btn"
               onClick={onBack}
               aria-label="Back to trips"
             >
-              <ArrowLeftIcon size={18} />
-              <span>Trips</span>
+              <ArrowLeftIcon size={17} />
+              <span className="hide-on-phone">Trips</span>
             </button>
-            <div className="glass-control brand-pill hide-on-phone">
-              <img src={iconUrl} alt="" className="brand-icon" width={24} height={24} />
-              <span className="brand-wordmark">Illuc</span>
-            </div>
+
+            {snapshot && (
+              <div className="trip-header-identity">
+                <h1 id="trip-heading" className="trip-header-title">
+                  {snapshot.trip.title}
+                </h1>
+                <div className="trip-header-meta">
+                  <span className="trip-meta-chip tabular">
+                    <CalendarIcon size={13} />
+                    <span>
+                      {formatDateRange(snapshot.trip.startDate, snapshot.trip.endDate)}
+                      {dayCount ? ` (${dayCount}d)` : ""}
+                    </span>
+                  </span>
+                  {showDestinationChip && destinationLabel && (
+                    <span className="trip-meta-chip trip-meta-chip--secondary">
+                      <MapPinIcon size={13} />
+                      <span>{destinationLabel}</span>
+                    </span>
+                  )}
+                  {snapshot.trip.homeTimeZone && homeTzLabel && (
+                    <span
+                      className="trip-meta-chip trip-meta-chip--secondary"
+                      title={snapshot.trip.homeTimeZone}
+                    >
+                      <GlobeIcon size={13} />
+                      <span>{homeTzLabel}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {snapshot && (
+              <button
+                type="button"
+                className="trip-header-btn trip-header-btn--subtle"
+                onClick={() => setShowEditTrip(true)}
+                aria-label="Edit trip"
+                title="Edit trip"
+              >
+                <EditIcon size={16} />
+                <span className="hide-on-phone">Edit trip</span>
+              </button>
+            )}
           </div>
 
-          <div className="hero-actions" role="toolbar" aria-label="Trip controls">
+          <div className="trip-header-right" role="toolbar" aria-label="Trip controls">
+            {!online && (
+              <span className="trip-offline-badge" role="status">
+                <WifiOffIcon size={14} />
+                <span className="hide-on-phone">Offline</span>
+              </span>
+            )}
             <button
               type="button"
-              className="glass-control glass-btn"
+              className="trip-header-btn"
               onClick={() => void fetchSnapshot({ force: false })}
               disabled={refreshing}
               aria-label="Refresh itinerary"
               title="Refresh itinerary"
             >
-              <RefreshIcon size={18} className={refreshing ? "spin" : undefined} />
+              <RefreshIcon size={17} className={refreshing ? "spin" : undefined} />
               <span className="hide-on-phone">{refreshing ? "Syncing..." : "Refresh"}</span>
             </button>
-            <ThemeButton surface="glass" />
+            <ThemeButton surface="solid" />
             <button
               type="button"
-              className="glass-control glass-btn"
+              className="trip-header-btn"
               onClick={() => setShowSessions(true)}
               aria-label="Devices and sessions"
+              title="Sessions"
             >
-              <DevicesIcon size={18} />
+              <DevicesIcon size={17} />
               <span className="hide-on-phone">Sessions</span>
             </button>
             <button
               type="button"
-              className="glass-control glass-btn"
+              className="trip-header-btn"
               onClick={() => void signOut()}
               aria-label="Sign out"
+              title="Sign out"
             >
-              <LogOutIcon size={18} />
+              <LogOutIcon size={17} />
               <span className="hide-on-phone">Sign out</span>
             </button>
           </div>
         </div>
-      </header>
 
-      <main id="main-content" className="container detail-main planner-main">
-        {loading ? (
-          <section className="trip-overview-card" aria-busy="true" aria-label="Loading trip">
-            <div className="skeleton-line skeleton-line--title" />
-            <div className="skeleton-line skeleton-line--meta" />
-            <div className="skeleton-line skeleton-line--body" />
-          </section>
-        ) : notFound ? (
-          <section className="empty-journal-card">
-            <h1 className="empty-journal-title">Trip not found</h1>
-            <p className="empty-journal-copy">
-              This trip may have been deleted on another device, or the link is no longer valid.
-            </p>
-            <button type="button" className="btn btn-primary" onClick={onBack}>
-              <ArrowLeftIcon size={18} />
-              <span>Back to trips</span>
-            </button>
-          </section>
-        ) : loadError && !snapshot ? (
-          <section className="empty-journal-card">
-            <AlertIcon size={36} />
-            <h1 className="empty-journal-title">Could not load trip</h1>
-            <p className="empty-journal-copy">{loadError}</p>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-secondary" onClick={onBack}>
-                Back to trips
+        {snapshot && (
+          <div className="trip-header-tabs-bar">
+            <div className="trip-workspace-tabs" role="tablist" aria-label="Trip workspace">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceTab === "plan"}
+                className={`trip-tab-btn ${workspaceTab === "plan" ? "trip-tab-btn--active" : ""}`}
+                onClick={() => setWorkspaceTab("plan")}
+              >
+                <MapIcon size={15} />
+                <span>Plan</span>
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
-                onClick={() => void fetchSnapshot({ force: true })}
+                role="tab"
+                aria-selected={workspaceTab === "itinerary"}
+                className={`trip-tab-btn ${workspaceTab === "itinerary" ? "trip-tab-btn--active" : ""}`}
+                onClick={() => setWorkspaceTab("itinerary")}
               >
-                <RefreshIcon size={16} />
-                <span>Try again</span>
+                <ListIcon size={15} />
+                <span>Itinerary</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceTab === "transports"}
+                className={`trip-tab-btn ${workspaceTab === "transports" ? "trip-tab-btn--active" : ""}`}
+                onClick={() => setWorkspaceTab("transports")}
+              >
+                <PlaneIcon size={15} />
+                <span>Transports</span>
+                {transportCount > 0 && <span className="trip-tab-count tabular">{transportCount}</span>}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceTab === "bookings"}
+                className={`trip-tab-btn ${workspaceTab === "bookings" ? "trip-tab-btn--active" : ""}`}
+                onClick={() => setWorkspaceTab("bookings")}
+              >
+                <TicketIcon size={15} />
+                <span>Bookings</span>
+                {bookingCount > 0 && <span className="trip-tab-count tabular">{bookingCount}</span>}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceTab === "details"}
+                className={`trip-tab-btn ${workspaceTab === "details" ? "trip-tab-btn--active" : ""}`}
+                onClick={() => setWorkspaceTab("details")}
+              >
+                <InfoIcon size={15} />
+                <span>Details</span>
               </button>
             </div>
-          </section>
-        ) : snapshot ? (
-          <>
-            {/* Solid opaque trip header card */}
-            <section
-              className="trip-overview-card"
-              aria-labelledby="trip-heading"
-              data-revision={snapshot.trip.revision}
-            >
-              <div className="trip-overview-top">
-                <div className="trip-overview-copy">
-                  <h1 id="trip-heading" className="page-title trip-detail-title">
-                    {snapshot.trip.title}
-                  </h1>
+          </div>
+        )}
+      </header>
 
-                  <div className="trip-card-meta">
-                    <span className="meta-chip tabular">
-                      <CalendarIcon size={15} />
-                      <span>
-                        {formatDateRange(snapshot.trip.startDate, snapshot.trip.endDate)}
-                        {dayCount ? ` (${dayCount} ${dayCount === 1 ? "day" : "days"})` : ""}
-                      </span>
-                    </span>
-
-                    <span className="meta-chip tabular">
-                      <MapPinIcon size={15} />
-                      <span>
-                        {totalStops} {totalStops === 1 ? "stop" : "stops"}
-                      </span>
-                    </span>
-
-                    {snapshot.trip.homeTimeZone && (
-                      <span className="meta-chip" title={snapshot.trip.homeTimeZone}>
-                        <GlobeIcon size={15} />
-                        <span>{formatTimeZoneFriendly(snapshot.trip.homeTimeZone)}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {snapshot.trip.description && (
-                    <p className="trip-overview-description">{snapshot.trip.description}</p>
-                  )}
-                </div>
-
-                <div className="trip-overview-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() =>
-                      setStopEditor({ mode: "create", defaultDayDate: defaultAddDayDate })
-                    }
-                  >
-                    <PlusIcon size={18} />
-                    <span>Add stop</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setShowEditTrip(true)}
-                  >
-                    <EditIcon size={17} />
-                    <span>Edit trip</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost-danger"
-                    aria-label="Delete"
-                    onClick={() => {
-                      setDeleteTripError(null);
-                      setShowDeleteTrip(true);
-                    }}
-                  >
-                    <TrashIcon size={17} />
-                    <span>Delete</span>
-                  </button>
-                </div>
+      <main
+        id="main-content"
+        className={isPlanMode ? "trip-workspace-main trip-workspace-main--plan" : "trip-workspace-main"}
+      >
+        {loading ? (
+          <div className="container trip-tab-page">
+            <section className="trip-overview-card" aria-busy="true" aria-label="Loading trip">
+              <div className="skeleton-line skeleton-line--title" />
+              <div className="skeleton-line skeleton-line--meta" />
+              <div className="skeleton-line skeleton-line--body" />
+            </section>
+          </div>
+        ) : notFound ? (
+          <div className="container trip-tab-page">
+            <section className="empty-journal-card">
+              <h1 className="empty-journal-title">Trip not found</h1>
+              <p className="empty-journal-copy">
+                This trip may have been deleted on another device, or the link is no longer valid.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={onBack}>
+                <ArrowLeftIcon size={18} />
+                <span>Back to trips</span>
+              </button>
+            </section>
+          </div>
+        ) : loadError && !snapshot ? (
+          <div className="container trip-tab-page">
+            <section className="empty-journal-card">
+              <AlertIcon size={36} />
+              <h1 className="empty-journal-title">Could not load trip</h1>
+              <p className="empty-journal-copy">{loadError}</p>
+              <div className="dialog-actions">
+                <button type="button" className="btn btn-secondary" onClick={onBack}>
+                  Back to trips
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void fetchSnapshot({ force: true })}
+                >
+                  <RefreshIcon size={16} />
+                  <span>Try again</span>
+                </button>
               </div>
             </section>
-
-            {/* Inline feedback banners */}
-            <div className="feedback-stack" aria-live="polite">
-              {!online && (
-                <div className="inline-banner inline-banner--connection" role="status">
-                  <WifiOffIcon size={18} />
-                  <span>You are offline. Changes cannot be saved until you reconnect.</span>
-                </div>
-              )}
-
-              {conflictNotice && (
-                <div className="conflict-card" role="alert">
-                  <div className="conflict-card-header">
-                    <AlertIcon size={20} />
-                    <div>
-                      <h2 className="conflict-card-title">Itinerary updated on another device</h2>
-                      <p className="conflict-card-copy">{conflictNotice}</p>
-                    </div>
-                  </div>
-                  <div className="conflict-card-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => void fetchSnapshot({ force: true })}
-                      disabled={refreshing}
-                    >
-                      <RefreshIcon size={16} />
-                      <span>{refreshing ? "Reloading..." : "Reload latest itinerary"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {actionError && (
-                <div className="inline-banner inline-banner--error" role="alert">
-                  <AlertIcon size={18} />
-                  <span>{actionError}</span>
-                </div>
-              )}
-
-              {statusMessage && (
-                <div className="inline-banner inline-banner--info" role="status">
-                  <span>{statusMessage}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="itinerary-workspace planner-workspace">
-              {daySlots.length > 0 && (
-                <aside className="day-nav-rail" aria-label="Trip days">
-                  <div className="day-nav-card">
-                    <div className="day-nav-header">
-                      <h2 className="day-nav-title">Days</h2>
-                      <span className="meta-text tabular">
-                        {daySlots.length} {daySlots.length === 1 ? "day" : "days"}
-                      </span>
-                    </div>
-
-                    <nav className="day-pill-list" aria-label="Filter itinerary by day">
-                      <button
-                        type="button"
-                        className={`day-nav-item ${activeSelectedDay === "all" ? "day-nav-item--selected" : ""}`}
-                        aria-current={activeSelectedDay === "all" ? "page" : undefined}
-                        onClick={() => selectDay("all")}
-                      >
-                        <span className="day-nav-item-label">All days</span>
-                        <span className="day-nav-count tabular">{totalStops}</span>
-                      </button>
-
-                      {daySlots.map((slot) => {
-                        const pill = formatLocalDatePill(slot.date);
-                        const active = activeSelectedDay === slot.date;
-                        return (
-                          <button
-                            key={slot.date}
-                            type="button"
-                            className={`day-nav-item ${active ? "day-nav-item--selected" : ""}`}
-                            aria-current={active ? "page" : undefined}
-                            onClick={() => selectDay(slot.date)}
-                          >
-                            <span className="day-nav-item-text">
-                              <strong className="day-nav-item-label tabular">
-                                <i className="day-color-dot" aria-hidden="true" style={{ backgroundColor: dayColors[daySlots.indexOf(slot) % dayColors.length] }} />
-                                {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday}
-                              </strong>
-                              <span className="day-nav-item-sub tabular">
-                                {pill.weekday}, {pill.monthDay}
-                              </span>
-                            </span>
-                            <span
-                              className={`day-nav-count tabular ${slot.stops.length === 0 ? "day-nav-count--empty" : ""}`}
-                            >
-                              {slot.stops.length}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </nav>
-                  </div>
-                </aside>
-              )}
-
-              {!wide && (
-                <div className="map-segments planner-view-toggle" role="group" aria-label="Planner view">
-                  <button type="button" aria-pressed={plannerView === "itinerary"} onClick={() => setPlannerView("itinerary")}>Itinerary</button>
-                  <button type="button" aria-pressed={plannerView === "map"} onClick={() => setPlannerView("map")}>Map</button>
-                </div>
-              )}
-              <section className="itinerary-stream" aria-label="Day-by-day itinerary" hidden={!wide && plannerView !== "itinerary"}>
-                {daySlots.length === 0 ? (
-                  <div className="empty-journal-card">
-                    <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
-                    <h2 className="empty-journal-title">No stops yet</h2>
-                    <p className="empty-journal-copy">
-                      Add your first flight, hotel check-in, meal, or activity. You can also set
-                      trip dates in Edit trip to outline every day ahead of time.
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() =>
-                        setStopEditor({ mode: "create", defaultDayDate: defaultAddDayDate })
-                      }
-                    >
-                      <PlusIcon size={18} />
-                      <span>Add stop</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="day-sections">
-                    {visibleSlots.map((slot) => (
-                      <section
-                        key={slot.date}
-                        className="day-section"
-                        aria-labelledby={`day-heading-${slot.date}`}
-                      >
-                        <div className="day-section-header">
-                          <div className="day-section-title-wrap">
-                            <div className="day-section-badges">
-                              {slot.dayNumber && (
-                                <span className="pill pill--selected tabular">
-                                  Day {slot.dayNumber}
-                                </span>
-                              )}
-                              {slot.isOutsideTripRange && (
-                                <span className="pill pill--sunset">Outside trip dates</span>
-                              )}
-                            </div>
-                            <h3 id={`day-heading-${slot.date}`} className="day-section-title tabular">
-                              {formatLocalDateLong(slot.date)}
-                            </h3>
-                          </div>
-
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-compact"
-                            onClick={() =>
-                              setStopEditor({ mode: "create", defaultDayDate: slot.date })
-                            }
-                            aria-label={`Add stop on ${formatLocalDateLong(slot.date)}`}
-                          >
-                            <PlusIcon size={16} />
-                            <span>Add stop</span>
-                          </button>
-                        </div>
-
-                        {slot.stops.length === 0 ? (
-                          <div className="empty-day-card">
-                            <p className="muted-copy">No stops planned for this day yet.</p>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-compact"
-                              onClick={() =>
-                                setStopEditor({ mode: "create", defaultDayDate: slot.date })
-                              }
-                            >
-                              <PlusIcon size={16} />
-                              <span>Add stop</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <ol className="timeline-list">
-                            {slot.stops.map((stop, idx) => (
-                              <StopCard
-                                key={stop.id}
-                                stop={stop}
-                                index={idx}
-                                totalOnDay={slot.stops.length}
-                                busy={mutating}
-                                mapSelected={selection?.stopId === stop.id}
-                                mapColor={dayColors[daySlots.indexOf(slot) % dayColors.length]}
-                                onShowOnMap={maps.config?.style.url && (coordinates(stop.location) || coordinates(stop.arrivalLocation)) ? showOnMap : undefined}
-                                onLocate={(maps.config?.capabilities.manualPins || maps.config?.capabilities.geocoding) ? locateStop : undefined}
-                                onEdit={(item) => setStopEditor({ mode: "edit", stop: item })}
-                                onMoveUp={(item) => void handleReorder(item, -1)}
-                                onMoveDown={(item) => void handleReorder(item, 1)}
-                                onMoveDay={(item) => setMovingStop(item)}
-                                onDelete={(item) => {
-                                  setDeleteStopError(null);
-                                  setDeletingStop(item);
-                                }}
-                              />
-                            ))}
-                          </ol>
-                        )}
-                      </section>
-                    ))}
+          </div>
+        ) : snapshot ? (
+          <>
+            {hasFeedback && (
+              <div
+                className={`trip-feedback-host ${isPlanMode ? "trip-feedback-host--floating" : "container"}`}
+                aria-live="polite"
+              >
+                {!online && (
+                  <div className="inline-banner inline-banner--connection" role="status">
+                    <WifiOffIcon size={18} />
+                    <span>You are offline. Changes cannot be saved until you reconnect.</span>
                   </div>
                 )}
-              </section>
-              <div className="planner-map-pane" hidden={!wide && plannerView !== "map"}>
-                {mapFeedback}
-                <TripMap api={api} config={maps.config} configError={maps.error} retryConfig={maps.retry}
-                  snapshot={snapshot} days={daySlots} selectedDay={activeSelectedDay} defaultDay={defaultAddDayDate}
-                  selection={selection} locatingStop={locatingStop} online={online} busy={mutating}
-                  feedback={mapWriteError} reload={mapConflict ? reloadMapChanges : undefined}
-                  write={writeMapChange} onConflict={reportMapConflict}
-                  onMapSelect={(stop, point) => {
-                    setSelection({ stopId: stop.id, point });
-                    if (wide) focusStop(stop, false);
-                  }}
-                  onViewStop={(stop) => focusStop(stop, true)}
-                  onLocate={locateStop}
-                  onEditLocation={(stop, initialLocation) => {
-                    setLocatingStop(undefined);
-                    setStopEditor({ mode: "edit", stop, initialLocation, showCoordinates: true });
-                  }}
-                  onAddLocation={(initialLocation, defaultDayDate) => setStopEditor({ mode: "create", initialLocation, defaultDayDate })}
-                  onAddedSavedPlace={selectDay}
-                  visible={wide || plannerView === "map"} />
+
+                {conflictNotice && (
+                  <div className="conflict-card" role="alert">
+                    <div className="conflict-card-header">
+                      <AlertIcon size={20} />
+                      <div>
+                        <h2 className="conflict-card-title">Itinerary updated on another device</h2>
+                        <p className="conflict-card-copy">{conflictNotice}</p>
+                      </div>
+                    </div>
+                    <div className="conflict-card-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void fetchSnapshot({ force: true })}
+                        disabled={refreshing}
+                      >
+                        <RefreshIcon size={16} />
+                        <span>{refreshing ? "Reloading..." : "Reload latest itinerary"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {actionError && (
+                  <div className="inline-banner inline-banner--error" role="alert">
+                    <AlertIcon size={18} />
+                    <span>{actionError}</span>
+                  </div>
+                )}
+
+                {mapWriteError && (
+                  <div className="inline-banner inline-banner--error" role="alert">
+                    <span>{mapWriteError}</span>
+                    {mapConflict && (
+                      <button
+                        className="btn-link"
+                        type="button"
+                        disabled={refreshing}
+                        onClick={() => void reloadMapChanges()}
+                      >
+                        Reload trip
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {statusMessage && (
+                  <div className="inline-banner inline-banner--info" role="status">
+                    <span>{statusMessage}</span>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
+
+            {workspaceTab === "plan" && (
+              <TripPlanWorkspace
+                api={api}
+                config={maps.config}
+                configError={maps.error}
+                retryConfig={maps.retry}
+                snapshot={snapshot}
+                days={daySlots}
+                selectedDay={activeSelectedDay}
+                defaultDay={defaultAddDayDate}
+                selection={selection}
+                locatingStop={locatingStop}
+                online={online}
+                busy={mutating}
+                wide={wide}
+                basemap={basemap}
+                onToggleBasemap={handleToggleBasemap}
+                feedback={mapWriteError}
+                reload={mapConflict ? reloadMapChanges : undefined}
+                write={writeMapChange}
+                onConflict={reportMapConflict}
+                onSelectDay={selectDay}
+                onMapSelect={(stop, point) => {
+                  setSelection({ stopId: stop.id, point });
+                  if (wide) focusStopInDom(stop, false);
+                }}
+                onClearSelection={() => setSelection(undefined)}
+                onViewStopInItinerary={(stop) => focusStopInDom(stop, true)}
+                onAddStop={(dayDate) => setStopEditor({ mode: "create", defaultDayDate: dayDate })}
+                onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
+                onMoveUpStop={(stop) => void handleReorder(stop, -1)}
+                onMoveDownStop={(stop) => void handleReorder(stop, 1)}
+                onMoveDayStop={(stop) => setMovingStop(stop)}
+                onDeleteStop={(stop) => {
+                  setDeleteStopError(null);
+                  setDeletingStop(stop);
+                }}
+                onLocate={locateStop}
+                onEditLocation={(stop, initialLocation) => {
+                  setLocatingStop(undefined);
+                  setStopEditor({ mode: "edit", stop, initialLocation, showCoordinates: true });
+                }}
+                onAddLocation={(initialLocation, defaultDayDate) =>
+                  setStopEditor({ mode: "create", initialLocation, defaultDayDate })
+                }
+                onAddedSavedPlace={selectDay}
+              />
+            )}
+
+            {workspaceTab === "itinerary" && (
+              <TripItineraryTab
+                daySlots={daySlots}
+                visibleSlots={visibleSlots}
+                activeSelectedDay={activeSelectedDay}
+                totalStops={totalStops}
+                defaultAddDayDate={defaultAddDayDate}
+                busy={mutating}
+                selectedStopId={selection?.stopId}
+                mapsConfig={maps.config}
+                onSelectDay={selectDay}
+                onAddStop={(dayDate) => setStopEditor({ mode: "create", defaultDayDate: dayDate })}
+                onShowOnMap={showOnMap}
+                onLocate={locateStop}
+                onEdit={(stop) => setStopEditor({ mode: "edit", stop })}
+                onMoveUp={(stop) => void handleReorder(stop, -1)}
+                onMoveDown={(stop) => void handleReorder(stop, 1)}
+                onMoveDay={(stop) => setMovingStop(stop)}
+                onDelete={(stop) => {
+                  setDeleteStopError(null);
+                  setDeletingStop(stop);
+                }}
+              />
+            )}
+
+            {workspaceTab === "transports" && (
+              <TripTransportsTab
+                daySlots={daySlots}
+                defaultAddDayDate={defaultAddDayDate}
+                onAddTransport={(dayDate) =>
+                  setStopEditor({
+                    mode: "create",
+                    defaultDayDate: dayDate,
+                    defaultCategory: "flight",
+                  })
+                }
+                onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
+                onShowOnMap={showOnMap}
+              />
+            )}
+
+            {workspaceTab === "bookings" && (
+              <TripBookingsTab
+                daySlots={daySlots}
+                onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
+                onShowOnMap={showOnMap}
+              />
+            )}
+
+            {workspaceTab === "details" && (
+              <TripDetailsTab
+                snapshot={snapshot}
+                totalStops={totalStops}
+                mapsConfig={maps.config}
+                basemap={basemap}
+                onToggleBasemap={handleToggleBasemap}
+                onEditTrip={() => setShowEditTrip(true)}
+                onDeleteTrip={() => {
+                  setDeleteTripError(null);
+                  setShowDeleteTrip(true);
+                }}
+                onOpenPlan={() => setWorkspaceTab("plan")}
+              />
+            )}
           </>
         ) : null}
       </main>
@@ -788,7 +844,10 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
           mode="edit"
           initialTrip={snapshot.trip}
           mapsConfig={maps.config}
-          searchBias={daySlots.flatMap((day) => day.stops).map((stop) => coordinates(stop.location)).find(Boolean)}
+          searchBias={daySlots
+            .flatMap((day) => day.stops)
+            .map((stop) => coordinates(stop.location))
+            .find(Boolean)}
           onClose={() => setShowEditTrip(false)}
           onSaved={(updated) => {
             setShowEditTrip(false);
@@ -807,12 +866,17 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
           defaultDayDate={
             stopEditor.mode === "create" ? stopEditor.defaultDayDate : stopEditor.stop.dayDate
           }
+          defaultCategory={stopEditor.mode === "create" ? stopEditor.defaultCategory : undefined}
           initialStop={stopEditor.mode === "edit" ? stopEditor.stop : undefined}
           initialLocation={stopEditor.initialLocation}
           revealCoordinates={stopEditor.mode === "edit" && stopEditor.showCoordinates}
           mapsConfig={maps.config}
-          searchBias={visibleSlots.flatMap((day) => day.stops).map((stop) => coordinates(stop.location)).find(Boolean)
-            ?? coordinates(snapshot.trip.destination)}
+          searchBias={
+            visibleSlots
+              .flatMap((day) => day.stops)
+              .map((stop) => coordinates(stop.location))
+              .find(Boolean) ?? coordinates(snapshot.trip.destination)
+          }
           onClose={() => setStopEditor(null)}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);

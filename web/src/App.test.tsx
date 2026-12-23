@@ -500,9 +500,12 @@ describe("Illuc web client integration flows", () => {
     await user.type(tzInput, "Europe/Lisbon");
     await user.click(within(dialog).getByRole("button", { name: /Create trip/i }));
 
-    // Trip detail opens with both calendar days (including empty day 2)
+    // Trip detail opens in Plan view with both calendar days (including empty day 2)
     await screen.findByRole("heading", { name: "Lisbon to Tokyo Autumn" });
     expect(screen.getAllByText(/No stops planned for this day yet/i)).toHaveLength(2);
+
+    // Switch to Itinerary tab for full day-by-day schedule editing
+    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
 
     // Add an overnight flight on Day 1
     await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
@@ -664,8 +667,9 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(dialog).getByRole("button", { name: /Save my draft to rev 3/i }));
 
     await screen.findByText("Nishiki Market Tasting Walk");
-    expect(screen.getByText("Try yuba and roasted chestnuts")).toBeInTheDocument();
     expect(document.querySelector('[data-revision="4"]')).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
+    expect(screen.getByText("Try yuba and roasted chestnuts")).toBeInTheDocument();
   });
 
   it("switches between light and dark themes cleanly", async () => {
@@ -743,7 +747,8 @@ describe("Illuc web client integration flows", () => {
       name: "Azores Coastal Escape with Extremely Long Destination Subtitle Across Multiple Islands",
     });
 
-    // Delete trip with confirmation dialog -> returns to empty journal
+    // Delete trip with confirmation dialog from Details tab -> returns to empty journal
+    await user.click(screen.getByRole("tab", { name: /^Details$/i }));
     await user.click(screen.getByRole("button", { name: /^Delete$/i }));
     const confirmDialog = await screen.findByRole("dialog");
     await user.click(within(confirmDialog).getByRole("button", { name: /Delete trip/i }));
@@ -800,6 +805,7 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(dialog).getByRole("button", { name: /^Add stop$/i }));
 
     await screen.findByText("Quinta da Regaleira");
+    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
     expect(screen.getByText("Bring rain jacket")).toBeInTheDocument();
   });
 
@@ -884,5 +890,117 @@ describe("Illuc web client integration flows", () => {
 
     expect(titleInput).toHaveValue("Autumn Family Visit");
     expect(within(dialog).getByRole("group", { name: "Selected destination" })).toHaveTextContent("Warsaw");
+  });
+
+  it("supports map-first Plan view with collapsible floating panels and workspace tabs", async () => {
+    const user = userEvent.setup();
+    const tripId = "66666666-6666-4666-8666-666666666666";
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    installMockApi({
+      trips: new Map([
+        [
+          tripId,
+          {
+            trip: {
+              id: tripId,
+              title: "Kyoto Rail Loop",
+              description: "Scenic autumn loop",
+              startDate: "2026-11-10",
+              endDate: "2026-11-11",
+              homeTimeZone: "Asia/Tokyo",
+              revision: 1,
+              createdAt: "2026-10-01T10:00:00Z",
+              updatedAt: "2026-10-01T10:00:00Z",
+            },
+            stops: [
+              {
+                id: "stop-flight",
+                tripId,
+                dayDate: "2026-11-10",
+                position: 0,
+                category: "flight",
+                title: "JL 44 to Kansai",
+                start: { date: "2026-11-10", time: "08:30", timeZone: "Asia/Tokyo" },
+                end: { date: "2026-11-10", time: "10:15", timeZone: "Asia/Tokyo" },
+                location: { name: "Haneda Airport", latitude: 35.5494, longitude: 139.7798 },
+                arrivalLocation: { name: "Kansai Airport", latitude: 34.4347, longitude: 135.244 },
+                bookings: [
+                  {
+                    id: "bk-1",
+                    provider: "Japan Airlines",
+                    referenceCode: "JAL889",
+                    url: "https://example.com/jal889",
+                    notes: "Seat 12A",
+                  },
+                ],
+                createdAt: "2026-10-01T10:00:00Z",
+                updatedAt: "2026-10-01T10:00:00Z",
+              },
+              {
+                id: "stop-food",
+                tripId,
+                dayDate: "2026-11-10",
+                position: 1,
+                category: "food",
+                title: "Ramen Alley Dinner",
+                bookings: [],
+                createdAt: "2026-10-01T10:00:00Z",
+                updatedAt: "2026-10-01T10:00:00Z",
+              },
+            ],
+          },
+        ],
+      ]),
+    });
+
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", `/trips/${tripId}`);
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Kyoto Rail Loop" });
+
+    // Default landing tab is Plan with collapsible left and right panels
+    expect(screen.getByRole("tab", { name: /^Plan$/i })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: "Collapse Days panel" }));
+    expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Days panel" }));
+    expect(screen.getByRole("button", { name: "Collapse Days panel" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Collapse Places panel" }));
+    expect(screen.getByRole("button", { name: "Expand Places panel" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Places panel" }));
+    expect(screen.getByRole("button", { name: "Collapse Places panel" })).toBeInTheDocument();
+
+    // Transports tab filters to flights and transit stops only
+    await user.click(screen.getByRole("tab", { name: /Transports/i }));
+    expect(screen.getByText("JL 44 to Kansai")).toBeInTheDocument();
+    expect(screen.queryByText("Ramen Alley Dinner")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Add transport/i }));
+    const transportDialog = await screen.findByRole("dialog");
+    expect(within(transportDialog).getByRole("radio", { name: /Flight/i })).toBeChecked();
+    await user.click(within(transportDialog).getByRole("button", { name: /Close dialog/i }));
+
+    // Bookings tab aggregates booking references with 1-click Copy and Open URL
+    await user.click(screen.getByRole("tab", { name: /Bookings/i }));
+    expect(screen.getByText("JAL889")).toBeInTheDocument();
+    expect(screen.getByText("Japan Airlines")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open booking link for Japan Airlines/i })).toHaveAttribute(
+      "href",
+      "https://example.com/jal889",
+    );
+    await user.click(screen.getByRole("button", { name: "Copy booking reference JAL889" }));
+    expect(writeText).toHaveBeenCalledWith("JAL889");
+    await screen.findByText("Copied");
+
+    // Details tab shows description and settings
+    await user.click(screen.getByRole("tab", { name: /^Details$/i }));
+    expect(screen.getByText("Scenic autumn loop")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Delete$/i })).toBeInTheDocument();
   });
 });

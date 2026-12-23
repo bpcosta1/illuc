@@ -376,7 +376,9 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
 try {
   const keyless = await setup({ basemap: "openfreemap" });
   const { page } = keyless;
-  const map = page.getByRole("complementary", { name: "Trip map planner" });
+  const map = page.getByRole("region", { name: "Trip map planner" });
+  const leftPanel = map.getByRole("complementary", { name: "Days and routes" });
+  const rightPanel = map.getByRole("complementary", { name: "Places and explore" });
   await map.getByRole("button", { name: "Fit pins" }).waitFor().catch(async (error: unknown) => {
     console.error(await map.innerText(), keyless.styleLoads(), keyless.errors);
     await screenshot(page, "maps-load-failure");
@@ -387,19 +389,40 @@ try {
     await link.waitFor();
     assert.equal(await link.getAttribute("href"), href);
   }
-  assert.equal(await map.locator(".map-caption .map-attribution").count(), 0);
+  assert.equal(await map.locator(".plan-map-caption .map-attribution").count(), 0);
   for (const point of Object.values(points)) {
     await map.getByRole("button", { name: `Map pin for ${point.name}`, exact: true }).waitFor();
   }
   await screenshot(page, "maps-desktop-keyless");
-  await page.getByRole("button", { name: /Day 1/ }).click();
-  assert.equal(await map.getByRole("button", { name: "Map pin for Botanical Garden" }).count(), 0);
+
+  // Collapsing and expanding floating side panels
+  await map.getByRole("button", { name: "Collapse Days panel" }).click();
+  await map.getByRole("button", { name: "Expand Days panel" }).waitFor();
+  await map.getByRole("button", { name: "Collapse Places panel" }).click();
+  await map.getByRole("button", { name: "Expand Places panel" }).waitFor();
+  await map.getByRole("button", { name: "Expand Days panel" }).click();
+  await map.getByRole("button", { name: "Expand Places panel" }).click();
+
+  // Workspace tabs: Bookings, Transports, Details, Itinerary, back to Plan
+  await page.getByRole("tab", { name: /Bookings/ }).click();
+  await page.getByText("RIVER25", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: /Transports/ }).click();
+  await page.getByText("No flights or transit stops yet").waitFor();
+  await page.getByRole("tab", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
   await page.getByRole("button", { name: "Show City Museum on map" }).click();
+
+  // Jumped back to Plan with City Museum focused
   const pin = map.getByRole("button", { name: "Map pin for City Museum" });
   await pin.waitFor();
   assert.equal(await pin.getAttribute("aria-pressed"), "true");
   await pin.click();
   await page.waitForFunction(() => document.activeElement?.id === "itinerary-stop-museum");
+
+  await leftPanel.getByRole("button", { name: /Day 1/ }).first().click();
+  assert.equal(await map.getByRole("button", { name: "Map pin for Botanical Garden" }).count(), 0);
+  await map.getByRole("button", { name: "Map pin for City Museum" }).click();
   await map.getByRole("button", { name: "Change location" }).click();
   await map.getByRole("button", { name: "Pin map center" }).click();
   let dialog = page.getByRole("dialog");
@@ -410,7 +433,7 @@ try {
   assert.equal(keyless.snapshot().days[0]?.stops[1]?.location?.latitude, 52.2503);
 
   await map.getByRole("button", { name: "Drop pin", exact: true }).click();
-  await page.locator(".maplibregl-canvas").click({ position: { x: 180, y: 145 } });
+  await page.locator(".maplibregl-canvas").click({ position: { x: 720, y: 400 } });
   dialog = page.getByRole("dialog", { name: "Name this pin" });
   await dialog.getByLabel("Place name").fill("Coffee by the river");
   keyless.conflict();
@@ -421,21 +444,21 @@ try {
   assert.equal(await dialog.getByLabel("Place name").inputValue(), "Coffee by the river");
   await dialog.getByRole("button", { name: "Save place", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
-  await map.getByRole("button", { name: "Coffee by the river", exact: true }).waitFor();
+  await rightPanel.getByRole("button", { name: "Coffee by the river", exact: true }).waitFor();
   assert(keyless.latestRevisionRead() > 1);
-  await map.getByRole("button", { name: "Edit place" }).click();
+  await rightPanel.getByRole("button", { name: "Edit place" }).click();
   await page.getByRole("dialog").getByLabel("Place name").fill("Riverside coffee");
   await page.getByRole("dialog").getByLabel("Notes").fill("Outdoor tables");
   await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).click();
-  await map.getByRole("button", { name: "Riverside coffee", exact: true }).waitFor();
-  await map.getByRole("button", { name: "Add to day" }).click();
+  await rightPanel.getByRole("button", { name: "Riverside coffee", exact: true }).waitFor();
+  await rightPanel.getByRole("button", { name: "Add to day" }).click();
   await page.getByRole("dialog").getByLabel("Itinerary day").selectOption(secondDay);
   await page.getByRole("dialog").getByRole("button", { name: "Add to itinerary" }).click();
-  await page.getByRole("heading", { name: "Riverside coffee", exact: true }).waitFor();
+  await leftPanel.getByText("Riverside coffee", { exact: true }).waitFor();
   assert.equal(keyless.snapshot().savedPlaces?.length, 1);
-  await map.getByRole("button", { name: "Delete place" }).click();
+  await rightPanel.getByRole("button", { name: "Delete place" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  await map.getByText(/Save places from a pin/).waitFor();
+  await rightPanel.getByText(/Save places from a pin/).waitFor();
   assert.equal(keyless.snapshot().savedPlaces?.length, 0);
   assert.deepEqual(keyless.lookups, []);
   assert.deepEqual(keyless.errors, []);
@@ -444,12 +467,14 @@ try {
 
   const withProvider = await setup({ providerEnabled: true });
   const providerPage = withProvider.page;
-  const providerMap = providerPage.getByRole("complementary", { name: "Trip map planner" });
+  const providerMap = providerPage.getByRole("region", { name: "Trip map planner" });
+  const providerLeft = providerMap.getByRole("complementary", { name: "Days and routes" });
+  const providerRight = providerMap.getByRole("complementary", { name: "Places and explore" });
   await providerMap.getByRole("button", { name: "Fit pins" }).waitFor();
   await providerMap.getByText("Warsaw local style").waitFor();
   await providerMap.getByText("Local cartography fixture").waitFor();
-  await providerPage.getByRole("button", { name: /Day 1/ }).click();
-  await providerPage.getByRole("button", { name: "Edit City Museum" }).click();
+  await providerLeft.getByRole("button", { name: /Day 1/ }).first().click();
+  await providerLeft.getByRole("button", { name: "Edit City Museum" }).click();
   dialog = providerPage.getByRole("dialog");
   await dialog.getByLabel("Find a stop location").fill("Bakery");
   await dialog.getByRole("button", { name: "Riverside Bakery 3 River Street", exact: true }).click();
@@ -461,20 +486,20 @@ try {
   await dialog.getByRole("button", { name: "Riverside Bakery 3 River Street", exact: true }).click();
   assert.equal(await dialog.getByLabel(/Trip name/).inputValue(), "A weekend in Warsaw");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
-  const search = providerMap.getByLabel("Find a destination or place");
+  const search = providerRight.getByLabel("Find a destination or place");
   await search.fill("Slow");
   await providerPage.waitForRequest((request) => request.url().includes("autocomplete?q=Slow"));
   await search.fill("Bakery");
-  await providerMap.getByRole("button", { name: /Riverside Bakery 3 River Street/ }).click();
+  await providerRight.getByRole("button", { name: /Riverside Bakery 3 River Street/ }).click();
   await providerMap.getByText("Suggested time zone · Europe/Warsaw").waitFor();
-  assert.equal(await providerMap.getByText("Stale result", { exact: true }).count(), 0);
+  assert.equal(await providerRight.getByText("Stale result", { exact: true }).count(), 0);
   assert(withProvider.lookups.some((url) => url.pathname.endsWith("/autocomplete") && url.searchParams.get("latitude") === "52.249"));
-  await providerMap.getByRole("button", { name: "Close details" }).click();
-  await providerMap.getByRole("button", { name: "Explore", exact: true }).click();
-  await providerMap.getByRole("button", { name: "Food & drink" }).click();
-  await providerMap.getByRole("button", { name: "Search this area" }).click();
-  await providerMap.getByRole("button", { name: /Riverside Bakery 3 River Street/ }).waitFor();
-  await providerMap.getByRole("button", { name: "Plan", exact: true }).click();
+  await providerMap.getByRole("region", { name: "Selected place details" }).getByRole("button", { name: "Close details" }).first().click();
+  await providerRight.getByRole("button", { name: "Explore", exact: true }).click();
+  await providerRight.getByRole("button", { name: "Food & drink" }).click();
+  await providerRight.getByRole("button", { name: "Search this area" }).click();
+  await providerRight.getByRole("button", { name: /Riverside Bakery 3 River Street/ }).waitFor();
+  await providerRight.getByRole("button", { name: "Places", exact: true }).click();
   await providerMap.getByRole("button", { name: "Drop pin" }).click();
   await providerMap.getByRole("button", { name: "Pin map center" }).click();
   dialog = providerPage.getByRole("dialog");
@@ -484,63 +509,62 @@ try {
   assert.equal(await dialog.getByLabel("Latitude", { exact: true }).inputValue(), originalLatitude);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
 
-  await providerMap.getByRole("button", { name: "Calculate route" }).click();
-  await providerMap.getByText("2.7 km · 21 min").waitFor();
+  await providerLeft.getByRole("button", { name: "Routes", exact: true }).click();
+  await providerLeft.getByRole("button", { name: "Calculate route" }).click();
+  await providerLeft.getByText("2.7 km · 21 min").waitFor();
   assert.deepEqual(withProvider.routeRequests[0]?.waypoints.map((point) => point.stopId), ["gate", "museum", "cafe", "hotel"]);
   assert.equal(withProvider.routeRequests[0]?.mode, "walking");
   await providerMap.getByRole("button", { name: "Map pin for City Museum", exact: true }).waitFor();
   await providerPage.evaluate(() => window.scrollTo(0, 0));
   await screenshot(providerPage, "maps-desktop-routed");
   if (screenshots) await providerMap.screenshot({ path: join(screenshots, "maps-route-legs.png"), animations: "disabled" });
-  await providerMap.getByRole("button", { name: "Save route", exact: true }).click();
+  await providerLeft.getByRole("button", { name: "Save route", exact: true }).click();
   dialog = providerPage.getByRole("dialog", { name: "Save day route" });
   await dialog.getByLabel("Route name").fill("Old Town walk");
   await dialog.getByRole("button", { name: "Save named route" }).click();
-  await providerMap.getByText("Saved route · Old Town walk").waitFor();
-  await providerMap.getByRole("button", { name: "Cycling", exact: true }).click();
+  await providerLeft.getByText("Saved route · Old Town walk").waitFor();
+  await providerLeft.getByRole("button", { name: "Cycling", exact: true }).click();
   await providerMap.getByText("Direct connections", { exact: true }).waitFor();
   const releaseRoute = withProvider.delayRoute();
   try {
     const cyclingRequest = providerPage.waitForRequest((request) => request.url().endsWith("/api/v1/routes"));
-    await providerMap.getByRole("button", { name: "Calculate route" }).click();
+    await providerLeft.getByRole("button", { name: "Calculate route" }).click();
     await cyclingRequest;
-    await providerMap.getByText("Calculating route…", { exact: true }).waitFor();
-    await providerPage.getByRole("button", { name: /Day 2/ }).click();
-    await providerPage.getByRole("button", { name: /Day 1/ }).click();
-    await providerMap.getByRole("button", { name: "Calculate route" }).click();
-    await providerMap.getByText("2.7 km · 12 min", { exact: true }).waitFor();
+    await providerLeft.getByText("Calculating route…", { exact: true }).waitFor();
+    await providerLeft.getByRole("button", { name: /Day 2/ }).click();
+    await providerLeft.getByRole("button", { name: /Day 1/ }).click();
+    await providerLeft.getByRole("button", { name: "Calculate route" }).click();
+    await providerLeft.getByText("2.7 km · 12 min", { exact: true }).waitFor();
   } finally {
     releaseRoute();
   }
-  await providerMap.getByRole("button", { name: "Driving", exact: true }).click();
-  await providerMap.getByRole("button", { name: "Calculate route" }).click();
-  await providerMap.getByText("2.7 km · 8 min", { exact: true }).waitFor();
-  await providerMap.getByRole("button", { name: "Walking", exact: true }).click();
-  await providerMap.getByText("Saved route · Old Town walk").waitFor();
+  await providerLeft.getByRole("button", { name: "Driving", exact: true }).click();
+  await providerLeft.getByRole("button", { name: "Calculate route" }).click();
+  await providerLeft.getByText("2.7 km · 8 min", { exact: true }).waitFor();
+  await providerLeft.getByRole("button", { name: "Walking", exact: true }).click();
+  await providerLeft.getByText("Saved route · Old Town walk").waitFor();
   assert.deepEqual(withProvider.routeRequests.map(({ mode }) => mode), ["walking", "cycling", "cycling", "driving"]);
-  await providerMap.getByRole("button", { name: "Preview faster order" }).click();
-  await providerMap.getByText("Suggested order · 2.7 km · 16 min").waitFor();
+  await providerLeft.getByRole("button", { name: "Preview faster order" }).click();
+  await providerLeft.getByText("Suggested order · 2.7 km · 16 min").waitFor();
   assert.equal(withProvider.snapshot().days[0]?.stops[1]?.id, "museum");
-  await providerMap.getByRole("button", { name: "Use suggested order" }).click();
+  await providerLeft.getByRole("button", { name: "Use suggested order" }).click();
   await providerPage.getByRole("dialog").getByRole("button", { name: "Apply order" }).click();
   await providerMap.getByText("Direct connections", { exact: true }).waitFor();
   assert.deepEqual(withProvider.snapshot().days[0]?.stops.map((stop) => stop.id), ["gate", "cafe", "museum", "hotel"]);
 
-  await providerMap.getByRole("button", { name: "Saved", exact: true }).click();
-  await providerMap.getByRole("button", { name: "View saved route" }).click();
-  await providerMap.getByText("Showing the route as saved.").waitFor();
-  await providerPage.getByRole("button", { name: "Show City Museum on map" }).click();
-  await providerMap.getByRole("button", { name: "Map pin for City Museum", pressed: true }).waitFor();
-  await providerMap.getByRole("button", { name: "Delete route", exact: true }).click();
+  await providerLeft.getByRole("button", { name: "View saved route" }).click();
+  await providerLeft.getByText("Showing the route as saved.").waitFor();
+  await providerLeft.getByRole("button", { name: "Close saved route" }).click();
+  await providerLeft.getByRole("button", { name: "Delete route", exact: true }).click();
   await providerPage.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  await providerMap.getByText("Saved day routes will appear here.").waitFor();
+  await providerLeft.getByText("Saved day routes will appear here.").waitFor();
 
   withProvider.limit();
   await search.fill("Limit");
-  await providerMap.getByText(/Map services are busy/).waitFor();
+  await providerRight.getByText(/Map services are busy/).waitFor();
   const lookupCount = withProvider.lookups.length;
   await search.press("Enter");
-  await providerMap.getByText(/Map services are busy/).waitFor();
+  await providerRight.getByText(/Map services are busy/).waitFor();
   assert.equal(withProvider.lookups.length, lookupCount);
   assert.deepEqual(withProvider.errors, []);
   assert.deepEqual(withProvider.outside, []);
@@ -565,7 +589,7 @@ try {
   await emptyPage.reload();
   await emptyPage.getByRole("heading", { name: "No stops yet", exact: true }).waitFor();
 
-  const emptyMap = emptyPage.getByRole("complementary", { name: "Trip map planner" });
+  const emptyMap = emptyPage.getByRole("region", { name: "Trip map planner" });
   const pinMapCenter = async () => {
     await emptyMap.getByRole("button", { name: "Drop pin", exact: true }).click();
     await emptyMap.getByRole("button", { name: "Pin map center", exact: true }).click();
@@ -639,16 +663,19 @@ try {
     basemap: "custom", phone: true,
     initialDestination: { name: "Lisbon", latitude: 38.7223, longitude: -9.1393 },
   });
-  assert.equal(mobile.styleLoads(), 0);
-  const mobileMap = mobile.page.getByRole("complementary", { name: "Trip map planner" });
-  await mobile.page.getByRole("button", { name: "Map", exact: true }).click();
+  const mobileMap = mobile.page.getByRole("region", { name: "Trip map planner" });
   await mobileMap.getByRole("button", { name: "Fit pins" }).waitFor();
   await mobileMap.getByRole("button", { name: "Map pin for Botanical Garden" }).waitFor();
-  await mobileMap.scrollIntoViewIfNeeded();
   await screenshot(mobile.page, "maps-phone-dark");
-  await mobile.page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  await mobileMap.getByRole("button", { name: "Days", exact: true }).click();
+  await mobileMap.getByText("Castle Gate", { exact: true }).waitFor();
+  await mobileMap.getByRole("button", { name: "Map", exact: true }).click();
+  await mobile.page.setViewportSize({ width: 320, height: 568 });
+  await screenshot(mobile.page, "maps-phone-320");
+  await mobile.page.setViewportSize({ width: 390, height: 844 });
+  await mobile.page.getByRole("tab", { name: "Itinerary", exact: true }).click();
   await mobile.page.getByRole("button", { name: "Show Castle Gate on map" }).click();
-  await mobileMap.getByRole("button", { name: "View itinerary stop" }).click();
+  await mobileMap.getByRole("button", { name: "View in itinerary" }).click();
   await mobile.page.waitForFunction(() => document.activeElement?.id === "itinerary-stop-gate");
   assert.deepEqual(mobile.errors, []);
   assert.deepEqual(mobile.outside, []);
@@ -661,7 +688,7 @@ try {
     await fallback.page.getByRole("dialog").getByLabel("Place name").fill("Manual fallback");
     await fallback.page.getByRole("dialog").getByRole("button", { name: "Add to itinerary" }).click();
     await fallback.page.getByRole("dialog").getByRole("button", { name: "Add stop" }).click();
-    await fallback.page.getByRole("heading", { name: "Manual fallback" }).waitFor();
+    await fallback.page.getByRole("complementary", { name: "Days and routes" }).getByText("Manual fallback", { exact: true }).waitFor();
     assert.deepEqual(fallback.errors, []);
     assert.deepEqual(fallback.outside, []);
     await fallback.context.close();

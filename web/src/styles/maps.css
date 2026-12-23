@@ -1,56 +1,600 @@
-.planner-hero {
-  min-height: 132px;
+/* Trip Workspace & Map-First Plan Stylesheet */
+
+.trip-workspace-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-canvas);
+  color: var(--color-text-primary);
 }
 
-.planner-main {
-  --max-width: 1440px;
-  gap: var(--space-4);
+@media (min-width: 960px) {
+  .trip-workspace-shell--plan {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
 }
 
-.planner-main .feedback-stack:empty {
-  display: none;
+/* Compact Two-Tier Trip Workspace Header */
+.trip-header {
+  flex: none;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider);
+  z-index: 20;
 }
 
-.planner-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+.trip-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  min-height: 56px;
 }
 
-.planner-workspace .day-nav-rail {
-  grid-column: 1 / -1;
-  position: static;
+.trip-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
 }
 
-.planner-workspace .day-nav-card {
-  padding: 8px 12px;
+.trip-header-brand-icon {
+  border-radius: 8px;
+  flex: none;
+}
+
+.trip-header-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.trip-header-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trip-header-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.trip-meta-chip {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-  max-height: none;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.planner-workspace .day-nav-header {
-  padding: 2px 6px;
-}
-
-.planner-workspace .day-pill-list {
-  flex-direction: row;
-  overflow: auto;
-  padding: 3px 4px 5px;
-}
-
-.planner-workspace .day-nav-item {
-  width: auto;
-  min-width: 116px;
-  min-height: 48px;
-  padding: 5px 10px;
-  border-radius: 12px;
-}
-
-.planner-workspace .day-nav-item-label {
+.trip-header-right {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
+}
+
+.trip-header-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 11px;
+  border-radius: 12px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.trip-header-btn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+}
+
+.trip-header-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.trip-header-btn--subtle {
+  flex: none;
+  border-color: transparent;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.trip-header-btn--subtle:hover:not(:disabled) {
+  border-color: var(--color-divider);
+}
+
+.trip-header-right .btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 11px;
+  border-radius: 12px;
+}
+
+.trip-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sunset-surface);
+  color: var(--color-sunset-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Second Tier: Centered Workspace Tabs */
+.trip-header-tabs-bar {
+  display: flex;
+  justify-content: center;
+  border-top: 1px solid var(--color-divider);
+  padding: 4px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.trip-header-tabs-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.trip-workspace-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: max-content;
+}
+
+.trip-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.trip-tab-btn:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-subtle);
+}
+
+.trip-tab-btn--active {
+  background: var(--color-selected);
+  color: var(--color-action);
+  border-color: transparent;
+}
+
+.trip-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.trip-tab-btn--active .trip-tab-count {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+/* Main Workspace Container & Feedback */
+.trip-workspace-main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.trip-workspace-main--plan {
+  overflow: hidden;
+}
+
+.trip-feedback-host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.trip-feedback-host:empty {
+  display: none;
+}
+
+.trip-feedback-host--floating {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(520px, calc(100% - 24px));
+  padding-top: 0;
+  pointer-events: none;
+}
+
+.trip-feedback-host--floating > * {
+  pointer-events: auto;
+  box-shadow: var(--shadow-dialog);
+}
+
+/* Map-First Plan Stage */
+.plan-stage {
+  position: relative;
+  flex: 1;
+  min-height: 540px;
+  width: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--color-surface-subtle);
+}
+
+.plan-map-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.plan-map-layer .map-viewport {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+
+.plan-map-fallback-center {
+  position: absolute;
+  inset: 0;
+  padding-left: var(--map-inset-left, 16px);
+  padding-right: var(--map-inset-right, 16px);
+}
+
+.plan-stage .map-viewport .map-fallback {
+  padding-left: var(--map-inset-left, 24px);
+  padding-right: var(--map-inset-right, 24px);
+}
+
+/* Dynamic MapLibre controls positioning inside open center */
+.plan-stage .maplibregl-ctrl-top-right {
+  top: var(--map-zoom-top, 12px);
+  right: var(--map-inset-right, 12px);
+  transition: top var(--transition-base), right var(--transition-base);
+}
+
+.plan-stage .maplibregl-ctrl-bottom-right {
+  inset: auto var(--map-inset-right, 12px) 12px auto;
+  max-width: calc(100% - var(--map-inset-left, 12px) - var(--map-inset-right, 12px) - 24px);
+  transition: right var(--transition-base);
+}
+
+.plan-map-caption {
+  position: absolute;
+  z-index: 3;
+  left: var(--map-inset-left, 12px);
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  max-width: calc(100% - var(--map-inset-left, 12px) - var(--map-inset-right, 12px) - 24px);
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-soft);
+  transition: left var(--transition-base);
+}
+
+/* Center Top Floating Bar */
+.plan-top-bar-slot {
+  position: absolute;
+  top: 12px;
+  left: var(--map-inset-left, 12px);
+  right: var(--map-inset-right, 12px);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  padding-inline: 8px;
+  transition: left var(--transition-base), right var(--transition-base);
+}
+
+.plan-top-bar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-glass);
+  max-width: 100%;
+}
+
+.plan-top-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.plan-top-pill-btn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+}
+
+.plan-top-pill-btn[aria-pressed="true"] {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.plan-top-pill-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.plan-top-categories {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 4px;
+  margin-left: 2px;
+  border-left: 1px solid var(--color-divider);
+}
+
+.plan-top-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.plan-top-cat-btn:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.plan-top-cat-btn[aria-pressed="true"] {
+  background: var(--color-selected);
+  color: var(--color-action);
+}
+
+.plan-instruction-pill {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-action);
+  box-shadow: var(--shadow-dialog);
+  font-size: 0.8125rem;
+  color: var(--color-text-primary);
+  max-width: min(560px, 100%);
+}
+
+.plan-instruction-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Floating Collapsible Side Panels (Desktop) */
+.plan-panel {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.plan-panel--left {
+  left: 12px;
+  width: 340px;
+}
+
+.plan-panel--right {
+  right: 12px;
+  width: 320px;
+}
+
+.plan-panel-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.plan-panel-switcher {
+  flex: 1;
+}
+
+.plan-panel-switcher button {
+  flex: 1;
+}
+
+.plan-collapse-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.plan-collapse-btn:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.plan-edge-pill {
+  position: absolute;
+  top: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  font-weight: 650;
+  box-shadow: var(--shadow-glass);
+  transition: background-color var(--transition-fast);
+}
+
+.plan-edge-pill:hover {
+  background: var(--color-surface-subtle);
+}
+
+.plan-edge-pill--left {
+  left: 12px;
+}
+
+.plan-edge-pill--right {
+  right: 12px;
+}
+
+.plan-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Day Filter Chips inside Left Panel & Itinerary Tab */
+.plan-day-chips,
+.itinerary-day-pills {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.plan-day-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.plan-day-chip:hover {
+  background: var(--color-surface-subtle);
+}
+
+.plan-day-chip--active {
+  background: var(--color-selected);
+  border-color: var(--color-action);
+  color: var(--color-action);
+}
+
+.plan-day-chip-count {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.plan-day-chip--active .plan-day-chip-count {
+  color: var(--color-action);
 }
 
 .day-color-dot {
@@ -60,57 +604,669 @@
   flex: none;
 }
 
-@media (min-width: 900px) {
-  .planner-hero {
-    min-height: 154px;
-  }
-
-  .planner-workspace {
-    grid-template-columns: minmax(340px, 0.9fr) minmax(0, 1.15fr);
-    gap: 16px 24px;
-  }
+/* Day Cards & Compact Stops inside Left Panel */
+.plan-day-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.planner-map-pane,
-.planner-workspace .itinerary-stream {
+.plan-day-card,
+.plan-card-surface,
+.plan-empty-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 16px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-empty-card {
+  align-items: center;
+  text-align: center;
+  padding: 20px 16px;
+}
+
+.plan-empty-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.plan-day-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plan-day-card-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.plan-day-card-toggle:hover {
+  background: var(--color-surface-subtle);
+}
+
+.plan-day-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.plan-day-date {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plan-day-quick-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-action);
+}
+
+.plan-day-quick-add:hover {
+  background: var(--color-selected);
+}
+
+.plan-day-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-day-empty {
+  margin: 2px 4px;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.plan-stop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-stop-row {
+  border: 1px solid var(--color-divider);
+  border-radius: 12px;
+  background: var(--color-surface);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.plan-stop-row--selected {
+  border-color: var(--color-action);
+  box-shadow: 0 0 0 1px var(--color-action);
+}
+
+.plan-stop-main {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.plan-stop-main:hover {
+  background: var(--color-surface-subtle);
+}
+
+.plan-stop-pin {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 750;
+  margin-top: 1px;
+}
+
+.plan-stop-pin[style] {
+  color: #ffffff;
+}
+
+.plan-stop-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plan-stop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plan-stop-title {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.plan-mini-pill {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+}
+
+.plan-mini-pill--sunset {
+  background: var(--color-sunset-surface);
+  color: var(--color-sunset-text);
+}
+
+.plan-stop-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.plan-stop-bookings {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--color-action);
+  font-weight: 600;
+}
+
+.plan-stop-bookings code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.plan-stop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  border-top: 1px solid var(--color-divider);
+  padding-top: 4px;
+}
+
+.plan-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.plan-icon-btn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.plan-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.plan-icon-btn--danger:hover:not(:disabled) {
+  background: var(--color-error-surface);
+  color: var(--color-error);
+}
+
+.plan-add-day-stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px dashed var(--color-divider);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-action);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.plan-add-day-stop:hover {
+  background: var(--color-selected);
+  border-color: var(--color-action);
+}
+
+/* Right Panel Controls */
+.plan-right-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-right-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plan-right-btn-row .btn {
+  flex: 1;
+  min-width: 112px;
+  padding: 0 10px;
+}
+
+.plan-filter-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+.plan-filter-input-wrap svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+
+.plan-filter-input {
+  padding-left: 34px;
+}
+
+/* Floating Bottom-Center Inspector Card */
+.plan-inspector-slot {
+  position: absolute;
+  bottom: 44px;
+  left: var(--map-inset-left, 12px);
+  right: var(--map-inset-right, 12px);
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  padding-inline: 12px;
+  pointer-events: none;
+  transition: left var(--transition-base), right var(--transition-base);
+}
+
+.plan-inspector-card {
+  pointer-events: auto;
+  width: min(460px, 100%);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 20px;
+  box-shadow: var(--shadow-dialog);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.plan-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plan-inspector-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.planner-map-pane > .inline-banner {
-  margin-bottom: 12px;
+.plan-inspector-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
-.trip-map {
+.plan-inspector-sub {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+/* Mobile Plan Sheet & Bottom Switcher (< 960px) */
+.plan-mobile-bar-slot {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.plan-mobile-bar {
+  pointer-events: auto;
+  width: min(380px, 100%);
+  box-shadow: var(--shadow-dialog);
+  border: 1px solid var(--color-divider);
+}
+
+.plan-mobile-bar button {
+  flex: 1;
+}
+
+.plan-mobile-sheet {
+  position: absolute;
+  inset: 10px 10px 68px 10px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 20px;
+  box-shadow: var(--shadow-dialog);
+  overflow: hidden;
+}
+
+.plan-mobile-sheet-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.plan-mobile-sheet-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* Restrained liquid glass for floating panels & controls over the map */
+@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
+  .plan-panel,
+  .plan-top-bar,
+  .plan-edge-pill,
+  .plan-map-caption,
+  .map-glass,
+  .map-viewport .maplibregl-ctrl-group,
+  .map-viewport .maplibregl-ctrl-attrib {
+    background: var(--color-glass-bg);
+    border-color: var(--color-glass-border);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .plan-panel,
+  .plan-top-bar,
+  .plan-edge-pill,
+  .plan-map-caption,
+  .map-glass,
+  .map-viewport .maplibregl-ctrl-group,
+  .map-viewport .maplibregl-ctrl-attrib {
+    background: var(--color-surface);
+    border-color: var(--color-divider);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Dedicated Tab Pages (Itinerary, Transports, Bookings, Details) */
+.trip-tab-page {
+  max-width: 1040px;
+  padding-top: var(--space-5);
+  padding-bottom: var(--space-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.trip-tab-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.trip-details-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.transports-list,
+.bookings-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.bookings-grid,
+.details-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .bookings-grid,
+  .details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.transport-card,
+.booking-card,
+.details-card {
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-soft);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
 
-.trip-map-top {
+.transport-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transport-card-badges,
+.booking-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.transport-card-actions,
+.booking-card-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transport-card-title,
+.booking-card-stop,
+.details-card-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.transport-route-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+}
+
+.transport-endpoint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.booking-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.booking-card-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.booking-card-ref {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.booking-card-code-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 16px;
 }
 
-.trip-map-title {
+.booking-code--large {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.details-card-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
-  color: var(--color-action);
 }
 
-.trip-map-title h2 {
+.details-list {
   margin: 0;
-  color: var(--color-text-primary);
-  font-size: 1.2rem;
-  letter-spacing: -0.02em;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
+.details-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.details-row dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.details-row dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--color-text-primary);
+}
+
+.details-notes {
+  border-top: 1px solid var(--color-divider);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.details-notes h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.details-notes-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.details-destination {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Shared Map Primitives */
 .map-segments {
   display: flex;
   align-items: stretch;
@@ -146,7 +1302,6 @@
   box-shadow: var(--shadow-soft);
 }
 
-.planner-view-toggle button,
 .map-panel > .map-segments:not(.map-categories) button {
   flex: 1;
 }
@@ -154,9 +1309,6 @@
 .map-viewport {
   position: relative;
   height: clamp(320px, 46vh, 560px);
-  height: clamp(320px, 46svh, 560px);
-  margin: 0 7px;
-  border-radius: 18px;
   overflow: hidden;
   isolation: isolate;
   background: var(--color-surface-subtle);
@@ -180,12 +1332,6 @@
   background: var(--color-surface-subtle);
 }
 
-.map-fallback--static {
-  margin: 0 7px;
-  border-radius: 18px;
-  min-height: 108px;
-}
-
 .map-viewport--pin .maplibregl-canvas-container {
   cursor: crosshair;
 }
@@ -195,19 +1341,6 @@
   z-index: 3;
 }
 
-.map-viewport .maplibregl-ctrl-bottom-right {
-  inset: auto 8px 8px;
-}
-
-.map-camera-actions {
-  position: absolute;
-  z-index: 3;
-  top: 10px;
-  left: 10px;
-  display: flex;
-  gap: 6px;
-}
-
 .map-glass,
 .map-viewport .maplibregl-ctrl-group,
 .map-viewport .maplibregl-ctrl-attrib {
@@ -215,52 +1348,6 @@
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
   box-shadow: var(--shadow-glass);
-}
-
-@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
-  .map-glass,
-  .map-viewport .maplibregl-ctrl-group,
-  .map-viewport .maplibregl-ctrl-attrib {
-    background: var(--color-glass-bg);
-    border-color: var(--color-glass-border);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .map-glass,
-  .map-viewport .maplibregl-ctrl-group,
-  .map-viewport .maplibregl-ctrl-attrib {
-    background: var(--color-surface);
-    border-color: var(--color-divider);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-.map-glass {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 12px;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  min-height: 42px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.map-glass[aria-pressed="true"] {
-  background: var(--color-action);
-  border-color: var(--color-action);
-  color: var(--color-on-action);
-}
-
-.map-glass:disabled {
-  opacity: 0.72;
-  cursor: default;
 }
 
 .map-viewport .maplibregl-ctrl-group {
@@ -294,7 +1381,7 @@
   position: absolute;
   z-index: 2;
   bottom: 8px;
-  left: 8px;
+  left: var(--map-inset-left, 8px);
   max-width: 72%;
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
@@ -340,15 +1427,6 @@
   border: 3px solid #d7f3ed;
 }
 
-.map-caption {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 4px 14px;
-}
-
 .map-attribution {
   color: var(--color-text-secondary);
   display: block;
@@ -363,13 +1441,6 @@
   text-underline-offset: 2px;
 }
 
-.map-workbench {
-  padding: 8px 16px 16px;
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
 .map-action-row {
   display: flex;
   align-items: center;
@@ -379,14 +1450,12 @@
 
 .map-action-row .btn,
 .place-search-input .btn {
-  min-height: 44px;
+  min-height: 40px;
 }
 
 .map-panel {
   display: grid;
   gap: 8px;
-  border-top: 1px solid var(--color-divider);
-  padding-top: 12px;
 }
 
 .map-panel-heading {
@@ -399,7 +1468,7 @@
 }
 
 .map-panel-heading h3 {
-  font-size: 1rem;
+  font-size: 0.9375rem;
   margin: 0;
   color: var(--color-text-primary);
 }
@@ -414,16 +1483,16 @@
 }
 
 .map-privacy summary {
-  padding: 6px 0;
+  padding: 2px 0;
   cursor: pointer;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 .map-privacy p {
-  margin: 4px 0 10px;
+  margin: 6px 0 10px;
 }
 
-.map-pin-instructions,
-.map-place-detail,
 .route-preview {
   background: var(--color-selected);
   border-radius: 12px;
@@ -435,11 +1504,6 @@
   overflow-wrap: anywhere;
 }
 
-.map-place-detail span,
-.map-pin-instructions span {
-  font-size: 0.875rem;
-}
-
 .place-search {
   display: grid;
   gap: 4px;
@@ -449,7 +1513,7 @@
 .place-search-input {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: 6px;
 }
 
 .place-search-input .input {
@@ -475,7 +1539,7 @@
 
 .place-results,
 .saved-map-list {
-  max-height: 340px;
+  max-height: 320px;
   overflow: auto;
 }
 
@@ -486,8 +1550,13 @@
   overflow-wrap: anywhere;
 }
 
+.saved-map-list li:last-child,
+.place-results li:last-child {
+  border-bottom: none;
+}
+
 .saved-map-list li {
-  padding: 8px 4px 12px;
+  padding: 8px 2px 10px;
 }
 
 .saved-map-list li .map-action-row {
@@ -590,13 +1659,6 @@
   box-shadow: 0 0 0 1px var(--color-action);
 }
 
-.planner-workspace .stop-card-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .stop-map-button {
   flex-shrink: 0;
   margin-left: auto;
@@ -607,18 +1669,102 @@
   color: var(--color-action);
 }
 
-@media (max-width: 520px) {
-  .trip-map-top, .map-workbench {
-    padding-inline: 12px;
+/* Mobile & Narrow Viewports (< 960px) */
+@media (max-width: 959px) {
+  .trip-header-top {
+    padding: 6px 10px;
+    gap: 6px;
   }
 
-  .map-camera-actions {
+  .trip-header-tabs-bar {
+    justify-content: flex-start;
+    padding: 4px 10px;
+  }
+
+  .plan-stage {
+    min-height: max(460px, calc(100dvh - 118px));
+  }
+
+  .plan-stage .maplibregl-ctrl-top-right {
+    top: 68px;
+    right: 10px;
+  }
+
+  .plan-stage .maplibregl-ctrl-bottom-right {
+    inset: auto 10px 68px auto;
+    max-width: calc(100% - 20px);
+  }
+
+  .plan-map-caption {
+    left: 10px;
+    bottom: 108px;
+    max-width: calc(100% - 20px);
+  }
+
+  .plan-inspector-slot {
+    bottom: 70px;
+    left: 8px;
+    right: 8px;
+    padding-inline: 0;
+  }
+
+  .plan-top-bar-slot {
+    left: 8px;
+    right: 8px;
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .trip-header-top {
     flex-wrap: wrap;
-    right: 60px;
+    padding: 8px 10px 6px;
+    gap: 6px 8px;
   }
 
-  .map-viewport {
-    height: clamp(280px, 42svh, 430px);
+  .trip-header-left {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .trip-header-identity {
+    flex: 1;
+  }
+
+  .trip-header-right {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .trip-meta-chip--secondary {
+    display: none;
+  }
+
+  .trip-header-btn,
+  .trip-header-right .btn {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 0 9px;
+    border-radius: 10px;
+  }
+
+  .plan-stage {
+    min-height: max(440px, calc(100dvh - 156px));
+  }
+}
+
+@media (max-width: 520px) {
+  .trip-header-brand-icon {
+    display: none;
+  }
+
+  .trip-header-title {
+    font-size: 1rem;
+  }
+
+  .plan-map-caption {
+    bottom: 114px;
   }
 
   .place-search-input .btn {
@@ -630,7 +1776,9 @@
 
 @media (pointer: coarse) {
   .map-segments button,
-  .map-glass,
+  .plan-top-pill-btn,
+  .plan-edge-pill,
+  .trip-tab-btn,
   .map-viewport .maplibregl-ctrl-group button {
     min-height: 48px;
   }

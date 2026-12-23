@@ -64,6 +64,75 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m14 6-6 6 6 6" />
+    </BaseIcon>
+  );
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m10 6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+export function MapIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z" />
+      <path d="M9 4v13.5M15 6.5V20" />
+    </BaseIcon>
+  );
+}
+
+export function ListIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </BaseIcon>
+  );
+}
+
+export function RouteIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <path d="M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5" />
+    </BaseIcon>
+  );
+}
+
+export function InfoIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </BaseIcon>
+  );
+}
+
+export function ShoppingBagIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M6 8h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 8Z" />
+      <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+    </BaseIcon>
+  );
+}
+
+export function TreePineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m12 3-5 7h3l-4 6h12l-4-6h3l-5-7ZM12 16v5" />
+    </BaseIcon>
+  );
+}
+
 export function CalendarIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>

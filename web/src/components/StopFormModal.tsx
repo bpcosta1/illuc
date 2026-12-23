@@ -7,6 +7,7 @@ import {
   type ItineraryStop,
   type MapsConfig,
   type PinnedLocation,
+  type StopCategory,
   type Trip,
   type TripSnapshot,
 } from "../api/types";
@@ -54,6 +55,7 @@ interface StopFormModalProps {
   trip: Trip;
   availableDays: string[];
   defaultDayDate: string;
+  defaultCategory?: StopCategory;
   initialStop?: ItineraryStop;
   initialLocation?: PinnedLocation;
   revealCoordinates?: boolean;
@@ -77,6 +79,7 @@ export function StopFormModal({
   trip,
   availableDays,
   defaultDayDate,
+  defaultCategory,
   initialStop,
   initialLocation,
   revealCoordinates,
@@ -98,11 +101,14 @@ export function StopFormModal({
     const base = restored ?? (mode === "edit" && initialStop
       ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
       : createEmptyStopDraft(defaultDayDate || trip.startDate || getTodayIsoDate(), trip.homeTimeZone ?? ""));
-    if (!initialLocation) return base;
+    const withCategory = mode === "create" && !restored && defaultCategory
+      ? { ...base, category: defaultCategory }
+      : base;
+    if (!initialLocation) return withCategory;
     return {
-      ...base,
-      title: base.title || initialLocation.name,
-      dayDate: mode === "create" ? defaultDayDate : base.dayDate,
+      ...withCategory,
+      title: withCategory.title || initialLocation.name,
+      dayDate: mode === "create" ? defaultDayDate : withCategory.dayDate,
       location: locationToDraft(initialLocation),
     };
   });
@@ -120,7 +126,9 @@ export function StopFormModal({
     Boolean(
       initialStop?.arrivalLocation ||
         initialStop?.category === "flight" ||
-        initialStop?.category === "transit",
+        initialStop?.category === "transit" ||
+        defaultCategory === "flight" ||
+        defaultCategory === "transit",
     ),
   );
 

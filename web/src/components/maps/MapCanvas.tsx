@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { FeatureCollection, LineString } from "geojson";
 import type { GeoJSONSource, Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -14,6 +14,18 @@ export interface MapPin {
   color: string;
 }
 
+export interface CameraPadding {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface MapCanvasControls {
+  fitPins: () => void;
+  getCenter: () => Coordinates | null;
+}
+
 export type MapLines = FeatureCollection<LineString, { color: string; dashed: boolean }>;
 
 interface MapCanvasProps {
@@ -24,7 +36,11 @@ interface MapCanvasProps {
   focus?: { point: Coordinates };
   fitKey: string;
   initialCenter?: Coordinates | null;
+  cameraPadding?: CameraPadding;
   pinMode: boolean;
+  hideBuiltInActions?: boolean;
+  controlsRef?: MutableRefObject<MapCanvasControls | null>;
+  onPhaseChange?: (phase: "loading" | "ready" | "failed") => void;
   onTogglePin?: () => void;
   onPin: (point: Coordinates) => void;
   onSelect: (id: string) => void;
@@ -33,14 +49,15 @@ interface MapCanvasProps {
 }
 
 const lineSource = "illuc-itinerary-lines";
+const defaultPadding: CameraPadding = { top: 84, bottom: 56, left: 52, right: 52 };
 
-function fit(map: LibreMap, points: Coordinates[]) {
+function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
   if (!points.length) return;
   const extent = pinExtent(points);
   if (extent[0][0] === extent[1][0] && extent[0][1] === extent[1][1]) {
-    map.jumpTo({ center: points[0], zoom: 14 });
+    map.jumpTo({ center: points[0], zoom: 14, padding });
   } else {
-    map.fitBounds(extent, { padding: { top: 84, bottom: 56, left: 52, right: 52 }, maxZoom: 15, duration: 0 });
+    map.fitBounds(extent, { padding, maxZoom: 15, duration: 0 });
   }
 }
 
@@ -60,7 +77,10 @@ function normalizedPoint(lng: number, lat: number): Coordinates {
 }
 
 export function MapCanvas(props: MapCanvasProps) {
-  const { styleUrl, fitKey, focus, selected, lines, pins, pinMode } = props;
+  const {
+    styleUrl, fitKey, focus, selected, lines, pins, pinMode,
+    cameraPadding = defaultPadding, hideBuiltInActions = false, controlsRef, onPhaseChange,
+  } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(props);
   const mapRef = useRef<LibreMap | null>(null);
@@ -69,6 +89,7 @@ export function MapCanvas(props: MapCanvasProps) {
   const [degraded, setDegraded] = useState(false);
 
   useEffect(() => { stateRef.current = props; }, [props]);
+  useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
 
   useEffect(() => {
     let disposed = false;
@@ -110,7 +131,7 @@ export function MapCanvas(props: MapCanvasProps) {
         maxPitch: 0,
         dragRotate: false,
         attributionControl: false,
-        scrollZoom: false,
+        scrollZoom: true,
         maxZoom: 19,
       });
       map = active;
@@ -239,14 +260,45 @@ export function MapCanvas(props: MapCanvasProps) {
   }, [styleUrl]);
 
   useEffect(() => {
+    if (!controlsRef) return;
+    if (phase !== "ready" || !mapRef.current) {
+      controlsRef.current = null;
+      return;
+    }
+    controlsRef.current = {
+      fitPins: () => {
+        if (mapRef.current) {
+          fit(mapRef.current, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
+        }
+      },
+      getCenter: () => {
+        const center = mapRef.current?.getCenter().wrap();
+        return center ? normalizedPoint(center.lng, center.lat) : null;
+      },
+    };
+    return () => { controlsRef.current = null; };
+  }, [phase, controlsRef]);
+
+  const { top: padTop, bottom: padBottom, left: padLeft, right: padRight } = cameraPadding;
+  useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
-    fit(map, mapExtent(stateRef.current));
+    map.setPadding({ top: padTop, bottom: padBottom, left: padLeft, right: padRight });
+  }, [phase, padTop, padBottom, padLeft, padRight]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (phase !== "ready" || !map) return;
+    fit(map, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
   }, [phase, fitKey]);
 
   useEffect(() => {
     if (phase !== "ready" || !mapRef.current || !focus) return;
-    mapRef.current.jumpTo({ center: focus.point, zoom: Math.max(mapRef.current.getZoom(), 16) });
+    mapRef.current.jumpTo({
+      center: focus.point,
+      zoom: Math.max(mapRef.current.getZoom(), 16),
+      padding: stateRef.current.cameraPadding ?? defaultPadding,
+    });
   }, [phase, focus]);
 
   useEffect(() => {
@@ -272,10 +324,10 @@ export function MapCanvas(props: MapCanvasProps) {
         </div>
       )}
       {degraded && phase === "ready" && <p className="map-source-warning" role="status">Some map tiles could not load.</p>}
-      {phase === "ready" && (
+      {phase === "ready" && !hideBuiltInActions && (
         <div className="map-camera-actions">
           <button type="button" className="map-glass" disabled={!pins.length} onClick={() => {
-            if (mapRef.current) fit(mapRef.current, mapExtent(stateRef.current));
+            if (mapRef.current) fit(mapRef.current, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
           }}>Fit pins</button>
           {props.onTogglePin && <button type="button" className="map-glass" aria-pressed={pinMode} onClick={props.onTogglePin}>
             <MapPinIcon size={15} />{pinMode ? "Cancel pin" : "Drop pin"}

@@ -1,7 +1,16 @@
 import type { TripDaySlot } from "./dates";
 import { useEffect, useRef, useState } from "react";
 import { isApiError, type IllucApiClient } from "../api/client";
-import type { ItineraryStop, Location, MapsConfig, RouteLeg, RouteMode, SavedRoute } from "../api/types";
+import type { ItineraryStop, Location, MapPlaceCategory, MapsConfig, RouteLeg, RouteMode, SavedRoute } from "../api/types";
+
+export const EXPLORE_CATEGORIES: Record<MapPlaceCategory, string> = {
+  sights: "Sights",
+  food: "Food & drink",
+  outdoors: "Outdoors",
+  lodging: "Stays",
+  shopping: "Shopping",
+  transport: "Transport",
+};
 
 export type Coordinates = [longitude: number, latitude: number];
 export interface MapBounds {

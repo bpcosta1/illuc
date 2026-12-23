@@ -1,20 +1,11 @@
 import { useState } from "react";
 import type { IllucApiClient } from "../../api/client";
 import type { MapPlaceCategory, MapsConfig, PinnedLocation } from "../../api/types";
-import { mapError, useMapRequest, viewportQueries, type Coordinates, type MapBounds } from "../../lib/maps";
+import { EXPLORE_CATEGORIES, mapError, useMapRequest, viewportQueries, type Coordinates, type MapBounds } from "../../lib/maps";
 import { Attribution } from "./Attribution";
 
-const categories: Record<MapPlaceCategory, string> = {
-  sights: "Sights",
-  food: "Food & drink",
-  outdoors: "Outdoors",
-  lodging: "Stays",
-  shopping: "Shopping",
-  transport: "Transport",
-};
-
 export function ExplorePlaces({
-  api, capabilities, bounds, bias, online, onSelect,
+  api, capabilities, bounds, bias, online, onSelect, category: controlledCategory, onCategoryChange,
 }: {
   api: IllucApiClient;
   capabilities?: MapsConfig["capabilities"];
@@ -22,9 +13,16 @@ export function ExplorePlaces({
   bias?: Coordinates | null;
   online: boolean;
   onSelect: (location: PinnedLocation) => void;
+  category?: MapPlaceCategory;
+  onCategoryChange?: (category: MapPlaceCategory) => void;
 }) {
   const request = useMapRequest();
-  const [category, setCategory] = useState<MapPlaceCategory>("sights");
+  const [internalCategory, setInternalCategory] = useState<MapPlaceCategory>("sights");
+  const category = controlledCategory ?? internalCategory;
+  const setCategory = (next: MapPlaceCategory) => {
+    setInternalCategory(next);
+    onCategoryChange?.(next);
+  };
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PinnedLocation[]>([]);
   const [status, setStatus] = useState("");
@@ -65,14 +63,14 @@ export function ExplorePlaces({
       {!capabilities?.places ? <p className="field-hint">Nearby search is unavailable on this server.</p> : (
         <>
           <div className="map-segments map-categories" role="group" aria-label="Place category">
-            {(Object.keys(categories) as MapPlaceCategory[]).map((value) => (
+            {(Object.keys(EXPLORE_CATEGORIES) as MapPlaceCategory[]).map((value) => (
               <button type="button" key={value} aria-pressed={category === value} onClick={() => {
                 request.cancel();
                 setCategory(value);
                 setStatus("");
                 setResults([]);
                 setBusy(false);
-              }}>{categories[value]}</button>
+              }}>{EXPLORE_CATEGORIES[value]}</button>
             ))}
           </div>
           <div className="place-search-input">
