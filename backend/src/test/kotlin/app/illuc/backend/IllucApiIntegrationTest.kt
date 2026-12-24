@@ -1,10 +1,32 @@
 package app.illuc.backend
 
+import app.illuc.backend.auth.AcceptInvitationRequest
+import app.illuc.backend.auth.AcceptInvitationResponse
+import app.illuc.backend.auth.AdminCreateUserRequest
+import app.illuc.backend.auth.AdminResetPasswordRequest
+import app.illuc.backend.auth.AdminUpdateUserRequest
+import app.illuc.backend.auth.AdminUserInfo
+import app.illuc.backend.auth.AdminUserListResponse
 import app.illuc.backend.auth.AuthService
+import app.illuc.backend.auth.ChangePasswordRequest
+import app.illuc.backend.auth.CreateInvitationRequest
+import app.illuc.backend.auth.CreatedInvitationResponse
+import app.illuc.backend.auth.InitialSetupRequest
+import app.illuc.backend.auth.InstanceRole
+import app.illuc.backend.auth.InvitationListResponse
+import app.illuc.backend.auth.InvitationPreview
+import app.illuc.backend.auth.InvitationStatus
 import app.illuc.backend.auth.LoginRequest
 import app.illuc.backend.auth.LoginResponse
+import app.illuc.backend.auth.PasswordHasher
 import app.illuc.backend.auth.SessionInfo
 import app.illuc.backend.auth.SessionListResponse
+import app.illuc.backend.auth.TripCollaboratorRole
+import app.illuc.backend.auth.TripRole
+import app.illuc.backend.auth.UpdateAccountRequest
+import app.illuc.backend.auth.UserDirectoryResponse
+import app.illuc.backend.auth.UserProfile
+import app.illuc.backend.auth.UserStatus
 import app.illuc.backend.config.AppConfig
 import app.illuc.backend.db.Database
 import app.illuc.backend.http.ApiErrorResponse
@@ -34,11 +56,16 @@ import app.illuc.backend.maps.SavedRoute
 import app.illuc.backend.maps.SavedRouteMutation
 import app.illuc.backend.maps.SavedRoutes
 import app.illuc.backend.maps.WriteSavedPlaceRequest
+import app.illuc.backend.trips.AddTripMemberRequest
 import app.illuc.backend.trips.AllTripsSnapshotResponse
 import app.illuc.backend.trips.CreateTripRequest
 import app.illuc.backend.trips.StopMutationResponse
+import app.illuc.backend.trips.TransferTripOwnershipRequest
 import app.illuc.backend.trips.TripListResponse
+import app.illuc.backend.trips.TripMember
+import app.illuc.backend.trips.TripMembersResponse
 import app.illuc.backend.trips.TripSnapshot
+import app.illuc.backend.trips.UpdateTripMemberRequest
 import app.illuc.backend.updates.GitHubRelease
 import app.illuc.backend.updates.GitHubReleaseAsset
 import app.illuc.backend.updates.ReleaseFeedClient
@@ -120,7 +147,7 @@ class IllucApiIntegrationTest {
                 dbUser = postgres.username,
                 dbPassword = postgres.password,
                 dbMaxPoolSize = 5,
-                instancePassword = "correct-horse-battery-staple",
+                setupToken = "setup-token-correct-horse-battery",
                 sessionTtlDays = 30,
                 webDir = webDir,
                 trustForwardedHeaders = false,
@@ -128,6 +155,10 @@ class IllucApiIntegrationTest {
             database = Database.connect(config)
             database.migrate()
         }
+
+        private val testPasswordHasher = PasswordHasher(iterations = 10_000)
+        private const val ADMIN_USERNAME = "admin"
+        private const val ADMIN_PASSWORD = "correct-horse-battery-staple"
 
         @JvmStatic
         @AfterAll
@@ -146,17 +177,25 @@ class IllucApiIntegrationTest {
     fun cleanDatabase() {
         database.inTransaction { conn ->
             conn.createStatement().use { stmt ->
-                stmt.execute("TRUNCATE TABLE stop_bookings, itinerary_stops, trips, sessions CASCADE")
+                stmt.execute(
+                    "TRUNCATE TABLE invitations, trip_members, saved_routes, saved_places, stop_bookings, itinerary_stops, trips, sessions, users CASCADE",
+                )
             }
         }
     }
 
     private fun withIllucApp(
         appConfig: AppConfig = config,
+        clock: Clock = Clock.systemUTC(),
         block: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
     ) = testApplication {
         application {
-            illucModule(config = appConfig, database = database)
+            illucModule(
+                config = appConfig,
+                database = database,
+                clock = clock,
+                passwordHasher = testPasswordHasher,
+            )
         }
         val client = createClient {
             install(ContentNegotiation) {
@@ -166,13 +205,69 @@ class IllucApiIntegrationTest {
         block(client)
     }
 
-    private suspend fun login(client: HttpClient, deviceName: String = "Test Laptop"): LoginResponse {
+    private suspend fun setupAdmin(
+        client: HttpClient,
+        username: String = ADMIN_USERNAME,
+        displayName: String = "Instance Admin",
+        password: String = ADMIN_PASSWORD,
+        deviceName: String = "Test Laptop",
+    ): LoginResponse {
+        val response = client.post("/api/v1/auth/setup") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                InitialSetupRequest(
+                    setupToken = config.setupToken!!,
+                    username = username,
+                    displayName = displayName,
+                    password = password,
+                    deviceName = deviceName,
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Created, response.status)
+        return response.body()
+    }
+
+    private suspend fun login(
+        client: HttpClient,
+        deviceName: String = "Test Laptop",
+        username: String = ADMIN_USERNAME,
+        password: String = ADMIN_PASSWORD,
+    ): LoginResponse {
+        val info = client.get("/api/v1/info").body<ServerInfoResponse>()
+        if (info.needsSetup && username == ADMIN_USERNAME) {
+            return setupAdmin(client, username = username, password = password, deviceName = deviceName)
+        }
         val response = client.post("/api/v1/auth/login") {
             contentType(ContentType.Application.Json)
-            setBody(LoginRequest(password = config.instancePassword, deviceName = deviceName))
+            setBody(LoginRequest(username = username, password = password, deviceName = deviceName))
         }
         assertEquals(HttpStatusCode.OK, response.status)
         return response.body()
+    }
+
+    private suspend fun createUser(
+        client: HttpClient,
+        adminToken: String,
+        username: String,
+        password: String = "user-pass-1234",
+        displayName: String? = null,
+        role: InstanceRole = InstanceRole.USER,
+    ): AdminUserInfo {
+        val resp = client.post("/api/v1/admin/users") {
+            header(HttpHeaders.Authorization, "Bearer $adminToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                AdminCreateUserRequest(
+                    username = username,
+                    displayName = displayName,
+                    password = password,
+                    role = role,
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Created, resp.status)
+        return resp.body()
     }
 
     @Test
@@ -189,8 +284,14 @@ class IllucApiIntegrationTest {
         val info = infoResp.body<ServerInfoResponse>()
         assertEquals("Illuc", info.name)
         assertEquals(listOf("v1"), info.apiVersions)
-        assertEquals("instance_password", info.authMode)
-        assertTrue(info.singleHousehold)
+        assertEquals("accounts", info.authMode)
+        assertFalse(info.singleHousehold)
+        assertTrue(info.needsSetup)
+        assertEquals("invite_only", info.registrationMode)
+
+        setupAdmin(client)
+        val afterSetup = client.get("/api/v1/info").body<ServerInfoResponse>()
+        assertFalse(afterSetup.needsSetup)
     }
 
     @Test
@@ -200,16 +301,20 @@ class IllucApiIntegrationTest {
         assertEquals(HttpStatusCode.Unauthorized, unauth.status)
         assertEquals("unauthorized", unauth.body<ApiErrorResponse>().code)
 
+        // Complete initial admin setup first.
+        val laptop = setupAdmin(client, deviceName = "ThinkPad")
+        assertEquals(ADMIN_USERNAME, laptop.user.username)
+        assertEquals(InstanceRole.ADMIN, laptop.user.role)
+
         // Wrong password rejected.
         val badLogin = client.post("/api/v1/auth/login") {
             contentType(ContentType.Application.Json)
-            setBody(LoginRequest(password = "wrong-password"))
+            setBody(LoginRequest(username = ADMIN_USERNAME, password = "wrong-password"))
         }
         assertEquals(HttpStatusCode.Unauthorized, badLogin.status)
         assertEquals("invalid_credentials", badLogin.body<ApiErrorResponse>().code)
 
-        // Two valid logins.
-        val laptop = login(client, "ThinkPad")
+        // Second valid login on another device.
         val phone = login(client, "Pixel 9")
         assertTrue(laptop.token.startsWith("illuc_"))
         assertNotEquals(laptop.token, phone.token)
@@ -236,6 +341,7 @@ class IllucApiIntegrationTest {
         assertEquals(laptop.sessionId, current.sessionId)
         assertEquals("ThinkPad", current.deviceName)
         assertTrue(current.current)
+        assertEquals(ADMIN_USERNAME, current.user?.username)
 
         val sessionsResp = client.get("/api/v1/auth/sessions") {
             header(HttpHeaders.Authorization, "Bearer ${laptop.token}")
@@ -761,7 +867,7 @@ class IllucApiIntegrationTest {
     fun `updates endpoint requires authentication, defaults to disabled in tests, and serves cached release status`() = testApplication {
         // 1. Default test config has ILLUC_UPDATE_REPOSITORY unset -> disabled, no network calls.
         application {
-            illucModule(config = config, database = database)
+            illucModule(config = config, database = database, passwordHasher = testPasswordHasher)
         }
         val client = createClient {
             install(ContentNegotiation) {
@@ -834,6 +940,7 @@ class IllucApiIntegrationTest {
                 clock = fixedClock,
                 releaseFeedClient = fixtureClient,
                 updateCheckInterval = Duration.ofHours(24),
+                passwordHasher = testPasswordHasher,
             )
         }
         val client = createClient {
@@ -1244,6 +1351,667 @@ class IllucApiIntegrationTest {
             }
             assertEquals(HttpStatusCode.ServiceUnavailable, disabledPlaces.status)
             assertEquals("maps_unavailable", disabledPlaces.body<ApiErrorResponse>().code)
+        }
+    }
+
+    @Test
+    fun `initial setup claims legacy unowned trips, blocks replay, and rejects invalid setup token`() = withIllucApp { client ->
+        // Simulate a legacy trip present from a pre-accounts database (owner_id IS NULL).
+        val legacyTripId = UUID.randomUUID()
+        database.inTransaction { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO trips (id, title, description, revision, owner_id)
+                VALUES (?, 'Legacy Family Holiday', 'Migrated trip', 1, NULL)
+                """.trimIndent(),
+            ).use { stmt ->
+                stmt.setObject(1, legacyTripId)
+                stmt.executeUpdate()
+            }
+        }
+
+        // Wrong setup token is rejected with 401 and leaves needsSetup = true.
+        val wrongToken = client.post("/api/v1/auth/setup") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                InitialSetupRequest(
+                    setupToken = "wrong-setup-token",
+                    username = "admin",
+                    password = "admin-password-123",
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Unauthorized, wrongToken.status)
+        assertEquals("invalid_setup_token", wrongToken.body<ApiErrorResponse>().code)
+        assertTrue(client.get("/api/v1/info").body<ServerInfoResponse>().needsSetup)
+
+        // Valid setup token creates the initial admin and claims legacy trips.
+        val admin = setupAdmin(client, username = "bruno", displayName = "Bruno")
+        assertEquals("bruno", admin.user.username)
+        assertEquals("Bruno", admin.user.displayName)
+        assertEquals(InstanceRole.ADMIN, admin.user.role)
+        assertFalse(client.get("/api/v1/info").body<ServerInfoResponse>().needsSetup)
+
+        // Legacy trip is now owned by Bruno.
+        val trips = client.get("/api/v1/trips") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+        }.body<TripListResponse>().trips
+        assertEquals(1, trips.size)
+        assertEquals(legacyTripId.toString(), trips.single().id)
+        assertEquals(TripRole.OWNER, trips.single().role)
+        assertEquals("bruno", trips.single().owner?.username)
+
+        // Second setup attempt fails with 409 setup_already_completed even with valid token.
+        val secondSetup = client.post("/api/v1/auth/setup") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                InitialSetupRequest(
+                    setupToken = config.setupToken!!,
+                    username = "attacker",
+                    password = "attacker-password-123",
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Conflict, secondSetup.status)
+        assertEquals("setup_already_completed", secondSetup.body<ApiErrorResponse>().code)
+    }
+
+    @Test
+    fun `per-user sessions are isolated and self-service account and password changes work`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "admin", deviceName = "Admin Desk")
+        createUser(client, admin.token, username = "joao", displayName = "Joao", password = "joao-password-1")
+
+        val joaoLaptop = login(client, deviceName = "Joao Laptop", username = "joao", password = "joao-password-1")
+        val joaoPhone = login(client, deviceName = "Joao Phone", username = "joao", password = "joao-password-1")
+
+        // Admin only sees Admin's own session; Joao only sees Joao's 2 sessions.
+        val adminSessions = client.get("/api/v1/auth/sessions") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+        }.body<SessionListResponse>().sessions
+        assertEquals(listOf(admin.sessionId), adminSessions.map { it.sessionId })
+
+        val joaoSessions = client.get("/api/v1/auth/sessions") {
+            header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+        }.body<SessionListResponse>().sessions
+        assertEquals(setOf(joaoLaptop.sessionId, joaoPhone.sessionId), joaoSessions.map { it.sessionId }.toSet())
+
+        // Joao cannot revoke Admin's session, and Admin cannot revoke Joao's session via /auth/sessions.
+        val crossRevoke1 = client.delete("/api/v1/auth/sessions/${admin.sessionId}") {
+            header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+        }
+        assertEquals(HttpStatusCode.NotFound, crossRevoke1.status)
+
+        val crossRevoke2 = client.delete("/api/v1/auth/sessions/${joaoPhone.sessionId}") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+        }
+        assertEquals(HttpStatusCode.NotFound, crossRevoke2.status)
+
+        // Self-service display name update.
+        val updatedProfile = client.patch("/api/v1/account") {
+            header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateAccountRequest(displayName = "Joao Silva"))
+        }
+        assertEquals(HttpStatusCode.OK, updatedProfile.status)
+        assertEquals("Joao Silva", updatedProfile.body<UserProfile>().displayName)
+
+        // Wrong current password rejected.
+        val badPwChange = client.post("/api/v1/account/password") {
+            header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+            contentType(ContentType.Application.Json)
+            setBody(ChangePasswordRequest(currentPassword = "wrong-pw", newPassword = "new-joao-password-2"))
+        }
+        assertEquals(HttpStatusCode.Unauthorized, badPwChange.status)
+
+        // Valid password change revokes other sessions (phone) while keeping current session (laptop).
+        val okPwChange = client.post("/api/v1/account/password") {
+            header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+            contentType(ContentType.Application.Json)
+            setBody(ChangePasswordRequest(currentPassword = "joao-password-1", newPassword = "new-joao-password-2"))
+        }
+        assertEquals(HttpStatusCode.NoContent, okPwChange.status)
+
+        assertEquals(
+            HttpStatusCode.OK,
+            client.get("/api/v1/auth/session") {
+                header(HttpHeaders.Authorization, "Bearer ${joaoLaptop.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("/api/v1/auth/session") {
+                header(HttpHeaders.Authorization, "Bearer ${joaoPhone.token}")
+            }.status,
+        )
+
+        // Old password no longer works; new password works.
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.post("/api/v1/auth/login") {
+                contentType(ContentType.Application.Json)
+                setBody(LoginRequest(username = "joao", password = "joao-password-1"))
+            }.status,
+        )
+        val relogin = login(client, username = "joao", password = "new-joao-password-2")
+        assertEquals("Joao Silva", relogin.user.displayName)
+    }
+
+    @Test
+    fun `admin user lifecycle, session revocation, safety guards, and non-admin 403 enforcement`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "admin")
+        val maria = createUser(client, admin.token, username = "maria", displayName = "Maria", password = "maria-password-1")
+        val mariaSession = login(client, username = "maria", password = "maria-password-1")
+
+        // Regular user is forbidden from all /admin endpoints.
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("/api/v1/admin/users") {
+                header(HttpHeaders.Authorization, "Bearer ${mariaSession.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/admin/users") {
+                header(HttpHeaders.Authorization, "Bearer ${mariaSession.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AdminCreateUserRequest(username = "other", password = "password-1234"))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/admin/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${mariaSession.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateInvitationRequest())
+            }.status,
+        )
+
+        // Admin cannot disable self or demote the last active admin.
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.patch("/api/v1/admin/users/${admin.user.id}") {
+                header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AdminUpdateUserRequest(status = UserStatus.DISABLED))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.patch("/api/v1/admin/users/${admin.user.id}") {
+                header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AdminUpdateUserRequest(role = InstanceRole.USER))
+            }.status,
+        )
+
+        // Duplicate username returns 409 username_taken.
+        val dup = client.post("/api/v1/admin/users") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+            contentType(ContentType.Application.Json)
+            setBody(AdminCreateUserRequest(username = "MARIA", password = "password-1234"))
+        }
+        assertEquals(HttpStatusCode.Conflict, dup.status)
+        assertEquals("username_taken", dup.body<ApiErrorResponse>().code)
+
+        // Disabling Maria immediately revokes her sessions and blocks login with account_disabled.
+        val disabled = client.patch("/api/v1/admin/users/${maria.id}") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+            contentType(ContentType.Application.Json)
+            setBody(AdminUpdateUserRequest(status = UserStatus.DISABLED))
+        }
+        assertEquals(HttpStatusCode.OK, disabled.status)
+        assertEquals(UserStatus.DISABLED, disabled.body<AdminUserInfo>().status)
+        assertEquals(0, disabled.body<AdminUserInfo>().activeSessionCount)
+
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("/api/v1/trips") {
+                header(HttpHeaders.Authorization, "Bearer ${mariaSession.token}")
+            }.status,
+        )
+        val disabledLogin = client.post("/api/v1/auth/login") {
+            contentType(ContentType.Application.Json)
+            setBody(LoginRequest(username = "maria", password = "maria-password-1"))
+        }
+        assertEquals(HttpStatusCode.Unauthorized, disabledLogin.status)
+        assertEquals("account_disabled", disabledLogin.body<ApiErrorResponse>().code)
+
+        // Re-enable Maria, sign in, then admin resets password -> immediately revokes active sessions.
+        assertEquals(
+            HttpStatusCode.OK,
+            client.patch("/api/v1/admin/users/${maria.id}") {
+                header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AdminUpdateUserRequest(status = UserStatus.ACTIVE))
+            }.status,
+        )
+        val mariaSession2 = login(client, username = "maria", password = "maria-password-1")
+        val resetResp = client.post("/api/v1/admin/users/${maria.id}/reset-password") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+            contentType(ContentType.Application.Json)
+            setBody(AdminResetPasswordRequest(newPassword = "maria-reset-999"))
+        }
+        assertEquals(HttpStatusCode.NoContent, resetResp.status)
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.get("/api/v1/auth/session") {
+                header(HttpHeaders.Authorization, "Bearer ${mariaSession2.token}")
+            }.status,
+        )
+        login(client, username = "maria", password = "maria-reset-999")
+
+        // Admin user listing reflects both users.
+        val allUsers = client.get("/api/v1/admin/users") {
+            header(HttpHeaders.Authorization, "Bearer ${admin.token}")
+        }.body<AdminUserListResponse>().users
+        assertEquals(setOf("admin", "maria"), allUsers.map { it.username }.toSet())
+    }
+
+    @Test
+    fun `trips are strictly private by default, admins cannot view unshared trips, and trip roles enforce permissions`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "admin")
+        val aliceInfo = createUser(client, admin.token, username = "alice", displayName = "Alice", password = "alice-pass-123")
+        val bobInfo = createUser(client, admin.token, username = "bob", displayName = "Bob", password = "bob-pass-123")
+        val carolInfo = createUser(client, admin.token, username = "carol", displayName = "Carol", password = "carol-pass-123")
+
+        val alice = login(client, username = "alice", password = "alice-pass-123")
+        val bob = login(client, username = "bob", password = "bob-pass-123")
+        val carol = login(client, username = "carol", password = "carol-pass-123")
+
+        // User directory search finds active users by username or display name.
+        val search = client.get("/api/v1/users?q=bo") {
+            header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+        }.body<UserDirectoryResponse>().users
+        assertEquals(listOf("bob"), search.map { it.username })
+
+        // Alice creates a private trip.
+        val aliceTrip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Alice Solo Iceland"))
+        }.body<TripSnapshot>()
+        val tripId = aliceTrip.trip.id
+        assertEquals(TripRole.OWNER, aliceTrip.trip.role)
+        assertEquals("alice", aliceTrip.trip.owner?.username)
+        assertEquals(1, aliceTrip.trip.memberCount)
+
+        // Neither Admin nor Bob can see Alice's private trip (404 on every endpoint, absent from lists/snapshots).
+        for (outsiderToken in listOf(admin.token, bob.token)) {
+            assertTrue(
+                client.get("/api/v1/trips") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                }.body<TripListResponse>().trips.isEmpty(),
+            )
+            assertTrue(
+                client.get("/api/v1/snapshot") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                }.body<AllTripsSnapshotResponse>().trips.isEmpty(),
+            )
+            assertEquals(
+                HttpStatusCode.NotFound,
+                client.get("/api/v1/trips/$tripId") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.NotFound,
+                client.get("/api/v1/trips/$tripId/members") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.NotFound,
+                client.get("/api/v1/trips/$tripId/saved-places") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.NotFound,
+                client.post("/api/v1/routes") {
+                    header(HttpHeaders.Authorization, "Bearer $outsiderToken")
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        RouteRequest(
+                            mode = RouteMode.WALKING,
+                            waypoints = listOf(RouteWaypoint(0.0, 0.0), RouteWaypoint(0.0, 1.0)),
+                            tripId = tripId,
+                            expectedRevision = 1,
+                        ),
+                    )
+                }.status,
+            )
+        }
+
+        // Alice adds Bob as viewer.
+        val addedBob = client.post("/api/v1/trips/$tripId/members") {
+            header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            contentType(ContentType.Application.Json)
+            setBody(AddTripMemberRequest(username = "bob", role = TripCollaboratorRole.VIEWER))
+        }
+        assertEquals(HttpStatusCode.Created, addedBob.status)
+        assertEquals(TripRole.VIEWER, addedBob.body<TripMember>().role)
+
+        // Bob can read trip, snapshot, and members, and sees role=viewer & memberCount=2.
+        val bobView = client.get("/api/v1/trips/$tripId") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+        }.body<TripSnapshot>()
+        assertEquals(TripRole.VIEWER, bobView.trip.role)
+        assertEquals(2, bobView.trip.memberCount)
+        assertEquals(2L, bobView.trip.revision)
+
+        val bobMembers = client.get("/api/v1/trips/$tripId/members") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+        }.body<TripMembersResponse>()
+        assertEquals(TripRole.VIEWER, bobMembers.myRole)
+        assertEquals(2, bobMembers.members.size)
+
+        // Viewer gets 403 on all write operations (trip, stops, saved places, member management, delete).
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.patch("/api/v1/trips/$tripId") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+                contentType(ContentType.Application.Json)
+                setBody("""{"expectedRevision": 2, "title": "Hijacked"}""")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/trips/$tripId/stops") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateStopRequest(expectedRevision = 2, dayDate = "2026-10-10", title = "Nope"))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/trips/$tripId/saved-places") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+                contentType(ContentType.Application.Json)
+                setBody(WriteSavedPlaceRequest(2, Location("Cafe", latitude = 64.14, longitude = -21.94)))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/trips/$tripId/members") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.VIEWER))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.delete("/api/v1/trips/$tripId?expectedRevision=2") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+            }.status,
+        )
+
+        // Alice promotes Bob to editor.
+        val promoted = client.patch("/api/v1/trips/$tripId/members/${bobInfo.id}") {
+            header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateTripMemberRequest(role = TripCollaboratorRole.EDITOR))
+        }
+        assertEquals(HttpStatusCode.OK, promoted.status)
+        assertEquals(TripRole.EDITOR, promoted.body<TripMember>().role)
+
+        // Bob (editor) can now edit trip and add stops/saved places, but still gets 403 on delete and member management.
+        val bobEdit = client.patch("/api/v1/trips/$tripId") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision": 3, "title": "Iceland Ring Road"}""")
+        }
+        assertEquals(HttpStatusCode.OK, bobEdit.status)
+        val rev4 = bobEdit.body<TripSnapshot>().trip.revision
+        assertEquals(4L, rev4)
+
+        val bobStop = client.post("/api/v1/trips/$tripId/stops") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = rev4, dayDate = "2026-10-10", title = "Blue Lagoon"))
+        }
+        assertEquals(HttpStatusCode.Created, bobStop.status)
+        val rev5 = bobStop.body<StopMutationResponse>().snapshot.trip.revision
+
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.delete("/api/v1/trips/$tripId?expectedRevision=$rev5") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("/api/v1/trips/$tripId/members") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.EDITOR))
+            }.status,
+        )
+
+        // Alice (owner) cannot leave without transferring ownership first (409).
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.post("/api/v1/trips/$tripId/leave") {
+                header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            }.status,
+        )
+
+        // Alice adds Carol as viewer, then Carol leaves on her own.
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/v1/trips/$tripId/members") {
+                header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.VIEWER))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.NoContent,
+            client.post("/api/v1/trips/$tripId/leave") {
+                header(HttpHeaders.Authorization, "Bearer ${carol.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.get("/api/v1/trips/$tripId") {
+                header(HttpHeaders.Authorization, "Bearer ${carol.token}")
+            }.status,
+        )
+
+        // Alice transfers ownership to Bob -> Bob is owner, Alice becomes editor and can leave.
+        val transferred = client.post("/api/v1/trips/$tripId/transfer-ownership") {
+            header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            contentType(ContentType.Application.Json)
+            setBody(TransferTripOwnershipRequest(newOwnerUserId = bobInfo.id))
+        }
+        assertEquals(HttpStatusCode.OK, transferred.status)
+        val transferredMembers = transferred.body<TripMembersResponse>()
+        assertEquals(TripRole.EDITOR, transferredMembers.myRole)
+        assertEquals(TripRole.OWNER, transferredMembers.members.first { it.user.id == bobInfo.id }.role)
+        assertEquals(TripRole.EDITOR, transferredMembers.members.first { it.user.id == aliceInfo.id }.role)
+
+        assertEquals(
+            HttpStatusCode.NoContent,
+            client.post("/api/v1/trips/$tripId/leave") {
+                header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.get("/api/v1/trips/$tripId") {
+                header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+            }.status,
+        )
+
+        // Bob (new owner) can delete the trip.
+        val latestRev = client.get("/api/v1/trips/$tripId") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+        }.body<TripSnapshot>().trip.revision
+        assertEquals(
+            HttpStatusCode.NoContent,
+            client.delete("/api/v1/trips/$tripId?expectedRevision=$latestRev") {
+                header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+            }.status,
+        )
+    }
+
+    @Test
+    fun `registration invitations support standalone and trip-scoped signup, single-use, revocation, expiry, and privacy`() {
+        var currentTime = Instant.parse("2026-12-23T12:00:00Z")
+        val mutableClock = object : Clock() {
+            override fun getZone() = ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId?) = this
+            override fun instant() = currentTime
+        }
+
+        withIllucApp(clock = mutableClock) { client ->
+            val admin1 = setupAdmin(client, username = "admin1", displayName = "Admin One")
+            createUser(
+                client,
+                admin1.token,
+                username = "admin2",
+                displayName = "Admin Two",
+                password = "admin2-password-1",
+                role = InstanceRole.ADMIN,
+            )
+            val admin2 = login(client, username = "admin2", password = "admin2-password-1")
+
+            // Admin1 creates a private Madeira trip.
+            val madeira = client.post("/api/v1/trips") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateTripRequest(title = "Madeira Weekend"))
+            }.body<TripSnapshot>()
+
+            // Admin2 cannot create a trip-scoped invitation for Admin1's private trip (404).
+            assertEquals(
+                HttpStatusCode.NotFound,
+                client.post("/api/v1/admin/invitations") {
+                    header(HttpHeaders.Authorization, "Bearer ${admin2.token}")
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        CreateInvitationRequest(
+                            tripId = madeira.trip.id,
+                            tripRole = TripCollaboratorRole.EDITOR,
+                        ),
+                    )
+                }.status,
+            )
+
+            // Admin1 creates a trip-scoped invitation for Joao.
+            val tripInviteResp = client.post("/api/v1/admin/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    CreateInvitationRequest(
+                        tripId = madeira.trip.id,
+                        tripRole = TripCollaboratorRole.EDITOR,
+                        expiresInDays = 7,
+                        note = "Invite for Joao",
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, tripInviteResp.status)
+            val tripInvite = tripInviteResp.body<CreatedInvitationResponse>()
+            assertTrue(tripInvite.token.startsWith("illuc_inv_"))
+            assertEquals("/invite/${tripInvite.token}", tripInvite.invitePath)
+            assertEquals(InvitationStatus.PENDING, tripInvite.invitation.status)
+            assertEquals("Madeira Weekend", tripInvite.invitation.trip?.title)
+
+            // Privacy: Admin2 listing /admin/invitations sees the invitation exists, but NOT Admin1's private trip title.
+            val admin2Invites = client.get("/api/v1/admin/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${admin2.token}")
+            }.body<InvitationListResponse>().invitations
+            val seenByAdmin2 = admin2Invites.single { it.id == tripInvite.invitation.id }
+            assertNull(seenByAdmin2.trip)
+
+            // Admin1 sees pending invitation in GET /trips/{tripId}/members.
+            val membersBeforeAccept = client.get("/api/v1/trips/${madeira.trip.id}/members") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+            }.body<TripMembersResponse>()
+            assertEquals(listOf(tripInvite.invitation.id), membersBeforeAccept.pendingInvitations.map { it.id })
+
+            // Public preview returns inviter and trip info without auth.
+            val preview = client.get("/api/v1/invitations/${tripInvite.token}").body<InvitationPreview>()
+            assertTrue(preview.valid)
+            assertEquals("admin1", preview.invitedBy.username)
+            assertEquals("Madeira Weekend", preview.trip?.title)
+            assertEquals(TripCollaboratorRole.EDITOR, preview.tripRole)
+
+            // Unknown token returns 404.
+            assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/invitations/illuc_inv_unknown").status)
+
+            // Duplicate username on accept returns 409 and does NOT consume the invitation.
+            val dupAccept = client.post("/api/v1/invitations/${tripInvite.token}/accept") {
+                contentType(ContentType.Application.Json)
+                setBody(AcceptInvitationRequest(username = "admin1", password = "joao-password-123"))
+            }
+            assertEquals(HttpStatusCode.Conflict, dupAccept.status)
+            assertEquals("username_taken", dupAccept.body<ApiErrorResponse>().code)
+
+            // Valid accept creates Joao, joins Madeira as editor, and returns bearer token + joinedTripId.
+            val acceptedResp = client.post("/api/v1/invitations/${tripInvite.token}/accept") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    AcceptInvitationRequest(
+                        username = "joao",
+                        displayName = "Joao",
+                        password = "joao-password-123",
+                        deviceName = "Joao Browser",
+                    ),
+                )
+            }
+            assertEquals(HttpStatusCode.Created, acceptedResp.status)
+            val accepted = acceptedResp.body<AcceptInvitationResponse>()
+            assertEquals("joao", accepted.user.username)
+            assertEquals(InstanceRole.USER, accepted.user.role)
+            assertEquals(madeira.trip.id, accepted.joinedTripId)
+
+            // Joao immediately has editor access to Madeira.
+            val joaoTrip = client.get("/api/v1/trips/${madeira.trip.id}") {
+                header(HttpHeaders.Authorization, "Bearer ${accepted.token}")
+            }.body<TripSnapshot>()
+            assertEquals(TripRole.EDITOR, joaoTrip.trip.role)
+            assertEquals(2, joaoTrip.trip.memberCount)
+            assertEquals(2L, joaoTrip.trip.revision)
+
+            // Reusing the same token returns 410 invitation_used.
+            val reusedPreview = client.get("/api/v1/invitations/${tripInvite.token}")
+            assertEquals(HttpStatusCode.Gone, reusedPreview.status)
+            assertEquals("invitation_used", reusedPreview.body<ApiErrorResponse>().code)
+
+            val reusedAccept = client.post("/api/v1/invitations/${tripInvite.token}/accept") {
+                contentType(ContentType.Application.Json)
+                setBody(AcceptInvitationRequest(username = "other", password = "other-password-123"))
+            }
+            assertEquals(HttpStatusCode.Gone, reusedAccept.status)
+            assertEquals("invitation_used", reusedAccept.body<ApiErrorResponse>().code)
+
+            // Standalone invitation revoked before acceptance returns 410 invitation_revoked.
+            val revocable = client.post("/api/v1/admin/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateInvitationRequest(expiresInDays = 2, note = "Revoke test"))
+            }.body<CreatedInvitationResponse>()
+            assertEquals(
+                HttpStatusCode.NoContent,
+                client.delete("/api/v1/admin/invitations/${revocable.invitation.id}") {
+                    header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                }.status,
+            )
+            val revokedPreview = client.get("/api/v1/invitations/${revocable.token}")
+            assertEquals(HttpStatusCode.Gone, revokedPreview.status)
+            assertEquals("invitation_revoked", revokedPreview.body<ApiErrorResponse>().code)
+
+            // Expiring invitation returns 410 invitation_expired after clock advances.
+            val expiring = client.post("/api/v1/admin/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateInvitationRequest(expiresInDays = 1))
+            }.body<CreatedInvitationResponse>()
+            currentTime = currentTime.plus(Duration.ofDays(2))
+            val expiredPreview = client.get("/api/v1/invitations/${expiring.token}")
+            assertEquals(HttpStatusCode.Gone, expiredPreview.status)
+            assertEquals("invitation_expired", expiredPreview.body<ApiErrorResponse>().code)
         }
     }
 

@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Illuc | Trip divider</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:980px;font:14px/1.4 var(--font-sans,system-ui);color:var(--foreground,#222)}
+nav,footer,.row,.days,.stop,.search,.switch{display:flex;align-items:center}nav,.row{justify-content:space-between}nav,footer{gap:8px;flex-wrap:wrap;margin:8px 0 12px}.switch{padding:3px;border-radius:12px;background:var(--secondary,#eee);gap:2px}
+button{color:inherit;background:transparent;border:0;border-radius:9px;padding:7px 12px;font:600 13px var(--font-sans,system-ui);cursor:pointer}button[aria-pressed=true]{background:var(--foreground,#222);color:var(--background,#fff)}button:hover{box-shadow:inset 0 0 0 1px var(--border,#ccc)}
+#scene{position:relative;overflow:hidden;height:444px;border-radius:14px;box-shadow:0 0 0 1px #8884;background:#fff;color:#161616;font:13px/1.35 Arial,sans-serif;user-select:none;isolation:isolate}
+aside,.map,#bar,#ruler{position:absolute;inset:0}aside{width:var(--x);background:white;padding:19px 16px;container-type:inline-size;white-space:nowrap;overflow:hidden}.map{left:var(--x);overflow:hidden;background:#ecece9}.base{width:100%;height:100%;object-fit:cover;opacity:.86}
+h2{font-size:23px;margin:0;letter-spacing:-1px}.back,.zoom,.plus{border:1px solid #e8e8e8;border-radius:9px;padding:1px 9px;font-size:20px}.month{margin:22px 0 10px}.days{gap:5px}.days div{flex:1;background:#f5f5f5;border-radius:10px;text-align:center;padding:7px 0;font-size:10px;font-weight:bold}.days b{display:block;font-size:17px;margin-top:3px}.days div:nth-child(2),.plus,.num{background:#161616;color:white}.day{margin:20px 0 8px;font-size:16px;letter-spacing:-.4px}.plus{padding:7px 10px;font-size:11px;border-radius:22px;letter-spacing:0}
+.stop{height:69px;gap:8px;position:relative}.num{flex:none;width:19px;line-height:19px;text-align:center;font-size:10px;font-weight:bold;border-radius:50%;background:#343434}.stop:not(:last-child):before{content:'';position:absolute;top:47px;height:44px;left:9px;border-left:1px dashed #bbb}.stop img{width:43px;height:43px;object-fit:cover;border-radius:9px}.stop div{flex:1;overflow:hidden}.stop strong,.stop small{display:block;overflow:hidden;text-overflow:ellipsis}small{font-size:11px;color:#686868}.stop strong{margin:2px 0;letter-spacing:-.2px}.stop time{font-weight:bold;font-size:11px}
+@container(max-width:226px){.stop img{display:none}.stop{gap:5px}.day{font-size:14px}.days{gap:3px}.stop strong{font-size:12px}}
+.search,.zoom,.tag,.pin{position:absolute;box-shadow:0 2px 12px #0001;background:white}.search{left:9%;right:9%;top:16px;gap:9px;border-radius:24px;padding:12px 15px;color:#737373;white-space:nowrap}.zoom{right:12px;top:75px;text-align:center;line-height:28px}.route{position:absolute;left:50%;top:50%;width:240px;height:255px;transform:translate(-50%,-46%)}.pin{position:absolute;display:flex;align-items:center;gap:5px;border-radius:18px;font-size:10px;white-space:nowrap;font-weight:bold;padding:2px 8px 2px 2px}.pin .num{line-height:22px;width:22px}.tag{bottom:0;right:0;font-size:9px;padding:3px 6px;color:#555;white-space:nowrap}
+#bar{left:var(--x);width:26px;transform:translateX(-50%);cursor:col-resize;touch-action:none;display:grid;place-items:center;outline:none}
+#bar:before,#ghost{position:absolute;content:'';height:100%;width:1px;background:#ddd}
+#grip{display:grid;place-items:center;position:relative;width:14px;height:43px;background:white;border-radius:20px;box-shadow:0 1px 7px #0002,inset 0 0 0 1px #0002;transition:width .12s,height .12s,background .12s}
+#grip:before{content:'';width:3px;height:19px;background:#999;border-radius:4px}#bar:hover:before,#bar:focus-visible:before,.active #bar:before{background:#222;width:1.5px}#bar:focus-visible #grip{outline:2px solid #3176ee;outline-offset:3px}
+.active #grip{background:#151515;width:17px;height:49px}.active #grip:before{background:white}.caught #grip{height:34px;width:20px;box-shadow:0 0 0 5px #1112,0 3px 10px #0002}.caught #grip:before{height:13px}
+#badge,#hint{position:absolute;bottom:calc(50% + 33px);border-radius:11px;background:#171717;color:white;padding:8px 10px;box-shadow:0 4px 12px #0002;white-space:nowrap;font-weight:bold;font-size:11px;pointer-events:none}
+#badge{left:32px;bottom:calc(50% - 16px)}#badge div{border:1.5px solid white;width:27px;height:17px;border-radius:4px;overflow:hidden}#badge i{display:block;height:100%;background:white;border-right:2px solid #171717}
+#ghost{height:85px;top:calc(50% - 42px);border-left:2px dashed #2227;background:none;pointer-events:none}
+#ruler{top:auto;height:64px;background:linear-gradient(transparent,#fffffff5 55%);pointer-events:none}
+#ruler span{position:absolute;bottom:26px;transform:translateX(-50%);font-size:11px;font-weight:bold;background:white;color:#555;border-radius:15px;box-shadow:0 1px 6px #0002;padding:4px 8px;white-space:nowrap}
+#ruler span:after{content:'';position:absolute;top:27px;left:calc(50% - 5px);width:6px;height:6px;border:2px solid #888;border-radius:50%;background:white}
+#ruler .chosen,#ruler .chosen:after{color:white;background:#151515;border-color:#151515}
+#ruler i{position:absolute;bottom:14px;height:2px;background:#bbb}
+#restore{position:absolute;left:10px;bottom:15px;background:#171717;color:#fff}
+footer{justify-content:center;gap:4px;margin:14px 0 8px}footer button{padding:7px 10px}p{margin:6px auto;text-align:center;font-size:13px;color:var(--muted-foreground,#666);min-height:38px}
+[hidden]{display:none!important}@media(max-width:520px){aside{padding:18px 10px}.route{transform:translate(-50%,-46%) scale(.78)}.pin{font-size:0;padding:2px;gap:0}.search{font-size:11px;padding:10px 6px;gap:3px}.zoom{display:none}.day .plus{font-size:0}.plus:before{content:'+';font-size:12px}.days b{font-size:14px}h2{font-size:19px}button,footer button{font-size:12px;padding:6px 7px}#ruler span{font-size:8px;padding:3px 4px}#ruler span:after{top:20px}#ruler span{bottom:22px}.tag{font-size:7px}.stop{height:68px}.month{font-size:11px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<nav><div class="switch"><button id="old">Current ruler</button><button id="modern">Magnetic grip</button></div><button id="reset">↺ Reset</button></nav>
+<div id="scene">
+<div class="map"><img class="base" src="../map-themes/base-0.png" alt="">
+<div class="search"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="#111" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="M12 12L18 18"/></svg>Search places</div><div class="zoom">+<br>−</div>
+<div class="route"><svg width="240" height="255"><path d="M104 41 L100 134 L53 205" stroke="#333" stroke-width="2" stroke-dasharray="5 4" fill="none"/></svg></div>
+<div class="tag">© OpenStreetMap contributors</div></div>
+<aside><div class="row"><h2>Itinerary</h2><span class="back">‹</span></div>
+<div class="row month"><b>May 2027</b><small>5 days</small></div><div class="days"></div>
+<div class="row day"><b>Saturday ﹀</b><b class="plus">＋ Add stop</b></div></aside>
+<div id="ghost" hidden></div>
+<div id="bar" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize itinerary and map"><div id="grip"></div><div id="badge" hidden><div><i></i></div></div><div id="hint" hidden></div></div>
+<div id="ruler" hidden></div><button hidden id="restore">Restore split</button></div>
+<footer><button>Rest</button><button>Approach</button><button>Snap</button><button>Pull past</button><button>Hide map</button></footer>
+<p id="caption" aria-live="polite"></p>
+<script>
+const $=s=>document.querySelector(s), scene=$('#scene'),bar=$('#bar'),steps=[...document.querySelectorAll('footer button')];
+'Fri Sat Sun Mon Tue'.split(' ').forEach((day,i)=>$('.days').insertAdjacentHTML('beforeend','<div>'+day+'<b>'+(14+i)+'</b></div>'));
+[['São Bento Station','09:00','Praça de Almeida Garrett','station',91,28],['Porto Cathedral','10:15','Terreiro da Sé','cathedral',87,121],['Ribeira Square','12:00','Praça da Ribeira','ribeira',40,192]].forEach(([name,time,address,photo,x,y],i)=>{
+const num='<span class="num">'+(i+1)+'</span>';
+$('aside').insertAdjacentHTML('beforeend','<div class="stop">'+num+'<div><time>'+time+'</time><strong>'+name+'</strong><small>'+address+'</small></div><img src="../../assets/photos/drawable-nodpi/travel_'+photo+'.webp" alt=""></div>');
+$('.route').insertAdjacentHTML('beforeend','<div class="pin" style="left:'+x+'px;top:'+y+'px">'+num+name+'</div>')});
+let modern=true,w,x,start,anchor,latched,edge,drag=null,step=2;
+const stops=()=>[.30,.40,.50].map(k=>Math.round(w*k)),clamp=v=>Math.min(w*.66,Math.max(w*.28,v));
+const labels=['Compact','Balanced','50 / 50'];
+function show(raw,moving=true,index=-1,free=false){
+step=index;
+const points=stops(),nearest=points.reduce((a,b)=>Math.abs(a-raw)<Math.abs(b-raw)?a:b);
+edge=moving?(raw<w*.185?'itinerary':raw>w*.815?'map':''):'';
+const dist=Math.abs(nearest-raw),scale=w/1120;
+latched=moving&&!edge&&!free&&dist<=(modern?(latched===nearest?20:11):14)*scale?nearest:null;
+x=latched??clamp(raw);
+const preview=modern&&moving&&!edge&&!free&&!latched&&dist<40*scale;
+scene.style.setProperty('--x',x+'px');scene.className=(moving?'active ':'')+(modern&&latched?'caught':'');
+bar.hidden=false;$('aside').hidden=false;$('#restore').hidden=true;
+bar.setAttribute('aria-valuenow',Math.round(x/w*100));bar.setAttribute('aria-valuemin',28);bar.setAttribute('aria-valuemax',66);
+$('#badge').hidden=!modern||!latched;$('#badge i').style.width=x/w*100+'%';
+$('#ghost').hidden=!preview;$('#ghost').style.left=nearest+'px';
+$('#hint').style.transform=edge==='map'?'translateX(-25%)':'translateX(25%)';$('#hint').hidden=!edge;$('#hint').textContent='Release to hide '+edge;
+$('aside').style.opacity=edge==='itinerary'?.4:1;$('.map').style.opacity=edge==='map'?.4:1;
+$('#ruler').hidden=modern||!moving||!!edge;
+$('#ruler').innerHTML='<i style="left:30%;width:20%"></i>'+points.map((p,i)=>'<span class="'+(latched===p?'chosen':'')+'" style="left:'+p+'px">'+labels[i]+'</span>').join('');
+steps.forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
+$('#old').setAttribute('aria-pressed',!modern);$('#modern').setAttribute('aria-pressed',modern);
+$('#caption').textContent=edge?'Release to hide the '+edge+'. Drag back to keep both panes.':!moving?'Drag the divider or use the arrow keys. Double-click to reset.':!modern?'All preset labels appear along the bottom while dragging.':latched?'The grip tightens at a preset. The icon shows the split. Drag to try it.':preview?'One short guide appears as you approach the next preset.':'The grip opens back up. Release anywhere to keep a custom width.';
+}
+function demo(i){latched=null;show([.4,.375,.4,.45,.85][i]*w,i!==0,i)}
+steps.forEach((b,i)=>b.onclick=()=>demo(i));
+$('#restore').onclick=()=>show(start,false);
+$('#reset').onclick=bar.ondblclick=()=>demo(0);
+function switchTo(v){modern=v;demo(step<1?2:step)}
+$('#old').onclick=()=>switchTo(false);$('#modern').onclick=()=>switchTo(true);
+bar.onpointerdown=e=>{if(e.button||drag!==null)return;e.preventDefault();bar.setPointerCapture(e.pointerId);drag=e.pointerId;start=x;anchor=e.clientX};
+bar.onpointermove=e=>{if(drag===e.pointerId)show(start+e.clientX-anchor,true,-1,modern&&e.altKey)};
+bar.onpointerup=e=>{if(drag!==e.pointerId)return;drag=null;if(!edge)return show(x,false);bar.hidden=true;$('#restore').hidden=false;scene.style.setProperty('--x',edge==='map'?'100%':'0px');$('aside').hidden=edge==='itinerary';$('#caption').textContent='Use Restore split to bring both panes back.';$('#restore').focus()};
+function cancelDrag(){if(drag!==null){drag=null;show(start,false)}}
+bar.onpointercancel=cancelDrag;document.onkeydown=e=>{if(e.key==='Escape')cancelDrag()};
+bar.onkeydown=e=>{if(e.key==='0')demo(0);if(!['ArrowRight','ArrowLeft'].includes(e.key))return;e.preventDefault();const d=e.key==='ArrowRight'?1:-1;show(e.shiftKey?(stops().sort((a,b)=>d*(a-b)).find(p=>(p-x)*d>1)??x):x+d*8,false)};
+function size(){const before=w;w=scene.clientWidth;if(!before||step>=0)demo(step);else show(x*w/before,false)}
+size();window.onresize=size;
+</script></html>

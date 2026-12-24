@@ -8,18 +8,26 @@ For day-to-day operator documentation (options, custom version pins, backups, re
 
 1. Download [`docker-compose.yaml`](../docker-compose.yaml) from `main` or a GitHub release into a dedicated directory. Keep the directory name stable because Compose derives project and volume names from it.
 2. Run `docker compose up -d`.
-   - On first start, the non-root one-shot `init` service (`10001:10001`) generates unique random `db_password` and `instance_password` files inside the persisted `secrets` Docker volume (`0600`) without writing secrets to container logs.
+   - On first start, the non-root one-shot `init` service (`10001:10001`) generates a unique random `db_password` and a one-time `setup_token` inside the persisted `secrets` Docker volume (`0600`) without writing secrets to container logs.
    - `db` (pinned `postgres:17-alpine`) reads `POSTGRES_PASSWORD_FILE` from `secrets` mounted read-only and stores database files in the `data` volume (`/var/lib/postgresql/data`).
    - `app` runs as non-root `10001:10001`, mounts `secrets` read-only, and listens at [http://127.0.0.1:8080](http://127.0.0.1:8080).
-3. Obtain the generated initial instance password:
+3. Obtain the generated one-time initial setup token:
 
    ```sh
-   docker compose exec app cat /run/illuc-secrets/instance_password
+   docker compose exec app cat /run/illuc-secrets/setup_token
    ```
 
-4. Optional overrides: create a `.env` file (`chmod 600 .env`, based on [`.env.example`](../.env.example)) to set `ILLUC_PASSWORD`, `DB_PASSWORD`, `ILLUC_IMAGE`, `ILLUC_BIND`, `ILLUC_PORT`, `ILLUC_UPDATE_CHECKS`, `ILLUC_UPDATE_REPOSITORY`, or `TRUST_FORWARDED_HEADERS`. Setting `ILLUC_PASSWORD` in `.env` overrides the generated password file while preserving the persisted database password.
+4. Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the setup token, and create the first administrator account. Once completed, the setup endpoint is permanently closed.
+5. Optional overrides: create a `.env` file (`chmod 600 .env`, based on [`.env.example`](../.env.example)) to set `ILLUC_SETUP_TOKEN`, `DB_PASSWORD`, `ILLUC_IMAGE`, `ILLUC_BIND`, `ILLUC_PORT`, `ILLUC_UPDATE_CHECKS`, `ILLUC_UPDATE_REPOSITORY`, or `TRUST_FORWARDED_HEADERS`. Setting `ILLUC_SETUP_TOKEN` in `.env` overrides the generated setup token file on uninitialized instances while preserving the persisted database password.
+6. For Android clients, complete initial administrator setup in a web browser first, place a reverse proxy with a trusted HTTPS certificate in front of `127.0.0.1:8080`, set `TRUST_FORWARDED_HEADERS=true`, and keep the instance on a trusted network or VPN.
 
-5. For Android clients, place a reverse proxy with a trusted HTTPS certificate in front of `127.0.0.1:8080`, set `TRUST_FORWARDED_HEADERS=true`, and keep the instance on a trusted network or VPN.
+## Accounts, roles, and upgrading from shared password
+
+- **Instance roles**: `admin` and `user`. Administrators can provision accounts, generate single-use revocable registration invitation links (standalone or pre-linked to an owned trip), disable or re-enable accounts, reset other users' passwords, and see update notices. Public self-registration is disabled (`invite_only`).
+- **Trip privacy**: Every trip starts private to its creator. Administrators do not automatically see other users' private trips through the app or API.
+- **Trip roles**: `owner` (edit, share, transfer ownership, delete), `editor` (view, save offline, edit itinerary/maps, leave), and `viewer` (view, save offline, calculate route previews, leave).
+- **Per-user sessions**: Each user manages and revokes only their own device sessions. Disabling an account or resetting its password immediately revokes all of that user's sessions.
+- **Upgrading from a legacy `ILLUC_PASSWORD` deployment**: Flyway migration `V4` clears legacy shared sessions and preserves existing trips without an owner until the operator completes one-time setup using `/run/illuc-secrets/setup_token` (or `ILLUC_SETUP_TOKEN`). Completing setup atomically assigns all legacy trips to the new initial administrator account. Any legacy `ILLUC_PASSWORD` variable is ignored so previous household members cannot claim administrator access.
 
 ## Maps and place providers
 

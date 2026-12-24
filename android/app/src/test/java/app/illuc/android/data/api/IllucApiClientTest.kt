@@ -301,6 +301,7 @@ class IllucApiClientTest {
         val strictClient = IllucApiClient(allowDebugLocalHttp = false)
         val result = strictClient.login(
             serverUrl = baseUrl,
+            username = "alice",
             password = "super-secret-password",
             deviceName = "Pixel",
         )
@@ -316,6 +317,7 @@ class IllucApiClientTest {
         val debugClient = IllucApiClient(allowDebugLocalHttp = true)
         val result = debugClient.login(
             serverUrl = "http://192.168.1.42:8080",
+            username = "alice",
             password = "super-secret-password",
             deviceName = "Pixel",
         )
@@ -323,5 +325,64 @@ class IllucApiClientTest {
         assertTrue(result is ApiResult.Failure)
         assertTrue((result as ApiResult.Failure).error is ApiError.ConnectionFailed)
         assertFalse(IllucApiClient.defaultOkHttpClient().followSslRedirects)
+    }
+
+    @Test
+    fun `login sends username and decodes user profile while 403 and non-revision 409 map cleanly`() = runTest {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body(
+                    """
+                    {
+                      "token": "tok-1",
+                      "sessionId": "sess-1",
+                      "deviceName": "Pixel",
+                      "createdAt": "2026-10-09T10:00:00Z",
+                      "expiresAt": "2026-11-08T10:00:00Z",
+                      "user": {
+                        "id": "user-1",
+                        "username": "alice",
+                        "displayName": "Alice",
+                        "role": "admin",
+                        "status": "active",
+                        "createdAt": "2026-10-01T10:00:00Z"
+                      }
+                    }
+                    """.trimIndent(),
+                )
+                .build(),
+        )
+        val login = client.login(baseUrl, "alice", "correct-horse-battery", "Pixel") as ApiResult.Success
+        assertEquals("alice", login.data.user.username)
+        assertEquals("admin", login.data.user.role)
+        val loginReq = server.takeRequest()
+        val loginPayload = Json.parseToJsonElement(loginReq.body!!.utf8()).jsonObject
+        assertEquals("alice", loginPayload["username"]!!.jsonPrimitive.content)
+
+        server.enqueue(
+            MockResponse.Builder()
+                .code(403)
+                .body("""{"code":"forbidden","message":"Viewers cannot edit this trip."}""")
+                .build(),
+        )
+        val forbidden = client.deleteTrip(baseUrl, "tok-1", "trip-1", 1) as ApiResult.Failure
+        assertTrue(forbidden.error is ApiError.Forbidden)
+        server.takeRequest()
+
+        server.enqueue(
+            MockResponse.Builder()
+                .code(409)
+                .body("""{"code":"already_member","message":"User is already a member of this trip."}""")
+                .build(),
+        )
+        val conflict = client.addTripMember(
+            baseUrl,
+            "tok-1",
+            "trip-1",
+            AddTripMemberRequestDto(username = "joao", role = "editor"),
+        ) as ApiResult.Failure
+        assertTrue(conflict.error is ApiError.ServerError)
+        assertEquals("already_member", (conflict.error as ApiError.ServerError).code)
     }
 }

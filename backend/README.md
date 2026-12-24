@@ -1,6 +1,6 @@
 # Illuc Backend
 
-Standalone Kotlin/JVM Ktor backend for Illuc. It provides PostgreSQL persistence with versioned Flyway migrations, a single-household JSON REST API under `/api/v1`, readiness checks at `/health`, and static hosting for the built React SPA.
+Standalone Kotlin/JVM Ktor backend for Illuc. It provides PostgreSQL persistence with versioned Flyway migrations, individual user accounts with invite-only registration, trip-level collaboration roles (`owner`, `editor`, `viewer`), a JSON REST API under `/api/v1`, readiness checks at `/health`, and static hosting for the built React SPA.
 
 ## Requirements
 
@@ -30,7 +30,8 @@ Run all commands from `backend/`:
 | `JDBC_DATABASE_URL` | Yes | - | PostgreSQL JDBC URL, e.g. `jdbc:postgresql://localhost:5432/illuc` |
 | `DB_USER` | Yes | - | PostgreSQL database username |
 | `DB_PASSWORD` | No | `""` | PostgreSQL database password |
-| `ILLUC_PASSWORD` | Yes | - | Shared household instance password used at `POST /api/v1/auth/login` |
+| `ILLUC_SETUP_TOKEN` | Only before initial setup | - | One-time setup token used by `POST /api/v1/auth/setup` to create the initial administrator account (or supply via `ILLUC_SETUP_TOKEN_FILE`). Not required once at least one user exists. Legacy `ILLUC_PASSWORD` is ignored. |
+| `ILLUC_SETUP_TOKEN_FILE` | No | - | Path to a file containing the one-time setup token (used by Docker Compose at `/run/illuc-secrets/setup_token`) |
 | `ILLUC_VERSION` | No | `0.1.0-dev` | Version reported by readiness, discovery, and update checks. Release images supply the release version. |
 | `ILLUC_UPDATE_REPOSITORY` | No | - | Public GitHub repository in `owner/repo` format used for periodic server-side release checks. Unset disables update checks (default for local builds and tests). |
 | `ILLUC_UPDATE_CHECKS` | No | `true` | Enable or disable periodic release checks (`true` or `false`). Checks only run when this is `true` and `ILLUC_UPDATE_REPOSITORY` is set. |
@@ -48,7 +49,7 @@ Example local run:
 export JDBC_DATABASE_URL="jdbc:postgresql://localhost:5432/illuc"
 export DB_USER="illuc"
 export DB_PASSWORD="illuc_dev_password"
-export ILLUC_PASSWORD="change-me"
+export ILLUC_SETUP_TOKEN="change-me-one-time-setup-token"
 export WEB_DIR="/app/web"
 ./build/install/illuc/bin/illuc
 ```
@@ -62,28 +63,35 @@ The full machine-readable contract lives in [`openapi.yaml`](openapi.yaml).
 ### System
 
 - `GET /health` - Readiness check verifying PostgreSQL connectivity (`200` when ready, `503` when degraded).
-- `GET /api/v1/info` - Unauthenticated discovery endpoint returning server name, version, supported `apiVersions`, and auth mode (`instance_password`).
-- `GET /api/v1/updates` - Authenticated endpoint (`Authorization: Bearer <token>`) returning the cached `UpdateStatus` (`installedVersion`, optional `latestVersion`, `status`, `channel`, `pinned`, optional `releaseUrl`, optional `checkedAt`). Release checks run on a background schedule at startup and once every 24 hours against the public GitHub Releases API (strict stable SemVer releases with an uploaded `illuc-version.json` asset, respecting major/minor channels and never making per-request GitHub calls or auto-installing).
+- `GET /api/v1/info` - Unauthenticated discovery endpoint returning server name, version, supported `apiVersions`, `authMode` (`accounts`), `needsSetup`, and `registrationMode` (`invite_only`).
+- `GET /api/v1/updates` - Administrator-only authenticated endpoint (`Authorization: Bearer <token>`) returning the cached `UpdateStatus` (`installedVersion`, optional `latestVersion`, `status`, `channel`, `pinned`, optional `releaseUrl`, optional `checkedAt`). Release checks run on a background schedule at startup and once every 24 hours against the public GitHub Releases API (strict stable SemVer releases with an uploaded `illuc-version.json` asset, respecting major/minor channels and never making per-request GitHub calls or auto-installing).
 
-### Authentication (Single-Household First Slice)
+### Authentication, Accounts, Invitations, and Administration
 
-- `POST /api/v1/auth/login` - Verify `ILLUC_PASSWORD` (constant-time digest comparison) and issue a revocable opaque bearer token (stored in PostgreSQL as a SHA-256 hash only).
-- `GET /api/v1/auth/session` - Inspect the authenticated session (`Authorization: Bearer <token>`).
-- `GET /api/v1/auth/sessions` - List active sessions across devices.
+- `POST /api/v1/auth/setup` - Verify the one-time setup token (constant-time comparison), create the initial administrator account, atomically assign any unowned legacy trips to that administrator, and issue an opaque bearer session token (`409 setup_already_completed` once initialized).
+- `POST /api/v1/auth/login` - Verify username and PBKDF2-SHA256 password hash, enforce active account status, and issue a revocable opaque bearer token (stored in PostgreSQL as a SHA-256 hash only).
+- `GET /api/v1/auth/session` - Inspect the authenticated session and user profile (`Authorization: Bearer <token>`).
+- `GET /api/v1/auth/sessions` - List active sessions for the signed-in user only.
 - `POST /api/v1/auth/logout` - Revoke the current session (`204 No Content`).
-- `DELETE /api/v1/auth/sessions/{sessionId}` - Revoke a specific session by ID (`204 No Content`).
+- `DELETE /api/v1/auth/sessions/{sessionId}` - Revoke one of the signed-in user's sessions by ID (`204 No Content`).
+- `GET /api/v1/account`, `PATCH /api/v1/account`, `POST /api/v1/account/password` - Self-service profile view/update and password change (revokes all other sessions of the user).
+- `GET /api/v1/users?q=...` - Search active user accounts by username or display name for adding collaborators to owned trips.
+- `GET /api/v1/invitations/{token}` and `POST /api/v1/invitations/{token}/accept` - Public single-use registration invitation preview and acceptance (creates an active user account, optionally joins a trip, and returns a signed-in session).
+- `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{userId}`, `POST /api/v1/admin/users/{userId}/reset-password` - Administrator account lifecycle management (includes last-active-admin protection and automatic session revocation on disable or password reset).
+- `GET /api/v1/admin/invitations`, `POST /api/v1/admin/invitations`, `DELETE /api/v1/admin/invitations/{invitationId}` - Administrator single-use registration invitation management (standalone or scoped to a trip the admin owns; private trip titles are hidden from other admins).
 
-### Trips and Offline Snapshots
+### Trips, Memberships, and Offline Snapshots
 
-All trip and itinerary endpoints require `Authorization: Bearer <token>`.
+All trip, membership, and itinerary endpoints require `Authorization: Bearer <token>` and enforce trip membership server-side (non-members receive `404 Not Found`; viewers receive `403 Forbidden` on writes).
 
-- `GET /api/v1/trips` - List all trips with `stopCount` and current `revision`.
-- `POST /api/v1/trips` - Create a trip (`201 Created`, returns `TripSnapshot` at `revision = 1`).
-- `GET /api/v1/trips/{tripId}` - Fetch a coherent `TripSnapshot` (`REPEATABLE READ` transaction) containing trip metadata, ordered `days`, ordered `stops`, locations, local dates/times/time zones, notes, and `bookings`. Includes `ETag: "rev-<revision>"` and honors `If-None-Match` (`304 Not Modified`).
+- `GET /api/v1/trips` - List trips visible to the signed-in user with `role`, `owner`, `memberCount`, `stopCount`, and current `revision`.
+- `POST /api/v1/trips` - Create a private trip owned by the caller (`201 Created`, returns `TripSnapshot` at `revision = 1`).
+- `GET /api/v1/trips/{tripId}` - Fetch a coherent `TripSnapshot` (`REPEATABLE READ` transaction) containing trip metadata, role/owner/member count, ordered `days`, ordered `stops`, locations, local dates/times/time zones, notes, and `bookings`. Includes `ETag: "rev-<revision>"` and honors `If-None-Match` (`304 Not Modified`).
 - `GET /api/v1/trips/{tripId}/snapshot` - Explicit snapshot alias of `GET /api/v1/trips/{tripId}`.
-- `GET /api/v1/snapshot` - Consistent offline snapshot of all trips in one transaction.
-- `PATCH /api/v1/trips/{tripId}` - Edit trip metadata (`expectedRevision` required; omitted fields stay unchanged, explicit `null` clears nullable fields).
-- `DELETE /api/v1/trips/{tripId}?expectedRevision=<n>` - Delete a trip and cascade-delete its stops and bookings (also accepts `If-Match: "rev-<n>"`).
+- `GET /api/v1/snapshot` - Consistent offline snapshot of all trips visible to the signed-in user in one transaction.
+- `PATCH /api/v1/trips/{tripId}` - Edit trip metadata (`owner` or `editor`; `expectedRevision` required; omitted fields stay unchanged, explicit `null` clears nullable fields).
+- `DELETE /api/v1/trips/{tripId}?expectedRevision=<n>` - Delete a trip and cascade-delete its stops, bookings, memberships, and map items (`owner` only; also accepts `If-Match: "rev-<n>"`).
+- `GET /api/v1/trips/{tripId}/members`, `POST /api/v1/trips/{tripId}/members`, `PATCH /api/v1/trips/{tripId}/members/{userId}`, `DELETE /api/v1/trips/{tripId}/members/{userId}`, `POST /api/v1/trips/{tripId}/transfer-ownership`, `POST /api/v1/trips/{tripId}/leave` - Trip collaborator management, ownership transfer, and leaving a shared trip.
 
 ### Ordered Itinerary Stops and Bookings
 
@@ -130,8 +138,8 @@ All API errors return JSON:
 
 - `app.illuc.backend.config` - Environment configuration loading and validation
 - `app.illuc.backend.db` - HikariCP connection pool, Flyway migrations, transaction helpers, readiness probe
-- `app.illuc.backend.auth` - Instance password verification, hashed opaque bearer tokens, session revocation
-- `app.illuc.backend.trips` - Trip lifecycle, transactional repository, and offline snapshots
+- `app.illuc.backend.auth` - Local user accounts, PBKDF2-SHA256 password hashing, one-time setup bootstrap, single-use registration invitations, hashed opaque bearer tokens, per-user session revocation
+- `app.illuc.backend.trips` - Trip lifecycle, trip roles and collaborator membership, transactional repository, and offline snapshots
 - `app.illuc.backend.itinerary` - Ordered itinerary stops, local travel moments, locations, and booking validation
 - `app.illuc.backend.maps` - Map configuration, provider adapters (Geoapify/local), geocoding, POI discovery, routing, and saved places/routes
 - `app.illuc.backend.updates` - Periodic GitHub release checks, channel/pinning parsing, in-memory caching, and `GET /api/v1/updates`

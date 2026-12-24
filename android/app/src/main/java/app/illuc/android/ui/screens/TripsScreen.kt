@@ -2,68 +2,56 @@ package app.illuc.android.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSummary
-import app.illuc.android.ui.components.CoastalHeroBanner
+import app.illuc.android.ui.components.GlassActionButton
 import app.illuc.android.ui.components.GlassControlSurface
 import app.illuc.android.ui.components.IllucBrandMark
 import app.illuc.android.ui.components.OfflineAndSyncStrip
+import app.illuc.android.ui.components.TravelPhoto
+import app.illuc.android.ui.components.controlGlass
+import app.illuc.android.ui.components.coverPhoto
+import app.illuc.android.ui.components.fadeBehindControls
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.DateTimeFormatting
-import app.illuc.android.util.TimeZoneCatalog
+import com.kyant.backdrop.backdrops.layerBackdrop
 import java.time.Instant
+import java.time.LocalDate
 
 @Composable
 fun TripsScreen(
+    accountName: String,
     trips: List<TripSummary>,
     selectedTripId: String?,
     isOnline: Boolean,
     lastRefreshedAt: Instant?,
     isRefreshing: Boolean,
     errorText: String?,
-    showHeaderIllustration: Boolean,
     onSelectTrip: (String) -> Unit,
     onNewTrip: () -> Unit,
     onRefresh: () -> Unit,
@@ -71,301 +59,173 @@ fun TripsScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalIllucColors.current
+    val today = LocalDate.now().toString()
+    val (past, upcoming) = remember(trips, today) {
+        val (past, upcoming) = trips.partition { it.endDate != null && it.endDate < today }
+        past.sortedByDescending { it.endDate } to upcoming.sortedBy { it.startDate ?: "9999" }
+    }
+    var pastFilter by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val showPast = pastFilter ?: upcoming.isEmpty()
+    val visible = if (showPast) past else upcoming
 
+    val listBackdrop = rememberGlassSource()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.canvas,
-        floatingActionButton = {
-            if (trips.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = onNewTrip,
-                    containerColor = colors.action,
-                    contentColor = colors.onAction,
-                    shape = RoundedCornerShape(16.dp),
-                    icon = { Icon(imageVector = Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("New trip") },
-                    modifier = Modifier.navigationBarsPadding(),
-                )
+        topBar = {
+            Column(Modifier.statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IllucBrandMark(iconSize = 34.dp, textColor = colors.primaryText)
+                    Spacer(Modifier.weight(1f))
+                    GlassActionButton(
+                        onClick = onOpenAccount, contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(48.dp).semantics {
+                            contentDescription = "Server, sessions and settings"
+                        },
+                    ) {
+                        val initials = accountName.trim().split(' ').filter(String::isNotEmpty).take(2)
+                            .joinToString("") { it.take(1) }.uppercase()
+                        if (initials.isBlank()) {
+                            Icon(Icons.Rounded.Person, contentDescription = null)
+                        } else {
+                            Text(initials, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                HorizontalDivider()
             }
         },
-    ) { innerPadding ->
+        bottomBar = {
+            GlassActionButton(onClick = onNewTrip, backdrop = listBackdrop, modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 54.dp)) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("New trip")
+            }
+        },
+    ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
-            contentPadding = PaddingValues(bottom = 96.dp),
+            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
+                .fadeBehindControls(96.dp)
+                .then(listBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier).background(colors.canvas),
+            contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp,
+                bottom = padding.calculateBottomPadding() + 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "header") {
-                if (showHeaderIllustration) {
-                    CoastalHeroBanner(height = 172.dp) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            GlassControlSurface(
-                                shape = RoundedCornerShape(20.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                IllucBrandMark(
-                                    iconSize = 28.dp,
-                                    textColor = colors.primaryText,
-                                )
-                            }
-
-                            GlassControlSurface(
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(10.dp),
-                                onClick = onOpenAccount,
-                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Server, sessions and settings",
-                                    tint = colors.primaryText,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IllucBrandMark(iconSize = 28.dp, textColor = colors.primaryText)
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.divider),
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clickable(onClick = onOpenAccount),
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Server, sessions and settings",
-                                    tint = colors.primaryText,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "title_and_sync") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "Trips",
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (trips.isEmpty()) "Where to next?" else "My trips",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = colors.primaryText,
-                        modifier = Modifier.semantics { heading() },
-                    )
-
-                    OfflineAndSyncStrip(
-                        isOnline = isOnline,
-                        lastRefreshedLabel = DateTimeFormatting.formatLastRefreshed(lastRefreshedAt),
-                        isRefreshing = isRefreshing,
-                        onRefresh = onRefresh,
-                        errorText = errorText,
-                    )
-                }
-            }
-
-            if (trips.isEmpty()) {
-                item(key = "empty_state") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.divider),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f).semantics { heading() })
+                    if (isOnline && errorText == null) {
+                        GlassControlSurface(
+                            modifier = Modifier.size(48.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            onClick = if (isRefreshing) null else onRefresh,
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.selected,
-                                modifier = Modifier.size(56.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Explore,
-                                        contentDescription = null,
-                                        tint = colors.action,
-                                        modifier = Modifier.size(28.dp),
-                                    )
+                            if (isRefreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.Refresh, "Refresh trips")
+                        }
+                    }
+                }
+                if (!isOnline || errorText != null) {
+                    OfflineAndSyncStrip(isOnline, DateTimeFormatting.formatLastRefreshed(lastRefreshedAt),
+                        isRefreshing, onRefresh, errorText = errorText)
+                }
+                if (trips.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth().clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp)) {
+                        listOf(false, true).forEach { isPast ->
+                            val active = showPast == isPast
+                            val selection = if (active) Modifier.controlGlass(null, CircleShape, colors.glassSurface) else null
+                            Surface(onClick = { pastFilter = isPast },
+                                modifier = Modifier.weight(1f).semantics { selected = active }.then(selection ?: Modifier),
+                                shape = CircleShape, shadowElevation = if (active) 2.dp else 0.dp,
+                                color = if (active && selection == null) colors.surface else androidx.compose.ui.graphics.Color.Transparent) {
+                                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                                    Text(if (isPast) "Past ${past.size}" else "Upcoming ${upcoming.size}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (active) colors.primaryText else colors.secondaryText)
                                 }
                             }
-                            Text(
-                                text = "Where to next?",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.primaryText,
-                            )
-                            Text(
-                                text = "Plan your itinerary here and keep every flight, address, and booking code ready offline.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.secondaryText,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Button(
-                                onClick = onNewTrip,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("New trip")
-                            }
                         }
                     }
                 }
-            } else {
-                items(trips, key = { it.id }) { trip ->
-                    TripSummaryCard(
-                        trip = trip,
-                        isSelected = trip.id == selectedTripId,
-                        onClick = { onSelectTrip(trip.id) },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+            }
+            if (trips.isEmpty()) {
+                item {
+                    TravelPhoto(app.illuc.android.R.drawable.travel_beach,
+                        Modifier.fillMaxWidth().height(192.dp).clip(RoundedCornerShape(20.dp)))
+                    Spacer(Modifier.height(16.dp))
+                    Text("Create a trip to keep stops, travel times and bookings together, even offline.",
+                        color = colors.secondaryText)
                 }
+            } else if (visible.isEmpty()) {
+                item { Text(if (showPast) "No past trips." else "No upcoming trips.", color = colors.secondaryText) }
+            }
+            itemsIndexed(visible, key = { _, trip -> trip.id }) { index, trip ->
+                TripSummaryCard(trip, trip.id == selectedTripId, !showPast && index == 0, today) { onSelectTrip(trip.id) }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TripSummaryCard(
-    trip: TripSummary,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun TripSummaryCard(trip: TripSummary, selected: Boolean, featured: Boolean, today: String, onClick: () -> Unit) {
     val colors = LocalIllucColors.current
-    val dateRange = DateTimeFormatting.formatDateRange(trip.startDate, trip.endDate)
-    val homeZoneLabel = TimeZoneCatalog.formatDisplayLabel(trip.homeTimeZone)
-
+    val dates = DateTimeFormatting.formatDateRange(trip.startDate, trip.endDate) ?: "Dates to be planned"
+    val access = when {
+        trip.role == TripRole.VIEWER -> "View only"
+        trip.role == TripRole.EDITOR -> "Shared · Editor"
+        trip.memberCount > 1 -> "${trip.memberCount} travelers"
+        else -> null
+    }
+    val stops = if (trip.stopCount == 1) "1 stop" else "${trip.stopCount} stops"
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
-        color = if (isSelected) colors.selected else colors.surface,
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) colors.action else colors.divider,
-        ),
-        shadowElevation = if (isSelected) 2.dp else 1.dp,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(if (featured) 22.dp else 12.dp),
+        color = if (selected) colors.selected else if (featured) colors.surface else colors.canvas,
+        border = if (featured) BorderStroke(1.dp, colors.divider) else null,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = trip.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.primaryText,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                if (!trip.description.isNullOrBlank()) {
-                    Text(
-                        text = trip.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (dateRange != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
-                                contentDescription = null,
-                                tint = colors.action,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = dateRange,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.primaryText,
-                            )
+        Column {
+            if (featured) {
+                val backdrop = rememberGlassSource()
+                Box {
+                    TravelPhoto(trip.coverPhoto(), Modifier.fillMaxWidth().height(188.dp)
+                        .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier))
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        GlassControlSurface(backdrop = backdrop) {
+                            Text(when {
+                                trip.startDate == null -> "Planning"
+                                trip.startDate <= today -> "In progress"
+                                else -> "Next trip"
+                            }, style = MaterialTheme.typography.labelLarge)
                         }
-                    }
-
-                    Text(
-                        text = if (trip.stopCount == 1) "1 stop" else "${trip.stopCount} stops",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-
-                if (!homeZoneLabel.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = colors.secondaryText,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = homeZoneLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        GlassControlSurface(Modifier.size(42.dp), contentPadding = PaddingValues(0.dp), backdrop = backdrop) {
+                            Icon(Icons.Rounded.NorthEast, null)
+                        }
                     }
                 }
             }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "Open trip",
-                tint = colors.secondaryText,
-                modifier = Modifier.size(22.dp),
-            )
+            Row(Modifier.padding(horizontal = if (featured) 20.dp else 0.dp, vertical = if (featured) 18.dp else 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!featured) TravelPhoto(trip.coverPhoto(), Modifier.size(78.dp, 66.dp).clip(RoundedCornerShape(12.dp)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(trip.title, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = if (featured) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium)
+                    Text(dates, style = MaterialTheme.typography.bodyMedium, color = colors.secondaryText)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(listOfNotNull(stops, access).joinToString(" · "), modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    }
+                }
+                if (!featured) Icon(Icons.Rounded.ChevronRight, null)
+            }
         }
     }
+    if (!featured) HorizontalDivider()
 }

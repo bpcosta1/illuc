@@ -17,7 +17,7 @@ export ILLUC_MAP_LOCAL_PLACES_URL=http://map-gateway:8090
 export ILLUC_MAP_LOCAL_ROUTER_URL=http://map-gateway:8090
 export ILLUC_MAP_STYLE_MODE=custom ILLUC_MAP_STYLE_URL=/maps/style.json
 export ILLUC_MAP_STYLE_ATTRIBUTION="Fixture map"
-unset ILLUC_PASSWORD DB_PASSWORD ILLUC_UPDATE_REPOSITORY ILLUC_GEOAPIFY_API_KEY
+unset ILLUC_SETUP_TOKEN ILLUC_PASSWORD DB_PASSWORD ILLUC_UPDATE_REPOSITORY ILLUC_GEOAPIFY_API_KEY
 
 base=(docker compose --env-file /dev/null -f docker-compose.yaml -f deploy/regional/compose.yaml)
 compose=("${base[@]}" -f "$fixture_dir/compose-fixture.yaml")
@@ -76,8 +76,8 @@ curl -fsS "$assets/style.json" | jq -e '.version == 8 and .sources.regional.type
 curl -fsS "$assets/tiles/0/0/0.pbf" | cmp - "$fixture_dir/assets/tiles/0/0/0.pbf"
 
 app="http://$("${compose[@]}" port app 8080)/api/v1"
-password=$("${compose[@]}" exec -T app cat /run/illuc-secrets/instance_password)
-token=$(curl -fsS --json "{\"password\":\"$password\"}" "$app/auth/login" | jq -er .token)
+setup_token=$("${compose[@]}" exec -T app cat /run/illuc-secrets/setup_token | tr -d '\r\n')
+token=$(curl -fsS --json "{\"setupToken\":\"$setup_token\",\"username\":\"regional\",\"password\":\"regional-pass-123\"}" "$app/auth/setup" | jq -er .token)
 auth="Authorization: Bearer $token"
 curl -fsS -H "$auth" "$app/maps/config" | jq -e '
   .style.url == "/maps/style.json" and (.capabilities | .geocoding and .autocomplete and .places and .routing)' >/dev/null

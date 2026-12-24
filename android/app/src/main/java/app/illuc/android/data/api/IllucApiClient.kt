@@ -10,8 +10,11 @@ import app.illuc.android.data.model.RouteResponse
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
+import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.UserSummary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -43,6 +46,11 @@ sealed class ApiError(open val userMessage: String) {
     ) : ApiError(userMessage)
 
     data class Unauthorized(
+        val code: String,
+        override val userMessage: String,
+    ) : ApiError(userMessage)
+
+    data class Forbidden(
         val code: String,
         override val userMessage: String,
     ) : ApiError(userMessage)
@@ -124,12 +132,17 @@ class IllucApiClient(
 
     suspend fun login(
         serverUrl: String,
+        username: String,
         password: String,
         deviceName: String?,
     ): ApiResult<LoginResponseDto> {
         val payload = json.encodeToString(
             LoginRequestDto.serializer(),
-            LoginRequestDto(password = password, deviceName = deviceName?.takeIf { it.isNotBlank() }),
+            LoginRequestDto(
+                username = username.trim(),
+                password = password,
+                deviceName = deviceName?.takeIf { it.isNotBlank() },
+            ),
         )
         return execute(
             request = Request.Builder()
@@ -142,6 +155,148 @@ class IllucApiClient(
             } else {
                 parseError(code, body)
             }
+        }
+    }
+
+    suspend fun searchUsers(
+        serverUrl: String,
+        token: String,
+        query: String? = null,
+    ): ApiResult<List<UserSummary>> {
+        val urlBuilder = "${serverUrl.trimEnd('/')}/api/v1/users".toHttpUrl().newBuilder()
+        val trimmed = query?.trim().orEmpty()
+        if (trimmed.isNotEmpty()) {
+            urlBuilder.addQueryParameter("q", trimmed)
+        }
+        return execute(
+            request = authorizedRequest(serverUrl, token, "/api/v1/users")
+                .url(urlBuilder.build())
+                .get()
+                .build(),
+        ) { code, body, _ ->
+            if (code == 200) {
+                val dto = json.decodeFromString(UserDirectoryResponseDto.serializer(), body)
+                ApiResult.Success(dto.users.map { it.toDomain() })
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun listTripMembers(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+    ): ApiResult<TripMembersInfo> = execute(
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "members"))
+            .get()
+            .build(),
+    ) { code, body, _ ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TripMembersResponseDto.serializer(), body)
+            ApiResult.Success(dto.toDomain())
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun addTripMember(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        requestDto: AddTripMemberRequestDto,
+    ): ApiResult<TripMember> {
+        val payload = json.encodeToString(AddTripMemberRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "members"))
+                .post(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, _ ->
+            if (code == 201 || code == 200) {
+                val dto = json.decodeFromString(TripMemberDto.serializer(), body)
+                ApiResult.Success(dto.toDomain())
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun updateTripMemberRole(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        userId: String,
+        requestDto: UpdateTripMemberRequestDto,
+    ): ApiResult<TripMember> {
+        val payload = json.encodeToString(UpdateTripMemberRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "members", userId))
+                .patch(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, _ ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripMemberDto.serializer(), body)
+                ApiResult.Success(dto.toDomain())
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun removeTripMember(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        userId: String,
+    ): ApiResult<Unit> = execute(
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "members", userId))
+            .delete()
+            .build(),
+    ) { code, body, _ ->
+        if (code == 204 || code == 200) {
+            ApiResult.Success(Unit)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun transferTripOwnership(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        newOwnerUserId: String,
+    ): ApiResult<TripMembersInfo> {
+        val payload = json.encodeToString(
+            TransferTripOwnershipRequestDto.serializer(),
+            TransferTripOwnershipRequestDto(newOwnerUserId = newOwnerUserId),
+        )
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "transfer-ownership"))
+                .post(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, _ ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripMembersResponseDto.serializer(), body)
+                ApiResult.Success(dto.toDomain())
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun leaveTrip(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+    ): ApiResult<Unit> = execute(
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "leave"))
+            .post("".toRequestBody(null))
+            .build(),
+    ) { code, body, _ ->
+        if (code == 204 || code == 200) {
+            ApiResult.Success(Unit)
+        } else {
+            parseError(code, body)
         }
     }
 
@@ -686,6 +841,10 @@ class IllucApiClient(
                 code = parsed?.code ?: "unauthorized",
                 userMessage = parsed?.message ?: "Authentication failed.",
             )
+            403 -> ApiError.Forbidden(
+                code = parsed?.code ?: "forbidden",
+                userMessage = parsed?.message ?: "You do not have permission to perform this action.",
+            )
             400 -> ApiError.Validation(
                 userMessage = parsed?.message ?: "Please check the highlighted fields.",
                 fieldErrors = parsed?.fields.orEmpty().associate { it.field to it.message },
@@ -693,12 +852,23 @@ class IllucApiClient(
             404 -> ApiError.NotFound(
                 userMessage = parsed?.message ?: "The requested item was not found on the server.",
             )
-            409 -> ApiError.StaleRevision(
-                userMessage = parsed?.message
-                    ?: "This trip was updated elsewhere. Reload the latest version before saving.",
-                expectedRevision = parsed?.expectedRevision,
-                currentRevision = parsed?.currentRevision,
-            )
+            409 -> if (
+                parsed?.code == "stale_revision" ||
+                parsed?.expectedRevision != null ||
+                parsed?.currentRevision != null
+            ) {
+                ApiError.StaleRevision(
+                    userMessage = parsed.message,
+                    expectedRevision = parsed.expectedRevision,
+                    currentRevision = parsed.currentRevision,
+                )
+            } else {
+                ApiError.ServerError(
+                    statusCode = code,
+                    code = parsed?.code ?: "conflict",
+                    userMessage = parsed?.message ?: "That action conflicts with the current server state.",
+                )
+            }
             else -> ApiError.ServerError(
                 statusCode = code,
                 code = parsed?.code ?: "http_$code",

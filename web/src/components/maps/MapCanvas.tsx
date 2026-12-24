@@ -5,8 +5,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
 import type { PinnedLocation } from "../../api/types";
-import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
-import { extractMapPoi } from "../../lib/mapPoi";
+import { pinExtent, type Coordinates } from "../../lib/maps";
+import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
+import { styleMap } from "../../lib/mapStyle";
+import { poiImage, symbols, type SymbolName } from "../../lib/poiIcons";
+import { extractMapPoi, extractMapPoiVisual, type PoiVisual } from "../../lib/mapPoi";
 
 export interface MapPin {
   id: string;
@@ -14,6 +17,9 @@ export interface MapPin {
   position: Coordinates;
   label: string;
   color: string;
+  variant?: "stop" | "poi";
+  poiSymbol?: SymbolName;
+  saved?: boolean;
 }
 
 export interface CameraPadding {
@@ -32,6 +38,7 @@ export type MapLines = FeatureCollection<LineString, { color: string; dashed: bo
 
 interface MapCanvasProps {
   styleUrl: string;
+  appearance?: MapAppearance;
   pins: MapPin[];
   lines: MapLines;
   selected?: string;
@@ -48,9 +55,8 @@ interface MapCanvasProps {
   onTogglePin?: () => void;
   onPin: (point: Coordinates) => void;
   onSelect: (id: string) => void;
-  onSelectMapPoi?: (location: PinnedLocation) => void;
+  onSelectMapPoi?: (location: PinnedLocation, visual?: PoiVisual) => void;
   onBackgroundClick?: () => void;
-  onViewport: (bounds: MapBounds | null) => void;
   onRetry: () => void;
 }
 
@@ -63,7 +69,8 @@ function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
   if (extent[0][0] === extent[1][0] && extent[0][1] === extent[1][1]) {
     map.jumpTo({ center: points[0], zoom: 14, padding });
   } else {
-    map.fitBounds(extent, { padding, maxZoom: 15, duration: 0 });
+    // setPadding already reserves the panels. fitBounds padding is additive.
+    map.fitBounds(extent, { maxZoom: 15, duration: 0 });
   }
 }
 
@@ -82,17 +89,74 @@ function normalizedPoint(lng: number, lat: number): Coordinates {
   return [Number(lng.toFixed(7)), Number(lat.toFixed(7))];
 }
 
+function buildPoiPinSvg(symbol?: SymbolName, saved = false): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 40 48");
+  svg.setAttribute("width", "38");
+  svg.setAttribute("height", "46");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("map-poi-pin-svg");
+
+  const shadow = document.createElementNS(ns, "ellipse");
+  shadow.setAttribute("cx", "20");
+  shadow.setAttribute("cy", "43.5");
+  shadow.setAttribute("rx", "6.5");
+  shadow.setAttribute("ry", "2.4");
+  shadow.classList.add("map-poi-pin-shadow");
+  svg.appendChild(shadow);
+
+  const shape = document.createElementNS(ns, "path");
+  shape.setAttribute(
+    "d",
+    "M20 3C11.716 3 5 9.716 5 18c0 9.6 10.6 20.4 13.9 24.1.6.7 1.6.7 2.2 0C24.4 38.4 35 27.6 35 18 35 9.716 28.284 3 20 3Z",
+  );
+  shape.classList.add("map-poi-pin-body");
+  svg.appendChild(shape);
+
+  if (saved) {
+    const g = document.createElementNS(ns, "g");
+    g.setAttribute("transform", "translate(20 18) scale(0.66) translate(-12 -12)");
+    g.classList.add("map-poi-pin-bookmark");
+    const bookmark = document.createElementNS(ns, "path");
+    bookmark.setAttribute("d", "M6.5 4h11a1.5 1.5 0 0 1 1.5 1.5V20.5l-7-4.3-7 4.3V5.5A1.5 1.5 0 0 1 6.5 4Z");
+    g.appendChild(bookmark);
+    svg.appendChild(g);
+  } else if (symbol && symbols[symbol]) {
+    const g = document.createElementNS(ns, "g");
+    g.setAttribute("transform", "translate(20 18) scale(0.7) translate(-12 -12)");
+    g.classList.add("map-poi-pin-glyph");
+    const glyph = document.createElementNS(ns, "path");
+    glyph.setAttribute("d", symbols[symbol].path);
+    g.appendChild(glyph);
+    svg.appendChild(g);
+  } else {
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", "20");
+    dot.setAttribute("cy", "18");
+    dot.setAttribute("r", "4.5");
+    dot.classList.add("map-poi-pin-dot");
+    svg.appendChild(dot);
+  }
+
+  return svg;
+}
+
 export function MapCanvas(props: MapCanvasProps) {
   const {
-    styleUrl, fitKey, focus, selected, lines, pins, pinMode,
+    styleUrl, appearance, fitKey, focus, selected, lines, pins, pinMode,
     cameraPadding = defaultPadding, hideBuiltInActions = false, controlsRef, onPhaseChange,
   } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(props);
   const mapRef = useRef<LibreMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
+  const cameraRef = useRef<{ center: Coordinates; zoom: number } | null>(null);
+  const restoreCameraRef = useRef(false);
+  const skipNextFitRef = useRef(false);
   const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [degraded, setDegraded] = useState(false);
+  const [cameraState, setCameraState] = useState<{ center: string; zoom: number }>();
 
   useEffect(() => { stateRef.current = props; }, [props]);
   useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
@@ -109,6 +173,12 @@ export function MapCanvas(props: MapCanvasProps) {
       resize?.disconnect();
       for (const marker of markers.values()) marker.remove();
       markers.clear();
+      if (map) {
+        const center = map.getCenter().wrap();
+        cameraRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
+        restoreCameraRef.current = true;
+        skipNextFitRef.current = true;
+      }
       map?.remove();
       map = undefined;
       mapRef.current = null;
@@ -120,20 +190,22 @@ export function MapCanvas(props: MapCanvasProps) {
       failed = true;
       window.clearTimeout(deadline);
       clearMap();
-      stateRef.current.onViewport(null);
       setPhase("failed");
     }
 
     const deadline = window.setTimeout(fail, 15_000);
-    void import("maplibre-gl").then(({ Map, Marker, NavigationControl, AttributionControl, setWorkerUrl }) => {
+    void import("maplibre-gl").then(({ Map, Marker, NavigationControl, setWorkerUrl }) => {
       if (disposed || failed || !containerRef.current) return;
       setWorkerUrl(workerUrl);
+      setPhase("loading");
       const { pins, initialCenter } = stateRef.current;
+      const restored = restoreCameraRef.current ? cameraRef.current : null;
       const active = new Map({
         container: containerRef.current,
         style: styleUrl,
-        center: pins[0]?.position ?? initialCenter ?? [0, 20],
-        zoom: pins.length ? 13 : initialCenter ? 12 : 2,
+        transformStyle: appearance ? (_, style) => styleMap(style, appearance) : undefined,
+        center: restored?.center ?? pins[0]?.position ?? initialCenter ?? [0, 20],
+        zoom: restored?.zoom ?? (pins.length ? 13 : initialCenter ? 12 : 2),
         maxPitch: 0,
         dragRotate: false,
         attributionControl: false,
@@ -141,9 +213,18 @@ export function MapCanvas(props: MapCanvasProps) {
         maxZoom: 19,
       });
       map = active;
+      if (appearance) {
+        active.setMissingStyleImageResolver(async id => {
+          const key = id.slice(4);
+          if (!id.startsWith("poi-") || !Object.hasOwn(symbols, key)) return;
+          const image = new Image();
+          image.src = poiImage(key as SymbolName, appearance.icons, isDarkMap(appearance.base));
+          await image.decode();
+          if (!disposed && !failed && !active.hasImage(id)) active.addImage(id, image, { pixelRatio: 2 });
+        });
+      }
       mapRef.current = active;
       active.addControl(new NavigationControl({ showCompass: false }), "top-right");
-      active.addControl(new AttributionControl({ compact: false }), "bottom-right");
       active.on("error", () => {
         if (!loaded) queueMicrotask(fail);
         else setDegraded(true);
@@ -169,7 +250,7 @@ export function MapCanvas(props: MapCanvasProps) {
             ]);
             const poi = extractMapPoi(features, clickPoint, basemapAttribution);
             if (poi) {
-              onSelectMapPoi(poi);
+              onSelectMapPoi(poi, extractMapPoiVisual(features));
               return;
             }
           }
@@ -182,7 +263,7 @@ export function MapCanvas(props: MapCanvasProps) {
         ]);
         const poi = extractMapPoi(features, clickPoint, basemapAttribution);
         if (poi) {
-          onSelectMapPoi?.(poi);
+          onSelectMapPoi?.(poi, extractMapPoiVisual(features));
         } else {
           onBackgroundClick?.();
         }
@@ -213,7 +294,6 @@ export function MapCanvas(props: MapCanvasProps) {
 
       function redrawPins() {
         const { pins, selected } = stateRef.current;
-        const bounds = active.getBounds();
         const center = active.getCenter();
         const canvas = active.getCanvas();
         const groups = new globalThis.Map<string, MapPin[]>();
@@ -237,7 +317,10 @@ export function MapCanvas(props: MapCanvasProps) {
         for (const group of groups.values()) {
           const first = group[0]!;
           const clustered = group.length > 1;
-          const key = clustered ? group.map((pin) => pin.id).join("|") : first.id;
+          const isPoi = !clustered && first.variant === "poi";
+          const key = clustered
+            ? group.map((pin) => pin.id).join("|")
+            : `${isPoi ? "poi:" : ""}${first.id}`;
           const coordinateKey = first.position.join(",");
           const offset = stack.get(coordinateKey) ?? 0;
           stack.set(coordinateKey, offset + 1);
@@ -256,22 +339,43 @@ export function MapCanvas(props: MapCanvasProps) {
                 active.jumpTo({ center: current[0], zoom: Math.min(16, active.getZoom() + 2.5) });
               } else stateRef.current.onSelect(first.id);
             });
-            marker = new Marker({ element: button }).setLngLat(first.position).addTo(active);
+            marker = new Marker({ element: button, anchor: isPoi ? "bottom" : "center" })
+              .setLngLat(first.position)
+              .addTo(active);
             markers.set(key, marker);
           }
           const button = marker.getElement();
-          marker.setLngLat(first.position).setOffset([offset * 30, 0]);
+          marker.setLngLat(first.position).setOffset([offset * 30, isPoi ? 13 : 0]);
           button.classList.add("map-marker");
           button.tabIndex = first.id.startsWith("archive:") ? -1 : 0;
           button.setAttribute("aria-disabled", String(first.id.startsWith("archive:")));
           button.classList.toggle("map-marker--cluster", clustered);
+          button.classList.toggle("map-marker--poi", isPoi);
+          button.classList.toggle("map-marker--saved", isPoi && Boolean(first.saved));
           button.classList.toggle("map-marker--selected", first.id === selected);
           button.style.setProperty("--pin-color", first.color);
           button.setAttribute("aria-label", clustered ? `Zoom to ${group.length} places` : `Map pin for ${first.title}`);
           if (!clustered) button.setAttribute("aria-pressed", String(first.id === selected));
+          const rightEdge = canvas.clientWidth - (stateRef.current.cameraPadding?.right ?? 0);
+          const x = active.project(first.position).x;
+          button.classList.toggle("map-marker--label-left", rightEdge - x < 128);
+          const roomForLabels = rightEdge - (stateRef.current.cameraPadding?.left ?? 0) >= 440;
+          button.dataset.name =
+            !clustered && (first.id === selected || (!isPoi && roomForLabels && pins.length <= 4))
+              ? first.title
+              : "";
           button.title = clustered ? `${group.length} places` : first.title;
-          const label = clustered ? String(group.length) : first.label;
-          if (button.textContent !== label) button.textContent = label;
+          if (isPoi) {
+            const symbolKey = first.saved ? "bookmark" : (first.poiSymbol ?? "default");
+            if (button.dataset.poiSymbol !== symbolKey || !button.querySelector("svg")) {
+              button.dataset.poiSymbol = symbolKey;
+              button.replaceChildren(buildPoiPinSvg(first.poiSymbol, Boolean(first.saved)));
+            }
+          } else {
+            delete button.dataset.poiSymbol;
+            const label = clustered ? String(group.length) : first.label;
+            if (button.textContent !== label) button.textContent = label;
+          }
         }
         for (const [key, marker] of markers) {
           if (!desired.has(key)) {
@@ -279,18 +383,13 @@ export function MapCanvas(props: MapCanvasProps) {
             markers.delete(key);
           }
         }
-        stateRef.current.onViewport({
-          west: bounds.getWest(),
-          south: Math.max(-90, bounds.getSouth()),
-          east: bounds.getEast(),
-          north: Math.min(90, bounds.getNorth()),
-        });
       }
 
       active.on("load", () => {
         window.clearTimeout(deadline);
         loaded = true;
         active.addSource(lineSource, { type: "geojson", data: stateRef.current.lines });
+        const beforePlaces = appearance && active.getLayer("poi-places") ? "poi-places" : undefined;
         for (const dashed of [false, true]) {
           active.addLayer({
             id: `${lineSource}-${dashed ? "direct" : "routed"}`,
@@ -304,11 +403,26 @@ export function MapCanvas(props: MapCanvasProps) {
               "line-opacity": dashed ? 0.8 : 0.95,
               ...(dashed ? { "line-dasharray": [1.5, 2.5] } : {}),
             },
-          });
+          }, beforePlaces);
         }
         redrawRef.current = redrawPins;
-        active.on("moveend", redrawPins);
-        resize = new ResizeObserver(() => active.resize());
+        active.on("moveend", () => {
+          redrawPins();
+          const center = active.getCenter().wrap();
+          setCameraState({ center: normalizedPoint(center.lng, center.lat).join(","), zoom: Number(active.getZoom().toFixed(3)) });
+        });
+        const center = active.getCenter().wrap();
+        setCameraState({ center: normalizedPoint(center.lng, center.lat).join(","), zoom: Number(active.getZoom().toFixed(3)) });
+        let lastWidth = active.getCanvas().clientWidth;
+        resize = new ResizeObserver(() => {
+          active.resize();
+          const width = active.getCanvas().clientWidth;
+          const state = stateRef.current;
+          if (width > 0 && width < lastWidth && !state.selected && !state.focus && !state.pinMode) {
+            fit(active, mapExtent(state), state.cameraPadding ?? defaultPadding);
+          }
+          lastWidth = width;
+        });
         if (containerRef.current) resize.observe(containerRef.current);
         setPhase("ready");
       });
@@ -319,7 +433,7 @@ export function MapCanvas(props: MapCanvasProps) {
       window.clearTimeout(deadline);
       clearMap();
     };
-  }, [styleUrl]);
+  }, [styleUrl, appearance]);
 
   useEffect(() => {
     if (!controlsRef) return;
@@ -351,6 +465,11 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
+    if (skipNextFitRef.current) {
+      skipNextFitRef.current = false;
+      restoreCameraRef.current = false;
+      return;
+    }
     fit(map, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
   }, [phase, fitKey]);
 
@@ -379,7 +498,7 @@ export function MapCanvas(props: MapCanvasProps) {
   }, [phase, pinMode]);
 
   return (
-    <div className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}>
+    <div className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`} data-map-center={cameraState?.center} data-map-zoom={cameraState?.zoom}>
       <div className="map-canvas" ref={containerRef} aria-label="Interactive trip map" />
       {phase !== "ready" && (
         <div className="map-fallback" role="status">

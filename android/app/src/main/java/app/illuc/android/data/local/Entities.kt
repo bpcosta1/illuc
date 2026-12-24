@@ -38,6 +38,11 @@ data class TripEntity(
     @ColumnInfo(defaultValue = "0")
     val mapsSynced: Boolean = false,
     val destinationJson: String? = null,
+    @ColumnInfo(defaultValue = "'owner'")
+    val role: String = "owner",
+    val ownerJson: String? = null,
+    @ColumnInfo(defaultValue = "1")
+    val memberCount: Int = 1,
 )
 
 @Entity(

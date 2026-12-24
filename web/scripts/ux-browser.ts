@@ -29,6 +29,8 @@ interface MockTrip {
   revision: number;
   createdAt: string;
   updatedAt: string;
+  role: "owner" | "editor" | "viewer";
+  memberCount: number;
 }
 
 interface MockStop {
@@ -167,8 +169,10 @@ try {
         name: "Illuc",
         version: "0.2.0",
         apiVersions: ["v1"],
-        authMode: "instance_password",
-        singleHousehold: true,
+        authMode: "accounts",
+        singleHousehold: false,
+        needsSetup: false,
+        registrationMode: "invite_only",
       });
     }
     if (p === "/api/v1/auth/login" && method === "POST") {
@@ -178,6 +182,14 @@ try {
         deviceName: (body?.deviceName as string) || "Chromium",
         createdAt: "2026-07-01T12:00:00Z",
         expiresAt: "2026-08-01T12:00:00Z",
+        user: {
+          id: "u-admin",
+          username: "admin",
+          displayName: "Admin",
+          role: "admin",
+          status: "active",
+          createdAt: "2026-07-01T12:00:00Z",
+        },
       });
     }
     if (p === "/api/v1/auth/session") {
@@ -188,6 +200,14 @@ try {
         lastUsedAt: "2026-07-01T12:05:00Z",
         expiresAt: "2026-08-01T12:00:00Z",
         current: true,
+        user: {
+          id: "u-admin",
+          username: "admin",
+          displayName: "Admin",
+          role: "admin",
+          status: "active",
+          createdAt: "2026-07-01T12:00:00Z",
+        },
       });
     }
     if (p === "/api/v1/auth/sessions") {
@@ -221,6 +241,20 @@ try {
         pinned: false,
       });
     }
+    if (p === "/api/v1/maps/config") {
+      return json({
+        style: {
+          mode: "openfreemap",
+          url: "https://tiles.openfreemap.org/styles/liberty",
+          attribution: ["OpenFreeMap", "© OpenMapTiles", "© OpenStreetMap contributors"],
+        },
+        capabilities: {
+          geocoding: false, autocomplete: false, reverseGeocoding: false, places: false,
+          placeDetails: false, routing: false, optimizationPreview: false,
+          manualPins: true, savedPlaces: true, savedRoutes: true,
+        },
+      });
+    }
     if (p === "/api/v1/trips" && method === "GET") {
       return json({
         trips: [...trips.values()].map((e) => ({ ...e.trip, stopCount: e.stops.length })),
@@ -238,6 +272,8 @@ try {
         revision: 1,
         createdAt: "2026-07-01T12:00:00Z",
         updatedAt: "2026-07-01T12:00:00Z",
+        role: "owner",
+        memberCount: 1,
       };
       const entry = { trip, stops: [] as MockStop[] };
       trips.set(id, entry);
@@ -282,10 +318,26 @@ try {
     return json({ code: "not_found", message: `Unhandled ${method} ${p}` }, 404);
   });
 
+  const mapFixture = {
+    version: 8,
+    sources: {
+      fixture: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles © OpenStreetMap contributors',
+      },
+    },
+    layers: [{ id: "fixture-background", type: "background", paint: { "background-color": "#182827" } }],
+  };
+  await page.route("https://tiles.openfreemap.org/styles/liberty", (route) => route.fulfill({ json: mapFixture }));
+  await page.route(/\/assets\/map-(liberty-dark|index-light)-[^/]+\.json$/, (route) => route.fulfill({ json: mapFixture }));
+
   // 1. Login screen + password visibility toggle
   await page.goto(baseUrl);
-  const passwordInput = page.getByLabel("Instance password");
-  await passwordInput.waitFor();
+  const usernameInput = page.getByLabel("Username", { exact: true });
+  const passwordInput = page.getByLabel("Password", { exact: true });
+  await usernameInput.waitFor();
+  await usernameInput.fill("admin");
   await passwordInput.fill("my-household-secret");
   assert.equal(await passwordInput.getAttribute("type"), "password");
   await page.getByRole("button", { name: "Show password" }).click();
@@ -299,10 +351,16 @@ try {
   await page.getByRole("heading", { name: "Where to next?" }).waitFor();
   await inspectLayout(page, "02-empty-journal-light");
 
-  // Switch to dark mode
-  await page.getByRole("button", { name: /Auto theme/i }).click();
-  await page.getByRole("button", { name: /Light theme/i }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "dark");
+  async function theme(name: "Light" | "Dark") {
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Appearance" }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+    await page.waitForFunction(value => document.documentElement.dataset.resolvedTheme === value, name.toLowerCase());
+    await inspectLayout(page, "settings-" + name);
+    await page.goBack();
+  }
+  await theme("Dark");
 
   // 2. Create Trip modal in dark mode -> type "Pol" -> Warsaw, Poland (Europe/Warsaw, UTC+2) first!
   await page.getByRole("button", { name: "New trip" }).first().click();
@@ -310,7 +368,12 @@ try {
   await dialog.waitFor();
   await dialog.getByLabel(/Trip name/).fill("Warsaw to Tokyo Summer");
   await dialog.getByLabel(/Start date/).fill("2026-07-15");
-  await dialog.getByLabel(/End date/).fill("2026-07-18");
+  await dialog.getByRole("button", { name: "Choose date" }).last().click();
+  const calendar = page.getByRole("grid");
+  await calendar.waitFor();
+  await inspectLayout(page, "trip-end-calendar-dark");
+  await calendar.getByText("18", { exact: true }).click();
+  assert.equal(await dialog.getByLabel(/End date/).inputValue(), "2026-07-18");
 
   const homeTz = dialog.getByRole("combobox", { name: "Home time zone" });
   await homeTz.click();
@@ -345,11 +408,12 @@ try {
   await page.getByRole("heading", { name: "Warsaw to Tokyo Summer" }).waitFor();
   const savedTrip = [...trips.values()][0]?.trip;
   assert.equal(savedTrip?.homeTimeZone, "Europe/Warsaw");
-  await page.getByText("Warsaw, Poland").waitFor();
+  await page.getByText("Warsaw, Poland").waitFor({state: "attached"});
 
   // 3. Add an overnight flight using departure & arrival TimeZoneComboboxes
   await page.getByRole("button", { name: /Add stop on .*Jul 15/ }).first().click();
   await dialog.waitFor();
+  if (await dialog.getByText("Enter manually").isVisible()) await dialog.getByText("Enter manually").click();
   await dialog.getByRole("radio", { name: "Flight" }).click();
   await dialog.getByLabel(/Stop title/).fill("LO 79 Warsaw to Narita");
   await dialog.getByLabel(/Include departure time/).check();
@@ -387,35 +451,40 @@ try {
   await dialog.getByRole("button", { name: "Add booking" }).click();
   await dialog.getByLabel(/Reference code/).fill("WAW79K");
   await dialog.getByLabel(/Provider/).fill("LOT Polish Airlines");
-  await dialog.getByRole("button", { name: "Add stop", exact: true }).click();
+  await dialog.getByRole("button", { name: /^Add to / }).click();
 
-  await page.getByRole("heading", { name: "LO 79 Warsaw to Narita" }).waitFor();
+  await page.getByText("LO 79 Warsaw to Narita", { exact: true }).waitFor();
   await page.getByText("WAW79K").waitFor();
-  await inspectLayout(page, "05-trip-detail-dark");
+  await inspectLayout(page, "05-plan-detail-dark");
+  await page.getByRole("button", { name: "Full list" }).click();
+  await inspectLayout(page, "06-trip-detail-dark");
 
   // Copy booking code works
   await page.getByRole("button", { name: "Copy booking reference WAW79K" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(copied, "WAW79K");
 
-  // Check Sessions dialog copy (no technical "bearer" jargon)
-  await page.getByRole("button", { name: "Devices and sessions" }).click();
-  await dialog.waitFor();
-  const sessionsText = await dialog.textContent();
-  assert(!sessionsText?.toLowerCase().includes("bearer"), "Sessions dialog should not show 'bearer'");
-  await inspectLayout(page, "06-sessions-dark");
-  await page.keyboard.press("Escape");
-
-  // Switch to light mode on Trip Detail
-  await page.getByRole("button", { name: /Dark theme/i }).click();
-  await page.getByRole("button", { name: /Auto theme/i }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
-  await inspectLayout(page, "07-trip-detail-light");
+  await page.locator(".trip-header .user-menu strong").click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await inspectLayout(page, "settings-account");
+  await page.getByRole("tab", { name: "Devices" }).click();
+  const sessionsText = await page.getByRole("tabpanel").textContent();
+  assert(!sessionsText?.toLowerCase().includes("bearer"));
+  await inspectLayout(page, "07-sessions-dark");
+  await page.goBack();
+  await theme("Light");
+  await inspectLayout(page, "08-trip-detail-light");
 
   // 4. Mobile 375x812 verification (trip detail + edit trip combobox + stop editor combobox)
   await page.setViewportSize({ width: 375, height: 812 });
-  await inspectLayout(page, "08-trip-detail-mobile-light");
+  await theme("Dark");
+  await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "dark");
+  await inspectLayout(page, "09-trip-detail-mobile-dark");
+  await theme("Light");
+  await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
+  await inspectLayout(page, "10-trip-detail-mobile-light");
 
+  await page.getByRole("tab", { name: /^Details$/i }).click();
   await page.getByRole("button", { name: "Edit trip" }).click();
   await dialog.waitFor();
   const mobileHomeTz = dialog.getByRole("combobox", { name: "Home time zone" });
@@ -431,7 +500,23 @@ try {
     saoFirst?.includes("São Paulo, Brazil") && saoFirst?.includes("America/Sao_Paulo"),
     `Expected São Paulo, Brazil first for 'Sao Paulo', got: ${saoFirst}`,
   );
-  await inspectLayout(page, "09-mobile-combobox-light");
+  await inspectLayout(page, "11-mobile-combobox-light");
+
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await inspectLayout(page, "12-trip-detail-320px");
+  const headerRows = await page.locator(".trip-header").evaluate((header) => {
+    const tops = new Set(Array.from(header.querySelectorAll(":scope > *"), (item) => Math.round(item.getBoundingClientRect().top)));
+    return tops.size;
+  });
+  assert(headerRows <= 2, `Trip header should use at most two rows at 320px, got ${headerRows}`);
+  const tabsFit = await page.getByRole("tablist", { name: "Trip sections" }).evaluate((tabs) =>
+    Array.from(tabs.querySelectorAll("[role=tab]")).every((tab) => {
+      const { left, right } = tab.getBoundingClientRect();
+      return left >= 0 && right <= window.innerWidth;
+    }),
+  );
+  assert(tabsFit, "All five trip sections should be visible at 320px");
 
   assert.deepEqual(pageErrors, []);
   console.log("Playwright UX & timezone combobox QA passed.");

@@ -28,14 +28,29 @@ class OpenApiContractTest {
             "/health" to setOf("GET"),
             "/api/v1/info" to setOf("GET"),
             "/api/v1/updates" to setOf("GET"),
+            "/api/v1/auth/setup" to setOf("POST"),
             "/api/v1/auth/login" to setOf("POST"),
             "/api/v1/auth/session" to setOf("GET"),
             "/api/v1/auth/sessions" to setOf("GET"),
             "/api/v1/auth/logout" to setOf("POST"),
             "/api/v1/auth/sessions/{sessionId}" to setOf("DELETE"),
+            "/api/v1/invitations/{token}" to setOf("GET"),
+            "/api/v1/invitations/{token}/accept" to setOf("POST"),
+            "/api/v1/account" to setOf("PATCH"),
+            "/api/v1/account/password" to setOf("POST"),
+            "/api/v1/users" to setOf("GET"),
+            "/api/v1/admin/users" to setOf("GET", "POST"),
+            "/api/v1/admin/users/{userId}" to setOf("PATCH"),
+            "/api/v1/admin/users/{userId}/reset-password" to setOf("POST"),
+            "/api/v1/admin/invitations" to setOf("GET", "POST"),
+            "/api/v1/admin/invitations/{invitationId}" to setOf("DELETE"),
             "/api/v1/snapshot" to setOf("GET"),
             "/api/v1/trips" to setOf("GET", "POST"),
             "/api/v1/trips/{tripId}" to setOf("GET", "PATCH", "DELETE"),
+            "/api/v1/trips/{tripId}/members" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}/members/{userId}" to setOf("PATCH", "DELETE"),
+            "/api/v1/trips/{tripId}/transfer-ownership" to setOf("POST"),
+            "/api/v1/trips/{tripId}/leave" to setOf("POST"),
             "/api/v1/trips/{tripId}/snapshot" to setOf("GET"),
             "/api/v1/trips/{tripId}/stops" to setOf("POST"),
             "/api/v1/trips/{tripId}/stops/reorder" to setOf("POST"),
@@ -65,12 +80,20 @@ class OpenApiContractTest {
             }
         }
 
-        // Public routes must not require bearer auth; updates and trip routes must require bearerAuth.
+        // Public routes must not require bearer auth; authenticated, account, admin, and trip routes must require bearerAuth.
         assertTrue(api.paths["/health"]!!.get.security.isNullOrEmpty())
         assertTrue(api.paths["/api/v1/info"]!!.get.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/auth/setup"]!!.post.security.isNullOrEmpty())
         assertTrue(api.paths["/api/v1/auth/login"]!!.post.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/invitations/{token}"]!!.get.security.isNullOrEmpty())
+        assertTrue(api.paths["/api/v1/invitations/{token}/accept"]!!.post.security.isNullOrEmpty())
         assertTrue(api.paths["/api/v1/updates"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/account"]!!.patch.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/users"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/admin/users"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/admin/invitations"]!!.post.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trips"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/members"]!!.get.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/snapshot"]!!.get.security.any { it.containsKey("bearerAuth") })
 
         val updateSchema = api.components.schemas["UpdateStatus"]

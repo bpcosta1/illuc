@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 
 export type AppRoute =
+  | { name: "settings" }
   | { name: "trips" }
   | { name: "trip"; tripId: string }
-  | { name: "login" };
+  | { name: "login" }
+  | { name: "invite"; token: string };
 
 export function parseRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/settings") return { name: "settings" };
   if (clean === "/login") {
     return { name: "login" };
+  }
+  const inviteMatch = /^\/invite\/([^/]+)$/.exec(clean);
+  if (inviteMatch && inviteMatch[1]) {
+    try {
+      return { name: "invite", token: decodeURIComponent(inviteMatch[1]) };
+    } catch {
+      return { name: "invite", token: inviteMatch[1] };
+    }
   }
   const tripMatch = /^\/trips\/([^/]+)$/.exec(clean);
   if (tripMatch && tripMatch[1]) {
@@ -23,10 +34,13 @@ export function parseRoute(pathname: string): AppRoute {
 
 export function routeToPath(route: AppRoute): string {
   switch (route.name) {
+    case "settings": return "/settings";
     case "trips":
       return "/";
     case "login":
       return "/login";
+    case "invite":
+      return `/invite/${encodeURIComponent(route.token)}`;
     case "trip":
       return `/trips/${encodeURIComponent(route.tripId)}`;
   }

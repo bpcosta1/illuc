@@ -222,7 +222,28 @@ class EditorDraftViewModelTest {
         assertTrue(vm.uiState.value.tripMapOpen)
         vm.closeTripMap()
         assertTrue(!vm.uiState.value.tripMapOpen)
-        assertEquals("trip-warsaw", vm.uiState.value.selectedTripId)
+        assertNull(vm.uiState.value.selectedTripId)
+    }
+
+    @Test
+    fun `404 on selected trip refresh closes trip workspace and clears cached trip`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInEmptyAccount(vm)
+        vm.openNewTripEditor(defaultTimeZone = "Europe/Warsaw")
+        vm.updateTripDraft { it.copy(title = "Warsaw to Tokyo", startDate = "2026-10-10", endDate = "2026-10-18") }
+        server.enqueue(jsonResponse(201, CREATED_WARSAW_TRIP_JSON))
+        vm.saveTripDraft()
+        advanceUntilIdle()
+        server.takeRequest()
+
+        server.enqueue(jsonResponse(404, """{"code":"not_found","message":"Trip not found."}"""))
+        vm.refreshSelectedTrip()
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.selectedTripId)
+        assertNull(vm.uiState.value.selectedTripSnapshot)
+        assertTrue(!vm.uiState.value.tripMapOpen)
+        assertEquals("This trip is no longer available.", vm.uiState.value.toastMessage)
     }
 
     private suspend fun kotlinx.coroutines.test.TestScope.signInEmptyAccount(vm: IllucViewModel) {
@@ -230,6 +251,7 @@ class EditorDraftViewModelTest {
         server.enqueue(jsonResponse(200, LOGIN_JSON))
         server.enqueue(jsonResponse(200, """{"snapshotVersion":1,"generatedAt":"2026-10-01T10:00:00Z","trips":[]}"""))
         vm.updateServerUrl(baseUrl)
+        vm.updateUsername("alice")
         vm.updatePassword("pw")
         vm.signIn()
         advanceUntilIdle()
@@ -247,10 +269,10 @@ class EditorDraftViewModelTest {
 
     companion object {
         private const val INFO_JSON =
-            """{"name":"Illuc","version":"0.1.0","apiVersions":["v1"],"authMode":"instance_password","singleHousehold":true}"""
+            """{"name":"Illuc","version":"0.2.0","apiVersions":["v1"],"authMode":"accounts","singleHousehold":false,"needsSetup":false,"registrationMode":"invite_only"}"""
 
         private const val LOGIN_JSON =
-            """{"token":"tok","sessionId":"sess-1","deviceName":"Test Phone","createdAt":"2026-10-09T10:00:00Z","expiresAt":"2026-11-08T10:00:00Z"}"""
+            """{"token":"tok","sessionId":"sess-1","deviceName":"Test Phone","createdAt":"2026-10-09T10:00:00Z","expiresAt":"2026-11-08T10:00:00Z","user":{"id":"user-1","username":"alice","displayName":"Alice","role":"admin","status":"active","createdAt":"2026-10-01T10:00:00Z"}}"""
 
         private const val CREATED_WARSAW_TRIP_JSON = """
             {

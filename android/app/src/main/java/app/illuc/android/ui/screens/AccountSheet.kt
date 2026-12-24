@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.state.AccountSheetUiState
@@ -98,10 +100,61 @@ fun AccountSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Server & settings",
+                text = "Account & settings",
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.primaryText,
             )
+
+            if (session.username.isNotBlank() || session.displayName.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.canvas,
+                    border = BorderStroke(1.dp, colors.divider),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = colors.action,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = session.displayName.ifBlank { session.username },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (session.username.isNotBlank()) {
+                                Text(
+                                    text = "@${session.username}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.secondaryText,
+                                )
+                            }
+                        }
+                        if (session.userRole == InstanceRole.ADMIN) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.selected,
+                            ) {
+                                Text(
+                                    text = "Admin",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.primaryText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // Server connection info
             Surface(

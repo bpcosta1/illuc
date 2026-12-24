@@ -1,3 +1,4 @@
+import { MomentField } from "./Pickers";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { FieldError, MapsConfig, Trip, TripSnapshot } from "../api/types";
@@ -337,12 +338,11 @@ export function TripFormModal({
             <label htmlFor={`${formId}-start`} className="field-label">
               Start date
             </label>
-            <input
+            <MomentField
               id={`${formId}-start`}
               type="date"
-              className="input tabular"
               value={draft.startDate}
-              onChange={(e) => setDraft((prev) => ({ ...prev, startDate: e.target.value }))}
+              onChange={(value) => setDraft((prev) => ({ ...prev, startDate: value }))}
               aria-invalid={Boolean(errorFor("startDate"))}
             />
             {errorFor("startDate") && (
@@ -356,13 +356,12 @@ export function TripFormModal({
             <label htmlFor={`${formId}-end`} className="field-label">
               End date
             </label>
-            <input
+            <MomentField
               id={`${formId}-end`}
               type="date"
-              className="input tabular"
               value={draft.endDate}
               min={draft.startDate || undefined}
-              onChange={(e) => setDraft((prev) => ({ ...prev, endDate: e.target.value }))}
+              onChange={(value) => setDraft((prev) => ({ ...prev, endDate: value }))}
               aria-invalid={Boolean(errorFor("endDate"))}
             />
             {errorFor("endDate") && (

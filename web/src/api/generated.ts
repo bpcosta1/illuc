@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete one-time initial administrator setup using the server setup token */
+        post: operations["completeInitialSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -64,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authenticate with the instance password and create a revocable bearer session */
+        /** Authenticate with username and password and create a revocable bearer session */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -79,7 +96,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Inspect the current authenticated session */
+        /** Inspect the current authenticated session and user profile */
         get: operations["getCurrentSession"];
         put?: never;
         post?: never;
@@ -96,7 +113,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List active (non-revoked, non-expired) sessions */
+        /** List active (non-revoked, non-expired) sessions belonging to the current user */
         get: operations["listSessions"];
         put?: never;
         post?: never;
@@ -133,8 +150,180 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke a specific active session by ID */
+        /** Revoke a specific active session belonging to the current user */
         delete: operations["revokeSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a registration invitation token before creating an account */
+        get: operations["previewInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a single-use registration invitation, create a user account, and sign in */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update the signed-in user's profile display name */
+        patch: operations["updateOwnAccount"];
+        trace?: never;
+    };
+    "/api/v1/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the signed-in user's password and revoke other active sessions */
+        post: operations["changeOwnPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search active user accounts on the instance for trip sharing */
+        get: operations["searchUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all user accounts on the instance (administrator only) */
+        get: operations["listAdminUsers"];
+        put?: never;
+        /** Provision a new user account (administrator only) */
+        post: operations["createAdminUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a user's display name, instance role, or account status (administrator only) */
+        patch: operations["updateAdminUser"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{userId}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset a user's password and revoke all of their active sessions (administrator only) */
+        post: operations["resetAdminUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List registration invitations on the instance (administrator only) */
+        get: operations["listAdminInvitations"];
+        put?: never;
+        /** Generate a single-use registration invitation link, optionally scoped to an owned trip (administrator only) */
+        post: operations["createAdminInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a pending registration invitation (administrator only) */
+        delete: operations["revokeAdminInvitation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -186,12 +375,82 @@ export interface paths {
         get: operations["getTrip"];
         put?: never;
         post?: never;
-        /** Delete a trip and all of its stops and bookings */
+        /** Delete a trip and all of its stops and bookings (owner only) */
         delete: operations["deleteTrip"];
         options?: never;
         head?: never;
         /** Edit trip metadata with optimistic concurrency control */
         patch: operations["updateTrip"];
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List owner and collaborators of a trip */
+        get: operations["listTripMembers"];
+        put?: never;
+        /** Add an existing user to a trip with editor or viewer role (owner only) */
+        post: operations["addTripMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a collaborator from a trip (owner only) */
+        delete: operations["removeTripMember"];
+        options?: never;
+        head?: never;
+        /** Change a trip collaborator's role (owner only) */
+        patch: operations["updateTripMember"];
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/transfer-ownership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transfer ownership of a trip to another active user (owner only) */
+        post: operations["transferTripOwnership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave a shared trip (non-owners only; owners must transfer ownership first) */
+        post: operations["leaveTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/trips/{tripId}/snapshot": {
@@ -676,8 +935,176 @@ export interface components {
              */
             apiVersions: string[];
             /** @enum {string} */
-            authMode: "instance_password";
+            authMode: "accounts";
             singleHousehold: boolean;
+            needsSetup: boolean;
+            /** @enum {string} */
+            registrationMode: "invite_only";
+        };
+        /** @enum {string} */
+        InstanceRole: "admin" | "user";
+        /** @enum {string} */
+        UserStatus: "active" | "disabled";
+        /** @enum {string} */
+        TripRole: "owner" | "editor" | "viewer";
+        /** @enum {string} */
+        TripCollaboratorRole: "editor" | "viewer";
+        /** @enum {string} */
+        InvitationStatus: "pending" | "accepted" | "revoked" | "expired";
+        UserSummary: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
+        };
+        UserProfile: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
+            role: components["schemas"]["InstanceRole"];
+            status: components["schemas"]["UserStatus"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AdminUserInfo: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
+            role: components["schemas"]["InstanceRole"];
+            status: components["schemas"]["UserStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            disabledAt?: string | null;
+            activeSessionCount: number;
+        };
+        AdminUserListResponse: {
+            users: components["schemas"]["AdminUserInfo"][];
+        };
+        UserDirectoryResponse: {
+            users: components["schemas"]["UserSummary"][];
+        };
+        InitialSetupRequest: {
+            setupToken: string;
+            username: string;
+            displayName?: string | null;
+            password: string;
+            deviceName?: string | null;
+        };
+        UpdateAccountRequest: {
+            displayName: string;
+        };
+        ChangePasswordRequest: {
+            currentPassword: string;
+            newPassword: string;
+        };
+        AdminCreateUserRequest: {
+            username: string;
+            displayName?: string | null;
+            password: string;
+            /** @default user */
+            role: components["schemas"]["InstanceRole"];
+        };
+        AdminUpdateUserRequest: {
+            displayName?: string | null;
+            role?: components["schemas"]["InstanceRole"] | null;
+            status?: components["schemas"]["UserStatus"] | null;
+        };
+        AdminResetPasswordRequest: {
+            newPassword: string;
+        };
+        InvitationTripSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        InvitationInfo: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["InvitationStatus"];
+            createdBy: components["schemas"]["UserSummary"];
+            trip?: components["schemas"]["InvitationTripSummary"] | null;
+            tripRole?: components["schemas"]["TripCollaboratorRole"] | null;
+            note?: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            acceptedAt?: string | null;
+            acceptedBy?: components["schemas"]["UserSummary"] | null;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        InvitationListResponse: {
+            invitations: components["schemas"]["InvitationInfo"][];
+        };
+        CreateInvitationRequest: {
+            /** Format: uuid */
+            tripId?: string | null;
+            tripRole?: components["schemas"]["TripCollaboratorRole"] | null;
+            expiresInDays?: number | null;
+            note?: string | null;
+        };
+        CreatedInvitationResponse: {
+            invitation: components["schemas"]["InvitationInfo"];
+            token: string;
+            invitePath: string;
+        };
+        InvitationPreview: {
+            valid: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            invitedBy: components["schemas"]["UserSummary"];
+            trip?: components["schemas"]["InvitationTripSummary"] | null;
+            tripRole?: components["schemas"]["TripCollaboratorRole"] | null;
+        };
+        AcceptInvitationRequest: {
+            username: string;
+            displayName?: string | null;
+            password: string;
+            deviceName?: string | null;
+        };
+        AcceptInvitationResponse: {
+            token: string;
+            /** Format: uuid */
+            sessionId: string;
+            deviceName?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            user: components["schemas"]["UserProfile"];
+            /** Format: uuid */
+            joinedTripId?: string | null;
+        };
+        TripMember: {
+            user: components["schemas"]["UserSummary"];
+            role: components["schemas"]["TripRole"];
+            /** Format: date-time */
+            joinedAt: string;
+        };
+        TripMembersResponse: {
+            /** Format: uuid */
+            tripId: string;
+            myRole: components["schemas"]["TripRole"];
+            members: components["schemas"]["TripMember"][];
+            pendingInvitations: components["schemas"]["InvitationInfo"][];
+        };
+        AddTripMemberRequest: {
+            username: string;
+            role: components["schemas"]["TripCollaboratorRole"];
+        };
+        UpdateTripMemberRequest: {
+            role: components["schemas"]["TripCollaboratorRole"];
+        };
+        TransferTripOwnershipRequest: {
+            /** Format: uuid */
+            newOwnerUserId: string;
         };
         UpdateStatus: {
             /**
@@ -726,6 +1153,7 @@ export interface components {
             currentRevision?: number | null;
         };
         LoginRequest: {
+            username: string;
             password: string;
             deviceName?: string | null;
         };
@@ -738,6 +1166,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             expiresAt: string;
+            user: components["schemas"]["UserProfile"];
         };
         SessionInfo: {
             /** Format: uuid */
@@ -750,6 +1179,7 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             current: boolean;
+            user?: components["schemas"]["UserProfile"] | null;
         };
         SessionListResponse: {
             sessions: components["schemas"]["SessionInfo"][];
@@ -773,6 +1203,9 @@ export interface components {
             updatedAt: string;
             /** @description Selected destination, omitted when unset. */
             destination?: components["schemas"]["PinnedLocation"];
+            role: components["schemas"]["TripRole"];
+            owner?: components["schemas"]["UserSummary"] | null;
+            memberCount: number;
         };
         TripSummary: {
             /** Format: uuid */
@@ -793,6 +1226,9 @@ export interface components {
             updatedAt: string;
             /** @description Selected destination, omitted when unset. */
             destination?: components["schemas"]["PinnedLocation"];
+            role: components["schemas"]["TripRole"];
+            owner?: components["schemas"]["UserSummary"] | null;
+            memberCount: number;
         };
         TripListResponse: {
             trips: components["schemas"]["TripSummary"][];
@@ -1044,8 +1480,35 @@ export interface components {
                 "application/json": components["schemas"]["ApiErrorResponse"];
             };
         };
+        /** @description Authenticated user lacks permission for this action. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
         /** @description Resource or API endpoint was not found. */
         NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Operation conflicts with current state (such as duplicate username, already completed setup, or owner attempting to leave without transferring). */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Resource is no longer usable (such as an expired, revoked, or already accepted invitation). */
+        Gone: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1067,6 +1530,9 @@ export interface components {
         TripId: string;
         StopId: string;
         SessionId: string;
+        UserId: string;
+        InvitationId: string;
+        InvitationToken: string;
         /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
         ExpectedRevisionQuery: number;
         /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
@@ -1153,6 +1619,33 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    completeInitialSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitialSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Initial administrator created and signed in. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -1209,7 +1702,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active sessions. */
+            /** @description Active sessions for the signed-in user. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1261,6 +1754,321 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    previewInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitation is valid and pending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            410: components["responses"]["Gone"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: components["parameters"]["InvitationToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Account created, optional trip membership granted, and session issued. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptInvitationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            410: components["responses"]["Gone"];
+        };
+    };
+    updateOwnAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated user profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    changeOwnPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password updated and other sessions revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    searchUsers: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching active users. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDirectoryResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listAdminUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All instance users. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAdminUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminCreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description User account created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserInfo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateAdminUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUpdateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated user account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserInfo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    resetAdminUserPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password reset and sessions revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAdminInvitations: {
+        parameters: {
+            query?: {
+                tripId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registration invitations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createAdminInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Registration invitation created. The token is returned only once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInvitationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revokeAdminInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitation revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getAllTripsSnapshot: {
@@ -1395,6 +2203,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1426,8 +2235,175 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
+        };
+    };
+    listTripMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip owner, members, and (for admin owners) pending trip invitations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMembersResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addTripMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTripMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Member added to the trip. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeTripMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Member removed from the trip. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTripMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTripMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Member role updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    transferTripOwnership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferTripOwnershipRequest"];
+            };
+        };
+        responses: {
+            /** @description Ownership transferred; previous owner becomes an editor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMembersResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    leaveTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Left the trip. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getTripSnapshot: {
@@ -1494,6 +2470,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1525,6 +2502,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1559,6 +2537,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1591,6 +2570,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1623,6 +2603,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -1894,6 +2875,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
             413: components["responses"]["MapBodyTooLarge"];
@@ -1954,6 +2936,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
             413: components["responses"]["MapBodyTooLarge"];
@@ -1990,6 +2973,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };
@@ -2022,6 +3006,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
             413: components["responses"]["MapBodyTooLarge"];
@@ -2080,6 +3065,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
             413: components["responses"]["MapBodyTooLarge"];
@@ -2147,6 +3133,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
         };

@@ -73,8 +73,8 @@ export function ExplorePlaces({
               }}>{EXPLORE_CATEGORIES[value]}</button>
             ))}
           </div>
-          <div className="place-search-input">
-            <input type="search" className="input" placeholder="Filter by name" aria-label="Filter nearby places" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
+          <div className="explore-search">
+            <input type="search" className="input" placeholder="Place name or type" aria-label="Search places by name" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
             <button type="button" className="btn btn-primary btn-compact" disabled={busy || !online || (!bounds && !bias)} onClick={searchArea}>
               {bounds ? "Search this area" : "Search near trip"}
             </button>

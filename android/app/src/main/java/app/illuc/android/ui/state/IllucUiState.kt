@@ -20,8 +20,12 @@ import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripCollaboratorRole
+import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.UserSummary
 import java.time.Instant
 
 data class ConflictNotice(
@@ -32,6 +36,7 @@ data class ConflictNotice(
 
 data class SignInUiState(
     val serverUrl: String = "",
+    val username: String = "",
     val password: String = "",
     val deviceName: String = "",
     val isTestingConnection: Boolean = false,
@@ -316,6 +321,21 @@ data class AccountSheetUiState(
     val revokingSessionId: String? = null,
 )
 
+data class TripMembersSheetUiState(
+    val tripId: String,
+    val tripTitle: String,
+    val myRole: TripRole,
+    val members: List<TripMember> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val isSubmitting: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<UserSummary> = emptyList(),
+    val isSearchingUsers: Boolean = false,
+    val addUsername: String = "",
+    val addRole: TripCollaboratorRole = TripCollaboratorRole.EDITOR,
+)
+
 data class IllucUiState(
     val activeSession: ActiveSession? = null,
     val isOnline: Boolean = true,
@@ -342,6 +362,7 @@ data class IllucUiState(
     val stopEditor: StopEditorUiState? = null,
     val moveStopDialog: MoveStopDialogState? = null,
     val accountSheet: AccountSheetUiState = AccountSheetUiState(),
+    val tripMembersSheet: TripMembersSheetUiState? = null,
 )
 
 private fun diffNullableString(old: String?, new: String?): PatchValue<String> = when {

@@ -136,3 +136,11 @@ private fun formatPoiCategory(raw: String?): String? {
     if (spaced.isEmpty()) return null
     return spaced.replaceFirstChar { it.titlecase(Locale.ROOT) }
 }
+
+// A missing point breaks the line. Never draw a shortcut across an unlocated stop or a new day.
+internal fun List<ItineraryStop>.directConnections(): List<List<List<Double>>> =
+    zipWithNext().flatMap { (first, next) ->
+        val from = first.location.point()
+        val to = next.location.point()
+        if (first.dayDate == next.dayDate && from != null && to != null) straightLine(from, to) else emptyList()
+    }

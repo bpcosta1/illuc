@@ -14,6 +14,9 @@ object ServerUrlNormalizer {
         "127.0.0.1",
         "::1",
         "10.0.2.2",
+        "100.67.4.10",
+        "omarchy-laptop",
+        "omarchy-laptop.tail0d8786.ts.net",
     )
 
     fun isDebugLocalCleartextHost(host: String): Boolean {

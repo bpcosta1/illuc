@@ -20,6 +20,7 @@ import {
 interface TripTransportsTabProps {
   daySlots: TripDaySlot[];
   defaultAddDayDate: string;
+  canEdit?: boolean;
   onAddTransport: (dayDate: string) => void;
   onEditStop: (stop: ItineraryStop) => void;
   onShowOnMap: (stop: ItineraryStop) => void;
@@ -28,6 +29,7 @@ interface TripTransportsTabProps {
 export function TripTransportsTab({
   daySlots,
   defaultAddDayDate,
+  canEdit = true,
   onAddTransport,
   onEditStop,
   onShowOnMap,
@@ -64,14 +66,14 @@ export function TripTransportsTab({
             {transports.length} {transports.length === 1 ? "flight or transit leg" : "flights and transit legs"}
           </p>
         </div>
-        <button
+        {canEdit && transports.length > 0 && <button
           type="button"
           className="btn btn-primary btn-compact"
           onClick={() => onAddTransport(defaultAddDayDate)}
         >
           <PlusIcon size={17} />
           <span>Add transport</span>
-        </button>
+        </button>}
       </div>
 
       {transports.length === 0 ? (
@@ -79,17 +81,20 @@ export function TripTransportsTab({
           <PlaneIcon size={36} />
           <h3 className="empty-journal-title">No flights or transit stops yet</h3>
           <p className="empty-journal-copy">
-            Add flights, trains, ferries, or transfers to keep departure times, arrival time zones,
-            and confirmation codes together.
+            {canEdit
+              ? "Add flights, trains, ferries, or transfers to keep departure times, arrival time zones, and confirmation codes together."
+              : "No flights or transit stops have been added to this trip yet."}
           </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onAddTransport(defaultAddDayDate)}
-          >
-            <PlusIcon size={18} />
-            <span>Add transport</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onAddTransport(defaultAddDayDate)}
+            >
+              <PlusIcon size={18} />
+              <span>Add transport</span>
+            </button>
+          )}
         </div>
       ) : (
         <ul className="transports-list">
@@ -126,14 +131,16 @@ export function TripTransportsTab({
                         <span>Show on map</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-compact"
-                      onClick={() => onEditStop(stop)}
-                    >
-                      <EditIcon size={15} />
-                      <span>Edit stop</span>
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        onClick={() => onEditStop(stop)}
+                      >
+                        <EditIcon size={15} />
+                        <span>Edit stop</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -155,7 +162,7 @@ export function TripTransportsTab({
                 )}
 
                 {(stop.location || stop.arrivalLocation) && (
-                  <div className="transport-route-grid">
+                  <div className={`transport-route-grid${stop.location && stop.arrivalLocation ? " transport-route-grid--complete" : ""}`}>
                     {stop.location && (
                       <div className="transport-endpoint">
                         <span className="location-tag">From</span>
@@ -164,6 +171,9 @@ export function TripTransportsTab({
                           <span className="meta-text">{stop.location.address}</span>
                         )}
                       </div>
+                    )}
+                    {stop.location && stop.arrivalLocation && (
+                      <span className="transport-route-direction" aria-label="to"><ArrowRightIcon size={18} /></span>
                     )}
                     {stop.arrivalLocation && (
                       <div className="transport-endpoint">

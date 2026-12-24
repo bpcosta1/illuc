@@ -5,6 +5,8 @@ import { App } from "./App";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/maps.css";
+import "./styles/index.css";
+import "./styles/pickers.css";
 
 function attachFavicon() {
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

@@ -37,6 +37,21 @@ describe("draft validation and serialization", () => {
     });
   });
 
+  it("rejects impossible dates and times entered directly into the picker fields", () => {
+    const trip = createEmptyTripDraft("");
+    trip.title = "Spring";
+    trip.startDate = "2027-02-29";
+    expect(validateTripDraft(trip).map(error => error.field)).toEqual(["startDate"]);
+
+    const stop = createEmptyStopDraft("2028-02-29", "");
+    stop.title = "Lunch";
+    stop.start = { enabled: true, date: "2028-02-30", time: "24:00", timeZone: "" };
+    expect(parseStopDraft(stop).errors.map(error => error.field)).toEqual(["start.date", "start.time"]);
+    stop.start.date = stop.dayDate;
+    stop.start.time = "09:60";
+    expect(parseStopDraft(stop).errors.map(error => error.field)).toEqual(["start.time"]);
+  });
+
   it("only sends destination changes and carries the selected location in new trips", () => {
     const destination = {
       name: "Lisbon", latitude: 38.7223, longitude: -9.1393,
@@ -45,6 +60,7 @@ describe("draft validation and serialization", () => {
     const draft = tripToDraft({
       id: "trip", title: "Portugal", revision: 1, destination,
       createdAt: "2026-10-10T00:00:00Z", updatedAt: "2026-10-10T00:00:00Z",
+      role: "owner", memberCount: 1,
     });
     expect(draftToUpdateTripRequest(draft, 1)).not.toHaveProperty("destination");
     expect(draftToUpdateTripRequest({ ...draft, destination: null }, 1)).toHaveProperty("destination", null);

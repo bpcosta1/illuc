@@ -31,7 +31,7 @@ function safeOrder(stops: ItineraryStop[], order: number[]): string[] | null {
 
 export function DayRoutes({
   api, capabilities, snapshot, day, mode, onMode, calculated, onCalculated, route, saved, busy,
-  online, write, onConflict, feedback,
+  online, canEdit = true, write, onConflict, feedback,
 }: {
   api: IllucApiClient;
   capabilities?: MapsConfig["capabilities"];
@@ -45,6 +45,7 @@ export function DayRoutes({
   saved?: SavedRoute;
   busy: boolean;
   online: boolean;
+  canEdit?: boolean;
   feedback?: React.ReactNode;
   write: TripWrite;
   onConflict: () => void;
@@ -139,7 +140,7 @@ export function DayRoutes({
           {capabilities?.routing && canRoute && (
             <div className="map-action-row">
               {!route && <button className="btn btn-primary btn-compact" type="button" disabled={!canRequest} onClick={() => calculate(false)}>Calculate route</button>}
-              {route && !saved && capabilities.savedRoutes && <button className="btn btn-secondary btn-compact" type="button" disabled={!canRequest} onClick={() => {
+              {canEdit && route && !saved && capabilities.savedRoutes && <button className="btn btn-secondary btn-compact" type="button" disabled={!canRequest} onClick={() => {
                 setRouteName(`${formatLocalDatePill(day.date).monthDay} · ${routeModes[mode]}`);
                 setShowSave(true);
               }}>Save route</button>}
@@ -158,7 +159,9 @@ export function DayRoutes({
               <ol>{preview.order.map((index) => <li key={index}>{stops[index]?.title}</li>)}</ol>
               <Attribution labels={preview.attribution} />
               <div className="map-action-row">
-                <button className="btn btn-primary btn-compact" type="button" disabled={busy || !online} onClick={() => setConfirm(true)}>Use suggested order</button>
+                {canEdit && (
+                  <button className="btn btn-primary btn-compact" type="button" disabled={busy || !online} onClick={() => setConfirm(true)}>Use suggested order</button>
+                )}
                 <button className="btn btn-secondary btn-compact" type="button" onClick={() => onCalculated({ key, route })}>Dismiss</button>
               </div>
             </div>

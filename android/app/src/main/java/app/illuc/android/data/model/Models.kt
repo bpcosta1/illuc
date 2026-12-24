@@ -27,12 +27,79 @@ enum class ThemePreference(val storageValue: String, val label: String) {
     }
 }
 
+enum class InstanceRole(val apiValue: String, val label: String) {
+    ADMIN("admin", "Admin"),
+    USER("user", "User");
+
+    companion object {
+        fun fromApi(value: String?): InstanceRole =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: USER
+    }
+}
+
+enum class TripRole(val apiValue: String, val label: String) {
+    OWNER("owner", "Owner"),
+    EDITOR("editor", "Editor"),
+    VIEWER("viewer", "Viewer");
+
+    val canEdit: Boolean
+        get() = this == OWNER || this == EDITOR
+
+    val isOwner: Boolean
+        get() = this == OWNER
+
+    companion object {
+        fun fromApi(value: String?): TripRole =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: OWNER
+    }
+}
+
+enum class TripCollaboratorRole(val apiValue: String, val label: String) {
+    EDITOR("editor", "Editor"),
+    VIEWER("viewer", "Viewer");
+
+    companion object {
+        fun fromApi(value: String?): TripCollaboratorRole =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: VIEWER
+    }
+}
+
+@kotlinx.serialization.Serializable
+data class UserSummary(
+    val id: String,
+    val username: String,
+    val displayName: String,
+)
+
+data class UserProfile(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val role: InstanceRole = InstanceRole.USER,
+    val status: String = "active",
+    val createdAt: String = "",
+)
+
+data class TripMember(
+    val user: UserSummary,
+    val role: TripRole,
+    val joinedAt: String,
+)
+
+data class TripMembersInfo(
+    val tripId: String,
+    val myRole: TripRole,
+    val members: List<TripMember>,
+)
+
 data class ServerInfo(
     val name: String,
     val version: String,
     val apiVersions: List<String>,
     val authMode: String,
-    val singleHousehold: Boolean,
+    val singleHousehold: Boolean = false,
+    val needsSetup: Boolean = false,
+    val registrationMode: String = "invite_only",
 )
 
 data class HealthInfo(
@@ -49,6 +116,10 @@ data class ActiveSession(
     val createdAt: String,
     val expiresAt: String,
     val namespaceKey: String,
+    val userId: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val userRole: InstanceRole = InstanceRole.USER,
 )
 
 data class SessionInfo(
@@ -58,6 +129,7 @@ data class SessionInfo(
     val lastUsedAt: String,
     val expiresAt: String,
     val current: Boolean,
+    val user: UserProfile? = null,
 )
 
 data class LocalMoment(
@@ -124,6 +196,9 @@ data class Trip(
     val createdAt: String,
     val updatedAt: String,
     val destination: PlaceLocation? = null,
+    val role: TripRole = TripRole.OWNER,
+    val owner: UserSummary? = null,
+    val memberCount: Int = 1,
 )
 
 data class TripSummary(
@@ -139,6 +214,9 @@ data class TripSummary(
     val updatedAt: String,
     val lastRefreshedAt: Instant? = null,
     val destination: PlaceLocation? = null,
+    val role: TripRole = TripRole.OWNER,
+    val owner: UserSummary? = null,
+    val memberCount: Int = 1,
 )
 
 data class TripSnapshot(

@@ -1,6 +1,8 @@
 package app.illuc.backend
 
 import app.illuc.backend.auth.AuthService
+import app.illuc.backend.auth.PasswordHasher
+import app.illuc.backend.auth.accountAndAdminRoutes
 import app.illuc.backend.auth.authRoutes
 import app.illuc.backend.auth.authenticated
 import app.illuc.backend.config.AppConfig
@@ -90,16 +92,25 @@ fun Application.illucModule(
     releaseFeedClient: ReleaseFeedClient? = null,
     updateCheckInterval: Duration = UpdateService.DEFAULT_CHECK_INTERVAL,
     updateCheckTimeout: Duration = UpdateService.DEFAULT_CHECK_TIMEOUT,
+    passwordHasher: PasswordHasher = PasswordHasher(),
 ) {
     val logger = LoggerFactory.getLogger("app.illuc.backend.Application")
+    if (config.legacyInstancePasswordPresent) {
+        logger.warn("ILLUC_PASSWORD is ignored; Illuc now uses individual user accounts. Remove ILLUC_PASSWORD from your environment.")
+    }
     val authService = AuthService(
         database = database,
-        instancePassword = config.instancePassword,
+        setupToken = config.setupToken,
         sessionTtlDays = config.sessionTtlDays,
         clock = clock,
+        passwordHasher = passwordHasher,
     )
+    if (runCatching { authService.needsSetup() }.getOrDefault(false) && config.setupToken.isNullOrBlank()) {
+        logger.warn("No accounts exist yet and ILLUC_SETUP_TOKEN is not set. Set ILLUC_SETUP_TOKEN or start via Docker Compose to run initial setup.")
+    }
     val tripService = TripService(
         database = database,
+        authService = authService,
         clock = clock,
     )
     val mapService = MapService(config.maps, tripService, clock)
@@ -233,9 +244,10 @@ fun Application.illucModule(
 
         route("/api") {
             route("/v1") {
-                infoRoute(appVersion = config.appVersion)
+                infoRoute(authService = authService, appVersion = config.appVersion)
                 authRoutes(authService)
                 authenticated(authService) {
+                    accountAndAdminRoutes(authService)
                     updateRoutes(updateService)
                     tripRoutes(tripService)
                     mapRoutes(mapService, savedMapsService, tripService)

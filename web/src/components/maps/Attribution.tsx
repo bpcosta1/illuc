@@ -20,3 +20,12 @@ export function Attribution({ labels }: { labels?: string[] }) {
     </small>
   );
 }
+
+export function MapStyleCredits({ dark = false }: { dark?: boolean }) {
+  return (
+    <small className="map-attribution map-style-credits">
+      Style: {dark && <><a href="https://github.com/hyperknot/openfreemap-styles/blob/main/styles/dark/LICENSE.md" target="_blank" rel="noopener noreferrer">OpenFreeMap Dark design (CC BY 4.0)</a> · </>}
+      <a href="https://github.com/hyperknot/openfreemap-styles/blob/main/styles/liberty/LICENSE.md" target="_blank" rel="noopener noreferrer">OSM Liberty style license</a>
+    </small>
+  );
+}

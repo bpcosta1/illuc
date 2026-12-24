@@ -2,8 +2,10 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
 const url = process.env.ILLUC_TEST_URL;
-const password = process.env.ILLUC_PASSWORD;
-assert(url && password, "Run this test through scripts/smoke.sh with BROWSER_TEST=1");
+const setupToken = process.env.ILLUC_SETUP_TOKEN;
+const adminUsername = process.env.ILLUC_ADMIN_USERNAME ?? "admin";
+const adminPassword = process.env.ILLUC_ADMIN_PASSWORD ?? process.env.ILLUC_PASSWORD;
+assert(url && setupToken && adminPassword, "Run this test through scripts/smoke.sh with BROWSER_TEST=1");
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 } });
 page.setDefaultTimeout(7500);
@@ -12,8 +14,7 @@ page.on("pageerror", (error) => errors.push(error));
 const externalRequests: string[] = [];
 await page.route("**/*", (route) => {
   const request = new URL(route.request().url());
-  if (request.origin === new URL(url).origin) return route.continue();
-  if (request.href === "https://tiles.openfreemap.org/styles/liberty") {
+  if (request.href === "https://tiles.openfreemap.org/styles/liberty" || request.pathname.startsWith("/assets/map-index-light-")) {
     return route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
       json: {
@@ -35,6 +36,7 @@ await page.route("**/*", (route) => {
       },
     });
   }
+  if (request.origin === new URL(url).origin) return route.continue();
   externalRequests.push(request.href);
   return route.abort();
 });
@@ -55,10 +57,26 @@ async function inspect(name: string) {
 
 try {
   await page.goto(url);
-  const input = page.getByLabel("Instance password");
-  await input.waitFor();
+  // 1. Complete initial administrator setup using the one-time setup token
+  const setupTokenInput = page.getByLabel("Setup token");
+  await setupTokenInput.waitFor();
+  await inspect("setup");
+  await setupTokenInput.fill(setupToken);
+  await page.getByLabel("Administrator username").fill(adminUsername);
+  await page.getByLabel("Password", { exact: true }).fill(adminPassword);
+  await page.getByLabel("Confirm password", { exact: true }).fill(adminPassword);
+  await page.getByRole("button", { name: "Create administrator account", exact: true }).click();
+  await page.getByRole("button", { name: "New trip" }).first().waitFor();
+
+  // Sign out and verify regular username + password sign-in & password visibility toggle
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  const usernameInput = page.getByLabel("Username", { exact: true });
+  const input = page.getByLabel("Password", { exact: true });
+  await usernameInput.waitFor();
   await inspect("login");
-  await input.fill(password);
+  await usernameInput.fill(adminUsername);
+  await input.fill(adminPassword);
   assert.equal(await input.getAttribute("type"), "password");
   await page.getByRole("button", { name: "Show password" }).click();
   assert.equal(await input.getAttribute("type"), "text");
@@ -68,6 +86,16 @@ try {
   const create = page.getByRole("button", { name: "New trip" }).first();
   await create.waitFor();
   await inspect("trips");
+  await page.locator(".user-menu .account-avatar").click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Instance" }).click();
+  await page.getByRole("button", { name: /Instance role/ }).click();
+  await inspect("settings-role");
+  await page.getByRole("option", { name: "Administrator" }).click();
+  await page.getByRole("button", { name: /Instance role/ }).getByText("Administrator").waitFor();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await inspect("settings-appearance");
+  await page.getByRole("button", { name: "All trips" }).click();
   await create.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/Trip name/).fill("Autumn in Kyoto");
@@ -90,8 +118,9 @@ try {
   assert.equal(await homeTz.inputValue(), "Warsaw, Poland");
   await dialog.getByRole("button", { name: "Create trip" }).click();
   await page.getByRole("heading", { name: "Autumn in Kyoto" }).waitFor();
-  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor();
+  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
   await page.getByRole("button", { name: /Add stop on .*Oct 10/ }).first().click();
+  if (await dialog.getByText("Enter manually").isVisible()) await dialog.getByText("Enter manually").click();
   await dialog.getByLabel(/Stop title/).fill("Nishiki Market");
   await dialog.getByLabel("Include start time").check();
   await dialog.getByLabel("Local time", { exact: true }).fill("10:30");
@@ -103,11 +132,11 @@ try {
   assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
   await dialog.getByRole("button", { name: /Add booking/ }).click();
   await dialog.getByLabel(/Reference code/).fill("KYOTO123");
-  await dialog.getByRole("button", { name: "Add stop", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add to Sunday", exact: true }).click();
   await page.getByText("KYOTO123", { exact: true }).waitFor();
   await page.reload();
   await page.getByText("KYOTO123", { exact: true }).waitFor();
-  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor();
+  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
   await inspect("itinerary");
   await page.getByRole("button", { name: "Edit trip" }).click();
   await dialog.waitFor();
@@ -120,7 +149,7 @@ try {
   await dialog.waitFor({ state: "detached" });
 
   const map = page.getByRole("region", { name: "Trip map planner" });
-  const rightPanel = map.getByRole("complementary", { name: "Places and explore" });
+  const search = map.getByRole("combobox", { name: "Search places" });
   await map.getByRole("link", { name: "OpenFreeMap", exact: true }).waitFor();
   await map.getByRole("button", { name: "Drop pin", exact: true }).click();
   await map.getByRole("button", { name: "Pin map center" }).click();
@@ -128,25 +157,48 @@ try {
   await dialog.getByLabel("Latitude", { exact: true }).fill("35.012");
   await dialog.getByLabel("Longitude", { exact: true }).fill("135.77");
   await dialog.getByRole("button", { name: "Save place", exact: true }).click();
-  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await search.waitFor();
   await page.reload();
-  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
-  await rightPanel.getByRole("button", { name: "Add to day", exact: true }).click();
-  await dialog.getByLabel("Itinerary day").selectOption("2027-10-11");
+  await search.click();
+  await map.getByRole("option", { name: /Kyoto riverside/ }).click();
+  await map.getByRole("button", { name: "Add to day", exact: true }).click();
+  await page.getByRole("button", { name: /Itinerary day/ }).click();
+  await page.getByRole("option").nth(1).click();
   await dialog.getByRole("button", { name: "Add to itinerary", exact: true }).click();
-  await map.getByText("Kyoto riverside", { exact: true }).first().waitFor();
-  await rightPanel.getByRole("button", { name: "Kyoto riverside", exact: true }).waitFor();
+  await map.getByRole("complementary", {name: "Days and routes"}).getByText("Kyoto riverside", { exact: true }).waitFor();
+
   await inspect("keyless-saved-place");
   await page.getByRole("button", { name: "All days" }).click();
 
   await page.setViewportSize({width: 375, height: 812});
   await inspect("phone");
-  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
-  await page.getByRole("button", { name: /Edit Nishiki Market/ }).click();
+  await page.getByRole("button", { name: "Days", exact: true }).click();
+  await page.getByLabel("More actions for Nishiki Market").click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await dialog.getByLabel(/Stop title/).waitFor();
   assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
   await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
   await inspect("edit");
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1360, height: 850 });
+  await page.locator('[data-preview-day="2027-10-10"]').click();
+  await page.locator(".plan-stop-main").filter({ hasText: "Nishiki Market" }).hover();
+  await page.mouse.down();
+  await page.locator('[data-preview-day="2027-10-12"]').hover();
+  await page.getByText("Drop stop here").hover();
+  const moved = page.waitForResponse(response => response.request().method() === "PATCH" && response.url().includes("/stops/"));
+  await page.mouse.up();
+  const { stop } = await (await moved).json();
+  assert.equal(stop.dayDate, "2027-10-12");
+  assert.equal(stop.position, 0);
+  assert.equal(stop.start ?? null, null);
+  assert.equal(stop.bookings[0].referenceCode, "KYOTO123");
+  await page.reload();
+  await page.locator('[data-preview-day="2027-10-12"]').click();
+  const market = page.locator(".plan-stop-main").filter({ hasText: "Nishiki Market" });
+  await market.getByText("KYOTO123").waitFor();
+  assert.equal(await market.locator(".plan-stop-meta.tabular").count(), 0);
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
 } finally {

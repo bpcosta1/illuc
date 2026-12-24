@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type PointerEventHandler } from "react";
 import { STOP_CATEGORY_LABELS, type ItineraryStop, type Location } from "../api/types";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { Attribution } from "./maps/Attribution";
@@ -7,24 +7,24 @@ import {
   ArrowRightIcon,
   CategoryIcon,
   CheckIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
   ClockIcon,
   CopyIcon,
-  EditIcon,
   ExternalLinkIcon,
   MapPinIcon,
   NoteIcon,
-  SwapDaysIcon,
   TicketIcon,
-  TrashIcon,
 } from "./Icons";
+import { StopActionsMenu } from "./trip/StopActionsMenu";
 
 interface StopCardProps {
   stop: ItineraryStop;
   index: number;
+  moving?: boolean;
+  dropBefore?: boolean;
+  onPointerDown?: PointerEventHandler<HTMLLIElement>;
   totalOnDay: number;
   busy: boolean;
+  canEdit?: boolean;
   mapSelected?: boolean;
   mapColor?: string;
   onShowOnMap?: (stop: ItineraryStop) => void;
@@ -44,8 +44,12 @@ function formatCoords(location: Location): string | null {
 export function StopCard({
   stop,
   index,
+  moving,
+  dropBefore,
+  onPointerDown,
   totalOnDay,
   busy,
+  canEdit = true,
   mapSelected,
   mapColor,
   onShowOnMap,
@@ -70,7 +74,9 @@ export function StopCard({
   };
 
   return (
-    <li className="timeline-item">
+    <li className="timeline-item" data-stop-row data-moving={moving || undefined}
+      data-drop-before={dropBefore || undefined} data-movable={onPointerDown ? true : undefined}
+      onPointerDown={onPointerDown}>
       <div className="timeline-rail" aria-hidden="true">
         <span className={`timeline-node timeline-node--${stop.category}`}>
           {onShowOnMap ? <span className="timeline-number" style={{ backgroundColor: mapColor }}>{index + 1}</span> : <CategoryIcon category={stop.category} size={17} />}
@@ -95,7 +101,7 @@ export function StopCard({
             <h4 className="stop-card-title">{stop.title}</h4>
           </div>
           {onShowOnMap && <button type="button" className="btn-action-subtle stop-map-button" aria-label={`Show ${stop.title} on map`} aria-pressed={Boolean(mapSelected)} onClick={() => onShowOnMap(stop)}><MapPinIcon size={18} /></button>}
-          {!onShowOnMap && onLocate && (
+          {!onShowOnMap && canEdit && onLocate && (
             <button type="button" className="btn-action-subtle stop-map-button" onClick={() => onLocate(stop)} aria-label={`Set location for ${stop.title}`} title="Set location"><MapPinIcon size={18} /></button>
           )}
         </div>
@@ -266,65 +272,11 @@ export function StopCard({
           </div>
         )}
 
-        <div className="stop-card-actions" role="group" aria-label={`Actions for ${stop.title}`}>
-          <div className="stop-order-controls">
-            <button
-              type="button"
-              className="btn-action-subtle"
-              onClick={() => onMoveUp(stop)}
-              disabled={busy || index === 0}
-              aria-label={`Move ${stop.title} up`}
-              title="Move up"
-            >
-              <ChevronUpIcon size={18} />
-              <span className="sr-only">Move up</span>
-            </button>
-            <button
-              type="button"
-              className="btn-action-subtle"
-              onClick={() => onMoveDown(stop)}
-              disabled={busy || index >= totalOnDay - 1}
-              aria-label={`Move ${stop.title} down`}
-              title="Move down"
-            >
-              <ChevronDownIcon size={18} />
-              <span className="sr-only">Move down</span>
-            </button>
-            <button
-              type="button"
-              className="btn-action-subtle"
-              onClick={() => onMoveDay(stop)}
-              disabled={busy}
-              aria-label={`Move ${stop.title} to another day`}
-            >
-              <SwapDaysIcon size={16} />
-              <span>Move day</span>
-            </button>
+        {canEdit && (
+          <div className="stop-card-actions">
+            <StopActionsMenu stop={stop} index={index} totalOnDay={totalOnDay} busy={busy} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onMoveDay={onMoveDay} onEdit={onEdit} onDelete={onDelete} />
           </div>
-
-          <div className="stop-edit-controls">
-            <button
-              type="button"
-              className="btn-action-subtle"
-              onClick={() => onEdit(stop)}
-              disabled={busy}
-              aria-label={`Edit ${stop.title}`}
-            >
-              <EditIcon size={16} />
-              <span>Edit</span>
-            </button>
-            <button
-              type="button"
-              className="btn-action-subtle btn-action-subtle--danger"
-              onClick={() => onDelete(stop)}
-              disabled={busy}
-              aria-label={`Delete ${stop.title}`}
-            >
-              <TrashIcon size={16} />
-              <span>Delete</span>
-            </button>
-          </div>
-        </div>
+        )}
         <span className="sr-only" role="status" aria-live="polite">
           {copiedId ? "Copied to clipboard." : ""}
         </span>

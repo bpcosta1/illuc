@@ -19,9 +19,21 @@ const sampleTrip: Trip = {
   revision: 1,
   createdAt: "2026-09-01T10:00:00Z",
   updatedAt: "2026-09-01T10:00:00Z",
+  role: "owner",
+  memberCount: 1,
 };
 
 describe("dates utilities", () => {
+  it("omits a repeated trip zone on the timeline and keeps both zones on a flight", () => {
+    const start = { date: "2026-07-15", time: "09:00", timeZone: "Europe/Lisbon" };
+    const arrival = { date: "2026-07-16", time: "07:00", timeZone: "Asia/Tokyo" };
+    expect(formatStopSchedule(start.date, start, null, start.timeZone).startText).toBe("09:00");
+    const flight = formatStopSchedule(start.date, start, arrival, start.timeZone);
+    expect(flight.startText).toBe("09:00 GMT+1");
+    expect(flight.endText).toBe("07:00 GMT+9");
+    expect(flight.dayOffsetBadge).toBe("+1 day");
+  });
+
   it("formats calendar date ranges cleanly across same-year and cross-year trips", () => {
     expect(formatDateRange("2026-10-10", "2026-10-14")).toBe("Oct 10 - Oct 14, 2026");
     expect(formatDateRange("2026-12-29", "2027-01-03")).toBe("Dec 29, 2026 - Jan 3, 2027");
@@ -89,11 +101,18 @@ describe("dates utilities", () => {
       { date: "2026-10-11", time: "17:40", timeZone: "Asia/Tokyo" },
     );
 
-    expect(schedule.startText).toBe("22:15 Europe/Lisbon");
-    expect(schedule.endText).toBe("17:40 Asia/Tokyo");
+    expect(schedule.startText).toBe("22:15 GMT+1");
+    expect(schedule.endText).toBe("17:40 GMT+9");
     expect(schedule.dayOffsetBadge).toBe("+1 day");
     expect(schedule.durationText).toBe("11h 25m");
     expect(schedule.crossesTimeZone).toBe(true);
+  });
+
+  it("uses the abbreviation valid for each local date, including daylight saving changes", () => {
+    expect(formatStopSchedule("2026-01-15", { date: "2026-01-15", time: "09:00", timeZone: "America/New_York" }).startText)
+      .toBe("09:00 EST");
+    expect(formatStopSchedule("2026-07-15", { date: "2026-07-15", time: "09:00", timeZone: "America/New_York" }).startText)
+      .toBe("09:00 EDT");
   });
 
   it("compares moments accurately across time zones and validates IANA names", () => {

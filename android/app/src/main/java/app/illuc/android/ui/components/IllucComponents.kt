@@ -4,23 +4,28 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.CloudOff
@@ -31,21 +36,22 @@ import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SyncProblem
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -53,9 +59,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +72,16 @@ import app.illuc.android.R
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReduceTransparency
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 
 @Composable
 fun IllucBrandMark(
@@ -92,66 +110,192 @@ fun IllucBrandMark(
     }
 }
 
-/**
- * Floating glass container reserved for controls over travel imagery.
- * Uses 85% opaque surface + fine edge highlight + 16dp blur backing on API 31+,
- * and automatically falls back to a clean solid surface on older devices or when
- * reduced transparency is enabled.
- */
+@Composable
+internal fun glassEnabled(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !LocalReduceTransparency.current
+
+@Composable
+internal fun rememberGlassSource(): LayerBackdrop? =
+    if (glassEnabled()) rememberLayerBackdrop() else null
+
+internal fun Modifier.glassBackdrop(
+    source: Backdrop?,
+    outline: RoundedCornerShape,
+    surfaceTint: Color,
+    sheen: Brush? = null,
+): Modifier? {
+    if (source == null) return null
+    return drawBackdrop(
+        backdrop = source,
+        shape = { outline },
+        effects = {
+            vibrancy()
+            blur(12.dp.toPx())
+            lens(12.dp.toPx(), 16.dp.toPx())
+        },
+        shadow = null,
+        highlight = { Highlight(width = 0.8.dp, alpha = 0.72f) },
+        onDrawSurface = {
+            drawRect(surfaceTint)
+            if (sheen != null) drawRect(sheen)
+        },
+    )
+}
+
+// Fixed toolbars have a uniform background. Scrolling content and photos supply
+// their own layer, always recorded behind the control to avoid sampling itself.
+@Composable
+internal fun Modifier.controlGlass(
+    backdrop: LayerBackdrop?,
+    shape: RoundedCornerShape,
+    tint: Color,
+): Modifier? {
+    if (!glassEnabled()) return null
+    val surface = LocalIllucColors.current.surface
+    val source = backdrop ?: rememberCanvasBackdrop { drawRect(surface) }
+    val sheen = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.12f),
+        0.45f to Color.Transparent,
+        1f to Color.Black.copy(alpha = 0.045f),
+    )
+    return glassBackdrop(source, shape, tint, sheen)
+}
+
+// Apply the fade after recording the source. The lens still sees the full
+// image, while the small gaps around the dock and system gestures stay clear.
+@Composable
+internal fun Modifier.fadeBehindControls(height: Dp): Modifier {
+    val canvas = LocalIllucColors.current.canvas
+    val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return drawWithCache {
+        val fade = Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.45f to canvas.copy(alpha = 0.68f),
+            1f to canvas,
+            startY = size.height - inset.toPx() - height.toPx(),
+            endY = size.height - inset.toPx(),
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(fade)
+        }
+    }
+}
+
+@Composable
+internal fun GlassActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    secondary: Boolean = false,
+    backdrop: LayerBackdrop? = null,
+    shape: RoundedCornerShape = CircleShape,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    val tint = if (secondary) colors.glassSurface else colors.action.copy(alpha = 0.91f)
+    val glass = if (enabled) Modifier.controlGlass(backdrop, shape, tint) else null
+    val solid = if (secondary) colors.surface else colors.action
+    Button(
+        onClick = onClick,
+        modifier = if (glass != null) modifier.shadow(4.dp, shape, clip = false).then(glass) else modifier,
+        enabled = enabled,
+        shape = shape,
+        contentPadding = contentPadding,
+        border = if (secondary && glass == null) BorderStroke(1.dp, colors.divider) else null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (glass != null) Color.Transparent else solid,
+            contentColor = if (secondary) colors.primaryText else colors.onAction,
+        ),
+        content = content,
+    )
+}
+
 @Composable
 fun GlassControlSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = CircleShape,
+    shape: RoundedCornerShape = CircleShape,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     onClick: (() -> Unit)? = null,
+    backdrop: LayerBackdrop? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interactive = if (onClick != null) modifier.pressAction(onClick) else modifier
+    BackdropGlassSurface(backdrop, interactive, shape) {
+        Box(
+            modifier = Modifier.defaultMinSize(minHeight = 40.dp).padding(contentPadding),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun BackdropGlassSurface(
+    backdrop: LayerBackdrop?,
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalIllucColors.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val useGlass = !reduceTransparency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val bgColor = if (useGlass) colors.glassSurface else colors.surface
-    val borderColor = if (useGlass) colors.glassBorder else colors.divider
-
-    val clickableMod = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
-
+    val glass = Modifier.controlGlass(backdrop, shape, colors.glassSurface)
     Surface(
-        modifier = modifier
-            .clip(shape)
-            .then(clickableMod),
+        modifier = modifier.shadow(3.dp, shape).then(glass ?: Modifier),
         shape = shape,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = if (useGlass) 2.dp else 3.dp,
+        color = if (glass != null) Color.Transparent else colors.surface,
+        border = if (glass != null) null else BorderStroke(1.dp, colors.divider),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-        ) {
-            if (useGlass) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(bgColor)
-                        .blur(16.dp),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(bgColor),
-                )
-            }
-            Box(
-                modifier = Modifier.padding(contentPadding),
-                contentAlignment = Alignment.Center,
-                content = content,
-            )
-        }
+        Box(contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+@Composable
+fun IllucLabeledTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    isError: Boolean = false,
+    supportingText: @Composable (() -> Unit)? = null,
+) {
+    val colors = LocalIllucColors.current
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.primaryText)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = label },
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedBorderColor = Color.Transparent,
+                focusedBorderColor = colors.primaryText,
+                errorBorderColor = destructiveColor,
+            ),
+            isError = isError,
+            supportingText = supportingText,
+            shape = RoundedCornerShape(12.dp),
+        )
     }
 }
 
@@ -160,6 +304,7 @@ fun CoastalHeroBanner(
     height: Dp,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(0.dp),
+    backdrop: LayerBackdrop? = null,
     overlayContent: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = LocalIllucColors.current
@@ -170,10 +315,10 @@ fun CoastalHeroBanner(
             .clip(shape),
     ) {
         Image(
-            painter = painterResource(id = R.drawable.illuc_coast),
-            contentDescription = stringResource(id = R.string.coast_illustration_desc),
+            painter = painterResource(id = R.drawable.travel_beach),
+            contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
         )
         // Soft edge gradient so floating controls and transitions onto canvas stay legible
         Box(
@@ -328,7 +473,7 @@ fun ConflictDraftBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Button(
+                GlassActionButton(
                     onClick = onReloadKeepDraft,
                     enabled = !isReloading,
                     shape = RoundedCornerShape(12.dp),
@@ -338,7 +483,8 @@ fun ConflictDraftBanner(
                 ) {
                     Text("Reload & keep draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(
+                GlassActionButton(
+                    secondary = true,
                     onClick = onReloadDiscardDraft,
                     enabled = !isReloading,
                     shape = RoundedCornerShape(12.dp),
@@ -360,51 +506,4 @@ fun stopCategoryIcon(category: StopCategory): ImageVector = when (category) {
     StopCategory.LODGING -> Icons.Rounded.Bed
     StopCategory.FOOD -> Icons.Rounded.Restaurant
     StopCategory.OTHER -> Icons.Rounded.Place
-}
-
-@Composable
-fun ConfirmDestructiveDialog(
-    title: String,
-    body: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = LocalIllucColors.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-        },
-        text = {
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.secondaryText,
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.error,
-                    contentColor = if (colors.isDark) colors.canvas else Color.White,
-                ),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
-        containerColor = colors.surface,
-        shape = RoundedCornerShape(24.dp),
-    )
 }

@@ -1,5 +1,6 @@
 import type { SVGProps } from "react";
 import type { StopCategory } from "../api/types";
+import { symbols, type SymbolName } from "../lib/poiIcons";
 
 type IconProps = SVGProps<SVGSVGElement> & {
   size?: number;
@@ -76,6 +77,15 @@ export function ChevronRightIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
       <path d="m10 6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+export function FitPinsIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5" />
+      <circle cx="12" cy="12" r="3" />
     </BaseIcon>
   );
 }
@@ -271,6 +281,34 @@ export function DevicesIcon(props: IconProps) {
   );
 }
 
+export function MonitorIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M12 17v4M7 21h10" />
+    </BaseIcon>
+  );
+}
+
+export function SmartphoneIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="5" y="2" width="14" height="20" rx="3" />
+      <path d="M11 18h2" />
+    </BaseIcon>
+  );
+}
+
+export function ServerIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3" y="3" width="18" height="7" rx="2" />
+      <rect x="3" y="14" width="18" height="7" rx="2" />
+      <path d="M7 6.5h.01M7 17.5h.01" />
+    </BaseIcon>
+  );
+}
+
 export function RefreshIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
@@ -393,10 +431,77 @@ export function CompassIcon(props: IconProps) {
   );
 }
 
-export function BookmarkIcon(props: IconProps) {
+export function BookmarkIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <BaseIcon {...props} fill={filled ? "currentColor" : "none"}>
+      <path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z" />
+    </BaseIcon>
+  );
+}
+
+export function MoreIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
-      <path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z" />
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </BaseIcon>
+  );
+}
+
+export function UserIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </BaseIcon>
+  );
+}
+
+export function UsersIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="9" cy="8.5" r="3.5" />
+      <path d="M3 20a6 6 0 0 1 12 0" />
+      <circle cx="17" cy="9.5" r="2.5" />
+      <path d="M16.5 14.5A5 5 0 0 1 21 19.5" />
+    </BaseIcon>
+  );
+}
+
+export function UserPlusIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="9" cy="7.5" r="3.75" />
+      <path d="M2.5 20v-1.5A5.5 5.5 0 0 1 8 13h2a5.5 5.5 0 0 1 5.5 5.5V20" />
+      <path d="M19 8v6M16 11h6" />
+    </BaseIcon>
+  );
+}
+
+export function ShieldIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" />
+      <path d="m9.5 12 1.8 1.8 3.5-3.8" />
+    </BaseIcon>
+  );
+}
+
+export function LinkIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M10 13a4.5 4.5 0 0 0 6.4 0l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4L10.8 5.8" />
+      <path d="M14 11a4.5 4.5 0 0 0-6.4 0l-2.1 2.1a4.5 4.5 0 1 0 6.4 6.4l1.3-1.3" />
+    </BaseIcon>
+  );
+}
+
+export function KeyIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="8" cy="14" r="4" />
+      <path d="m11 11 9-9M17 5l2.5 2.5M14.5 7.5 17 10" />
     </BaseIcon>
   );
 }
@@ -420,4 +525,19 @@ export function CategoryIcon({
     case "other":
       return <BookmarkIcon size={size} {...props} />;
   }
+}
+
+export function PoiSymbolIcon({
+  symbol,
+  size = 20,
+  ...props
+}: IconProps & { symbol?: SymbolName }) {
+  if (!symbol || !symbols[symbol]) {
+    return <MapPinIcon size={size} {...props} />;
+  }
+  return (
+    <BaseIcon size={size} {...props}>
+      <path d={symbols[symbol].path} />
+    </BaseIcon>
+  );
 }

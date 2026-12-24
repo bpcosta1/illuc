@@ -1,41 +1,52 @@
 /* Illuc shared design tokens - aligned with docs/design.md */
 
+@font-face {
+  font-family: "Inter";
+  src: url("../../../assets/ui/InterVariable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
 
   /* Shared colour roles (Light) */
-  --color-canvas: #f5f7f6;
+  --color-canvas: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-subtle: #eef3f2;
-  --color-text-primary: #132f30;
-  --color-text-secondary: #516769;
-  --color-divider: #dce6e4;
-  --color-action: #006d65;
-  --color-action-hover: #005851;
-  --color-action-active: #004741;
+  --color-surface-subtle: #f5f5f5;
+  --color-text-primary: #111111;
+  --color-text-secondary: #626262;
+  --color-divider: #e3e3e3;
+  --color-action: #111111;
+  --color-action-hover: #323232;
+  --color-action-active: #000000;
   --color-on-action: #ffffff;
-  --color-selected: #d7f3ed;
-  --color-sunset: #f9a765;
-  --color-sunset-surface: #fff4ea;
-  --color-sunset-text: #7c4210;
-  --color-error: #b42332;
-  --color-error-surface: #fdf2f3;
-  --color-error-border: #f3c4c9;
+  --color-selected: #ececec;
+  --color-sunset: #d0d0d0;
+  --color-sunset-surface: #f5f5f5;
+  --color-sunset-text: #363636;
+  --color-error: #222222;
+  --color-error-surface: #f4f4f4;
+  --color-error-border: #777777;
 
   /* Restrained liquid glass (floating controls over imagery only) */
-  --color-glass-bg: rgba(255, 255, 255, 0.85);
-  --color-glass-bg-hover: rgba(255, 255, 255, 0.94);
+  --color-glass-bg: rgba(255, 255, 255, 0.82);
+  --color-glass-bg-hover: rgba(255, 255, 255, 0.9);
+  --color-glass-panel-bg: rgba(255, 255, 255, 0.9);
   --color-glass-border: rgba(255, 255, 255, 0.72);
-  --color-glass-text: #132f30;
+  --color-glass-text: #111111;
+  --glass-blur: 18px;
+  --glass-saturation: 100%;
 
   /* Soft elevation shadows */
-  --shadow-soft: 0 2px 10px rgba(19, 47, 48, 0.05), 0 1px 2px rgba(19, 47, 48, 0.04);
-  --shadow-card: 0 8px 28px rgba(19, 47, 48, 0.06), 0 1px 3px rgba(19, 47, 48, 0.04);
-  --shadow-dialog: 0 20px 56px rgba(16, 27, 27, 0.18), 0 4px 14px rgba(16, 27, 27, 0.08);
-  --shadow-glass: 0 6px 20px rgba(16, 27, 27, 0.12);
+  --shadow-soft: 0 2px 10px rgba(16, 16, 16, 0.05), 0 1px 2px rgba(16, 16, 16, 0.04);
+  --shadow-card: 0 8px 28px rgba(16, 16, 16, 0.06), 0 1px 3px rgba(16, 16, 16, 0.04);
+  --shadow-dialog: 0 20px 56px rgba(15, 15, 15, 0.18), 0 4px 14px rgba(15, 15, 15, 0.08);
+  --shadow-glass: 0 6px 20px rgba(15, 15, 15, 0.12);
 
   /* Typography */
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
@@ -68,33 +79,47 @@
 :root[data-resolved-theme="dark"] {
   color-scheme: dark;
 
-  --color-canvas: #101b1b;
-  --color-surface: #192827;
-  --color-surface-subtle: #213433;
-  --color-text-primary: #eff8f6;
-  --color-text-secondary: #abc0be;
-  --color-divider: #324745;
-  --color-action: #81e5d5;
-  --color-action-hover: #9bece0;
-  --color-action-active: #68d8c6;
-  --color-on-action: #092f2d;
-  --color-selected: #1f4945;
-  --color-sunset: #ffb47a;
-  --color-sunset-surface: #35271d;
-  --color-sunset-text: #ffd0aa;
-  --color-error: #ffb4b9;
-  --color-error-surface: #361d21;
-  --color-error-border: #68333a;
+  --color-canvas: #101010;
+  --color-surface: #191919;
+  --color-surface-subtle: #242424;
+  --color-text-primary: #fafafa;
+  --color-text-secondary: #bbbbbb;
+  --color-divider: #373737;
+  --color-action: #fafafa;
+  --color-action-hover: #dedede;
+  --color-action-active: #cfcfcf;
+  --color-on-action: #111111;
+  --color-selected: #333333;
+  --color-sunset: #999999;
+  --color-sunset-surface: #262626;
+  --color-sunset-text: #eeeeee;
+  --color-error: #ffffff;
+  --color-error-surface: #292929;
+  --color-error-border: #888888;
 
-  --color-glass-bg: rgba(25, 40, 39, 0.85);
-  --color-glass-bg-hover: rgba(25, 40, 39, 0.94);
-  --color-glass-border: rgba(239, 248, 246, 0.16);
-  --color-glass-text: #eff8f6;
+  --color-glass-bg: rgba(25, 25, 25, 0.82);
+  --color-glass-bg-hover: rgba(25, 25, 25, 0.9);
+  --color-glass-panel-bg: rgba(25, 25, 25, 0.9);
+  --color-glass-border: rgba(246, 246, 246, 0.16);
+  --color-glass-text: #fafafa;
 
   --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.24);
   --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.3);
   --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.52);
   --shadow-glass: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --color-glass-bg: #ffffff;
+    --color-glass-bg-hover: #ffffff;
+    --color-glass-panel-bg: #ffffff;
+  }
+  :root[data-resolved-theme="dark"] {
+    --color-glass-bg: #191919;
+    --color-glass-bg-hover: #191919;
+    --color-glass-panel-bg: #191919;
+  }
 }
 
 @media (min-width: 768px) {

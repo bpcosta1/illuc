@@ -12,7 +12,7 @@ import type {
   UpdateStopRequest,
   UpdateTripRequest,
 } from "../api/types";
-import { compareLocalMoments, isValidIanaTimeZone } from "./dates";
+import { compareLocalMoments, isValidIanaTimeZone, parseIsoDateParts } from "./dates";
 
 export interface TripDraft {
   title: string;
@@ -99,6 +99,11 @@ export function validateTripDraft(draft: TripDraft): FieldError[] {
     errors.push({ field: "description", message: "Keep the description under 4000 characters." });
   }
 
+  for (const field of ["startDate", "endDate"] as const) {
+    if (draft[field] && !parseIsoDateParts(draft[field])) {
+      errors.push({ field, message: "Enter a valid date as YYYY-MM-DD." });
+    }
+  }
   if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) {
     errors.push({ field: "endDate", message: "End date must not be earlier than start date." });
   }
@@ -305,10 +310,10 @@ function buildMoment(
   const time = draft.time.trim();
   const timeZone = draft.timeZone.trim();
 
-  if (!date) {
+  if (!parseIsoDateParts(date)) {
     errors.push({ field: `${fieldPrefix}.date`, message: "Enter a local date." });
   }
-  if (!/^\d{2}:\d{2}$/.test(time)) {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     errors.push({ field: `${fieldPrefix}.time`, message: "Enter a time as HH:MM." });
   }
   if (timeZone && !isValidIanaTimeZone(timeZone)) {
@@ -397,7 +402,7 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
   }
 
   const dayDate = draft.dayDate.trim();
-  if (!dayDate) {
+  if (!parseIsoDateParts(dayDate)) {
     errors.push({ field: "dayDate", message: "Choose an itinerary day." });
   }
 

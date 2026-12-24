@@ -377,8 +377,8 @@ export interface FormattedStopSchedule {
   crossesTimeZone: boolean;
 }
 
-export function formatMomentInline(moment: LocalMoment, includeDate = false): string {
-  const zoneSuffix = moment.timeZone ? ` ${moment.timeZone}` : "";
+export function formatMomentInline(moment: LocalMoment, includeDate = false, showZone = true): string {
+  const zoneSuffix = showZone && moment.timeZone ? ` ${formatZoneAbbreviation(moment)}` : "";
   if (includeDate) {
     const pill = formatLocalDatePill(moment.date);
     return `${pill.monthDay} ${moment.time}${zoneSuffix}`;
@@ -386,13 +386,53 @@ export function formatMomentInline(moment: LocalMoment, includeDate = false): st
   return `${moment.time}${zoneSuffix}`;
 }
 
+function formatZoneAbbreviation(moment: LocalMoment): string {
+  try {
+    if (!moment.timeZone) return "";
+    const [year, month, day] = moment.date.split("-").map(Number);
+    const [hour, minute] = moment.time.split(":").map(Number);
+    let instant = Date.UTC(year!, month! - 1, day!, hour!, minute!);
+    const localClock = new Intl.DateTimeFormat("en-CA", {
+      timeZone: moment.timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const parts = Object.fromEntries(
+        localClock.formatToParts(new Date(instant)).map(({ type, value }) => [type, value]),
+      );
+      const rendered = Date.UTC(
+        Number(parts.year),
+        Number(parts.month) - 1,
+        Number(parts.day),
+        Number(parts.hour),
+        Number(parts.minute),
+      );
+      instant += Date.UTC(year!, month! - 1, day!, hour!, minute!) - rendered;
+    }
+    const zoneName = new Intl.DateTimeFormat("en-US", {
+      timeZone: moment.timeZone,
+      timeZoneName: "short",
+    }).formatToParts(new Date(instant)).find(({ type }) => type === "timeZoneName")?.value;
+    return zoneName || moment.timeZone;
+  } catch {
+    return moment.timeZone ?? "";
+  }
+}
+
 export function formatStopSchedule(
   dayDate: string,
   start?: LocalMoment | null,
   end?: LocalMoment | null,
+  tripZone?: string | null,
 ): FormattedStopSchedule {
-  const startText = start ? formatMomentInline(start, start.date !== dayDate) : null;
-  const endText = end ? formatMomentInline(end, Boolean(!start && end.date !== dayDate)) : null;
+  const local = Boolean(tripZone && (!start || start.timeZone === tripZone) && (!end || end.timeZone === tripZone));
+  const startText = start ? formatMomentInline(start, start.date !== dayDate, !local) : null;
+  const endText = end ? formatMomentInline(end, Boolean(!start && end.date !== dayDate), !local) : null;
 
   let dayOffsetBadge: string | null = null;
   if (start && end) {

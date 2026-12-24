@@ -1,5 +1,6 @@
 package app.illuc.backend.http
 
+import app.illuc.backend.auth.AuthService
 import app.illuc.backend.config.AppConfig
 import app.illuc.backend.db.Database
 import io.ktor.http.HttpHeaders
@@ -24,6 +25,8 @@ data class ServerInfoResponse(
     val apiVersions: List<String>,
     val authMode: String,
     val singleHousehold: Boolean,
+    val needsSetup: Boolean,
+    val registrationMode: String,
 )
 
 fun Route.healthRoutes(database: Database, appVersion: String = AppConfig.APP_VERSION) {
@@ -51,17 +54,22 @@ fun Route.healthRoutes(database: Database, appVersion: String = AppConfig.APP_VE
     }
 }
 
-fun Route.infoRoute(appVersion: String = AppConfig.APP_VERSION) {
+fun Route.infoRoute(
+    authService: AuthService,
+    appVersion: String = AppConfig.APP_VERSION,
+) {
     get("/info") {
-        call.response.header(HttpHeaders.CacheControl, "no-cache")
+        call.response.header(HttpHeaders.CacheControl, "no-store")
         call.respond(
             HttpStatusCode.OK,
             ServerInfoResponse(
                 name = "Illuc",
                 version = appVersion,
                 apiVersions = AppConfig.SUPPORTED_API_VERSIONS,
-                authMode = "instance_password",
-                singleHousehold = true,
+                authMode = "accounts",
+                singleHousehold = false,
+                needsSetup = authService.needsSetup(),
+                registrationMode = "invite_only",
             ),
         )
     }

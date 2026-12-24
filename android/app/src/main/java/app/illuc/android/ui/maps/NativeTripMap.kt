@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -75,6 +77,8 @@ internal fun NativeTripMap(
     modifier: Modifier = Modifier,
     onSelectMapPoi: (PlaceLocation) -> Unit = {},
     basemapAttribution: List<String> = emptyList(),
+    backdrop: LayerBackdrop? = null,
+    styleAsset: String? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -95,7 +99,7 @@ internal fun NativeTripMap(
     val restoreCamera by rememberUpdatedState(savedCamera)
     val failure by rememberUpdatedState(onError)
     val inset by rememberUpdatedState(top to bottom)
-    val widget = remember(context, styleUrl) {
+    val widget = remember(context, styleUrl, styleAsset) {
         try {
             TileTransport.initialize(context)
             MapView(context, MapLibreMapOptions.createFromAttributes(context)
@@ -170,12 +174,18 @@ internal fun NativeTripMap(
                 if (positioned) cameraIdle(map.cameraPosition)
                 map.visibleWithoutSheet(inset.first, inset.second)?.let(viewport)
             }
-            map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
+            val styleBuilder = if (styleAsset != null) {
+                val json = context.assets.open(styleAsset).bufferedReader().use { it.readText() }
+                Style.Builder().fromJson(json)
+            } else {
+                Style.Builder().fromUri(styleUrl)
+            }
+            map.setStyle(styleBuilder) { style ->
                 if (!disposed) {
                     style.addSource(GeoJsonSource(PINS))
                     style.addSource(GeoJsonSource(ROUTE))
                     style.addLayer(LineLayer(ROUTE, ROUTE).withProperties(
-                        lineColor(0xff006d65.toInt()), lineWidth(4f), lineCap("round"), lineJoin("round"),
+                        lineColor(if (styleAsset == "map-liberty-dark.json") android.graphics.Color.WHITE else android.graphics.Color.BLACK), lineWidth(4f), lineCap("round"), lineJoin("round"),
                     ))
                     style.addLayer(SymbolLayer(PINS, PINS).withProperties(
                         iconImage(get("image")), iconAllowOverlap(true), iconIgnorePlacement(true),
@@ -222,7 +232,7 @@ internal fun NativeTripMap(
         val features = markers.map { marker ->
             val selected = marker.id == selectedId
             val image = "illuc/${marker.color}/${marker.label}/$selected"
-            if (registeredImages.add(image)) style.addImage(image, markerBitmap(marker.label, marker.color, selected))
+            if (registeredImages.add(image)) style.addImage(image, markerBitmap(marker.label, marker.color, selected, density.density))
             Feature.fromGeometry(marker.point.geoPoint()).apply {
                 addStringProperty("id", marker.id)
                 addStringProperty("image", image)
@@ -265,7 +275,12 @@ internal fun NativeTripMap(
         ready?.first?.visibleWithoutSheet(top, bottom)?.let(viewport)
     }
 
-    key(mapView) { AndroidView(factory = { mapView }, modifier = modifier) }
+    key(mapView) {
+        AndroidView(
+            factory = { mapView },
+            modifier = modifier.then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
+        )
+    }
 }
 
 private fun MapLibreMap.visibleWithoutSheet(top: Int, bottom: Int): MapBounds? {
@@ -328,10 +343,11 @@ private fun Style.poiLayerIds(): List<String> = layers
     .filter { isPoiLayer(it.id, it.sourceLayer) }
     .map { it.id }
 
-private fun markerBitmap(label: String, color: Int, selected: Boolean): Bitmap {
-    val size = if (selected) 54 else 43
-    val bitmap = createBitmap(size, size)
-    val canvas = Canvas(bitmap)
+private fun markerBitmap(label: String, color: Int, selected: Boolean, scale: Float): Bitmap {
+    val size = if (selected) 46 else 36
+    val pixels = (size * scale).toInt()
+    val bitmap = createBitmap(pixels, pixels)
+    val canvas = Canvas(bitmap).apply { scale(scale, scale) }
     val center = size / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     paint.color = android.graphics.Color.WHITE
@@ -341,7 +357,7 @@ private fun markerBitmap(label: String, color: Int, selected: Boolean): Bitmap {
     paint.color = android.graphics.Color.WHITE
     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
     paint.textAlign = Paint.Align.CENTER
-    paint.textSize = if (label.length > 2) 14f else 19f
+    paint.textSize = if (label.length > 2) 12f else 16f
     canvas.drawText(label, center, center - (paint.ascent() + paint.descent()) / 2, paint)
     return bitmap
 }

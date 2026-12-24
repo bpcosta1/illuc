@@ -4,8 +4,9 @@ info:
   version: 0.1.0
   description: |
     Self-hosted travel planner REST API for web and Android clients.
-    Single-household first slice with instance-password login, revocable bearer sessions,
-    trips, ordered itinerary stops with local dates/times/time zones, locations, notes,
+    Supports individual accounts with administrator provisioning, invite-only registration,
+    per-user revocable bearer sessions, private trips with owner/editor/viewer collaboration,
+    ordered itinerary stops with local dates/times/time zones, locations, notes,
     booking references, offline snapshots, and optimistic concurrency control.
 servers:
   - url: http://localhost:8080
@@ -14,9 +15,13 @@ tags:
   - name: System
     description: Readiness and API version discovery
   - name: Auth
-    description: Instance-password authentication and revocable bearer sessions
+    description: Initial setup, account authentication, invitations, and per-user revocable bearer sessions
+  - name: Account
+    description: Self-service account settings and user directory
+  - name: Admin
+    description: Instance administrator user provisioning and registration invitations
   - name: Trips
-    description: Trip management and offline snapshots
+    description: Trip management, membership collaboration, and offline snapshots
   - name: Itinerary
     description: Ordered itinerary stops and booking references within a trip
   - name: Maps
@@ -71,10 +76,35 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/v1/auth/setup:
+    post:
+      tags: [Auth]
+      summary: Complete one-time initial administrator setup using the server setup token
+      operationId: completeInitialSetup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitialSetupRequest"
+      responses:
+        "201":
+          description: Initial administrator created and signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /api/v1/auth/login:
     post:
       tags: [Auth]
-      summary: Authenticate with the instance password and create a revocable bearer session
+      summary: Authenticate with username and password and create a revocable bearer session
       operationId: login
       requestBody:
         required: true
@@ -97,7 +127,7 @@ paths:
   /api/v1/auth/session:
     get:
       tags: [Auth]
-      summary: Inspect the current authenticated session
+      summary: Inspect the current authenticated session and user profile
       operationId: getCurrentSession
       security:
         - bearerAuth: []
@@ -114,13 +144,13 @@ paths:
   /api/v1/auth/sessions:
     get:
       tags: [Auth]
-      summary: List active (non-revoked, non-expired) sessions
+      summary: List active (non-revoked, non-expired) sessions belonging to the current user
       operationId: listSessions
       security:
         - bearerAuth: []
       responses:
         "200":
-          description: Active sessions.
+          description: Active sessions for the signed-in user.
           content:
             application/json:
               schema:
@@ -144,7 +174,7 @@ paths:
   /api/v1/auth/sessions/{sessionId}:
     delete:
       tags: [Auth]
-      summary: Revoke a specific active session by ID
+      summary: Revoke a specific active session belonging to the current user
       operationId: revokeSession
       security:
         - bearerAuth: []
@@ -159,6 +189,312 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/invitations/{token}:
+    get:
+      tags: [Auth]
+      summary: Inspect a registration invitation token before creating an account
+      operationId: previewInvitation
+      parameters:
+        - $ref: "#/components/parameters/InvitationToken"
+      responses:
+        "200":
+          description: Invitation is valid and pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreview"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+
+  /api/v1/invitations/{token}/accept:
+    post:
+      tags: [Auth]
+      summary: Accept a single-use registration invitation, create a user account, and sign in
+      operationId: acceptInvitation
+      parameters:
+        - $ref: "#/components/parameters/InvitationToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptInvitationRequest"
+      responses:
+        "201":
+          description: Account created, optional trip membership granted, and session issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptInvitationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+
+  /api/v1/account:
+    patch:
+      tags: [Account]
+      summary: Update the signed-in user's profile display name
+      operationId: updateOwnAccount
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountRequest"
+      responses:
+        "200":
+          description: Updated user profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/account/password:
+    post:
+      tags: [Account]
+      summary: Change the signed-in user's password and revoke other active sessions
+      operationId: changeOwnPassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Password updated and other sessions revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/users:
+    get:
+      tags: [Account]
+      summary: Search active user accounts on the instance for trip sharing
+      operationId: searchUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+      responses:
+        "200":
+          description: Matching active users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserDirectoryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      summary: List all user accounts on the instance (administrator only)
+      operationId: listAdminUsers
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: All instance users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags: [Admin]
+      summary: Provision a new user account (administrator only)
+      operationId: createAdminUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCreateUserRequest"
+      responses:
+        "201":
+          description: User account created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/users/{userId}:
+    patch:
+      tags: [Admin]
+      summary: Update a user's display name, instance role, or account status (administrator only)
+      operationId: updateAdminUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpdateUserRequest"
+      responses:
+        "200":
+          description: Updated user account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/users/{userId}/reset-password:
+    post:
+      tags: [Admin]
+      summary: Reset a user's password and revoke all of their active sessions (administrator only)
+      operationId: resetAdminUserPassword
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminResetPasswordRequest"
+      responses:
+        "204":
+          description: Password reset and sessions revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/admin/invitations:
+    get:
+      tags: [Admin]
+      summary: List registration invitations on the instance (administrator only)
+      operationId: listAdminInvitations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tripId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Registration invitations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    post:
+      tags: [Admin]
+      summary: Generate a single-use registration invitation link, optionally scoped to an owned trip (administrator only)
+      operationId: createAdminInvitation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInvitationRequest"
+      responses:
+        "201":
+          description: Registration invitation created. The token is returned only once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedInvitationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/admin/invitations/{invitationId}:
+    delete:
+      tags: [Admin]
+      summary: Revoke a pending registration invitation (administrator only)
+      operationId: revokeAdminInvitation
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/InvitationId"
+      responses:
+        "204":
+          description: Invitation revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/snapshot:
     get:
@@ -281,6 +617,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -288,7 +626,7 @@ paths:
 
     delete:
       tags: [Trips]
-      summary: Delete a trip and all of its stops and bookings
+      summary: Delete a trip and all of its stops and bookings (owner only)
       operationId: deleteTrip
       security:
         - bearerAuth: []
@@ -303,10 +641,172 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/StaleRevision"
+
+  /api/v1/trips/{tripId}/members:
+    get:
+      tags: [Trips]
+      summary: List owner and collaborators of a trip
+      operationId: listTripMembers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: Trip owner, members, and (for admin owners) pending trip invitations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMembersResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    post:
+      tags: [Trips]
+      summary: Add an existing user to a trip with editor or viewer role (owner only)
+      operationId: addTripMember
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddTripMemberRequest"
+      responses:
+        "201":
+          description: Member added to the trip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/trips/{tripId}/members/{userId}:
+    patch:
+      tags: [Trips]
+      summary: Change a trip collaborator's role (owner only)
+      operationId: updateTripMember
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTripMemberRequest"
+      responses:
+        "200":
+          description: Member role updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    delete:
+      tags: [Trips]
+      summary: Remove a collaborator from a trip (owner only)
+      operationId: removeTripMember
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204":
+          description: Member removed from the trip.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/transfer-ownership:
+    post:
+      tags: [Trips]
+      summary: Transfer ownership of a trip to another active user (owner only)
+      operationId: transferTripOwnership
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferTripOwnershipRequest"
+      responses:
+        "200":
+          description: Ownership transferred; previous owner becomes an editor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMembersResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/leave:
+    post:
+      tags: [Trips]
+      summary: Leave a shared trip (non-owners only; owners must transfer ownership first)
+      operationId: leaveTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "204":
+          description: Left the trip.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/v1/trips/{tripId}/snapshot:
     get:
@@ -369,6 +869,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -403,6 +905,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -438,6 +942,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -468,6 +974,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -503,6 +1011,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -726,6 +1236,7 @@ paths:
         "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
@@ -774,6 +1285,7 @@ paths:
         "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
     delete:
@@ -797,6 +1309,7 @@ paths:
               schema: { $ref: "#/components/schemas/TripSnapshot" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
@@ -827,6 +1340,7 @@ paths:
         "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
@@ -873,6 +1387,7 @@ paths:
         "415": { $ref: "#/components/responses/MapUnsupportedContentType" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
         "422": { $ref: "#/components/responses/MapNoRoute" }
@@ -921,6 +1436,7 @@ paths:
               schema: { $ref: "#/components/schemas/TripSnapshot" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
@@ -929,7 +1445,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Opaque revocable session token returned by POST /api/v1/auth/login.
+      description: Opaque revocable session token returned by POST /api/v1/auth/login, /api/v1/auth/setup, or /api/v1/invitations/{token}/accept.
 
   headers:
     TripRevisionETag:
@@ -960,6 +1476,27 @@ components:
       schema:
         type: string
         format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationToken:
+      name: token
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     ExpectedRevisionQuery:
       name: expectedRevision
       in: query
@@ -1043,8 +1580,26 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ApiErrorResponse"
+    Forbidden:
+      description: Authenticated user lacks permission for this action.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
     NotFound:
       description: Resource or API endpoint was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    Conflict:
+      description: Operation conflicts with current state (such as duplicate username, already completed setup, or owner attempting to leave without transferring).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiErrorResponse"
+    Gone:
+      description: Resource is no longer usable (such as an expired, revoked, or already accepted invitation).
       content:
         application/json:
           schema:
@@ -1283,7 +1838,7 @@ components:
 
     ServerInfoResponse:
       type: object
-      required: [name, version, apiVersions, authMode, singleHousehold]
+      required: [name, version, apiVersions, authMode, singleHousehold, needsSetup, registrationMode]
       properties:
         name:
           type: string
@@ -1298,9 +1853,417 @@ components:
           example: [v1]
         authMode:
           type: string
-          enum: [instance_password]
+          enum: [accounts]
         singleHousehold:
           type: boolean
+        needsSetup:
+          type: boolean
+        registrationMode:
+          type: string
+          enum: [invite_only]
+
+    InstanceRole:
+      type: string
+      enum: [admin, user]
+
+    UserStatus:
+      type: string
+      enum: [active, disabled]
+
+    TripRole:
+      type: string
+      enum: [owner, editor, viewer]
+
+    TripCollaboratorRole:
+      type: string
+      enum: [editor, viewer]
+
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, revoked, expired]
+
+    UserSummary:
+      type: object
+      required: [id, username, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+
+    UserProfile:
+      type: object
+      required: [id, username, displayName, role, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/InstanceRole"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminUserInfo:
+      type: object
+      required: [id, username, displayName, role, status, createdAt, updatedAt, activeSessionCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/InstanceRole"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        disabledAt:
+          type: string
+          format: date-time
+          nullable: true
+        activeSessionCount:
+          type: integer
+          minimum: 0
+
+    AdminUserListResponse:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUserInfo"
+
+    UserDirectoryResponse:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserSummary"
+
+    InitialSetupRequest:
+      type: object
+      required: [setupToken, username, password]
+      properties:
+        setupToken:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 2
+          maxLength: 32
+        displayName:
+          type: string
+          maxLength: 80
+          nullable: true
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        deviceName:
+          type: string
+          maxLength: 120
+          nullable: true
+
+    UpdateAccountRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 80
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    AdminCreateUserRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 2
+          maxLength: 32
+        displayName:
+          type: string
+          maxLength: 80
+          nullable: true
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        role:
+          $ref: "#/components/schemas/InstanceRole"
+          default: user
+
+    AdminUpdateUserRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 80
+          nullable: true
+        role:
+          allOf:
+            - $ref: "#/components/schemas/InstanceRole"
+          nullable: true
+        status:
+          allOf:
+            - $ref: "#/components/schemas/UserStatus"
+          nullable: true
+
+    AdminResetPasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+
+    InvitationTripSummary:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+
+    InvitationInfo:
+      type: object
+      required: [id, status, createdBy, expiresAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/InvitationStatus"
+        createdBy:
+          $ref: "#/components/schemas/UserSummary"
+        trip:
+          allOf:
+            - $ref: "#/components/schemas/InvitationTripSummary"
+          nullable: true
+        tripRole:
+          allOf:
+            - $ref: "#/components/schemas/TripCollaboratorRole"
+          nullable: true
+        note:
+          type: string
+          maxLength: 200
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        acceptedBy:
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    InvitationListResponse:
+      type: object
+      required: [invitations]
+      properties:
+        invitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvitationInfo"
+
+    CreateInvitationRequest:
+      type: object
+      properties:
+        tripId:
+          type: string
+          format: uuid
+          nullable: true
+        tripRole:
+          allOf:
+            - $ref: "#/components/schemas/TripCollaboratorRole"
+          nullable: true
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          nullable: true
+        note:
+          type: string
+          maxLength: 200
+          nullable: true
+
+    CreatedInvitationResponse:
+      type: object
+      required: [invitation, token, invitePath]
+      properties:
+        invitation:
+          $ref: "#/components/schemas/InvitationInfo"
+        token:
+          type: string
+        invitePath:
+          type: string
+
+    InvitationPreview:
+      type: object
+      required: [valid, expiresAt, invitedBy]
+      properties:
+        valid:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        invitedBy:
+          $ref: "#/components/schemas/UserSummary"
+        trip:
+          allOf:
+            - $ref: "#/components/schemas/InvitationTripSummary"
+          nullable: true
+        tripRole:
+          allOf:
+            - $ref: "#/components/schemas/TripCollaboratorRole"
+          nullable: true
+
+    AcceptInvitationRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 2
+          maxLength: 32
+        displayName:
+          type: string
+          maxLength: 80
+          nullable: true
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        deviceName:
+          type: string
+          maxLength: 120
+          nullable: true
+
+    AcceptInvitationResponse:
+      type: object
+      required: [token, sessionId, createdAt, expiresAt, user]
+      properties:
+        token:
+          type: string
+        sessionId:
+          type: string
+          format: uuid
+        deviceName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/UserProfile"
+        joinedTripId:
+          type: string
+          format: uuid
+          nullable: true
+
+    TripMember:
+      type: object
+      required: [user, role, joinedAt]
+      properties:
+        user:
+          $ref: "#/components/schemas/UserSummary"
+        role:
+          $ref: "#/components/schemas/TripRole"
+        joinedAt:
+          type: string
+          format: date-time
+
+    TripMembersResponse:
+      type: object
+      required: [tripId, myRole, members, pendingInvitations]
+      properties:
+        tripId:
+          type: string
+          format: uuid
+        myRole:
+          $ref: "#/components/schemas/TripRole"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripMember"
+        pendingInvitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvitationInfo"
+
+    AddTripMemberRequest:
+      type: object
+      required: [username, role]
+      properties:
+        username:
+          type: string
+          minLength: 1
+        role:
+          $ref: "#/components/schemas/TripCollaboratorRole"
+
+    UpdateTripMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/TripCollaboratorRole"
+
+    TransferTripOwnershipRequest:
+      type: object
+      required: [newOwnerUserId]
+      properties:
+        newOwnerUserId:
+          type: string
+          format: uuid
 
     UpdateStatus:
       type: object
@@ -1371,8 +2334,11 @@ components:
 
     LoginRequest:
       type: object
-      required: [password]
+      required: [username, password]
       properties:
+        username:
+          type: string
+          minLength: 1
         password:
           type: string
           minLength: 1
@@ -1383,7 +2349,7 @@ components:
 
     LoginResponse:
       type: object
-      required: [token, sessionId, createdAt, expiresAt]
+      required: [token, sessionId, createdAt, expiresAt, user]
       properties:
         token:
           type: string
@@ -1399,6 +2365,8 @@ components:
         expiresAt:
           type: string
           format: date-time
+        user:
+          $ref: "#/components/schemas/UserProfile"
 
     SessionInfo:
       type: object
@@ -1421,6 +2389,10 @@ components:
           format: date-time
         current:
           type: boolean
+        user:
+          allOf:
+            - $ref: "#/components/schemas/UserProfile"
+          nullable: true
 
     SessionListResponse:
       type: object
@@ -1433,7 +2405,7 @@ components:
 
     Trip:
       type: object
-      required: [id, title, revision, createdAt, updatedAt]
+      required: [id, title, revision, createdAt, updatedAt, role, memberCount]
       properties:
         id:
           type: string
@@ -1471,10 +2443,19 @@ components:
           description: Selected destination, omitted when unset.
           allOf:
             - $ref: "#/components/schemas/PinnedLocation"
+        role:
+          $ref: "#/components/schemas/TripRole"
+        owner:
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
+          nullable: true
+        memberCount:
+          type: integer
+          minimum: 1
 
     TripSummary:
       type: object
-      required: [id, title, stopCount, revision, createdAt, updatedAt]
+      required: [id, title, stopCount, revision, createdAt, updatedAt, role, memberCount]
       properties:
         id:
           type: string
@@ -1512,6 +2493,15 @@ components:
           description: Selected destination, omitted when unset.
           allOf:
             - $ref: "#/components/schemas/PinnedLocation"
+        role:
+          $ref: "#/components/schemas/TripRole"
+        owner:
+          allOf:
+            - $ref: "#/components/schemas/UserSummary"
+          nullable: true
+        memberCount:
+          type: integer
+          minimum: 1
 
     TripListResponse:
       type: object

@@ -19,15 +19,39 @@ Illuc runs as a single application container alongside PostgreSQL using Docker C
    docker compose up -d
    ```
 
-   On first start, the one-shot `init` service generates unique random database and instance passwords and persists them inside the `secrets` Docker volume (`0600`, owned by the non-root app user `10001:10001`). Neither password is printed to container logs.
+   On first start, the one-shot `init` service generates a unique random database password and a one-time initial setup token inside the `secrets` Docker volume (`0600`, owned by the non-root app user `10001:10001`). Neither secret is printed to container logs.
 
-3. Retrieve your generated initial instance password:
+3. Retrieve your one-time setup token:
 
    ```sh
-   docker compose exec app cat /run/illuc-secrets/instance_password
+   docker compose exec app cat /run/illuc-secrets/setup_token
    ```
 
-4. Open `http://127.0.0.1:8080` in your browser and sign in with that password.
+4. Open `http://127.0.0.1:8080` in your browser, enter the setup token, and create the initial administrator account.
+
+## Accounts, Invitations, and Permissions
+
+Illuc uses individual user accounts with public registration disabled (`invite_only`).
+
+- **Instance roles**: `admin` and `user`. Administrators can create accounts, generate single-use revocable invitation links, disable or re-enable accounts, reset other users' passwords, promote/demote roles, and view software update notices.
+- **Trip privacy**: Every trip starts private to its owner. Administrators do not automatically see other users' private trips in the dashboard or API.
+- **Trip roles**:
+  - **Owner**: View, save offline, edit itinerary/maps, add/remove members, change collaborator roles, transfer ownership, and delete the trip.
+  - **Editor**: View, save offline, edit itinerary/maps, and leave the trip.
+  - **Viewer**: View itinerary/maps, save offline, calculate route previews, and leave the trip.
+- **Inviting people**:
+  - From any owned trip's **Share** modal, add existing active users by username or (as an administrator) generate a single-use time-limited invitation link (`/invite/<token>`) that creates their account and adds them directly to that trip.
+  - From **Manage instance** in the account menu, administrators can also create standalone accounts or standalone invitation links so friends and family get their own private space.
+
+### Upgrading from a Legacy Shared-Password Installation
+
+If you are upgrading an existing installation that previously used `ILLUC_PASSWORD`:
+
+1. Take a database backup before pulling the new image.
+2. Run `docker compose pull && docker compose up -d`.
+3. Flyway automatically clears legacy shared sessions while preserving all existing trips.
+4. Retrieve the generated one-time setup token (`docker compose exec app cat /run/illuc-secrets/setup_token`) or supply `ILLUC_SETUP_TOKEN` in `.env`, then open the web app to create the initial administrator account.
+5. All existing trips are atomically assigned to that initial administrator account. Any legacy `ILLUC_PASSWORD` value in `.env` is ignored and can be removed.
 
 ## Configuration Options
 
@@ -36,11 +60,11 @@ No `.env` file is required for a default installation. If you want to customize 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ILLUC_IMAGE` | `ghcr.io/bpcosta1/illuc:latest` | Container image reference and tag (or digest pin). Passed through to the app for channel-aware update instructions. |
-| `ILLUC_PASSWORD` | Auto-generated in `secrets` volume | Shared household instance password. Setting this in `.env` overrides the generated password on next `docker compose up -d`. |
+| `ILLUC_SETUP_TOKEN` | Auto-generated in `secrets` volume | Optional override for the one-time initial setup token used to create the first administrator account on an uninitialized database. Unused after setup completes. |
 | `DB_PASSWORD` | Auto-generated in `secrets` volume | PostgreSQL password used when initializing a new `data` volume and connecting the app. |
 | `ILLUC_BIND` | `127.0.0.1` | Host interface to bind. Keep `127.0.0.1` when terminating TLS at a local reverse proxy. |
 | `ILLUC_PORT` | `8080` | Host port mapped to container port `8080`. |
-| `ILLUC_UPDATE_CHECKS` | `true` | Enables periodic read-only checks against the public GitHub Releases API (requiring an uploaded `illuc-version.json` asset) to show when a newer stable release is available. Set to `false` to disable outbound update checks. Illuc never auto-updates. |
+| `ILLUC_UPDATE_CHECKS` | `true` | Enables periodic read-only checks against the public GitHub Releases API (requiring an uploaded `illuc-version.json` asset) to show administrators when a newer stable release is available. Set to `false` to disable outbound update checks. Illuc never auto-updates. |
 | `ILLUC_UPDATE_REPOSITORY` | Baked into image (`bpcosta1/illuc`) | Optional `owner/repo` override for update checks (useful for forks or custom mirrors). |
 | `TRUST_FORWARDED_HEADERS` | `false` | Set to `true` when running behind a trusted reverse proxy. |
 | `SESSION_TTL_DAYS` | `30` | Active session lifetime in days (`1` to `3650`). |
@@ -123,8 +147,8 @@ Your database (`data` volume) and generated credentials (`secrets` volume) persi
 
 Illuc stores application state in two named Docker volumes:
 
-- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing trips, stops, saved places and routes, bookings, and sessions.
-- `secrets` - Generated credentials (`/run/illuc-secrets/db_password` and `/run/illuc-secrets/instance_password`) when not overridden via `.env`.
+- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing users, invitations, trips, trip memberships, stops, saved places and routes, bookings, and sessions.
+- `secrets` - Generated credentials (`/run/illuc-secrets/db_password` and `/run/illuc-secrets/setup_token`) when not overridden via `.env`.
 
 ### Create a verified database backup
 
@@ -147,7 +171,7 @@ Store backup files off the host and test restoring them periodically.
 If a migration prevents downgrading in place, keep the failed stack stopped and restore into a **fresh directory** (distinct Compose project name) using the previous `ILLUC_IMAGE`:
 
 ```sh
-# Optional: set ILLUC_IMAGE and ILLUC_PASSWORD in .env inside the new directory
+# Optional: set ILLUC_IMAGE in .env inside the new directory
 docker compose up -d --wait db
 docker compose exec -T db pg_restore -U illuc -d illuc --exit-on-error < /path/to/illuc.dump
 docker compose up -d --wait
@@ -159,24 +183,33 @@ The default Compose file publishes Illuc only on `127.0.0.1:8080` and does not e
 
 To reach Illuc from the Android app or another device:
 
-1. Place a reverse proxy with a trusted HTTPS certificate (such as Caddy, nginx, or Traefik) in front of `http://127.0.0.1:8080`.
-2. Add `TRUST_FORWARDED_HEADERS=true` to `.env` and run `docker compose up -d`.
-3. Enter your HTTPS origin (for example `https://trips.example.com`) and instance password in the Android app. A phone's own `localhost` does not reach your server.
-4. Keep your instance on a trusted network, Tailscale/WireGuard VPN, or behind proxy-level rate limiting; the login endpoint does not enforce built-in rate limiting.
+1. Complete initial administrator setup in a web browser first.
+2. Place a reverse proxy with a trusted HTTPS certificate (such as Caddy, nginx, or Traefik) in front of `http://127.0.0.1:8080`.
+3. Add `TRUST_FORWARDED_HEADERS=true` to `.env` and run `docker compose up -d`.
+4. Enter your HTTPS origin (for example `https://trips.example.com`), username, and password in the Android app. A phone's own `localhost` does not reach your server.
+5. Keep your instance on a trusted network, Tailscale/WireGuard VPN, or behind proxy-level rate limiting; the login endpoint does not enforce built-in rate limiting.
 
-## Credential Rotation and Troubleshooting
+## Account Management and Troubleshooting
 
-### Switch from the generated password to your own password
+### Resetting a user's password or revoking access
 
-Add `ILLUC_PASSWORD` to `.env` (`chmod 600 .env`) and recreate `app`:
+Open the account menu in the web app and choose **Manage instance**:
+
+- **Reset password**: Sets a new password for the selected user and immediately revokes all of their active sessions.
+- **Disable account**: Immediately revokes all active sessions for that user and prevents sign-in until re-enabled.
+- **Self-service password change**: Any user can update their display name or password from **Account settings** (changing your own password revokes all other sessions while keeping your current session signed in).
+
+### Using a custom initial setup token
+
+Before completing first-run setup, add `ILLUC_SETUP_TOKEN` to `.env` (`chmod 600 .env`) and recreate `app`:
 
 ```sh
-printf 'ILLUC_PASSWORD=%s\n' 'your-strong-password' >> .env
+printf 'ILLUC_SETUP_TOKEN=%s\n' 'your-strong-setup-token' >> .env
 chmod 600 .env
 docker compose up -d
 ```
 
-Existing database data and the persisted `db_password` remain untouched.
+Existing database data and the persisted `db_password` remain untouched. Once the first administrator account is created, `ILLUC_SETUP_TOKEN` is no longer needed.
 
 ### View logs and health
 

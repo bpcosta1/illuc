@@ -30,16 +30,14 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,8 +55,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.illuc.android.BuildConfig
 import app.illuc.android.ui.components.CoastalHeroBanner
+import app.illuc.android.ui.components.GlassActionButton
 import app.illuc.android.ui.components.GlassControlSurface
 import app.illuc.android.ui.components.IllucBrandMark
+import app.illuc.android.ui.components.IllucLabeledTextField
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.state.SignInUiState
 import app.illuc.android.ui.theme.LocalIllucColors
 
@@ -67,6 +68,7 @@ fun SignInScreen(
     state: SignInUiState,
     sessionExpiredNotice: String?,
     onServerUrlChange: (String) -> Unit,
+    onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onDeviceNameChange: (String) -> Unit,
     onTestConnection: () -> Unit,
@@ -89,7 +91,9 @@ fun SignInScreen(
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val backdrop = rememberGlassSource()
             CoastalHeroBanner(
+                backdrop = backdrop,
                 height = 248.dp,
             ) {
                 Box(
@@ -99,6 +103,7 @@ fun SignInScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     GlassControlSurface(
+                        backdrop = backdrop,
                         shape = RoundedCornerShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier.align(Alignment.TopStart),
@@ -121,7 +126,7 @@ fun SignInScreen(
             ) {
                 if (!sessionExpiredNotice.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(50),
                         color = colors.errorContainer,
                         border = BorderStroke(1.dp, colors.error.copy(alpha = 0.4f)),
                     ) {
@@ -177,10 +182,10 @@ fun SignInScreen(
                             )
                         }
 
-                        OutlinedTextField(
+                        IllucLabeledTextField(
                             value = state.serverUrl,
                             onValueChange = onServerUrlChange,
-                            label = { Text("Server URL") },
+                            label = "Server URL",
                             placeholder = { Text("https://trips.example.com") },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Rounded.Dns, contentDescription = null)
@@ -201,7 +206,6 @@ fun SignInScreen(
                                 keyboardType = KeyboardType.Uri,
                                 imeAction = ImeAction.Next,
                             ),
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
 
@@ -240,9 +244,11 @@ fun SignInScreen(
                                 }
                             }
                         } else if (state.verifiedServerInfo != null) {
+                            val needsSetup = state.verifiedServerInfo.needsSetup
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = colors.selected,
+                                color = if (needsSetup) colors.errorContainer else colors.selected,
+                                border = if (needsSetup) BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)) else null,
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -252,13 +258,17 @@ fun SignInScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Server reachable",
-                                        tint = colors.action,
+                                        imageVector = if (needsSetup) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                        contentDescription = if (needsSetup) "Setup required" else "Server reachable",
+                                        tint = if (needsSetup) colors.error else colors.action,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = "${state.verifiedServerInfo.name} v${state.verifiedServerInfo.version} is reachable",
+                                        text = if (needsSetup) {
+                                            "Initial setup required. Open this server in a web browser to create the first administrator account."
+                                        } else {
+                                            "${state.verifiedServerInfo.name} v${state.verifiedServerInfo.version} is reachable"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.primaryText,
                                     )
@@ -266,10 +276,27 @@ fun SignInScreen(
                             }
                         }
 
-                        OutlinedTextField(
+                        IllucLabeledTextField(
+                            value = state.username,
+                            onValueChange = onUsernameChange,
+                            label = "Username",
+                            placeholder = { Text("alice") },
+                            leadingIcon = {
+                                Icon(imageVector = Icons.Rounded.Person, contentDescription = null)
+                            },
+                            singleLine = true,
+                            isError = state.authError != null,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        IllucLabeledTextField(
                             value = state.password,
                             onValueChange = onPasswordChange,
-                            label = { Text("Instance password") },
+                            label = "Password",
                             leadingIcon = {
                                 Icon(imageVector = Icons.Rounded.Lock, contentDescription = null)
                             },
@@ -304,21 +331,19 @@ fun SignInScreen(
                                     if (!state.isSigningIn) onSignIn()
                                 },
                             ),
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        OutlinedTextField(
+                        IllucLabeledTextField(
                             value = state.deviceName,
                             onValueChange = onDeviceNameChange,
-                            label = { Text("Device name (optional)") },
+                            label = "Device name (optional)",
                             leadingIcon = {
                                 Icon(imageVector = Icons.Rounded.Smartphone, contentDescription = null)
                             },
                             singleLine = true,
-                            supportingText = { Text("Shown in active sessions on this Illuc instance") },
+                            supportingText = { Text("Shown in your active sessions on this Illuc instance") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
 
@@ -326,10 +351,11 @@ fun SignInScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedButton(
+                            GlassActionButton(
+                                secondary = true,
                                 onClick = onTestConnection,
                                 enabled = !state.isTestingConnection && !state.isSigningIn && state.serverUrl.isNotBlank(),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 52.dp),
@@ -344,10 +370,14 @@ fun SignInScreen(
                                 }
                             }
 
-                            Button(
+                            GlassActionButton(
                                 onClick = onSignIn,
-                                enabled = !state.isSigningIn && state.serverUrl.isNotBlank() && state.password.isNotEmpty(),
-                                shape = RoundedCornerShape(16.dp),
+                                enabled = !state.isSigningIn &&
+                                    state.serverUrl.isNotBlank() &&
+                                    state.username.isNotBlank() &&
+                                    state.password.isNotEmpty() &&
+                                    state.verifiedServerInfo?.needsSetup != true,
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .weight(1.3f)
                                     .defaultMinSize(minHeight = 52.dp),

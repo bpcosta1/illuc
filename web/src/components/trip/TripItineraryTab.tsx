@@ -1,3 +1,4 @@
+import { useStopDrag } from "./useStopDrag";
 import iconUrl from "@assets/icon.svg";
 import type { ItineraryStop, MapsConfig } from "../../api/types";
 import {
@@ -11,11 +12,13 @@ import { StopCard } from "../StopCard";
 
 interface TripItineraryTabProps {
   daySlots: TripDaySlot[];
-  visibleSlots: TripDaySlot[];
+  revision: number;
+  onReorder: (stop: ItineraryStop, position: number, day: string) => void;
   activeSelectedDay: string;
   totalStops: number;
   defaultAddDayDate: string;
   busy: boolean;
+  canEdit?: boolean;
   selectedStopId?: string;
   mapsConfig?: MapsConfig;
   onSelectDay: (day: string) => void;
@@ -31,11 +34,13 @@ interface TripItineraryTabProps {
 
 export function TripItineraryTab({
   daySlots,
-  visibleSlots,
-  activeSelectedDay,
+  revision,
+  onReorder,
+  activeSelectedDay: committedDay,
   totalStops,
   defaultAddDayDate,
   busy,
+  canEdit = true,
   selectedStopId,
   mapsConfig,
   onSelectDay,
@@ -48,27 +53,34 @@ export function TripItineraryTab({
   onMoveDay,
   onDelete,
 }: TripItineraryTabProps) {
+  const { drag, begin } = useStopDrag(canEdit && !busy, revision, onReorder);
+  const activeSelectedDay = drag?.preview ?? committedDay;
+  const visibleSlots = activeSelectedDay === "all" ? daySlots : daySlots.filter(slot => slot.date === activeSelectedDay);
   const canShowMap = Boolean(mapsConfig?.style.url);
   const canLocate = Boolean(mapsConfig?.capabilities.manualPins || mapsConfig?.capabilities.geocoding);
 
   return (
-    <div className="container trip-tab-page" aria-label="Itinerary view">
+    <div className="container trip-tab-page itinerary-expanded-page" aria-label="Itinerary view" data-stop-panel data-dragging={drag ? true : undefined}>
       <div className="trip-tab-toolbar">
         <div>
-          <h2 className="section-title">Itinerary</h2>
+          <h2 className="workspace-page-title">Itinerary</h2>
           <p className="meta-text tabular">
             {daySlots.length} {daySlots.length === 1 ? "day" : "days"} · {totalStops}{" "}
             {totalStops === 1 ? "stop" : "stops"}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-compact"
-          onClick={() => onAddStop(defaultAddDayDate)}
-        >
-          <PlusIcon size={17} />
-          <span>Add stop</span>
-        </button>
+        {canEdit && daySlots.length > 0 && (
+          <div className="trip-tab-toolbar-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              onClick={() => onAddStop(defaultAddDayDate)}
+            >
+              <PlusIcon size={17} />
+              <span>Add stop</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {daySlots.length > 0 && (
@@ -89,6 +101,7 @@ export function TripItineraryTab({
             return (
               <button
                 key={slot.date}
+                data-preview-day={slot.date}
                 type="button"
                 className={`plan-day-chip ${active ? "plan-day-chip--active" : ""}`}
                 aria-current={active ? "page" : undefined}
@@ -114,27 +127,33 @@ export function TripItineraryTab({
           <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
           <h3 className="empty-journal-title">No stops yet</h3>
           <p className="empty-journal-copy">
-            Add your first flight, hotel check-in, meal, or activity. You can also set trip dates in
-            Edit trip to outline every day ahead of time.
+            {canEdit
+              ? "Add your first flight, hotel check-in, meal, or activity. You can also set trip dates in Details to outline every day ahead of time."
+              : "No itinerary stops have been added to this trip yet."}
           </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onAddStop(defaultAddDayDate)}
-          >
-            <PlusIcon size={18} />
-            <span>Add stop</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onAddStop(defaultAddDayDate)}
+            >
+              <PlusIcon size={18} />
+              <span>Add stop</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="day-sections">
           {visibleSlots.map((slot) => {
             const color = dayColors[daySlots.indexOf(slot) % dayColors.length];
+            const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
             const longDate = formatLocalDateLong(slot.date);
             return (
               <section
                 key={slot.date}
                 className="day-section"
+                data-drop-day={slot.date}
+                data-drop-end={gap === slot.stops.length || undefined}
                 aria-labelledby={`day-heading-${slot.date}`}
               >
                 <div className="day-section-header">
@@ -152,28 +171,22 @@ export function TripItineraryTab({
                     </h3>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-compact"
-                    onClick={() => onAddStop(slot.date)}
-                    aria-label={`Add stop on ${longDate}`}
-                  >
-                    <PlusIcon size={16} />
-                    <span>Add stop</span>
-                  </button>
-                </div>
-
-                {slot.stops.length === 0 ? (
-                  <div className="empty-day-card">
-                    <p className="muted-copy">No stops planned for this day yet.</p>
+                  {canEdit && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-compact"
                       onClick={() => onAddStop(slot.date)}
+                      aria-label={`Add stop on ${longDate}`}
                     >
                       <PlusIcon size={16} />
                       <span>Add stop</span>
                     </button>
+                  )}
+                </div>
+
+                {slot.stops.length === 0 ? (
+                  <div className="empty-day-card">
+                    <p className="muted-copy">{drag ? "Drop stop here" : "No stops planned for this day yet."}</p>
                   </div>
                 ) : (
                   <ol className="timeline-list">
@@ -182,8 +195,12 @@ export function TripItineraryTab({
                         key={stop.id}
                         stop={stop}
                         index={idx}
+                        moving={drag?.id === stop.id}
+                        dropBefore={gap === idx}
+                        onPointerDown={canEdit && !busy ? event => begin(event, stop, idx) : undefined}
                         totalOnDay={slot.stops.length}
                         busy={busy}
+                        canEdit={canEdit}
                         mapSelected={selectedStopId === stop.id}
                         mapColor={color}
                         onShowOnMap={
@@ -191,7 +208,7 @@ export function TripItineraryTab({
                             ? onShowOnMap
                             : undefined
                         }
-                        onLocate={canLocate ? onLocate : undefined}
+                        onLocate={canEdit && canLocate ? onLocate : undefined}
                         onEdit={onEdit}
                         onMoveUp={onMoveUp}
                         onMoveDown={onMoveDown}

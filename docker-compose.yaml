@@ -5,7 +5,7 @@ services:
     restart: "no"
     environment:
       DB_PASSWORD:
-      ILLUC_PASSWORD:
+      ILLUC_SETUP_TOKEN:
     volumes:
       - secrets:/run/illuc-secrets
 
@@ -37,7 +37,7 @@ services:
       JDBC_DATABASE_URL: jdbc:postgresql://db:5432/illuc
       DB_USER: illuc
       DB_PASSWORD:
-      ILLUC_PASSWORD:
+      ILLUC_SETUP_TOKEN:
       ILLUC_IMAGE: ${ILLUC_IMAGE:-ghcr.io/bpcosta1/illuc:latest}
       ILLUC_UPDATE_CHECKS: ${ILLUC_UPDATE_CHECKS:-true}
       ILLUC_UPDATE_REPOSITORY:

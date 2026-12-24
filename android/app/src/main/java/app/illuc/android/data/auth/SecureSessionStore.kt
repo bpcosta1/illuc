@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ThemePreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -102,6 +103,10 @@ private data class StoredSessionPayload(
     val createdAt: String,
     val expiresAt: String,
     val namespaceKey: String,
+    val userId: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val userRole: String = "user",
 )
 
 class SecureSessionStore(
@@ -137,6 +142,10 @@ class SecureSessionStore(
             createdAt = session.createdAt,
             expiresAt = session.expiresAt,
             namespaceKey = session.namespaceKey,
+            userId = session.userId,
+            username = session.username,
+            displayName = session.displayName,
+            userRole = session.userRole.apiValue,
         )
         val encoded = json.encodeToString(StoredSessionPayload.serializer(), payload)
         val encrypted = secretBox.encrypt(encoded)
@@ -184,6 +193,10 @@ class SecureSessionStore(
                 createdAt = payload.createdAt,
                 expiresAt = payload.expiresAt,
                 namespaceKey = payload.namespaceKey,
+                userId = payload.userId,
+                username = payload.username,
+                displayName = payload.displayName,
+                userRole = InstanceRole.fromApi(payload.userRole),
             )
         } catch (_: Exception) {
             prefs.edit { remove(KEY_SESSION_CIPHERTEXT) }
@@ -203,9 +216,13 @@ class SecureSessionStore(
             return SecureSessionStore(prefs = prefs, secretBox = AndroidKeystoreSecretBox())
         }
 
-        fun computeNamespaceKey(normalizedServerUrl: String, sessionId: String): String {
+        fun computeNamespaceKey(
+            normalizedServerUrl: String,
+            sessionId: String,
+            userId: String = "",
+        ): String {
             val digest = MessageDigest.getInstance("SHA-256")
-            val bytes = digest.digest("$normalizedServerUrl\n$sessionId".toByteArray(Charsets.UTF_8))
+            val bytes = digest.digest("$normalizedServerUrl\n$userId\n$sessionId".toByteArray(Charsets.UTF_8))
             return bytes.joinToString("") { "%02x".format(it) }
         }
     }

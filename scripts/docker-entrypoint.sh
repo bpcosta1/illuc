@@ -3,7 +3,7 @@ set -eu
 
 SECRETS_DIR="${ILLUC_SECRETS_DIR:-/run/illuc-secrets}"
 DB_PASSWORD_FILE="$SECRETS_DIR/db_password"
-INSTANCE_PASSWORD_FILE="$SECRETS_DIR/instance_password"
+SETUP_TOKEN_FILE="$SECRETS_DIR/setup_token"
 
 write_secret_atomic() {
   target="$1"
@@ -36,11 +36,11 @@ if [ "${1:-}" = "init" ]; then
     printf 'illuc-init: generated unique database password in %s.\n' "$DB_PASSWORD_FILE"
   fi
 
-  if [ -z "${ILLUC_PASSWORD:-}" ] && [ ! -s "$INSTANCE_PASSWORD_FILE" ]; then
-    instance_pw=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=\r\n')
-    write_secret_atomic "$INSTANCE_PASSWORD_FILE" "$instance_pw" "yes"
-    printf 'illuc-init: generated unique initial instance password in %s.\n' "$INSTANCE_PASSWORD_FILE"
-    printf 'illuc-init: retrieve it with: docker compose exec app cat %s\n' "$INSTANCE_PASSWORD_FILE"
+  if [ -z "${ILLUC_SETUP_TOKEN:-}" ] && [ ! -s "$SETUP_TOKEN_FILE" ]; then
+    setup_tok=$(openssl rand -base64 24 | tr '+/' '-_' | tr -d '=\r\n')
+    write_secret_atomic "$SETUP_TOKEN_FILE" "$setup_tok" "yes"
+    printf 'illuc-init: generated one-time initial setup token in %s.\n' "$SETUP_TOKEN_FILE"
+    printf 'illuc-init: retrieve it with: docker compose exec app cat %s\n' "$SETUP_TOKEN_FILE"
   fi
 
   exit 0
@@ -56,15 +56,10 @@ if [ -z "${DB_PASSWORD:-}" ] && [ -s "$DB_PASSWORD_FILE" ]; then
   export DB_PASSWORD
 fi
 
-if [ -z "${ILLUC_PASSWORD:-}" ]; then
-  if [ -s "$INSTANCE_PASSWORD_FILE" ]; then
-    ILLUC_PASSWORD=$(tr -d '\r\n' < "$INSTANCE_PASSWORD_FILE")
-    export ILLUC_PASSWORD
-    printf 'illuc: using generated instance password (retrieve with: docker compose exec app cat %s)\n' "$INSTANCE_PASSWORD_FILE"
-  else
-    printf 'illuc: ILLUC_PASSWORD is not set and %s does not exist. Start with docker compose up -d or set ILLUC_PASSWORD.\n' "$INSTANCE_PASSWORD_FILE" >&2
-    exit 1
-  fi
+if [ -z "${ILLUC_SETUP_TOKEN:-}" ] && [ -s "$SETUP_TOKEN_FILE" ]; then
+  ILLUC_SETUP_TOKEN=$(tr -d '\r\n' < "$SETUP_TOKEN_FILE")
+  export ILLUC_SETUP_TOKEN
+  printf 'illuc: initial setup token is available at %s (retrieve with: docker compose exec app cat %s)\n' "$SETUP_TOKEN_FILE" "$SETUP_TOKEN_FILE"
 fi
 
 exec /app/bin/illuc "$@"

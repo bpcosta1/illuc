@@ -102,6 +102,7 @@ internal fun MapPlaceDialog(
     selectedDay: String?,
     capabilities: MapCapabilities,
     online: Boolean,
+    canEdit: Boolean,
     viewModel: IllucViewModel,
     onClose: () -> Unit,
 ) {
@@ -126,7 +127,7 @@ internal fun MapPlaceDialog(
         longitude = longitude.toDoubleOrNull(),
     )
     val point = current.point()
-    val canWrite = online && !busy && point != null && name.isNotBlank()
+    val canWrite = canEdit && online && !busy && point != null && name.isNotBlank()
     val dirty = saved != null && (current != saved.location || notes.trim().ifBlank { null } != saved.notes)
     var revision by remember { mutableLongStateOf(snapshot.trip.revision) }
     var awaitingReload by remember { mutableStateOf(false) }
@@ -168,7 +169,7 @@ internal fun MapPlaceDialog(
         title = { Text(if (initial.manual) "New pin" else if (saved != null) "Saved place" else "Place details") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (initial.manual || saved != null) {
+                if (canEdit && (initial.manual || saved != null)) {
                     OutlinedTextField(name, { name = it.take(200) }, label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(), enabled = !busy)
                     OutlinedTextField(address, { address = it.take(500) }, label = { Text("Address") },
@@ -238,23 +239,27 @@ internal fun MapPlaceDialog(
                         }
                     }) { Text("Load provider details") }
                 }
-                if (capabilities.savedPlaces || saved != null) {
+                if (canEdit && (capabilities.savedPlaces || saved != null)) {
                     OutlinedTextField(notes, { notes = it.take(10_000) }, label = { Text("Saved place notes") },
                         minLines = 2, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                } else if (notes.isNotBlank()) {
+                    Text(notes, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text("Itinerary day", style = MaterialTheme.typography.titleSmall)
-                DayPicker(days.ifEmpty { listOf(day) }, day, includeAll = false, onSelect = { day = it ?: day })
-                TextButton(enabled = canWrite && !dirty && available && (saved == null || capabilities.savedPlaces), onClick = {
-                    if (saved == null) {
-                        onClose()
-                        viewModel.openStopFromMap(day, current)
-                    } else {
-                        mutate("Place added to itinerary.") { viewModel.addMapPlace(tripId, saved.id, AddSavedPlace(revision, day)) }
-                    }
-                }) { Text(if (saved == null) "Add to day…" else "Add to day") }
-                if (dirty) Text("Save your place edits before adding it to a day.", style = MaterialTheme.typography.bodySmall)
-                if (saved != null && capabilities.savedPlaces) TextButton(enabled = online && !busy && available, onClick = { confirmDelete = true }) { Text("Delete saved place") }
-                if (!online) Text("Connect to the server to save changes.")
+                if (canEdit) {
+                    Text("Itinerary day", style = MaterialTheme.typography.titleSmall)
+                    DayPicker(days.ifEmpty { listOf(day) }, day, includeAll = false, onSelect = { day = it ?: day })
+                    TextButton(enabled = canWrite && !dirty && available && (saved == null || capabilities.savedPlaces), onClick = {
+                        if (saved == null) {
+                            onClose()
+                            viewModel.openStopFromMap(day, current)
+                        } else {
+                            mutate("Place added to itinerary.") { viewModel.addMapPlace(tripId, saved.id, AddSavedPlace(revision, day)) }
+                        }
+                    }) { Text(if (saved == null) "Add to day…" else "Add to day") }
+                    if (dirty) Text("Save your place edits before adding it to a day.", style = MaterialTheme.typography.bodySmall)
+                    if (saved != null && capabilities.savedPlaces) TextButton(enabled = online && !busy && available, onClick = { confirmDelete = true }) { Text("Delete saved place") }
+                    if (!online) Text("Connect to the server to save changes.")
+                }
                 info?.let { Text(it) }
                 MapActionError(error) {
                     awaitingReload = true
@@ -263,7 +268,7 @@ internal fun MapPlaceDialog(
             }
         },
         confirmButton = {
-            if (capabilities.savedPlaces) TextButton(
+            if (canEdit && capabilities.savedPlaces) TextButton(
                 enabled = canWrite && available && (saved == null || dirty),
                 onClick = {
                     mutate("Place saved.") {

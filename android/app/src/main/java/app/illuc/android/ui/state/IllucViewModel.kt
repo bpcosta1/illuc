@@ -18,6 +18,8 @@ import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripCollaboratorRole
+import app.illuc.android.data.model.UserSummary
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
 import app.illuc.android.ui.maps.point
@@ -82,6 +84,7 @@ class IllucViewModel(
                             stopEditor = null,
                             moveStopDialog = null,
                             accountSheet = AccountSheetUiState(),
+                            tripMembersSheet = null,
                             tripsError = null,
                             tripDetailError = null,
                             signIn = state.signIn.copy(
@@ -175,6 +178,12 @@ class IllucViewModel(
         }
     }
 
+    fun updateUsername(value: String) {
+        _uiState.update {
+            it.copy(signIn = it.signIn.copy(username = value, authError = null))
+        }
+    }
+
     fun updatePassword(value: String) {
         _uiState.update {
             it.copy(signIn = it.signIn.copy(password = value, authError = null))
@@ -246,7 +255,7 @@ class IllucViewModel(
                     ),
                 )
             }
-            when (val result = repository.signIn(form.serverUrl, form.password, form.deviceName)) {
+            when (val result = repository.signIn(form.serverUrl, form.username, form.password, form.deviceName)) {
                 is SignInResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -320,9 +329,11 @@ class IllucViewModel(
                 selectedTripId = tripId,
                 selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
                 selectedDayFilter = null,
-                tripMapOpen = false,
+                // Plan is the first section of the trip workspace.
+                tripMapOpen = tripId != null,
                 mapSelectedStopId = null,
                 tripDetailError = null,
+                tripMembersSheet = null,
             )
         }
         if (tripId != null && _uiState.value.isOnline) {
@@ -336,7 +347,7 @@ class IllucViewModel(
     }
 
     fun closeTripMap() {
-        _uiState.update { it.copy(tripMapOpen = false) }
+        selectTrip(null)
     }
 
     fun refreshMapsConfig() {
@@ -437,11 +448,31 @@ class IllucViewModel(
                     }
                 }
                 is ApiResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            isRefreshingSelectedTrip = false,
-                            tripDetailError = result.error.userMessage,
-                        )
+                    if (result.error is ApiError.NotFound) {
+                        if (selectedTripIdFlow.value == tripId) {
+                            selectedTripIdFlow.value = null
+                        }
+                        _uiState.update {
+                            it.copy(
+                                isRefreshingSelectedTrip = false,
+                                selectedTripId = if (it.selectedTripId == tripId) null else it.selectedTripId,
+                                selectedTripSnapshot = if (it.selectedTripId == tripId) null else it.selectedTripSnapshot,
+                                tripMapOpen = if (it.selectedTripId == tripId) false else it.tripMapOpen,
+                                tripEditor = null,
+                                stopEditor = null,
+                                moveStopDialog = null,
+                                tripMembersSheet = null,
+                                tripDetailError = null,
+                                toastMessage = "This trip is no longer available.",
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isRefreshingSelectedTrip = false,
+                                tripDetailError = result.error.userMessage,
+                            )
+                        }
                     }
                 }
             }
@@ -1117,6 +1148,338 @@ class IllucViewModel(
         viewModelScope.launch {
             repository.signOut()
             _uiState.update { it.copy(toastMessage = "Signed out and cleared saved trips.") }
+        }
+    }
+
+    // --- Trip Members & Sharing ---
+
+    fun openTripMembersSheet() {
+        val trip = _uiState.value.selectedTripSnapshot?.trip ?: return
+        _uiState.update {
+            it.copy(
+                tripMembersSheet = TripMembersSheetUiState(
+                    tripId = trip.id,
+                    tripTitle = trip.title,
+                    myRole = trip.role,
+                    isLoading = true,
+                ),
+            )
+        }
+        refreshTripMembers()
+        if (trip.role.isOwner && _uiState.value.isOnline) {
+            searchUsersForTrip("")
+        }
+    }
+
+    fun closeTripMembersSheet() {
+        _uiState.update { it.copy(tripMembersSheet = null) }
+    }
+
+    fun refreshTripMembers() {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isLoading = true, errorMessage = null))
+            }
+            when (val result = repository.listTripMembers(sheet.tripId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                myRole = result.data.myRole,
+                                members = result.data.members,
+                                isLoading = false,
+                                errorMessage = null,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    if (result.error is ApiError.NotFound) {
+                        if (selectedTripIdFlow.value == sheet.tripId) {
+                            selectedTripIdFlow.value = null
+                        }
+                        _uiState.update {
+                            it.copy(
+                                selectedTripId = if (it.selectedTripId == sheet.tripId) null else it.selectedTripId,
+                                selectedTripSnapshot = if (it.selectedTripId == sheet.tripId) null else it.selectedTripSnapshot,
+                                tripMapOpen = if (it.selectedTripId == sheet.tripId) false else it.tripMapOpen,
+                                tripMembersSheet = null,
+                                toastMessage = "This trip is no longer available.",
+                            )
+                        }
+                    } else {
+                        _uiState.update { state ->
+                            val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                            state.copy(
+                                tripMembersSheet = cur.copy(
+                                    isLoading = false,
+                                    errorMessage = result.error.userMessage,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateMemberSearchQuery(query: String) {
+        _uiState.update { state ->
+            val cur = state.tripMembersSheet ?: return@update state
+            state.copy(
+                tripMembersSheet = cur.copy(
+                    searchQuery = query,
+                    addUsername = query.trim().removePrefix("@"),
+                    errorMessage = null,
+                ),
+            )
+        }
+        searchUsersForTrip(query)
+    }
+
+    fun selectMemberCandidate(user: UserSummary) {
+        _uiState.update { state ->
+            val cur = state.tripMembersSheet ?: return@update state
+            state.copy(
+                tripMembersSheet = cur.copy(
+                    searchQuery = user.username,
+                    addUsername = user.username,
+                    errorMessage = null,
+                ),
+            )
+        }
+    }
+
+    fun updateAddMemberRole(role: TripCollaboratorRole) {
+        _uiState.update { state ->
+            val cur = state.tripMembersSheet ?: return@update state
+            state.copy(tripMembersSheet = cur.copy(addRole = role))
+        }
+    }
+
+    private fun searchUsersForTrip(query: String) {
+        val tripId = _uiState.value.tripMembersSheet?.tripId ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSearchingUsers = true))
+            }
+            when (val result = repository.searchUsers(query.trim().removePrefix("@"))) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                searchResults = result.data,
+                                isSearchingUsers = false,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
+                        state.copy(tripMembersSheet = cur.copy(isSearchingUsers = false))
+                    }
+                }
+            }
+        }
+    }
+
+    fun addTripMember() {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        val username = sheet.addUsername.trim().removePrefix("@")
+        if (username.isEmpty()) {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(errorMessage = "Choose or enter a username to add."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.addTripMember(sheet.tripId, username, sheet.addRole)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                searchQuery = "",
+                                addUsername = "",
+                                errorMessage = null,
+                            ),
+                            toastMessage = "Added ${result.data.user.displayName} as ${result.data.role.label.lowercase()}.",
+                        )
+                    }
+                    refreshTripMembers()
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateTripMemberRole(userId: String, role: TripCollaboratorRole) {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.updateTripMemberRole(sheet.tripId, userId, role)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                members = cur.members.map { m ->
+                                    if (m.user.id == userId) result.data else m
+                                },
+                                errorMessage = null,
+                            ),
+                            toastMessage = "Updated ${result.data.user.displayName} to ${result.data.role.label.lowercase()}.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeTripMember(userId: String) {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.removeTripMember(sheet.tripId, userId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                members = cur.members.filterNot { it.user.id == userId },
+                                errorMessage = null,
+                            ),
+                            toastMessage = "Member removed from trip.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun transferTripOwnership(newOwnerUserId: String) {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.transferTripOwnership(sheet.tripId, newOwnerUserId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                myRole = result.data.myRole,
+                                members = result.data.members,
+                                isSubmitting = false,
+                                errorMessage = null,
+                            ),
+                            toastMessage = "Trip ownership transferred.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun leaveCurrentTrip() {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.leaveTrip(sheet.tripId)) {
+                is ApiResult.Success -> {
+                    if (selectedTripIdFlow.value == sheet.tripId) {
+                        selectedTripIdFlow.value = null
+                    }
+                    _uiState.update {
+                        it.copy(
+                            selectedTripId = if (it.selectedTripId == sheet.tripId) null else it.selectedTripId,
+                            selectedTripSnapshot = if (it.selectedTripId == sheet.tripId) null else it.selectedTripSnapshot,
+                            tripMapOpen = if (it.selectedTripId == sheet.tripId) false else it.tripMapOpen,
+                            tripMembersSheet = null,
+                            toastMessage = "Left \"${sheet.tripTitle}\".",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
         }
     }
 

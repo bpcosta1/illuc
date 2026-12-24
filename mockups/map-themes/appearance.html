@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc · Appearance</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:14px Inter,var(--font-sans,system-ui);letter-spacing:-.02em;color:var(--ink);background:var(--paper);--ink:#131313;--paper:#fff;--line:#dedede;--soft:#f4f4f4;--dim:#656565}
+body.night{--ink:#fafafa;--paper:#151515;--line:#393939;--soft:#252525;--dim:#b3b3b3}
+header,header div,nav div,.row,.segment,button,.icons,.name,.brand,.back{display:flex;align-items:center}
+header,.row,.name{justify-content:space-between}
+header{height:80px;padding:0 6%;border-bottom:1px solid var(--line);font-weight:620}
+header div{gap:12px}
+.brand{font-size:28px;letter-spacing:-.065em;font-weight:800;gap:10px}
+.avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper)}
+main{display:grid;grid-template-columns:200px minmax(0,920px);gap:3vw;width:88%;margin:36px auto 54px}
+.back,nav div{gap:12px}
+.back{color:var(--dim);font-weight:500}
+h1,h2,h3,h4{margin:0}
+h1{font-size:48px;letter-spacing:-.065em;margin:21px 0 32px}
+h2{font-size:34px;letter-spacing:-.055em}
+h3{font-size:23px;letter-spacing:-.045em}
+h4{font-size:15px;letter-spacing:-.025em;font-weight:620}
+nav div{height:50px;padding:0 18px;font-size:16px;font-weight:540;border-radius:12px;margin:6px 0}
+nav .current,.toggle[aria-checked=true]{background:var(--ink);color:var(--paper)}
+svg:not(#places){width:18px;height:18px;flex-shrink:0}
+section{min-width:0}
+.app{margin:22px 0 24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.segment{background:var(--soft);border-radius:11px;padding:4px;gap:3px}
+button{color:inherit;background:transparent;cursor:pointer;font:inherit;font-weight:540;border:none;gap:7px;letter-spacing:inherit;padding:0}
+.segment button{padding:9px 16px;justify-content:center;border-radius:8px;color:var(--dim)}
+.segment [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #0002;color:var(--ink)}
+#reset{color:var(--dim);font-size:13px}
+#reset svg{width:15px}
+#map{margin:16px 0 24px;position:relative;overflow:hidden;border-radius:16px}
+#pan{overflow:auto;scrollbar-width:none;aspect-ratio:960/348}
+#scene{position:relative;aspect-ratio:960/680;min-width:680px}
+#scene img,#places{position:absolute;inset:0;width:100%}
+#map.expanded #pan{aspect-ratio:960/680}
+#expand{position:absolute;right:14px;top:14px;border-radius:50%;color:#171717;background:white;box-shadow:0 2px 6px #0002;justify-content:center;width:36px;height:36px}
+small{position:absolute;bottom:0;left:0;padding:4px 8px;font-size:10px;letter-spacing:0;background:#ffffffdf;color:#313131;border-top-right-radius:7px}
+a{color:inherit;text-decoration:none}
+.cards{display:grid;gap:10px;margin:12px 0 23px}
+#base{grid-template-columns:repeat(6,1fr)}
+#icons{grid-template-columns:repeat(5,1fr)}
+.cards button{flex-direction:column;align-items:stretch;border-radius:13px;padding:6px 6px 10px;border:1px solid var(--line);min-width:0;gap:9px}
+.cards button:hover,.filter button:hover{border-color:var(--dim)}
+.cards [aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--ink);border-color:var(--ink)}
+.cards img{width:100%;height:64px;object-fit:cover;object-position:50% 88%;border-radius:8px}
+.name{margin:0 5px;font-weight:580;font-size:13px}
+.name svg{visibility:hidden}
+[aria-pressed=true] .name svg{visibility:visible}
+.icons{justify-content:center;gap:8px;height:43px;background:var(--soft);border-radius:8px}
+.icons svg:not(#places){width:27px;height:27px}
+.details{border-top:1px solid var(--line);padding:19px 0;gap:18px}
+.details .row{gap:16px}
+.toggle{padding:3px;border-radius:22px;background:#a0a0a0;width:39px;height:23px}
+.toggle:after{content:'';border-radius:50%;width:17px;height:17px;background:white}
+.toggle[aria-checked=true]:after{background:var(--paper);margin-left:auto}
+.filter{display:flex;flex-wrap:wrap;gap:8px}
+.filter button{border:1px solid var(--line);border-radius:24px;padding:8px 13px;font-size:13px}
+.filter button[aria-pressed=true]{background:var(--soft)}
+.filter button[aria-pressed=false] svg{display:none}
+.filter svg:not(#places){width:15px;height:15px}
+@media(max-width:1180px){
+ main{display:block;width:94%;max-width:920px;margin:20px auto}
+ aside,header{display:none}
+}
+@media(max-width:840px){
+ .details,.app{flex-wrap:wrap}
+ .cards{gap:6px}
+ .name{margin:0 2px;font-size:12px}
+ .icons{gap:2px}
+ .icons svg:not(#places){width:23px;height:23px}
+ .segment button{font-size:13px;padding:8px 11px}
+ #pan{aspect-ratio:auto;height:246px}
+ #map.expanded #pan{height:auto}
+}
+@media(max-width:675px){
+ #base{grid-template-columns:repeat(3,1fr)}
+ #icons{grid-template-columns:repeat(3,1fr)}
+ .app,.details,.details .row{gap:10px}
+ .details .row{width:100%;justify-content:space-between;flex-wrap:wrap}
+ h4{font-size:14px}
+ .row.app,.filter{gap:8px}
+ .cards img{height:48px}
+ .filter button{font-size:12px;padding:7px 10px}
+ .segment button{padding:8px}
+ #pan{height:240px}
+ .name svg:not(#places){width:14px}
+}
+</style>
+<header><div class="brand"><img src="../../assets/icon.svg" width="36" alt=""> Illuc</div><div><span class="avatar">A</span>admin　···</div></header>
+<main>
+<aside>
+<div class="back"><i data-symbol="arrow"></i>All trips</div>
+<h1>Settings</h1>
+<nav>
+<div><i data-symbol="user"></i>Account</div>
+<div><i data-symbol="device"></i>Devices</div>
+<div class="current"><i data-symbol="system"></i>Appearance</div>
+<div><i data-symbol="shield"></i>Instance</div>
+</nav>
+</aside>
+<section>
+<h2>Appearance</h2>
+<div class="row app"><h4>App theme</h4><div class="segment" id="theme" role="group" aria-label="App theme"></div></div>
+<div class="row"><h3>Map</h3><button id="reset"><i data-symbol="reset"></i>Reset map</button></div>
+<div id="map"><div id="pan" tabindex="0" aria-label="Porto map, scroll horizontally to explore"><div id="scene">
+<img src="base-0.png" alt="Porcelain">
+<img src="base-1.png" alt="Coast" hidden>
+<img src="base-2.png" alt="Parchment" hidden>
+<img src="base-3.png" alt="Lagoon" hidden>
+<img src="base-4.png" alt="Midnight" hidden>
+<img src="base-5.png" alt="Graphite" hidden>
+<svg id="places" viewBox="0 0 960 680" role="img" aria-label="Porto, Portugal"></svg></div></div>
+<small><a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
+<button id="expand" aria-label="Expand map" aria-expanded="false"></button></div>
+<h4>Base map</h4>
+<div id="base" class="cards" role="group" aria-label="Base map"></div>
+<h4>Point of interest icons</h4>
+<div id="icons" class="cards" role="group" aria-label="Point of interest icons"></div>
+<div class="row details">
+<div class="row"><h4>Place density</h4><div id="density" class="segment" role="group" aria-label="Place density"></div></div>
+<div class="row"><h4>Show place names</h4><button class="toggle" role="switch" aria-label="Show place names" aria-checked="true"></button></div>
+</div>
+<div class="row details"><h4>Categories</h4><div id="categories" class="filter" role="group" aria-label="Categories"></div></div>
+</section>
+</main>
+<script src="map.js"></script>
+<script>
+points.push([274,505,'rail','Infante',1])
+const paths={
+ arrow:'M20 12H4m7-7-7 7 7 7',
+ user:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0M4 21a8 8 0 0 1 16 0',
+ device:'M11 16H3V4h16v6M8 16v4m-3 0h6M15 10h7v11h-7z',
+ shield:'M12 2 4 5v7q0 7 8 10 8-3 8-10V5Z M9 12l2 2 4-4',
+ system:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 3v18M15 8v8',
+ light:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+ dark:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',
+ reset:'M3 4v6h6M3 10a9 9 0 1 1 2 8',
+ expand:'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+ collapse:'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
+ check:'M5 12l4 4 10-10'
+}
+function icon(name){
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'
+}
+document.querySelectorAll('[data-symbol]').forEach(el=>el.outerHTML=icon(el.dataset.symbol))
+let app=0
+const system=matchMedia('(prefers-color-scheme: dark)')
+function updateTheme(){
+ document.body.classList.toggle('night',app===2||app===0&&system.matches)
+ document.querySelectorAll('#theme button').forEach((el,i)=>el.setAttribute('aria-pressed',app===i))
+}
+system.onchange=updateTheme
+choices('theme',['System','Light','Dark'].map(n=>icon(n.toLowerCase())+n),i=>{app=i;updateTheme()})
+updateTheme()
+const nameplate=n=>'<span class="name">'+n+icon('check')+'</span>'
+choices('base',bases.map((n,i)=>'<img src="'+$('#scene').children[i].getAttribute('src')+'" alt="">'+nameplate(n)),i=>base=i)
+choices('icons',packs.map((n,i)=>'<span class="icons">'+['museum','coffee','tree'].map(k=>'<svg viewBox="-18 -18 36 36">'+badge(k,i,false)+'</svg>').join('')+'</span>'+nameplate(n)),i=>pack=i)
+choices('density',['Quiet','Balanced','Detailed'],i=>density=i)
+function syncFilters(){
+ $('.toggle').setAttribute('aria-checked',labels)
+ document.querySelectorAll('#categories button').forEach((el,i)=>el.setAttribute('aria-pressed',shown.has(groups[i])))
+}
+choices('categories',groups.map(n=>icon('check')+n),i=>{
+ const n=groups[i]
+ if(shown.has(n))shown.delete(n)
+ else shown.add(n)
+ syncFilters()
+})
+$('.toggle').onclick=()=>{labels=!labels;syncFilters();draw()}
+function positionMap(){
+ const pan=$('#pan'),full=$('#map').classList.contains('expanded')
+ pan.scrollTop=full?0:Math.round($('#scene').offsetHeight*0.373)
+ pan.scrollLeft=(pan.scrollWidth-pan.clientWidth)/2
+ $('#expand').innerHTML=icon(full?'collapse':'expand')
+ $('#expand').setAttribute('aria-expanded',full)
+ $('#expand').setAttribute('aria-label',full?'Collapse map':'Expand map')
+}
+$('#expand').onclick=()=>{$('#map').classList.toggle('expanded');positionMap()}
+$('#reset').onclick=()=>{
+ base=0;pack=1;density=1;labels=true
+ groups.forEach(n=>shown.add(n))
+ syncFilters();draw();positionMap()
+}
+window.onresize=positionMap
+syncFilters();draw();positionMap()
+</script>
+</html>

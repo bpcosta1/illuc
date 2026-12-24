@@ -20,6 +20,9 @@ data class TripWithStopCountRow(
     val lastRefreshedAtEpochMillis: Long,
     val stopCount: Int,
     val destinationJson: String?,
+    val role: String,
+    val ownerJson: String?,
+    val memberCount: Int,
 )
 
 @Dao
@@ -28,6 +31,7 @@ interface IllucDao {
         """
         SELECT t.id, t.title, t.description, t.startDate, t.endDate, t.homeTimeZone,
                t.revision, t.createdAt, t.updatedAt, t.lastRefreshedAtEpochMillis, t.destinationJson,
+               t.role, t.ownerJson, t.memberCount,
                (SELECT COUNT(*) FROM stops s WHERE s.namespaceKey = t.namespaceKey AND s.tripId = t.id) AS stopCount
         FROM trips t
         WHERE t.namespaceKey = :namespaceKey
@@ -138,7 +142,7 @@ interface IllucDao {
         val knownTrips = getTrips(namespaceKey).associateBy { it.id }
         val serverIds = trips.mapTo(mutableSetOf()) { it.id }
         for (cached in knownTrips.values) {
-            if (cached.id !in serverIds && cached.lastRefreshedAtEpochMillis < refreshedAtEpochMillis) {
+            if (cached.id !in serverIds && cached.lastRefreshedAtEpochMillis <= refreshedAtEpochMillis) {
                 deleteTrip(namespaceKey, cached.id)
             }
         }

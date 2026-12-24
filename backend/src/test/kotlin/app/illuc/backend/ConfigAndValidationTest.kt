@@ -1,5 +1,7 @@
 package app.illuc.backend
 
+import app.illuc.backend.auth.AuthService
+import app.illuc.backend.auth.PasswordHasher
 import app.illuc.backend.config.AppConfig
 import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.PatchValue
@@ -11,6 +13,7 @@ import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.trips.UpdateTripRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -25,7 +28,7 @@ class ConfigAndValidationTest {
                 "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
                 "DB_USER" to "illuc",
                 "DB_PASSWORD" to "secret",
-                "ILLUC_PASSWORD" to "household-pass",
+                "ILLUC_SETUP_TOKEN" to "setup-token-value",
             ),
         )
         assertEquals("0.0.0.0", config.host)
@@ -33,7 +36,8 @@ class ConfigAndValidationTest {
         assertEquals("jdbc:postgresql://db:5432/illuc", config.jdbcDatabaseUrl)
         assertEquals("illuc", config.dbUser)
         assertEquals("secret", config.dbPassword)
-        assertEquals("household-pass", config.instancePassword)
+        assertEquals("setup-token-value", config.setupToken)
+        assertFalse(config.legacyInstancePasswordPresent)
         assertEquals(30L, config.sessionTtlDays)
         assertEquals(Path.of("/app/web").toAbsolutePath().normalize(), config.webDir)
         assertEquals(false, config.trustForwardedHeaders)
@@ -42,6 +46,17 @@ class ConfigAndValidationTest {
         assertTrue(config.updateChecksEnabled)
         assertFalse(config.isUpdateCheckingEnabled)
         assertNull(config.imageReference)
+
+        // ILLUC_SETUP_TOKEN is optional once initialized, and legacy ILLUC_PASSWORD is flagged but not used.
+        val initialized = AppConfig.fromEnv(
+            mapOf(
+                "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
+                "DB_USER" to "illuc",
+                "ILLUC_PASSWORD" to "legacy-shared-password",
+            ),
+        )
+        assertNull(initialized.setupToken)
+        assertTrue(initialized.legacyInstancePasswordPresent)
     }
 
     @Test
@@ -50,7 +65,6 @@ class ConfigAndValidationTest {
             mapOf(
                 "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
                 "DB_USER" to "illuc",
-                "ILLUC_PASSWORD" to "household-pass",
                 "ILLUC_VERSION" to "1.2.0",
                 "ILLUC_UPDATE_REPOSITORY" to "example/illuc",
                 "ILLUC_UPDATE_CHECKS" to "true",
@@ -67,7 +81,6 @@ class ConfigAndValidationTest {
             mapOf(
                 "JDBC_DATABASE_URL" to "jdbc:postgresql://db:5432/illuc",
                 "DB_USER" to "illuc",
-                "ILLUC_PASSWORD" to "household-pass",
                 "ILLUC_UPDATE_REPOSITORY" to "example/illuc",
                 "ILLUC_UPDATE_CHECKS" to "false",
             ),
@@ -80,7 +93,6 @@ class ConfigAndValidationTest {
                 mapOf(
                     "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
                     "DB_USER" to "illuc",
-                    "ILLUC_PASSWORD" to "pass",
                     "ILLUC_UPDATE_REPOSITORY" to "https://github.com/example/illuc",
                 ),
             )
@@ -90,7 +102,6 @@ class ConfigAndValidationTest {
                 mapOf(
                     "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
                     "DB_USER" to "illuc",
-                    "ILLUC_PASSWORD" to "pass",
                     "ILLUC_UPDATE_REPOSITORY" to "example/..",
                 ),
             )
@@ -100,7 +111,6 @@ class ConfigAndValidationTest {
                 mapOf(
                     "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
                     "DB_USER" to "illuc",
-                    "ILLUC_PASSWORD" to "pass",
                     "ILLUC_UPDATE_CHECKS" to "maybe",
                 ),
             )
@@ -113,7 +123,13 @@ class ConfigAndValidationTest {
             AppConfig.fromEnv(
                 mapOf(
                     "DB_USER" to "illuc",
-                    "ILLUC_PASSWORD" to "pass",
+                ),
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            AppConfig.fromEnv(
+                mapOf(
+                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
                 ),
             )
         }
@@ -122,19 +138,41 @@ class ConfigAndValidationTest {
                 mapOf(
                     "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
                     "DB_USER" to "illuc",
-                ),
-            )
-        }
-        assertThrows<IllegalArgumentException> {
-            AppConfig.fromEnv(
-                mapOf(
-                    "JDBC_DATABASE_URL" to "jdbc:postgresql://localhost:5432/illuc",
-                    "DB_USER" to "illuc",
-                    "ILLUC_PASSWORD" to "pass",
                     "PORT" to "99999",
                 ),
             )
         }
+    }
+
+    @Test
+    fun `PasswordHasher hashes with strong PBKDF2 defaults and verifies safely`() {
+        val hasher = PasswordHasher()
+        val hash1 = hasher.hash("correct-horse-battery-staple")
+        val hash2 = hasher.hash("correct-horse-battery-staple")
+
+        assertTrue(hash1.startsWith("pbkdf2_sha256\$${PasswordHasher.DEFAULT_ITERATIONS}\$"))
+        assertNotEquals(hash1, hash2)
+        assertTrue(hasher.verify("correct-horse-battery-staple", hash1))
+        assertTrue(hasher.verify("correct-horse-battery-staple", hash2))
+        assertFalse(hasher.verify("wrong-password", hash1))
+        assertFalse(hasher.verify("correct-horse-battery-staple", "not-a-valid-hash"))
+        assertFalse(hasher.verify("correct-horse-battery-staple", "pbkdf2_sha256\$1000\$bad\$hash"))
+        assertFalse(hasher.verify("anything", hash1.dropLast(1) + if (hash1.last() == 'A') 'B' else 'A'))
+    }
+
+    @Test
+    fun `AuthService validates usernames and passwords`() {
+        val okErrors = mutableListOf<FieldError>()
+        assertEquals("joao.silva-2", AuthService.validateUsername("  Joao.Silva-2 ", "username", okErrors))
+        AuthService.validateNewPassword("strong-pass-123", "password", okErrors)
+        assertTrue(okErrors.isEmpty())
+
+        val badErrors = mutableListOf<FieldError>()
+        AuthService.validateUsername("a", "username", badErrors)
+        AuthService.validateUsername("bad user!", "username2", badErrors)
+        AuthService.validateUsername("-leading", "username3", badErrors)
+        AuthService.validateNewPassword("short77", "password", badErrors)
+        assertEquals(setOf("username", "username2", "username3", "password"), badErrors.map { it.field }.toSet())
     }
 
     @Test

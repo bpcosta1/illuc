@@ -1,6 +1,20 @@
 import type { paths } from "./generated";
 import type {
+  AcceptInvitationRequest,
+  AcceptInvitationResponse,
   AddSavedPlaceToItineraryRequest,
+  AddTripMemberRequest,
+  AdminCreateUserRequest,
+  AdminResetPasswordRequest,
+  AdminUpdateUserRequest,
+  AdminUserInfo,
+  AdminUserListResponse,
+  ChangePasswordRequest,
+  CreateInvitationRequest,
+  CreatedInvitationResponse,
+  InitialSetupRequest,
+  InvitationListResponse,
+  InvitationPreview,
   MapSearchResponse,
   MapsConfig,
   PinnedLocation,
@@ -9,6 +23,13 @@ import type {
   SaveRouteRequest,
   SavedPlaceMutation,
   SavedRouteMutation,
+  TransferTripOwnershipRequest,
+  TripMember,
+  TripMembersResponse,
+  UpdateAccountRequest,
+  UpdateTripMemberRequest,
+  UserDirectoryResponse,
+  UserProfile,
   WriteSavedPlaceRequest,
   ApiErrorResponse,
   CreateStopRequest,
@@ -33,9 +54,11 @@ import type {
 export type ApiErrorKind =
   | "network"
   | "unauthorized"
+  | "forbidden"
   | "conflict"
   | "validation"
   | "not_found"
+  | "gone"
   | "server";
 
 export class ApiError extends Error {
@@ -74,7 +97,11 @@ export function isApiError(error: unknown): error is ApiError {
 }
 
 export function isStaleRevisionError(error: unknown): error is ApiError {
-  return isApiError(error) && error.kind === "conflict";
+  return (
+    isApiError(error) &&
+    error.kind === "conflict" &&
+    (error.code === "stale_revision" || error.code === "http_409")
+  );
 }
 
 export interface TripSnapshotResult {
@@ -90,8 +117,10 @@ export interface ApiClientConfig {
 
 function classifyStatus(status: number, code: string): ApiErrorKind {
   if (status === 401) return "unauthorized";
+  if (status === 403) return "forbidden";
   if (status === 409 || code === "stale_revision") return "conflict";
   if (status === 404) return "not_found";
+  if (status === 410) return "gone";
   if (status === 400 || status === 422) return "validation";
   return "server";
 }
@@ -116,13 +145,17 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   const fallbackMessage =
     status === 401
       ? "Authentication is required."
-      : status === 404
-        ? "The requested item could not be found."
-        : status === 409
-          ? "This trip was modified on another device."
-          : status >= 500
-            ? "The Illuc server returned an unexpected error. Try again shortly."
-            : "The request could not be completed.";
+      : status === 403
+        ? "You do not have permission to perform this action."
+        : status === 404
+          ? "The requested item could not be found."
+          : status === 410
+            ? "This link is no longer valid."
+            : status === 409
+              ? "This trip was modified on another device."
+              : status >= 500
+                ? "The Illuc server returned an unexpected error. Try again shortly."
+                : "The request could not be completed.";
 
   const message =
     typeof payload?.message === "string" && payload.message.trim().length > 0
@@ -327,11 +360,161 @@ export function createApiClient(config: ApiClientConfig) {
       return requestJson<UpdateStatus>("/api/v1/updates");
     },
 
+    completeSetup(payload: InitialSetupRequest): Promise<LoginResponse> {
+      return requestJson<LoginResponse>("/api/v1/auth/setup", {
+        method: "POST",
+        body: payload,
+        auth: false,
+      });
+    },
+
     login(payload: LoginRequest): Promise<LoginResponse> {
       return requestJson<LoginResponse>("/api/v1/auth/login", {
         method: "POST",
         body: payload,
         auth: false,
+      });
+    },
+
+    previewInvitation(token: string): Promise<InvitationPreview> {
+      return requestJson<InvitationPreview>(`/api/v1/invitations/${encodeURIComponent(token)}`, {
+        auth: false,
+      });
+    },
+
+    acceptInvitation(
+      token: string,
+      payload: AcceptInvitationRequest,
+    ): Promise<AcceptInvitationResponse> {
+      return requestJson<AcceptInvitationResponse>(
+        `/api/v1/invitations/${encodeURIComponent(token)}/accept`,
+        {
+          method: "POST",
+          body: payload,
+          auth: false,
+        },
+      );
+    },
+
+    updateAccount(payload: UpdateAccountRequest): Promise<UserProfile> {
+      return requestJson<UserProfile>("/api/v1/account", {
+        method: "PATCH",
+        body: payload,
+      });
+    },
+
+    async changePassword(payload: ChangePasswordRequest): Promise<void> {
+      await rawRequest("/api/v1/account/password", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    searchUsers(query?: string): Promise<UserDirectoryResponse> {
+      const suffix = query && query.trim().length > 0
+        ? `?q=${encodeURIComponent(query.trim())}`
+        : "";
+      return requestJson<UserDirectoryResponse>(`/api/v1/users${suffix}`);
+    },
+
+    listAdminUsers(): Promise<AdminUserListResponse> {
+      return requestJson<AdminUserListResponse>("/api/v1/admin/users");
+    },
+
+    createAdminUser(payload: AdminCreateUserRequest): Promise<AdminUserInfo> {
+      return requestJson<AdminUserInfo>("/api/v1/admin/users", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateAdminUser(userId: string, payload: AdminUpdateUserRequest): Promise<AdminUserInfo> {
+      return requestJson<AdminUserInfo>(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        body: payload,
+      });
+    },
+
+    async resetAdminUserPassword(
+      userId: string,
+      payload: AdminResetPasswordRequest,
+    ): Promise<void> {
+      await rawRequest(`/api/v1/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    listAdminInvitations(tripId?: string): Promise<InvitationListResponse> {
+      const suffix = tripId ? `?tripId=${encodeURIComponent(tripId)}` : "";
+      return requestJson<InvitationListResponse>(`/api/v1/admin/invitations${suffix}`);
+    },
+
+    createAdminInvitation(payload: CreateInvitationRequest): Promise<CreatedInvitationResponse> {
+      return requestJson<CreatedInvitationResponse>("/api/v1/admin/invitations", {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    async revokeAdminInvitation(invitationId: string): Promise<void> {
+      await rawRequest(`/api/v1/admin/invitations/${encodeURIComponent(invitationId)}`, {
+        method: "DELETE",
+      });
+    },
+
+    listTripMembers(tripId: string): Promise<TripMembersResponse> {
+      return requestJson<TripMembersResponse>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/members`,
+      );
+    },
+
+    addTripMember(tripId: string, payload: AddTripMemberRequest): Promise<TripMember> {
+      return requestJson<TripMember>(`/api/v1/trips/${encodeURIComponent(tripId)}/members`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateTripMember(
+      tripId: string,
+      userId: string,
+      payload: UpdateTripMemberRequest,
+    ): Promise<TripMember> {
+      return requestJson<TripMember>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/members/${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          body: payload,
+        },
+      );
+    },
+
+    async removeTripMember(tripId: string, userId: string): Promise<void> {
+      await rawRequest(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/members/${encodeURIComponent(userId)}`,
+        {
+          method: "DELETE",
+        },
+      );
+    },
+
+    transferTripOwnership(
+      tripId: string,
+      payload: TransferTripOwnershipRequest,
+    ): Promise<TripMembersResponse> {
+      return requestJson<TripMembersResponse>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/transfer-ownership`,
+        {
+          method: "POST",
+          body: payload,
+        },
+      );
+    },
+
+    async leaveTrip(tripId: string): Promise<void> {
+      await rawRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/leave`, {
+        method: "POST",
       });
     },
 

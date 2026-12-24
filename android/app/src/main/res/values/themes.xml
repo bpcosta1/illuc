@@ -3,5 +3,5 @@
     <style name="Theme.Illuc" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/illuc_canvas</item>
     </style>
-    <color name="illuc_canvas">#F5F7F6</color>
+    <color name="illuc_canvas">#FFFFFF</color>
 </resources>

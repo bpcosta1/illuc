@@ -95,6 +95,7 @@ class ConflictDraftViewModelTest {
         server.enqueue(jsonResponse(200, LOGIN_JSON))
         server.enqueue(jsonResponse(200, SNAPSHOT_REV2_ALL_JSON))
         vm.updateServerUrl(baseUrl)
+        vm.updateUsername("alice")
         vm.updatePassword("pw")
         vm.signIn()
         advanceUntilIdle()
@@ -166,6 +167,7 @@ class ConflictDraftViewModelTest {
         server.enqueue(jsonResponse(200, LOGIN_JSON))
         server.enqueue(jsonResponse(200, SNAPSHOT_REV2_ALL_JSON))
         vm.updateServerUrl(baseUrl)
+        vm.updateUsername("alice")
         vm.updatePassword("pw")
         vm.signIn()
         advanceUntilIdle()
@@ -208,10 +210,10 @@ class ConflictDraftViewModelTest {
 
     companion object {
         private const val INFO_JSON =
-            """{"name":"Illuc","version":"0.1.0","apiVersions":["v1"],"authMode":"instance_password","singleHousehold":true}"""
+            """{"name":"Illuc","version":"0.2.0","apiVersions":["v1"],"authMode":"accounts","singleHousehold":false,"needsSetup":false,"registrationMode":"invite_only"}"""
 
         private const val LOGIN_JSON =
-            """{"token":"tok","sessionId":"sess-1","deviceName":"Test Phone","createdAt":"2026-10-09T10:00:00Z","expiresAt":"2026-11-08T10:00:00Z"}"""
+            """{"token":"tok","sessionId":"sess-1","deviceName":"Test Phone","createdAt":"2026-10-09T10:00:00Z","expiresAt":"2026-11-08T10:00:00Z","user":{"id":"user-1","username":"alice","displayName":"Alice","role":"admin","status":"active","createdAt":"2026-10-01T10:00:00Z"}}"""
 
         private const val SNAPSHOT_REV2_ALL_JSON = """
             {

@@ -14,6 +14,20 @@ import java.io.IOException
 
 class MapGeometryTest {
     @Test
+    fun `itinerary connectors never bridge missing points or different days`() {
+        val first = ItineraryStop(
+            "1", "trip", "2027-05-15", 0, StopCategory.ACTIVITY, "Station",
+            location = PlaceLocation("Station", latitude = 41.1456, longitude = -8.6109),
+            createdAt = "2027-05-01T10:00:00Z", updatedAt = "2027-05-01T10:00:00Z",
+        )
+        val second = first.copy(id = "2", location = PlaceLocation("Cathedral", latitude = 41.1428, longitude = -8.611))
+        assertEquals(listOf(listOf(listOf(-8.6109, 41.1456), listOf(-8.611, 41.1428))),
+            listOf(first, second).directConnections())
+        assertTrue(listOf(first, second.copy(dayDate = "2027-05-16")).directConnections().isEmpty())
+        assertTrue(listOf(first, first.copy(id = "3", location = null), second).directConnections().isEmpty())
+    }
+
+    @Test
     fun `destination supplies an empty trip's fit and offline area while itinerary pins take priority`() {
         val destination = PlaceLocation("Lisbon", latitude = 38.72, longitude = -9.14).point()
         val stops = listOf(MapPoint(35.68, 139.65), MapPoint(35.69, 139.66))

@@ -48,7 +48,7 @@ internal class MapService(
         session.bucket.take()
     }
 
-    suspend fun calculate(request: RouteRequest, sessionId: UUID): ResolvedRoute {
+    suspend fun calculate(request: RouteRequest, sessionId: UUID, userId: UUID): ResolvedRoute {
         if (request.waypoints.size !in 2..12) invalidMapField("waypoints", "Provide 2 to 12 waypoints.")
         if ((request.tripId == null) != (request.expectedRevision == null) ||
             request.expectedRevision?.let { it < 1 } == true
@@ -67,8 +67,8 @@ internal class MapService(
         val ids = stopIds.filterNotNull()
         if (ids.size != ids.distinct().size) invalidMapField("waypoints", "Each itinerary stop may appear only once.")
         val tripId = request.tripId?.let { parseMapUuid(it, "tripId") }
+        val context = tripId?.let { trips.getRoutingContext(it, userId, includeStops = ids.isNotEmpty()) }
         val provider = router ?: throw mapsUnavailable()
-        val context = tripId?.let { trips.getRoutingContext(it, includeStops = ids.isNotEmpty()) }
         val tripRevision = context?.revision
         if (tripRevision != null && request.expectedRevision != tripRevision) {
             throw StaleRevisionException(requireNotNull(request.expectedRevision), tripRevision)

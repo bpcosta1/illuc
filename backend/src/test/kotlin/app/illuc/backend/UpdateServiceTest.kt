@@ -53,7 +53,7 @@ class UpdateServiceTest {
         dbUser = "illuc",
         dbPassword = "secret",
         dbMaxPoolSize = 5,
-        instancePassword = "pw",
+        setupToken = "test-setup-token",
         sessionTtlDays = 30,
         webDir = Path.of("/tmp/illuc-web"),
         trustForwardedHeaders = false,

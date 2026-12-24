@@ -1,6 +1,11 @@
 package app.illuc.backend.trips
 
+import app.illuc.backend.auth.AuthService
+import app.illuc.backend.auth.InstanceRole
+import app.illuc.backend.auth.TripRole
 import app.illuc.backend.db.Database
+import app.illuc.backend.http.BadRequestException
+import app.illuc.backend.http.ConflictException
 import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.PatchValue
@@ -24,45 +29,46 @@ import java.util.UUID
 
 class TripService(
     private val database: Database,
+    private val authService: AuthService? = null,
     private val repository: TripRepository = TripRepository(),
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    fun listTrips(): TripListResponse =
+    fun listTrips(userId: UUID): TripListResponse =
         database.inTransaction(
             isolation = Connection.TRANSACTION_READ_COMMITTED,
             readOnly = true,
         ) { conn ->
-            TripListResponse(trips = repository.listTripSummaries(conn))
+            TripListResponse(trips = repository.listTripSummaries(conn, userId))
         }
 
-    fun getTripSnapshot(tripId: UUID): TripSnapshot {
+    fun getTripSnapshot(tripId: UUID, userId: UUID): TripSnapshot {
         val now = Instant.now(clock)
         return database.inTransaction(
             isolation = Connection.TRANSACTION_REPEATABLE_READ,
             readOnly = true,
         ) { conn ->
-            repository.loadTripSnapshot(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
         }
     }
 
-    fun getAllTripsSnapshot(): AllTripsSnapshotResponse {
+    fun getAllTripsSnapshot(userId: UUID): AllTripsSnapshotResponse {
         val now = Instant.now(clock)
         return database.inTransaction(
             isolation = Connection.TRANSACTION_REPEATABLE_READ,
             readOnly = true,
         ) { conn ->
-            repository.loadAllTripSnapshots(conn, now)
+            repository.loadAllTripSnapshots(conn, userId, now)
         }
     }
 
-    internal fun getRoutingContext(tripId: UUID, includeStops: Boolean): TripRoutingContext =
+    internal fun getRoutingContext(tripId: UUID, userId: UUID, includeStops: Boolean): TripRoutingContext =
         database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
-            val trip = repository.findTrip(conn, tripId) ?: throw NotFoundException("Trip was not found.")
+            val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
             val stops = if (includeStops) repository.loadTripStops(conn, tripId) else emptyList()
             TripRoutingContext(trip.revision, stops)
         }
 
-    fun createTrip(request: CreateTripRequest): TripSnapshot {
+    fun createTrip(userId: UUID, request: CreateTripRequest): TripSnapshot {
         val errors = mutableListOf<FieldError>()
         val title = Validation.validateRequiredText(request.title, "title", 200, errors)
         val description = Validation.normalizeOptionalText(request.description, "description", 4000, errors)
@@ -84,6 +90,7 @@ class TripService(
             val trip = repository.insertTrip(
                 conn = conn,
                 id = id,
+                ownerId = userId,
                 title = title,
                 description = description,
                 startDate = startDate,
@@ -101,7 +108,7 @@ class TripService(
         }
     }
 
-    fun updateTrip(tripId: UUID, request: UpdateTripRequest): TripSnapshot {
+    fun updateTrip(tripId: UUID, userId: UUID, request: UpdateTripRequest): TripSnapshot {
         val preErrors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(request.expectedRevision, preErrors)
         if (request.title is PatchValue.Null) {
@@ -113,7 +120,13 @@ class TripService(
 
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            val existing = repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            val existing = repository.lockTripForUpdate(
+                conn,
+                tripId,
+                userId,
+                request.expectedRevision,
+                minRole = TripRole.EDITOR,
+            )
             val errors = mutableListOf<FieldError>()
 
             val title = when (val patch = request.title) {
@@ -166,7 +179,7 @@ class TripService(
                 destination = destination,
                 now = now,
             )
-            repository.loadTripSnapshot(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
         }
     }
 
@@ -178,7 +191,7 @@ class TripService(
         return location.toDto()
     }
 
-    fun deleteTrip(tripId: UUID, expectedRevision: Long) {
+    fun deleteTrip(tripId: UUID, userId: UUID, expectedRevision: Long) {
         val errors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(expectedRevision, errors)
         if (errors.isNotEmpty()) {
@@ -186,22 +199,178 @@ class TripService(
         }
 
         database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, expectedRevision, minRole = TripRole.OWNER)
             repository.deleteTrip(conn, tripId)
         }
     }
 
-    fun createStop(tripId: UUID, request: CreateStopRequest): StopMutationResponse {
+    // --- Trip membership & ownership ---
+
+    fun listMembers(
+        tripId: UUID,
+        userId: UUID,
+        userInstanceRole: InstanceRole,
+    ): TripMembersResponse {
+        val now = Instant.now(clock)
+        return database.inTransaction(
+            isolation = Connection.TRANSACTION_REPEATABLE_READ,
+            readOnly = true,
+        ) { conn ->
+            val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
+            val members = repository.listTripMembers(conn, trip)
+            val pendingInvites = if (trip.role.isOwner && userInstanceRole == InstanceRole.ADMIN && authService != null) {
+                authService.listPendingTripInvitationsForOwner(conn, userId, tripId, now)
+            } else {
+                emptyList()
+            }
+            TripMembersResponse(
+                tripId = tripId.toString(),
+                myRole = trip.role,
+                members = members,
+                pendingInvitations = pendingInvites,
+            )
+        }
+    }
+
+    fun addMember(tripId: UUID, actingUserId: UUID, request: AddTripMemberRequest): TripMember {
+        val normalizedUsername = request.username.trim().lowercase()
+        if (normalizedUsername.isEmpty()) {
+            throw ValidationException(listOf(FieldError("username", "Must not be blank.")))
+        }
+
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            insertStop(conn, tripId, request, now) {
-                repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            val target = repository.findActiveUserByUsername(conn, normalizedUsername)
+                ?: throw NotFoundException("Active user '$normalizedUsername' was not found.", code = "user_not_found")
+            val targetId = UUID.fromString(target.id)
+
+            if (targetId == trip.ownerId || repository.isTripCollaborator(conn, tripId, targetId)) {
+                throw ConflictException(
+                    code = "already_member",
+                    message = "User '@${target.username}' is already a member of this trip.",
+                )
+            }
+
+            repository.insertTripMember(conn, tripId, targetId, request.role, actingUserId, now)
+            repository.bumpTripRevision(conn, tripId, now)
+            TripMember(
+                user = target,
+                role = request.role.toTripRole(),
+                joinedAt = now.toString(),
+            )
+        }
+    }
+
+    fun updateMemberRole(
+        tripId: UUID,
+        actingUserId: UUID,
+        targetUserId: UUID,
+        request: UpdateTripMemberRequest,
+    ): TripMember {
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            if (targetUserId == trip.ownerId) {
+                throw BadRequestException(
+                    code = "cannot_change_owner_role",
+                    message = "Cannot change the trip owner's role. Transfer ownership instead.",
+                )
+            }
+            val joinedAt = repository.updateTripMemberRole(conn, tripId, targetUserId, request.role, now)
+                ?: throw NotFoundException("Trip member was not found.")
+            val user = repository.findUserSummary(conn, targetUserId)
+                ?: throw NotFoundException("Trip member was not found.")
+            repository.bumpTripRevision(conn, tripId, now)
+            TripMember(
+                user = user,
+                role = request.role.toTripRole(),
+                joinedAt = joinedAt.toString(),
+            )
+        }
+    }
+
+    fun removeMember(tripId: UUID, actingUserId: UUID, targetUserId: UUID) {
+        val now = Instant.now(clock)
+        database.inTransaction { conn ->
+            val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            if (targetUserId == trip.ownerId) {
+                throw BadRequestException(
+                    code = "owner_cannot_be_removed",
+                    message = "The trip owner cannot be removed. Transfer ownership or delete the trip instead.",
+                )
+            }
+            val removed = repository.deleteTripMember(conn, tripId, targetUserId)
+            if (!removed) {
+                throw NotFoundException("Trip member was not found.")
+            }
+            repository.bumpTripRevision(conn, tripId, now)
+        }
+    }
+
+    fun transferOwnership(
+        tripId: UUID,
+        actingUserId: UUID,
+        request: TransferTripOwnershipRequest,
+    ): TripMembersResponse {
+        val newOwnerId = try {
+            UUID.fromString(request.newOwnerUserId.trim())
+        } catch (_: IllegalArgumentException) {
+            throw ValidationException(listOf(FieldError("newOwnerUserId", "Must be a valid UUID.")))
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            if (newOwnerId == trip.ownerId) {
+                throw BadRequestException(
+                    code = "already_owner",
+                    message = "That user already owns this trip.",
+                )
+            }
+            repository.findActiveUserById(conn, newOwnerId)
+                ?: throw NotFoundException("Target user was not found or is disabled.", code = "user_not_found")
+
+            repository.transferTripOwnership(conn, tripId, actingUserId, newOwnerId, now)
+            val updatedTrip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.VIEWER)
+            TripMembersResponse(
+                tripId = tripId.toString(),
+                myRole = updatedTrip.role,
+                members = repository.listTripMembers(conn, updatedTrip),
+                pendingInvitations = emptyList(),
+            )
+        }
+    }
+
+    fun leaveTrip(tripId: UUID, userId: UUID) {
+        val now = Instant.now(clock)
+        database.inTransaction { conn ->
+            val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER, forUpdate = true)
+            if (trip.role.isOwner) {
+                throw ConflictException(
+                    code = "owner_cannot_leave",
+                    message = "Transfer ownership to another member before leaving this trip.",
+                )
+            }
+            repository.deleteTripMember(conn, tripId, userId)
+            repository.bumpTripRevision(conn, tripId, now)
+        }
+    }
+
+    // --- Stops ---
+
+    fun createStop(tripId: UUID, userId: UUID, request: CreateStopRequest): StopMutationResponse {
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            insertStop(conn, tripId, userId, request, now) {
+                repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             }
         }
     }
 
     fun addSavedPlaceToItinerary(
         tripId: UUID,
+        userId: UUID,
         placeId: UUID,
         request: AddSavedPlaceToItineraryRequest,
     ): StopMutationResponse {
@@ -210,7 +379,7 @@ class TripService(
             val errors = mutableListOf<FieldError>()
             Validation.validateExpectedRevision(request.expectedRevision, errors)
             if (errors.isNotEmpty()) throw ValidationException(errors)
-            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             val place = SavedMapRepository.places.get(conn, tripId, placeId)
             val stop = CreateStopRequest(
                 expectedRevision = request.expectedRevision,
@@ -221,13 +390,14 @@ class TripService(
                 location = place.location,
                 notes = place.notes,
             )
-            insertStop(conn, tripId, stop, now) {}
+            insertStop(conn, tripId, userId, stop, now) {}
         }
     }
 
     private fun insertStop(
         conn: Connection,
         tripId: UUID,
+        userId: UUID,
         request: CreateStopRequest,
         now: Instant,
         lockTrip: () -> Unit,
@@ -281,12 +451,12 @@ class TripService(
         repository.replaceStopBookings(conn, stopId, bookings, now)
         repository.bumpTripRevision(conn, tripId, now)
 
-        val snapshot = repository.loadTripSnapshot(conn, tripId, now)
+        val snapshot = repository.loadTripSnapshot(conn, tripId, userId, now)
         val createdStop = findStopInSnapshot(snapshot, stopId)
         return StopMutationResponse(stop = createdStop, snapshot = snapshot)
     }
 
-    fun updateStop(tripId: UUID, stopId: UUID, request: UpdateStopRequest): StopMutationResponse {
+    fun updateStop(tripId: UUID, userId: UUID, stopId: UUID, request: UpdateStopRequest): StopMutationResponse {
         val preErrors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(request.expectedRevision, preErrors)
         if (request.dayDate is PatchValue.Null) preErrors.add(FieldError("dayDate", "Must not be null."))
@@ -300,7 +470,7 @@ class TripService(
 
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             val existing = repository.findStop(conn, tripId, stopId)
                 ?: throw NotFoundException("Stop '$stopId' was not found in trip '$tripId'.")
 
@@ -401,13 +571,13 @@ class TripService(
             }
 
             repository.bumpTripRevision(conn, tripId, now)
-            val snapshot = repository.loadTripSnapshot(conn, tripId, now)
+            val snapshot = repository.loadTripSnapshot(conn, tripId, userId, now)
             val updatedStop = findStopInSnapshot(snapshot, stopId)
             StopMutationResponse(stop = updatedStop, snapshot = snapshot)
         }
     }
 
-    fun moveStop(tripId: UUID, stopId: UUID, request: MoveStopRequest): TripSnapshot {
+    fun moveStop(tripId: UUID, userId: UUID, stopId: UUID, request: MoveStopRequest): TripSnapshot {
         val errors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(request.expectedRevision, errors)
         val targetDayDate = Validation.parseLocalDate(request.targetDayDate, "targetDayDate", errors)
@@ -420,7 +590,7 @@ class TripService(
 
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             val existing = repository.findStop(conn, tripId, stopId)
                 ?: throw NotFoundException("Stop '$stopId' was not found in trip '$tripId'.")
 
@@ -435,11 +605,11 @@ class TripService(
                 now = now,
             )
             repository.bumpTripRevision(conn, tripId, now)
-            repository.loadTripSnapshot(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
         }
     }
 
-    fun reorderDayStops(tripId: UUID, request: ReorderDayStopsRequest): TripSnapshot {
+    fun reorderDayStops(tripId: UUID, userId: UUID, request: ReorderDayStopsRequest): TripSnapshot {
         val errors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(request.expectedRevision, errors)
         val dayDate = Validation.parseLocalDate(request.dayDate, "dayDate", errors)
@@ -466,7 +636,7 @@ class TripService(
 
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, request.expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             val existingIds = repository.listStopIdsForDay(conn, tripId, dayDate)
             if (parsedIds.size != existingIds.size || parsedIds.toSet() != existingIds.toSet()) {
                 throw ValidationException(
@@ -480,11 +650,11 @@ class TripService(
             }
             repository.reindexDayStops(conn, tripId, dayDate, parsedIds, now)
             repository.bumpTripRevision(conn, tripId, now)
-            repository.loadTripSnapshot(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
         }
     }
 
-    fun deleteStop(tripId: UUID, stopId: UUID, expectedRevision: Long): TripSnapshot {
+    fun deleteStop(tripId: UUID, userId: UUID, stopId: UUID, expectedRevision: Long): TripSnapshot {
         val errors = mutableListOf<FieldError>()
         Validation.validateExpectedRevision(expectedRevision, errors)
         if (errors.isNotEmpty()) {
@@ -493,7 +663,7 @@ class TripService(
 
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
-            repository.lockTripForUpdate(conn, tripId, expectedRevision)
+            repository.lockTripForUpdate(conn, tripId, userId, expectedRevision, minRole = TripRole.EDITOR)
             val existing = repository.findStop(conn, tripId, stopId)
                 ?: throw NotFoundException("Stop '$stopId' was not found in trip '$tripId'.")
 
@@ -501,7 +671,7 @@ class TripService(
             val remaining = repository.listStopIdsForDay(conn, tripId, existing.dayDate)
             repository.reindexDayStops(conn, tripId, existing.dayDate, remaining, now)
             repository.bumpTripRevision(conn, tripId, now)
-            repository.loadTripSnapshot(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
         }
     }
 

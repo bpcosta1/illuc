@@ -1,11 +1,12 @@
+import { UserMenu } from "../components/UserMenu";
 import { useCallback, useEffect, useState } from "react";
-import coastUrl from "@assets/coast.svg";
+import { tripPhoto } from "../lib/photos";
 import iconUrl from "@assets/icon.svg";
 import { isApiError } from "../api/client";
 import type { TripSnapshot, TripSummary } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { computeTripDayCount, formatDateRange } from "../lib/dates";
-import { formatTimeZoneFriendly } from "../lib/timezones";
+import { computeTripDayCount, formatDateRange, getTodayIsoDate } from "../lib/dates";
+import { getTimeZoneEntry } from "../lib/timezones";
 import { isNewStableUpdateAvailable } from "../lib/updates";
 import { useOnlineStatus } from "../lib/useOnline";
 import { useUpdateStatus } from "../lib/useUpdateStatus";
@@ -13,25 +14,23 @@ import {
   AlertIcon,
   ArrowRightIcon,
   CalendarIcon,
-  DevicesIcon,
   GlobeIcon,
-  LogOutIcon,
   MapPinIcon,
   PlusIcon,
   RefreshIcon,
+  UsersIcon,
   WifiOffIcon,
 } from "../components/Icons";
-import { SessionsDialog } from "../components/SessionsDialog";
-import { ThemeButton } from "../components/ThemeButton";
 import { TripFormModal } from "../components/TripFormModal";
 import { UpdateNoticeCard } from "../components/UpdateNoticeCard";
 
 interface TripsViewProps {
+  onSettings: () => void;
   onOpenTrip: (tripId: string) => void;
 }
 
-export function TripsView({ onOpenTrip }: TripsViewProps) {
-  const { api, signOut } = useAuth();
+export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
+  const { api, isAdmin } = useAuth();
   const online = useOnlineStatus();
   const updateStatus = useUpdateStatus({ api, online });
 
@@ -39,7 +38,6 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showNewTrip, setShowNewTrip] = useState(false);
-  const [showSessions, setShowSessions] = useState(false);
 
   const loadTrips = useCallback(async () => {
     setLoading(true);
@@ -85,56 +83,35 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
     onOpenTrip(snapshot.trip.id);
   };
 
+  const today = getTodayIsoDate();
+  const [filter, setFilter] = useState<"past" | "upcoming">();
+  const upcoming = trips.filter((trip) => !trip.endDate || trip.endDate >= today)
+    .sort((a, b) => (a.startDate || "9999").localeCompare(b.startDate || "9999"));
+  const past = trips.filter((trip) => trip.endDate && trip.endDate < today)
+    .sort((a, b) => b.endDate!.localeCompare(a.endDate!));
+  const showPast = filter ? filter === "past" : !upcoming.length;
+  const visible = showPast ? past : upcoming;
+
   return (
     <div className="page-shell">
-      <header className="coastal-hero coastal-hero--trips">
-        <img
-          src={coastUrl}
-          alt="Coastal travel illustration with warm sun, hillside houses, and deep teal sea"
-          className="coastal-hero-img"
-        />
-        <div className="artwork-scrim artwork-scrim--hero" aria-hidden="true" />
-
-        <div className="coastal-hero-bar">
-          <div className="glass-control brand-pill">
-            <img src={iconUrl} alt="" className="brand-icon" width={28} height={28} />
-            <span className="brand-wordmark">Illuc</span>
-          </div>
-
-          <div className="hero-actions" role="toolbar" aria-label="Account and appearance">
-            <ThemeButton surface="glass" />
-            <button
-              type="button"
-              className="glass-control glass-btn"
-              onClick={() => setShowSessions(true)}
-              aria-label="Devices and sessions"
-            >
-              <DevicesIcon size={18} />
-              <span className="hide-on-phone">Sessions</span>
-            </button>
-            <button
-              type="button"
-              className="glass-control glass-btn"
-              onClick={() => void signOut()}
-              aria-label="Sign out"
-            >
-              <LogOutIcon size={18} />
-              <span className="hide-on-phone">Sign out</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="coastal-hero-heading">
-          <div className="container">
-            <h1 className="hero-title">Your travel journal</h1>
-            <p className="hero-subtitle">
-              Upcoming trips, day-by-day plans, local times, and booking references.
-            </p>
-          </div>
-        </div>
+      <header className="index-header">
+        <a
+          href="/"
+          className="index-brand"
+          aria-label="Illuc home"
+          onClick={(event) => {
+            if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+              event.preventDefault();
+              window.scrollTo({ top: 0 });
+            }
+          }}
+        >
+          <img src={iconUrl} alt="" width={36} height={36} />Illuc
+        </a>
+        <UserMenu onSettings={onSettings} />
       </header>
 
-      <main id="main-content" className="container page-content">
+      <main id="main-content" className="container page-content trips-home">
         {!online && (
           <div className="inline-banner inline-banner--connection" role="status">
             <WifiOffIcon size={18} />
@@ -144,27 +121,8 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
 
         {(loading || trips.length > 0 || error) && (
           <div className="section-bar">
-            <div>
-              <h2 className="section-title">Trips</h2>
-              {!loading && trips.length > 0 && (
-                <p className="meta-text tabular">
-                  {trips.length} {trips.length === 1 ? "trip" : "trips"}
-                </p>
-              )}
-            </div>
+            <h1 className="index-title">My trips</h1>
             <div className="section-bar-actions">
-              {trips.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void loadTrips()}
-                  disabled={loading}
-                  aria-label="Refresh trips"
-                >
-                  <RefreshIcon size={17} />
-                  <span className="hide-on-phone">Refresh</span>
-                </button>
-              )}
               <button
                 type="button"
                 className="btn btn-primary"
@@ -221,58 +179,76 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
             </button>
           </section>
         ) : (
-          <div className="trip-grid">
-            {trips.map((trip) => {
+          <section aria-label="My trips">
+            <nav className="trip-filter" aria-label="Trip dates">
+              <button type="button" aria-pressed={!showPast} onClick={() => setFilter("upcoming")}>Upcoming {upcoming.length}</button>
+              <button type="button" aria-pressed={showPast} onClick={() => setFilter("past")}>Past {past.length}</button>
+            </nav>
+            {!visible.length && <p className="muted-copy">{showPast ? "No past trips." : "No upcoming trips."}</p>}
+            {visible.map((trip, index) => {
+              const featured = !showPast && index === 0;
               const dayCount = computeTripDayCount(trip.startDate, trip.endDate);
               return (
-                <article key={trip.id} className="trip-card">
+                <article key={trip.id} className={featured ? "index-trip featured" : "index-trip"}>
                   <button
                     type="button"
                     className="trip-card-trigger"
                     onClick={() => onOpenTrip(trip.id)}
                   >
-                    <div className="trip-card-top">
+                    <img alt="" className="trip-photo" src={tripPhoto(trip)} loading={featured ? "eager" : "lazy"} />
+                    <div className="trip-copy">
+                      {featured && <span className="trip-eyebrow">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
                       <h3 className="trip-card-title">{trip.title}</h3>
-                      <span className="trip-card-arrow" aria-hidden="true">
-                        <ArrowRightIcon size={18} />
-                      </span>
-                    </div>
-
-                    <div className="trip-card-meta">
-                      <span className="meta-chip tabular">
-                        <CalendarIcon size={15} />
-                        <span>
-                          {formatDateRange(trip.startDate, trip.endDate)}
-                          {dayCount ? ` (${dayCount} ${dayCount === 1 ? "day" : "days"})` : ""}
+                      <div className="trip-card-meta">
+                        <span className="meta-chip tabular">
+                          <CalendarIcon size={15} />
+                          <span>
+                            {formatDateRange(trip.startDate, trip.endDate)}
+                            {dayCount ? ` (${dayCount} ${dayCount === 1 ? "day" : "days"})` : ""}
+                          </span>
                         </span>
-                      </span>
 
-                      <span className="meta-chip tabular">
-                        <MapPinIcon size={15} />
-                        <span>
-                          {trip.stopCount} {trip.stopCount === 1 ? "stop" : "stops"}
+                        <span className="meta-chip tabular">
+                          <MapPinIcon size={15} />
+                          <span>
+                            {trip.stopCount} {trip.stopCount === 1 ? "stop" : "stops"}
+                          </span>
                         </span>
-                      </span>
 
-                      {trip.homeTimeZone && (
-                        <span className="meta-chip" title={trip.homeTimeZone}>
-                          <GlobeIcon size={15} />
-                          <span>{formatTimeZoneFriendly(trip.homeTimeZone)}</span>
-                        </span>
+                        {trip.homeTimeZone && (
+                          <span className="meta-chip" title={trip.homeTimeZone}>
+                            <GlobeIcon size={15} />
+                            <span>{getTimeZoneEntry(trip.homeTimeZone)?.city ?? trip.homeTimeZone} time</span>
+                          </span>
+                        )}
+
+                        {(trip.memberCount > 1 || trip.role !== "owner") && (
+                          <span className="meta-chip tabular">
+                            <UsersIcon size={15} />
+                            <span>
+                              {trip.role === "owner"
+                                ? `Shared (${trip.memberCount})`
+                                : trip.role === "editor"
+                                  ? `Editor${trip.owner ? ` · ${trip.owner.displayName}` : ""}`
+                                  : `View only${trip.owner ? ` · ${trip.owner.displayName}` : ""}`}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      {trip.description && (
+                        <p className="trip-card-description">{trip.description}</p>
                       )}
                     </div>
-
-                    {trip.description && (
-                      <p className="trip-card-description">{trip.description}</p>
-                    )}
+                    <span className="open-trip">{featured && "Open trip"}<ArrowRightIcon size={18} /></span>
                   </button>
                 </article>
               );
             })}
-          </div>
+          </section>
         )}
 
-        {updateStatus && isNewStableUpdateAvailable(updateStatus) && (
+        {isAdmin && updateStatus && isNewStableUpdateAvailable(updateStatus) && (
           <UpdateNoticeCard update={updateStatus} />
         )}
       </main>
@@ -285,7 +261,6 @@ export function TripsView({ onOpenTrip }: TripsViewProps) {
         />
       )}
 
-      {showSessions && <SessionsDialog onClose={() => setShowSessions(false)} />}
     </div>
   );
 }

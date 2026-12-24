@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,19 +41,17 @@ import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
@@ -81,16 +79,19 @@ import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.CoastalHeroBanner
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.components.DatePickerField
+import app.illuc.android.ui.components.GlassActionButton
 import app.illuc.android.ui.components.GlassControlSurface
 import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.OfflineAndSyncStrip
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.components.stopCategoryIcon
-import app.illuc.android.ui.state.MoveStopDialogState
 import app.illuc.android.ui.maps.LocationProvenance
+import app.illuc.android.ui.state.MoveStopDialogState
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TimeZoneCatalog
+import com.kyant.backdrop.backdrops.layerBackdrop
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,6 +107,7 @@ fun TripDetailScreen(
     onRefresh: () -> Unit,
     onEditTrip: (Trip) -> Unit,
     onOpenTripMap: (String?) -> Unit,
+    onOpenMembers: () -> Unit,
     onDeleteTrip: (Trip) -> Unit,
     onSelectDayFilter: (String?) -> Unit,
     onAddStop: (dayDate: String?) -> Unit,
@@ -119,6 +121,8 @@ fun TripDetailScreen(
 ) {
     val colors = LocalIllucColors.current
     val context = LocalContext.current
+    val canEdit = snapshot.trip.role.canEdit
+    val isOwner = snapshot.trip.role.isOwner
     val displayDays = remember(snapshot) { DateTimeFormatting.buildDisplayDays(snapshot) }
     val visibleDays = remember(displayDays, selectedDayFilter) {
         if (selectedDayFilter == null) displayDays else displayDays.filter { it.date == selectedDayFilter }
@@ -153,30 +157,35 @@ fun TripDetailScreen(
         )
     }
 
+    val listBackdrop = rememberGlassSource()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.canvas,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onAddStop(selectedDayFilter) },
-                containerColor = colors.action,
-                contentColor = colors.onAction,
-                shape = RoundedCornerShape(16.dp),
-                icon = { Icon(imageVector = Icons.Rounded.Add, contentDescription = null) },
-                text = { Text("Add stop") },
-                modifier = Modifier.navigationBarsPadding(),
-            )
+            if (canEdit) {
+                GlassActionButton(
+                    onClick = { onAddStop(selectedDayFilter) },
+                    backdrop = listBackdrop,
+                    modifier = Modifier.navigationBarsPadding().defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add stop")
+                }
+            }
         },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .then(listBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier).background(colors.canvas),
             contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "hero") {
-                CoastalHeroBanner(height = 152.dp) {
+                val heroBackdrop = rememberGlassSource()
+                CoastalHeroBanner(height = 152.dp, backdrop = heroBackdrop) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -187,6 +196,7 @@ fun TripDetailScreen(
                     ) {
                         if (showBackButton) {
                             GlassControlSurface(
+                                backdrop = heroBackdrop,
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(10.dp),
                                 onClick = onBack,
@@ -205,9 +215,10 @@ fun TripDetailScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassControlSurface(
+                                backdrop = heroBackdrop,
                                 shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                onClick = { onEditTrip(snapshot.trip) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = onOpenMembers,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Row(
@@ -215,31 +226,61 @@ fun TripDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Edit,
+                                        imageVector = Icons.Rounded.Group,
                                         contentDescription = null,
                                         tint = colors.primaryText,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = "Edit trip",
+                                        text = if (isOwner) "Share" else "Members",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.primaryText,
                                     )
                                 }
                             }
 
-                            GlassControlSurface(
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(10.dp),
-                                onClick = { pendingDeleteTrip = true },
-                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete trip",
-                                    tint = colors.error,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                            if (canEdit) {
+                                GlassControlSurface(
+                                    backdrop = heroBackdrop,
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    onClick = { onEditTrip(snapshot.trip) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            tint = colors.primaryText,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = "Edit trip",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.primaryText,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isOwner) {
+                                GlassControlSurface(
+                                    backdrop = heroBackdrop,
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(10.dp),
+                                    onClick = { pendingDeleteTrip = true },
+                                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete trip",
+                                        tint = colors.error,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -298,6 +339,41 @@ fun TripDetailScreen(
                         }
                     }
 
+                    if (!canEdit || snapshot.trip.memberCount > 1) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (!canEdit) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.selected,
+                                ) {
+                                    Text(
+                                        text = "View only",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.primaryText,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            if (snapshot.trip.memberCount > 1) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.divider),
+                                ) {
+                                    Text(
+                                        text = "${snapshot.trip.memberCount} members",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.secondaryText,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (!snapshot.trip.description.isNullOrBlank()) {
                         Text(
                             text = snapshot.trip.description,
@@ -306,7 +382,7 @@ fun TripDetailScreen(
                         )
                     }
 
-                    OutlinedButton(onClick = { onOpenTripMap(null) }) {
+                    GlassActionButton(secondary = true, onClick = { onOpenTripMap(null) }) {
                         Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Open trip map")
@@ -336,7 +412,12 @@ fun TripDetailScreen(
                 item(key = "no_days") {
                     EmptyDayCard(
                         title = "No stops planned yet",
-                        subtitle = "Add your first flight, hotel, meal, or activity to build this itinerary.",
+                        subtitle = if (canEdit) {
+                            "Add your first flight, hotel, meal, or activity to build this itinerary."
+                        } else {
+                            "No stops have been added to this itinerary yet."
+                        },
+                        canEdit = canEdit,
                         onAddStop = { onAddStop(null) },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
@@ -346,6 +427,7 @@ fun TripDetailScreen(
                     item(key = "day_header_${day.date}") {
                         DaySectionHeader(
                             day = day,
+                            canEdit = canEdit,
                             onAddStopForDay = { onAddStop(day.date) },
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
@@ -356,6 +438,7 @@ fun TripDetailScreen(
                             EmptyDayCard(
                                 title = "Open day",
                                 subtitle = "Nothing scheduled on ${DateTimeFormatting.formatDayHeader(day.date)} yet.",
+                                canEdit = canEdit,
                                 onAddStop = { onAddStop(day.date) },
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
@@ -369,6 +452,7 @@ fun TripDetailScreen(
                             StopTimelineCard(
                                 stop = stop,
                                 tripHomeTimeZone = snapshot.trip.homeTimeZone,
+                                canEdit = canEdit,
                                 canMoveUp = index > 0 && !isMutating,
                                 canMoveDown = index in 0 until day.stops.lastIndex && !isMutating,
                                 actionsEnabled = !isMutating,
@@ -479,6 +563,7 @@ private fun CompactDaySelector(
 @Composable
 private fun DaySectionHeader(
     day: ItineraryDay,
+    canEdit: Boolean,
     onAddStopForDay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -505,17 +590,19 @@ private fun DaySectionHeader(
                 )
             }
         }
-        TextButton(
-            onClick = onAddStopForDay,
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Add stop")
+        if (canEdit) {
+            TextButton(
+                onClick = onAddStopForDay,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Add stop")
+            }
         }
     }
 }
@@ -524,6 +611,7 @@ private fun DaySectionHeader(
 private fun EmptyDayCard(
     title: String,
     subtitle: String,
+    canEdit: Boolean,
     onAddStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -556,13 +644,16 @@ private fun EmptyDayCard(
                     color = colors.secondaryText,
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            OutlinedButton(
-                onClick = onAddStop,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("Add stop")
+            if (canEdit) {
+                Spacer(modifier = Modifier.width(12.dp))
+                GlassActionButton(
+                    secondary = true,
+                    onClick = onAddStop,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Add stop")
+                }
             }
         }
     }
@@ -573,6 +664,7 @@ private fun EmptyDayCard(
 private fun StopTimelineCard(
     stop: ItineraryStop,
     tripHomeTimeZone: String?,
+    canEdit: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     actionsEnabled: Boolean,
@@ -743,71 +835,73 @@ private fun StopTimelineCard(
                 }
             }
 
-            HorizontalDivider(color = colors.divider)
+            if (canEdit) {
+                HorizontalDivider(color = colors.divider)
 
-            // Non-gesture accessible controls for reordering, moving across days, editing, and removing
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(
-                        onClick = onMoveUp,
-                        enabled = canMoveUp,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = "Move stop earlier",
-                        )
+                // Non-gesture accessible controls for reordering, moving across days, editing, and removing
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(
+                            onClick = onMoveUp,
+                            enabled = canMoveUp,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowUpward,
+                                contentDescription = "Move stop earlier",
+                            )
+                        }
+                        IconButton(
+                            onClick = onMoveDown,
+                            enabled = canMoveDown,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = "Move stop later",
+                            )
+                        }
+                        IconButton(
+                            onClick = onMoveToDay,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                                contentDescription = "Move stop to another day",
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = onMoveDown,
-                        enabled = canMoveDown,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = "Move stop later",
-                        )
-                    }
-                    IconButton(
-                        onClick = onMoveToDay,
-                        enabled = actionsEnabled,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
-                            contentDescription = "Move stop to another day",
-                        )
-                    }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    TextButton(
-                        onClick = onEdit,
-                        enabled = actionsEnabled,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Edit")
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        enabled = actionsEnabled,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete stop",
-                            tint = colors.error,
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            onClick = onEdit,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Edit")
+                        }
+                        IconButton(
+                            onClick = onDelete,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete stop",
+                                tint = colors.error,
+                            )
+                        }
                     }
                 }
             }
@@ -1120,7 +1214,7 @@ fun MoveStopDialog(
             }
         },
         confirmButton = {
-            Button(
+            GlassActionButton(
                 onClick = onConfirm,
                 enabled = !state.isMoving,
                 shape = RoundedCornerShape(12.dp),

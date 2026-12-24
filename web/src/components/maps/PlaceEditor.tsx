@@ -1,7 +1,8 @@
+import { ChoiceField, MomentField } from "../Pickers";
 import { useId, useState } from "react";
 import type { IllucApiClient } from "../../api/client";
 import type { PinnedLocation, SavedPlace } from "../../api/types";
-import { getTodayIsoDate, formatLocalDateLong } from "../../lib/dates";
+import { formatLocalDateLong } from "../../lib/dates";
 import { mapError, useMapRequest, type Coordinates } from "../../lib/maps";
 import { Modal } from "../Modal";
 import { Attribution } from "./Attribution";
@@ -112,12 +113,15 @@ export function PlaceEditor({
         )}
         {!place && onAdd && (
           <div className="field">
-            <label className="field-label" htmlFor={`${id}-day`}>Itinerary day</label>
             {days.length ? (
-              <select id={`${id}-day`} className="input" value={day} onChange={(event) => setDay(event.target.value)}>
-                {days.map((date) => <option value={date} key={date}>{formatLocalDateLong(date)}</option>)}
-              </select>
-            ) : <input id={`${id}-day`} className="input" type="date" value={day} onChange={(event) => setDay(event.target.value || getTodayIsoDate())} required />}
+              <ChoiceField label="Itinerary day" value={day} onChange={setDay}
+                options={days.map(date => [date, formatLocalDateLong(date)])} />
+            ) : (
+              <>
+                <label className="field-label" htmlFor={`${id}-day`}>Itinerary day</label>
+                <MomentField id={`${id}-day`} type="date" value={day} onChange={setDay} required />
+              </>
+            )}
           </div>
         )}
         <div className="map-action-row">

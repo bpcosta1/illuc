@@ -64,7 +64,8 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
 
     post("/routes") {
         call.privateMapsResponse()
-        val calculated = maps.calculate(call.receiveMapBody<RouteRequest>(), call.currentSession().id)
+        val session = call.currentSession()
+        val calculated = maps.calculate(call.receiveMapBody<RouteRequest>(), session.id, session.userId)
         call.respond(calculated.response)
     }
 
@@ -72,32 +73,32 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
         route("/saved-places") {
             get {
                 call.privateMapsResponse()
-                call.respond(saved.listPlaces(call.tripId()))
+                call.respond(saved.listPlaces(call.tripId(), call.currentSession().userId))
             }
             post {
-                val result = saved.writePlace(call.tripId(), null, call.receiveMapBody())
+                val result = saved.writePlace(call.tripId(), call.currentSession().userId, null, call.receiveMapBody())
                 call.respondMutation(HttpStatusCode.Created, result.snapshot, result)
             }
             route("/{placeId}") {
                 get {
                     call.privateMapsResponse()
-                    call.respond(saved.getPlace(call.tripId(), Validation.parseUuidPathParam(call, "placeId")))
+                    call.respond(saved.getPlace(call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId")))
                 }
                 put {
                     val result = saved.writePlace(
-                        call.tripId(), Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
+                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
                     )
                     call.respondMutation(HttpStatusCode.OK, result.snapshot, result)
                 }
                 delete {
                     val snapshot = saved.deletePlace(
-                        call.tripId(), Validation.parseUuidPathParam(call, "placeId"), Validation.parseExpectedRevisionFromDelete(call),
+                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), Validation.parseExpectedRevisionFromDelete(call),
                     )
                     call.respondMutation(HttpStatusCode.OK, snapshot, snapshot)
                 }
                 post("/add-to-itinerary") {
                     val result = trips.addSavedPlaceToItinerary(
-                        call.tripId(), Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
+                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
                     )
                     call.respondMutation(HttpStatusCode.Created, result.snapshot, result)
                 }
@@ -107,20 +108,21 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
         route("/saved-routes") {
             get {
                 call.privateMapsResponse()
-                call.respond(saved.listRoutes(call.tripId()))
+                call.respond(saved.listRoutes(call.tripId(), call.currentSession().userId))
             }
             post {
-                val result = saved.saveRoute(call.tripId(), call.receiveMapBody(), call.currentSession().id)
+                val session = call.currentSession()
+                val result = saved.saveRoute(call.tripId(), session.userId, call.receiveMapBody(), session.id)
                 call.respondMutation(HttpStatusCode.Created, result.snapshot, result)
             }
             route("/{routeId}") {
                 get {
                     call.privateMapsResponse()
-                    call.respond(saved.getRoute(call.tripId(), Validation.parseUuidPathParam(call, "routeId")))
+                    call.respond(saved.getRoute(call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "routeId")))
                 }
                 delete {
                     val snapshot = saved.deleteRoute(
-                        call.tripId(), Validation.parseUuidPathParam(call, "routeId"), Validation.parseExpectedRevisionFromDelete(call),
+                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "routeId"), Validation.parseExpectedRevisionFromDelete(call),
                     )
                     call.respondMutation(HttpStatusCode.OK, snapshot, snapshot)
                 }

@@ -64,6 +64,8 @@ async function installMockRoutes(page: Page, getScenario: () => MockScenario) {
     revision: 1,
     createdAt: "2026-10-01T10:00:00Z",
     updatedAt: "2026-10-01T10:00:00Z",
+    role: "owner",
+    memberCount: 1,
   };
 
   await page.route("**/api/v1/**", async (route) => {
@@ -78,8 +80,10 @@ async function installMockRoutes(page: Page, getScenario: () => MockScenario) {
           name: "Illuc",
           version: "1.2.0",
           apiVersions: ["v1"],
-          authMode: "instance_password",
-          singleHousehold: true,
+          authMode: "accounts",
+          singleHousehold: false,
+          needsSetup: false,
+          registrationMode: "invite_only",
         }),
       });
       return;
@@ -96,6 +100,14 @@ async function installMockRoutes(page: Page, getScenario: () => MockScenario) {
           lastUsedAt: "2026-10-01T10:05:00Z",
           expiresAt: "2026-11-01T10:00:00Z",
           current: true,
+          user: {
+            id: "u-admin",
+            username: "admin",
+            displayName: "Admin",
+            role: "admin",
+            status: "active",
+            createdAt: "2026-10-01T10:00:00Z",
+          },
         }),
       });
       return;
@@ -213,7 +225,12 @@ try {
   assert.equal(clipboardText, "docker compose pull && docker compose up -d");
 
   // 2. Desktop dark mode - available floating channel
-  await page.getByRole("button", { name: /Light theme/i }).click();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.goBack();
+  await page.getByRole("heading", { name: "Software updates" }).waitFor();
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "dark");
   await inspectLayout(page, "updates-desktop-dark");
 
@@ -243,7 +260,12 @@ try {
   assert(mobileCopyBox && mobileCopyBox.height >= 48, "Mobile copy button must be >= 48px tall");
   await inspectLayout(page, "updates-mobile-pinned-light");
 
-  await page.getByRole("button", { name: /Light theme/i }).click();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.goBack();
+  await page.getByRole("heading", { name: "Software updates" }).waitFor();
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "dark");
   await inspectLayout(page, "updates-mobile-pinned-dark");
 

@@ -39,6 +39,7 @@ import app.illuc.android.ui.screens.SignInScreen
 import app.illuc.android.ui.screens.StopEditorScreen
 import app.illuc.android.ui.screens.TripDetailScreen
 import app.illuc.android.ui.screens.TripEditorScreen
+import app.illuc.android.ui.screens.TripMembersSheet
 import app.illuc.android.ui.screens.TripsScreen
 import app.illuc.android.ui.state.IllucViewModel
 import app.illuc.android.ui.theme.IllucTheme
@@ -99,6 +100,7 @@ fun IllucApp(
                     state = state.signIn,
                     sessionExpiredNotice = state.sessionExpiredNotice,
                     onServerUrlChange = viewModel::updateServerUrl,
+                    onUsernameChange = viewModel::updateUsername,
                     onPasswordChange = viewModel::updatePassword,
                     onDeviceNameChange = viewModel::updateDeviceName,
                     onTestConnection = viewModel::testServerConnection,
@@ -111,46 +113,6 @@ fun IllucApp(
                 val mapSnapshot = state.selectedTripSnapshot
 
                 when {
-                    tripEditor != null -> {
-                        BackHandler(onBack = viewModel::closeTripEditor)
-                        LaunchedEffect(state.isOnline) {
-                            if (state.isOnline) viewModel.refreshMapsConfig()
-                        }
-                        TripEditorScreen(
-                            state = tripEditor,
-                            isOnline = state.isOnline,
-                            mapsCapabilities = state.mapsConfig?.capabilities,
-                            onLocationLookup = viewModel::mapLookup,
-                            onUpdateDraft = viewModel::updateTripDraft,
-                            onSave = viewModel::saveTripDraft,
-                            onReloadConflict = viewModel::reloadTripConflict,
-                            onClose = viewModel::closeTripEditor,
-                        )
-                    }
-                    stopEditor != null -> {
-                        BackHandler(onBack = viewModel::closeStopEditor)
-                        val availableDays = remember(state.selectedTripSnapshot) {
-                            state.selectedTripSnapshot?.let {
-                                DateTimeFormatting.buildDisplayDays(it).map { d -> d.date }
-                            }.orEmpty()
-                        }
-                        LaunchedEffect(state.isOnline) {
-                            if (state.isOnline) viewModel.refreshMapsConfig()
-                        }
-                        StopEditorScreen(
-                            state = stopEditor,
-                            availableDays = availableDays,
-                            tripHomeTimeZone = state.selectedTripSnapshot?.trip?.homeTimeZone,
-                            tripDestination = state.selectedTripSnapshot?.trip?.destination,
-                            isOnline = state.isOnline,
-                            onUpdateDraft = viewModel::updateStopDraft,
-                            onSave = viewModel::saveStopDraft,
-                            mapsCapabilities = state.mapsConfig?.capabilities,
-                            onLocationLookup = viewModel::mapLookup,
-                            onReloadConflict = viewModel::reloadStopConflict,
-                            onClose = viewModel::closeStopEditor,
-                        )
-                    }
                     mapStateKey != null && mapSnapshot != null -> {
                         mapStateHolder.SaveableStateProvider(mapStateKey) {
                             TripMapScreen(
@@ -174,13 +136,13 @@ fun IllucApp(
                             if (isWide) {
                                 Row(modifier = Modifier.fillMaxSize()) {
                                     TripsScreen(
+                                        accountName = session.displayName.ifBlank { session.username },
                                         trips = state.trips,
                                         selectedTripId = state.selectedTripId,
                                         isOnline = state.isOnline,
                                         lastRefreshedAt = state.lastAllTripsRefreshedAt,
                                         isRefreshing = state.isRefreshingTrips,
                                         errorText = state.tripsError,
-                                        showHeaderIllustration = false,
                                         onSelectTrip = viewModel::selectTrip,
                                         onNewTrip = { viewModel.openNewTripEditor() },
                                         onRefresh = viewModel::refreshAllTrips,
@@ -208,6 +170,7 @@ fun IllucApp(
                                                 onRefresh = viewModel::refreshSelectedTrip,
                                                 onEditTrip = viewModel::openEditTripEditor,
                                                 onOpenTripMap = { viewModel.openTripMap(it) },
+                                                onOpenMembers = viewModel::openTripMembersSheet,
                                                 onDeleteTrip = viewModel::deleteTrip,
                                                 onSelectDayFilter = viewModel::selectDayFilter,
                                                 onAddStop = viewModel::openNewStopEditor,
@@ -270,6 +233,7 @@ fun IllucApp(
                                         onRefresh = viewModel::refreshSelectedTrip,
                                         onEditTrip = viewModel::openEditTripEditor,
                                         onOpenTripMap = { viewModel.openTripMap(it) },
+                                        onOpenMembers = viewModel::openTripMembersSheet,
                                         onDeleteTrip = viewModel::deleteTrip,
                                         onSelectDayFilter = viewModel::selectDayFilter,
                                         onAddStop = viewModel::openNewStopEditor,
@@ -286,13 +250,13 @@ fun IllucApp(
                                     )
                                 } else {
                                     TripsScreen(
+                                        accountName = session.displayName.ifBlank { session.username },
                                         trips = state.trips,
                                         selectedTripId = state.selectedTripId,
                                         isOnline = state.isOnline,
                                         lastRefreshedAt = state.lastAllTripsRefreshedAt,
                                         isRefreshing = state.isRefreshingTrips,
                                         errorText = state.tripsError,
-                                        showHeaderIllustration = true,
                                         onSelectTrip = viewModel::selectTrip,
                                         onNewTrip = { viewModel.openNewTripEditor() },
                                         onRefresh = viewModel::refreshAllTrips,
@@ -301,6 +265,42 @@ fun IllucApp(
                                 }
                             }
                         }
+                    }
+                }
+
+                when {
+                    tripEditor != null -> {
+                        LaunchedEffect(state.isOnline) {
+                            if (state.isOnline) viewModel.refreshMapsConfig()
+                        }
+                        TripEditorScreen(
+                            state = tripEditor,
+                            isOnline = state.isOnline,
+                            mapsCapabilities = state.mapsConfig?.capabilities,
+                            onLocationLookup = viewModel::mapLookup,
+                            onUpdateDraft = viewModel::updateTripDraft,
+                            onSave = viewModel::saveTripDraft,
+                            onReloadConflict = viewModel::reloadTripConflict,
+                            onClose = viewModel::closeTripEditor,
+                        )
+                    }
+                    stopEditor != null -> {
+                        LaunchedEffect(state.isOnline) {
+                            if (state.isOnline) viewModel.refreshMapsConfig()
+                        }
+                        StopEditorScreen(
+                            state = stopEditor,
+                            savedPlaces = mapSnapshot?.savedPlaces.orEmpty(),
+                            tripHomeTimeZone = state.selectedTripSnapshot?.trip?.homeTimeZone,
+                            tripDestination = state.selectedTripSnapshot?.trip?.destination,
+                            isOnline = state.isOnline,
+                            onUpdateDraft = viewModel::updateStopDraft,
+                            onSave = viewModel::saveStopDraft,
+                            mapsCapabilities = state.mapsConfig?.capabilities,
+                            onLocationLookup = viewModel::mapLookup,
+                            onReloadConflict = viewModel::reloadStopConflict,
+                            onClose = viewModel::closeStopEditor,
+                        )
                     }
                 }
 
@@ -335,6 +335,24 @@ fun IllucApp(
                         onRevokeSession = viewModel::revokeSession,
                         onSignOut = viewModel::signOut,
                         onDismiss = viewModel::closeAccountSheet,
+                    )
+                }
+
+                state.tripMembersSheet?.let { membersSheet ->
+                    TripMembersSheet(
+                        state = membersSheet,
+                        currentUserId = session.userId,
+                        isOnline = state.isOnline,
+                        onRefresh = viewModel::refreshTripMembers,
+                        onSearchQueryChange = viewModel::updateMemberSearchQuery,
+                        onSelectCandidate = viewModel::selectMemberCandidate,
+                        onSelectAddRole = viewModel::updateAddMemberRole,
+                        onAddMember = viewModel::addTripMember,
+                        onChangeRole = viewModel::updateTripMemberRole,
+                        onRemoveMember = viewModel::removeTripMember,
+                        onTransferOwnership = viewModel::transferTripOwnership,
+                        onLeaveTrip = viewModel::leaveCurrentTrip,
+                        onDismiss = viewModel::closeTripMembersSheet,
                     )
                 }
             }

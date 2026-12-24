@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MapItemEntity::class,
         MapsConfigEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -53,12 +53,21 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'")
+                db.execSQL("ALTER TABLE trips ADD COLUMN ownerJson TEXT")
+                db.execSQL("ALTER TABLE trips ADD COLUMN memberCount INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
             DATABASE_NAME,
         )
-            .addMigrations(migration1To2, migration2To3)
+            .addMigrations(migration1To2, migration2To3, migration3To4)
             .build()
     }
 }

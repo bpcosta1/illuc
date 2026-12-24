@@ -1,7 +1,9 @@
 package app.illuc.android.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,9 +37,9 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,25 +51,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,6 +89,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 data class TimeZoneQuickPick(
     val label: String,
@@ -104,12 +113,6 @@ fun TimeZonePickerField(
         TimeZoneCatalog.resolveOption(timeZoneId, referenceDate)
     }
     val hasValue = timeZoneId.isNotBlank()
-    val borderColor = when {
-        errorText != null -> colors.error
-        hasValue -> colors.divider
-        else -> colors.divider
-    }
-
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -121,8 +124,8 @@ fun TimeZonePickerField(
         )
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colors.surface,
-            border = BorderStroke(if (errorText != null) 1.5.dp else 1.dp, borderColor),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (errorText == null) null else BorderStroke(1.5.dp, destructiveColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
@@ -591,11 +594,8 @@ fun DatePickerField(
         )
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colors.surface,
-            border = BorderStroke(
-                width = if (errorText != null) 1.5.dp else 1.dp,
-                color = if (errorText != null) colors.error else colors.divider,
-            ),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (errorText == null) null else BorderStroke(1.5.dp, destructiveColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 52.dp)
@@ -673,128 +673,24 @@ fun IllucDatePickerDialog(
     }
     val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
 
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val millis = pickerState.selectedDateMillis
-                    if (millis != null) {
-                        val selectedDate = Instant.ofEpochMilli(millis)
-                            .atZone(ZoneOffset.UTC)
-                            .toLocalDate()
-                        onSelect(selectedDate.toString())
-                    } else {
-                        onDismiss()
-                    }
-                },
-            ) {
-                Text("Select")
+    EditorSheet("Select date", "Set date", onDismiss, enabled = pickerState.selectedDateMillis != null,
+        onSave = {
+            pickerState.selectedDateMillis?.let {
+                onSelect(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString())
             }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onClear != null && !initialIsoDate.isNullOrBlank()) {
-                    TextButton(onClick = onClear) {
-                        Text("Clear")
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+        }) {
+        DatePicker(state = pickerState, title = null, headline = null, showModeToggle = false,
+            colors = DatePickerDefaults.colors(containerColor = LocalIllucColors.current.surface))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val typing = pickerState.displayMode == DisplayMode.Input
+            TextButton(onClick = { pickerState.displayMode = if (typing) DisplayMode.Picker else DisplayMode.Input }) {
+                Icon(if (typing) Icons.Rounded.CalendarMonth else Icons.Rounded.Keyboard, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (typing) "Use calendar" else "Type date")
             }
-        },
-    ) {
-        DatePicker(state = pickerState)
-    }
-}
-
-@Composable
-fun TimePickerField(
-    label: String,
-    time24h: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    placeholder: String = "HH:mm",
-    errorText: String? = null,
-    onClear: (() -> Unit)? = null,
-) {
-    val colors = LocalIllucColors.current
-    val hasValue = time24h.isNotBlank()
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (errorText != null) colors.error else colors.secondaryText,
-        )
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = colors.surface,
-            border = BorderStroke(
-                width = if (errorText != null) 1.5.dp else 1.dp,
-                color = if (errorText != null) colors.error else colors.divider,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics {
-                    contentDescription = "$label: ${time24h.ifBlank { placeholder }}"
-                },
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = if (hasValue) colors.action else colors.secondaryText,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = time24h.ifBlank { placeholder },
-                    style = if (hasValue) TabularTimeStyle else MaterialTheme.typography.bodyMedium,
-                    color = when {
-                        errorText != null -> colors.error
-                        hasValue -> colors.primaryText
-                        else -> colors.secondaryText
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (hasValue && onClear != null) {
-                    IconButton(
-                        onClick = onClear,
-                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear $label",
-                            tint = colors.secondaryText,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
+            if (onClear != null && !initialIsoDate.isNullOrBlank()) {
+                TextButton(onClick = onClear) { Text("Clear date") }
             }
-        }
-        if (!errorText.isNullOrBlank()) {
-            Text(
-                text = errorText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.error,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
         }
     }
 }
@@ -808,7 +704,6 @@ fun IllucTimePickerDialog(
     onDismiss: () -> Unit,
     onClear: (() -> Unit)? = null,
 ) {
-    val colors = LocalIllucColors.current
     val parsed = remember(initialTime24h) { DateTimeFormatting.parseLocalTime(initialTime24h) }
     val state = rememberTimePickerState(
         initialHour = parsed?.hour ?: 9,
@@ -817,66 +712,67 @@ fun IllucTimePickerDialog(
     )
     var useKeyboardInput by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.primaryText,
-                )
-                IconButton(
-                    onClick = { useKeyboardInput = !useKeyboardInput },
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (useKeyboardInput) Icons.Rounded.AccessTime else Icons.Rounded.Keyboard,
-                        contentDescription = if (useKeyboardInput) "Switch to clock dial" else "Switch to keyboard input",
-                        tint = colors.action,
-                    )
+    EditorSheet(title, "Set time", onDismiss, onSave = {
+        onSelect(String.format(Locale.US, "%02d:%02d", state.hour, state.minute))
+    }) {
+        if (useKeyboardInput) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(state = state) }
+        } else {
+            val rowHeight = 52.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Spacer(Modifier.fillMaxWidth().height(rowHeight).background(
+                    MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TimeWheel("Hour", 24, state.hour, rowHeight) { state.hour = it }
+                    Text(":", style = MaterialTheme.typography.headlineLarge)
+                    TimeWheel("Minute", 60, state.minute, rowHeight) { state.minute = it }
                 }
             }
-        },
-        text = {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (useKeyboardInput) {
-                    TimeInput(state = state)
-                } else {
-                    TimePicker(state = state)
-                }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
+                Icon(if (useKeyboardInput) Icons.Rounded.AccessTime else Icons.Rounded.Keyboard, null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (useKeyboardInput) "Use wheels" else "Type time")
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val formatted = String.format(Locale.US, "%02d:%02d", state.hour, state.minute)
-                    onSelect(formatted)
-                },
-            ) {
-                Text("Set time")
+            if (onClear != null && !initialTime24h.isNullOrBlank()) {
+                TextButton(onClick = onClear) { Text("Clear time") }
             }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onClear != null && !initialTime24h.isNullOrBlank()) {
-                    TextButton(onClick = onClear) {
-                        Text("Clear")
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+        }
+    }
+}
+
+@Composable
+private fun TimeWheel(label: String, count: Int, value: Int, rowHeight: androidx.compose.ui.unit.Dp, select: (Int) -> Unit) {
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = value)
+    val scope = rememberCoroutineScope()
+    val feedback = LocalHapticFeedback.current
+    val heightPx = with(LocalDensity.current) { rowHeight.roundToPx() }
+    val current by remember(list, heightPx) {
+        derivedStateOf {
+            val next = list.firstVisibleItemScrollOffset > heightPx / 2
+            (list.firstVisibleItemIndex + if (next) 1 else 0).coerceIn(0, count - 1)
+        }
+    }
+    LaunchedEffect(current) {
+        if (current != value) {
+            select(current)
+            feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    LazyColumn(state = list, modifier = Modifier.width(104.dp).height(rowHeight * 3),
+        contentPadding = PaddingValues(vertical = rowHeight),
+        flingBehavior = rememberSnapFlingBehavior(list)) {
+        items(count) { index ->
+            val active = index == current
+            Box(Modifier.fillMaxWidth().height(rowHeight)
+                .clickable { scope.launch { list.animateScrollToItem(index) } }
+                .semantics { selected = active; contentDescription = "$label $index" },
+                contentAlignment = Alignment.Center) {
+                Text(String.format(Locale.US, "%02d", index),
+                    color = if (active) LocalIllucColors.current.primaryText else LocalIllucColors.current.secondaryText,
+                    style = if (active) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge)
             }
-        },
-    )
+        }
+    }
 }

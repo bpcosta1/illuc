@@ -1,3 +1,4 @@
+import { MomentField } from "./Pickers";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import {
@@ -9,12 +10,12 @@ import {
   type PinnedLocation,
   type StopCategory,
   type Trip,
+  type SavedPlace,
   type TripSnapshot,
 } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   addDaysToIsoDate,
-  formatLocalDatePill,
   formatStopSchedule,
   getTodayIsoDate,
 } from "../lib/dates";
@@ -33,6 +34,9 @@ import {
 } from "../lib/drafts";
 import {
   AlertIcon,
+  BookmarkIcon,
+  EditIcon,
+  NoteIcon,
   ArrowRightIcon,
   CategoryIcon,
   ClockIcon,
@@ -53,7 +57,7 @@ import { TimeZoneCombobox } from "./TimeZoneCombobox";
 interface StopFormModalProps {
   mode: "create" | "edit";
   trip: Trip;
-  availableDays: string[];
+  savedPlaces: SavedPlace[];
   defaultDayDate: string;
   defaultCategory?: StopCategory;
   initialStop?: ItineraryStop;
@@ -77,7 +81,7 @@ interface StopConflictState {
 export function StopFormModal({
   mode,
   trip,
-  availableDays,
+  savedPlaces,
   defaultDayDate,
   defaultCategory,
   initialStop,
@@ -113,6 +117,14 @@ export function StopFormModal({
     };
   });
 
+  const searchable = mapsConfig?.capabilities.geocoding || mapsConfig?.capabilities.autocomplete;
+  const [manual, setManual] = useState(mode === "edit" || (!searchable && !initialLocation && !savedPlaces.length)
+    || Boolean(defaultCategory && defaultCategory !== "activity") || Boolean(!initialLocation && draft.title));
+  const [showSaved, setShowSaved] = useState(false);
+  const [showNote, setShowNote] = useState(Boolean(draft.notes) || mode === "edit");
+  const selectedDate = draft.dayDate ? new Date(draft.dayDate + "T00:00:00Z") : null;
+  const weekday = selectedDate?.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  const dateLabel = selectedDate?.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() =>
     Boolean(
@@ -186,8 +198,11 @@ export function StopFormModal({
   };
 
   const pickLocation = (key: "location" | "arrivalLocation", location: PinnedLocation) => {
-    updateLocation(key, locationToDraft(location));
-    setShowCoordinates(true);
+    setDraft((prev) => ({
+      ...prev,
+      [key]: locationToDraft(location),
+      title: key === "location" && (!prev.title.trim() || (mode === "create" && prev.title === prev.location.name)) ? location.name.slice(0, 200) : prev.title,
+    }));
   };
 
   const suggestZone = (key: "location" | "arrivalLocation", moment: "start" | "end") => {
@@ -231,6 +246,7 @@ export function StopFormModal({
 
     const parsed = parseStopDraft(draft);
     if (parsed.errors.length > 0) {
+      setManual(true);
       setFieldErrors(parsed.errors);
       return;
     }
@@ -256,6 +272,7 @@ export function StopFormModal({
         });
       } else if (isApiError(error)) {
         if (error.fields.length > 0) {
+          setManual(true);
           setFieldErrors(error.fields);
         }
         setSubmitError(error.message);
@@ -336,32 +353,32 @@ export function StopFormModal({
         ? `Recreate stop on rev ${baseRevision}`
         : `Save my draft to rev ${baseRevision}`
       : mode === "create"
-        ? "Add stop"
+        ? weekday ? `Add to ${weekday}` : "Add stop"
         : "Save stop";
 
   return (
     <Modal
       title={mode === "create" ? "Add stop" : "Edit stop"}
-      subtitle={trip.title}
+      subtitle={mode === "edit" ? trip.title : undefined}
       onClose={handleCancel}
       size="wide"
       footer={
         <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>
+          {mode === "edit" && <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>
             Cancel
-          </button>
+          </button>}
           <button
             type="submit"
             form={formId}
             className="btn btn-primary"
             disabled={saving || (Boolean(conflict) && !conflict?.reloadedSnapshot)}
           >
-            {submitLabel}
+            {mode === "create" && <PlusIcon size={18} />}{submitLabel}
           </button>
         </div>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="form-stack" noValidate>
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className={`form-stack stop-editor ${mode === "create" ? "stop-create" : ""}`} noValidate>
         {conflict && (
           <div className="conflict-card" role="alert">
             <div className="conflict-card-header">
@@ -426,6 +443,81 @@ export function StopFormModal({
           </div>
         )}
 
+        <div className="stop-when">
+          <MomentField type="date" aria-label="Itinerary day" value={draft.dayDate} required
+            compactLabel={dateLabel || "Choose day"} aria-invalid={Boolean(errorFor("dayDate"))}
+            onChange={dayDate => setDraft(prev => ({
+              ...prev, dayDate,
+              start: prev.start.date === prev.dayDate ? { ...prev.start, date: dayDate } : prev.start,
+              end: prev.end.date === prev.dayDate ? { ...prev.end, date: dayDate } : prev.end,
+            }))} />
+          <MomentField type="time" aria-label="Time of stop" value={draft.start.enabled ? draft.start.time : ""}
+            compactLabel={draft.start.enabled && draft.start.time ? draft.start.time : "Add time"}
+            onChange={time => setDraft(prev => ({
+              ...prev, start: { ...prev.start, time, enabled: Boolean(time), date: prev.start.date || prev.dayDate },
+            }))} />
+        </div>
+        {errorFor("dayDate") && <p className="field-error" role="alert">{errorFor("dayDate")}</p>}
+        <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
+            bias={coordinates(initialStop?.location) ?? searchBias} label="Place"
+            onSelect={(location) => pickLocation("location", location)} />
+
+        {mode === "create" && (
+          <>
+            {draft.location.name && !manual && (
+              <div className="chosen-place">
+                <MapPinIcon size={20} />
+                <div><strong>{draft.location.name}</strong><p>{draft.location.address}</p>
+                  <Attribution labels={draft.location.metadata?.attribution} />
+                </div>
+                <button type="button" className="btn-link" onClick={() => setManual(true)}>Edit</button>
+              </div>
+            )}
+            <div className="entry-actions">
+              <button type="button" className="btn btn-secondary" aria-expanded={showSaved}
+                onClick={() => setShowSaved(!showSaved)}><BookmarkIcon size={17} />Saved places</button>
+              <button type="button" className="btn btn-secondary" aria-expanded={manual} onClick={() => setManual(!manual)}>
+                <EditIcon size={17}/>{manual ? "Hide details" : draft.location.name ? "More details" : "Enter manually"}
+              </button>
+            </div>
+            {showSaved && <div className="saved-options">
+              {!savedPlaces.length && <p className="muted-copy">No saved places for this trip yet.</p>}
+              {savedPlaces.map(saved => <div key={saved.id}>
+                <button type="button" className="place-result" onClick={() => {
+                  pickLocation("location", saved.location);
+                  setShowSaved(false);
+                }}>{saved.location.name}<span>{saved.location.address}</span></button>
+                <Attribution labels={saved.location.metadata?.attribution}/>
+              </div>)}
+            </div>}
+          </>
+        )}
+
+        {showNote ? <>        {/* Notes */}
+        <div className="field">
+          <label htmlFor={`${formId}-notes`} className="field-label">
+            Notes
+          </label>
+          <textarea
+            id={`${formId}-notes`}
+            className="textarea"
+            rows={3}
+            value={draft.notes}
+            onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+            placeholder="Gate instructions, door codes, luggage notes, or recommendations..."
+            maxLength={10000}
+          />
+          {errorFor("notes") && (
+            <p className="field-error" role="alert">
+              {errorFor("notes")}
+            </p>
+          )}
+        </div>
+
+</> : <button type="button" className="note-trigger" onClick={() => setShowNote(true)}>
+          <NoteIcon size={18} />Add a note<PlusIcon size={18}/>
+        </button>}
+        {manual && <>
         {/* Category & basics */}
         <fieldset className="form-section">
           <legend className="form-section-title">Category</legend>
@@ -454,7 +546,7 @@ export function StopFormModal({
           </div>
         </fieldset>
 
-        <div className="field-grid-main-date">
+        <div>
           <div className="field">
             <label htmlFor={`${formId}-title`} className="field-label">
               Stop title <span className="required-mark">*</span>
@@ -483,62 +575,7 @@ export function StopFormModal({
             )}
           </div>
 
-          <div className="field">
-            <label htmlFor={`${formId}-dayDate`} className="field-label">
-              Itinerary day <span className="required-mark">*</span>
-            </label>
-            <input
-              id={`${formId}-dayDate`}
-              type="date"
-              className="input tabular"
-              value={draft.dayDate}
-              onChange={(e) => {
-                const nextDay = e.target.value;
-                setDraft((prev) => ({
-                  ...prev,
-                  dayDate: nextDay,
-                  start: prev.start.enabled ? prev.start : { ...prev.start, date: nextDay },
-                  end: prev.end.enabled ? prev.end : { ...prev.end, date: nextDay },
-                }));
-              }}
-              required
-              aria-invalid={Boolean(errorFor("dayDate"))}
-            />
-            {errorFor("dayDate") && (
-              <p className="field-error" role="alert">
-                {errorFor("dayDate")}
-              </p>
-            )}
-          </div>
         </div>
-
-        {availableDays.length > 1 && availableDays.length <= 14 && (
-          <div className="quick-days" aria-label="Quick trip day selection">
-            {availableDays.map((day, idx) => {
-              const pill = formatLocalDatePill(day);
-              const active = draft.dayDate === day;
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  className={`pill-btn ${active ? "pill-btn--selected" : ""}`}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      dayDate: day,
-                      start: prev.start.enabled ? prev.start : { ...prev.start, date: day },
-                      end: prev.end.enabled ? prev.end : { ...prev.end, date: day },
-                    }))
-                  }
-                >
-                  <span className="tabular">
-                    Day {idx + 1} · {pill.monthDay}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         {/* Local times and time zones */}
         <fieldset className="form-section">
@@ -599,15 +636,14 @@ export function StopFormModal({
                     <label htmlFor={`${formId}-start-date`} className="field-label">
                       Local date
                     </label>
-                    <input
+                    <MomentField
                       id={`${formId}-start-date`}
                       type="date"
-                      className="input tabular"
                       value={draft.start.date}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         setDraft((prev) => ({
                           ...prev,
-                          start: { ...prev.start, date: e.target.value },
+                          start: { ...prev.start, date: value },
                         }))
                       }
                     />
@@ -622,15 +658,14 @@ export function StopFormModal({
                     <label htmlFor={`${formId}-start-time`} className="field-label">
                       Local time
                     </label>
-                    <input
+                    <MomentField
                       id={`${formId}-start-time`}
                       type="time"
-                      className="input tabular"
                       value={draft.start.time}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         setDraft((prev) => ({
                           ...prev,
-                          start: { ...prev.start, time: e.target.value },
+                          start: { ...prev.start, time: value },
                         }))
                       }
                     />
@@ -739,15 +774,14 @@ export function StopFormModal({
                     <label htmlFor={`${formId}-end-date`} className="field-label">
                       Local date
                     </label>
-                    <input
+                    <MomentField
                       id={`${formId}-end-date`}
                       type="date"
-                      className="input tabular"
                       value={draft.end.date}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         setDraft((prev) => ({
                           ...prev,
-                          end: { ...prev.end, date: e.target.value },
+                          end: { ...prev.end, date: value },
                         }))
                       }
                     />
@@ -762,15 +796,14 @@ export function StopFormModal({
                     <label htmlFor={`${formId}-end-time`} className="field-label">
                       Local time
                     </label>
-                    <input
+                    <MomentField
                       id={`${formId}-end-time`}
                       type="time"
-                      className="input tabular"
                       value={draft.end.time}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         setDraft((prev) => ({
                           ...prev,
-                          end: { ...prev.end, time: e.target.value },
+                          end: { ...prev.end, time: value },
                         }))
                       }
                     />
@@ -864,9 +897,6 @@ export function StopFormModal({
             </div>
           </div>
 
-          <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
-            bias={coordinates(initialStop?.location) ?? searchBias} label="Find a stop location"
-            onSelect={(location) => pickLocation("location", location)} />
           {suggestZone("location", "start")}
           <div className="field-grid-2">
             <div className="field">
@@ -1042,27 +1072,6 @@ export function StopFormModal({
           )}
         </fieldset>
 
-        {/* Notes */}
-        <div className="field">
-          <label htmlFor={`${formId}-notes`} className="field-label">
-            Notes
-          </label>
-          <textarea
-            id={`${formId}-notes`}
-            className="textarea"
-            rows={3}
-            value={draft.notes}
-            onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
-            placeholder="Gate instructions, door codes, luggage notes, or recommendations..."
-            maxLength={10000}
-          />
-          {errorFor("notes") && (
-            <p className="field-error" role="alert">
-              {errorFor("notes")}
-            </p>
-          )}
-        </div>
-
         {/* Bookings */}
         <fieldset className="form-section">
           <div className="form-section-header">
@@ -1190,6 +1199,7 @@ export function StopFormModal({
             </div>
           )}
         </fieldset>
+        </>}
       </form>
     </Modal>
   );

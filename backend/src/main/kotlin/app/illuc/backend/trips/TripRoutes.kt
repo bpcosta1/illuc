@@ -1,5 +1,6 @@
 package app.illuc.backend.trips
 
+import app.illuc.backend.auth.currentSession
 import app.illuc.backend.http.Validation
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.MoveStopRequest
@@ -20,19 +21,22 @@ import io.ktor.server.routing.route
 
 fun Route.tripRoutes(tripService: TripService) {
     get("/snapshot") {
+        val userId = call.currentSession().userId
         call.response.header(HttpHeaders.CacheControl, "private, no-cache")
-        call.respond(HttpStatusCode.OK, tripService.getAllTripsSnapshot())
+        call.respond(HttpStatusCode.OK, tripService.getAllTripsSnapshot(userId))
     }
 
     route("/trips") {
         get {
+            val userId = call.currentSession().userId
             call.response.header(HttpHeaders.CacheControl, "private, no-cache")
-            call.respond(HttpStatusCode.OK, tripService.listTrips())
+            call.respond(HttpStatusCode.OK, tripService.listTrips(userId))
         }
 
         post {
+            val userId = call.currentSession().userId
             val request = call.receive<CreateTripRequest>()
-            val created = tripService.createTrip(request)
+            val created = tripService.createTrip(userId, request)
             call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(created.trip.revision))
             call.respond(HttpStatusCode.Created, created)
         }
@@ -47,61 +51,119 @@ fun Route.tripRoutes(tripService: TripService) {
             }
 
             patch {
+                val userId = call.currentSession().userId
                 val tripId = Validation.parseUuidPathParam(call, "tripId")
                 val request = call.receive<UpdateTripRequest>()
-                val updated = tripService.updateTrip(tripId, request)
+                val updated = tripService.updateTrip(tripId, userId, request)
                 call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(updated.trip.revision))
                 call.respond(HttpStatusCode.OK, updated)
             }
 
             delete {
+                val userId = call.currentSession().userId
                 val tripId = Validation.parseUuidPathParam(call, "tripId")
                 val expectedRevision = Validation.parseExpectedRevisionFromDelete(call)
-                tripService.deleteTrip(tripId, expectedRevision)
+                tripService.deleteTrip(tripId, userId, expectedRevision)
+                call.respond(HttpStatusCode.NoContent)
+            }
+
+            route("/members") {
+                get {
+                    val session = call.currentSession()
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    call.response.header(HttpHeaders.CacheControl, "private, no-store")
+                    call.respond(HttpStatusCode.OK, tripService.listMembers(tripId, session.userId, session.userRole))
+                }
+
+                post {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val request = call.receive<AddTripMemberRequest>()
+                    val member = tripService.addMember(tripId, userId, request)
+                    call.respond(HttpStatusCode.Created, member)
+                }
+
+                route("/{userId}") {
+                    patch {
+                        val actingUserId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val targetUserId = Validation.parseUuidPathParam(call, "userId")
+                        val request = call.receive<UpdateTripMemberRequest>()
+                        val updated = tripService.updateMemberRole(tripId, actingUserId, targetUserId, request)
+                        call.respond(HttpStatusCode.OK, updated)
+                    }
+
+                    delete {
+                        val actingUserId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val targetUserId = Validation.parseUuidPathParam(call, "userId")
+                        tripService.removeMember(tripId, actingUserId, targetUserId)
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+                }
+            }
+
+            post("/transfer-ownership") {
+                val actingUserId = call.currentSession().userId
+                val tripId = Validation.parseUuidPathParam(call, "tripId")
+                val request = call.receive<TransferTripOwnershipRequest>()
+                val response = tripService.transferOwnership(tripId, actingUserId, request)
+                call.respond(HttpStatusCode.OK, response)
+            }
+
+            post("/leave") {
+                val userId = call.currentSession().userId
+                val tripId = Validation.parseUuidPathParam(call, "tripId")
+                tripService.leaveTrip(tripId, userId)
                 call.respond(HttpStatusCode.NoContent)
             }
 
             route("/stops") {
                 post {
+                    val userId = call.currentSession().userId
                     val tripId = Validation.parseUuidPathParam(call, "tripId")
                     val request = call.receive<CreateStopRequest>()
-                    val result = tripService.createStop(tripId, request)
+                    val result = tripService.createStop(tripId, userId, request)
                     call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(result.snapshot.trip.revision))
                     call.respond(HttpStatusCode.Created, result)
                 }
 
                 post("/reorder") {
+                    val userId = call.currentSession().userId
                     val tripId = Validation.parseUuidPathParam(call, "tripId")
                     val request = call.receive<ReorderDayStopsRequest>()
-                    val snapshot = tripService.reorderDayStops(tripId, request)
+                    val snapshot = tripService.reorderDayStops(tripId, userId, request)
                     call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
                     call.respond(HttpStatusCode.OK, snapshot)
                 }
 
                 route("/{stopId}") {
                     patch {
+                        val userId = call.currentSession().userId
                         val tripId = Validation.parseUuidPathParam(call, "tripId")
                         val stopId = Validation.parseUuidPathParam(call, "stopId")
                         val request = call.receive<UpdateStopRequest>()
-                        val result = tripService.updateStop(tripId, stopId, request)
+                        val result = tripService.updateStop(tripId, userId, stopId, request)
                         call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(result.snapshot.trip.revision))
                         call.respond(HttpStatusCode.OK, result)
                     }
 
                     post("/move") {
+                        val userId = call.currentSession().userId
                         val tripId = Validation.parseUuidPathParam(call, "tripId")
                         val stopId = Validation.parseUuidPathParam(call, "stopId")
                         val request = call.receive<MoveStopRequest>()
-                        val snapshot = tripService.moveStop(tripId, stopId, request)
+                        val snapshot = tripService.moveStop(tripId, userId, stopId, request)
                         call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
                         call.respond(HttpStatusCode.OK, snapshot)
                     }
 
                     delete {
+                        val userId = call.currentSession().userId
                         val tripId = Validation.parseUuidPathParam(call, "tripId")
                         val stopId = Validation.parseUuidPathParam(call, "stopId")
                         val expectedRevision = Validation.parseExpectedRevisionFromDelete(call)
-                        val snapshot = tripService.deleteStop(tripId, stopId, expectedRevision)
+                        val snapshot = tripService.deleteStop(tripId, userId, stopId, expectedRevision)
                         call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
                         call.respond(HttpStatusCode.OK, snapshot)
                     }
@@ -112,8 +174,9 @@ fun Route.tripRoutes(tripService: TripService) {
 }
 
 private suspend fun respondTripSnapshot(call: ApplicationCall, tripService: TripService) {
+    val userId = call.currentSession().userId
     val tripId = Validation.parseUuidPathParam(call, "tripId")
-    val snapshot = tripService.getTripSnapshot(tripId)
+    val snapshot = tripService.getTripSnapshot(tripId, userId)
     val etag = Validation.formatRevisionEtag(snapshot.trip.revision)
     call.response.header(HttpHeaders.ETag, etag)
     call.response.header(HttpHeaders.CacheControl, "private, no-cache")

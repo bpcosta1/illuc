@@ -20,9 +20,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 function installUpdatesMockApi(options: {
   updateResponse: UpdateResponseConfig;
   trips?: Trip[];
+  userRole?: "admin" | "user";
 }) {
   const validToken = "tok-updates-1";
   const trips = options.trips ?? [];
+  const userRole = options.userRole ?? "admin";
   let updatesCalls = 0;
 
   const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -36,8 +38,10 @@ function installUpdatesMockApi(options: {
         name: "Illuc",
         version: "1.2.0",
         apiVersions: ["v1"],
-        authMode: "instance_password",
-        singleHousehold: true,
+        authMode: "accounts",
+        singleHousehold: false,
+        needsSetup: false,
+        registrationMode: "invite_only",
       });
     }
 
@@ -54,6 +58,14 @@ function installUpdatesMockApi(options: {
         lastUsedAt: "2026-10-01T12:05:00Z",
         expiresAt: "2026-11-01T12:00:00Z",
         current: true,
+        user: {
+          id: "00000000-0000-4000-8000-aaaaaaaaaaaa",
+          username: userRole === "admin" ? "admin" : "traveler",
+          displayName: userRole === "admin" ? "Admin" : "Traveler",
+          role: userRole,
+          status: "active",
+          createdAt: "2026-10-01T12:00:00Z",
+        },
       });
     }
 
@@ -138,6 +150,8 @@ describe("Software updates notice integration", () => {
       revision: 1,
       createdAt: "2026-10-01T10:00:00Z",
       updatedAt: "2026-10-01T10:00:00Z",
+      role: "owner",
+      memberCount: 1,
     };
 
     const { validToken, getUpdatesCalls } = installUpdatesMockApi({
@@ -243,5 +257,27 @@ describe("Software updates notice integration", () => {
     await waitFor(() => expect(getUpdatesCalls()).toBe(1));
     expect(screen.queryByRole("heading", { name: "Software updates" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("hides software update notice for non-admin users", async () => {
+    const { validToken } = installUpdatesMockApi({
+      userRole: "user",
+      updateResponse: {
+        kind: "json",
+        body: {
+          installedVersion: "1.2.0",
+          latestVersion: "1.3.0",
+          status: "available",
+          channel: "latest",
+          pinned: false,
+        },
+      },
+    });
+
+    window.localStorage.setItem("illuc.sessionToken", validToken);
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Where to next\?/i });
+    expect(screen.queryByRole("heading", { name: "Software updates" })).not.toBeInTheDocument();
   });
 });

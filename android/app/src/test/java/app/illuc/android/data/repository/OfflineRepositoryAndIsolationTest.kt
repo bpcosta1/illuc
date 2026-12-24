@@ -12,6 +12,7 @@ import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
 import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.TripRole
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -77,15 +78,37 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(
             jsonResponse(
                 401,
-                """{"code":"invalid_credentials","message":"Invalid instance password."}""",
+                """{"code":"invalid_credentials","message":"Invalid username or password."}""",
             ),
         )
-        val badPass = repo.signIn(baseUrl, "wrong-password", "Pixel 9")
+        val badPass = repo.signIn(baseUrl, "alice", "wrong-password", "Pixel 9")
         assertTrue(badPass is SignInResult.InvalidCredentials)
+
+        // Disabled account returns distinct server message
+        server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+        server.enqueue(
+            jsonResponse(
+                401,
+                """{"code":"account_disabled","message":"This account has been disabled."}""",
+            ),
+        )
+        val disabled = repo.signIn(baseUrl, "alice", "correct-password", "Pixel 9")
+        assertTrue(disabled is SignInResult.InvalidCredentials)
+        assertEquals("This account has been disabled.", (disabled as SignInResult.InvalidCredentials).message)
+
+        // Uninitialized server blocks login until initial web setup completes
+        server.enqueue(
+            jsonResponse(
+                200,
+                """{"name":"Illuc","version":"0.2.0","apiVersions":["v1"],"authMode":"accounts","singleHousehold":false,"needsSetup":true,"registrationMode":"invite_only"}""",
+            ),
+        )
+        val needsSetup = repo.signIn(baseUrl, "alice", "correct-password", "Pixel 9")
+        assertTrue(needsSetup is SignInResult.ServerProblem)
 
         // Connection failure: server shut down
         server.close()
-        val offline = repo.signIn(baseUrl, "anything", "Pixel 9")
+        val offline = repo.signIn(baseUrl, "alice", "anything", "Pixel 9")
         assertTrue(offline is SignInResult.ConnectionError)
     }
 
@@ -100,9 +123,11 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
 
-        val signIn = repo.signIn(baseUrl, "correct-password", "Pixel 9")
+        val signIn = repo.signIn(baseUrl, "alice", "correct-password", "Pixel 9")
         assertTrue(signIn is SignInResult.Success)
         assertNull((signIn as SignInResult.Success).initialSyncWarning)
+        assertEquals("alice", signIn.session.username)
+        assertEquals("Alice", signIn.session.displayName)
 
         // Verify token is stored encrypted, not plaintext
         val rawStored = prefs.all.values.joinToString(" ")
@@ -114,10 +139,13 @@ class OfflineRepositoryAndIsolationTest {
         val coldStartRepo = IllucRepository(IllucApiClient(), database.illucDao(), coldStartStore, fixedClock)
 
         assertNotNull(coldStartRepo.activeSession.value)
+        assertEquals("alice", coldStartRepo.activeSession.value!!.username)
         val trips = coldStartRepo.observeTrips().first()
         assertEquals(1, trips.size)
         assertEquals("Lisbon to Tokyo Autumn", trips[0].title)
         assertEquals(2, trips[0].stopCount)
+        assertEquals(TripRole.OWNER, trips[0].role)
+        assertEquals(2, trips[0].memberCount)
 
         val meta = coldStartRepo.observeSyncMetadata().first()
         assertEquals(Instant.parse("2026-10-09T14:30:00Z"), meta.lastRefreshedAt)
@@ -152,7 +180,7 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
-        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+        assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
         assertEquals(1, repo.observeTrips().first().size)
 
         // Sign out succeeds and clears cache even if server logout call fails offline
@@ -162,15 +190,15 @@ class OfflineRepositoryAndIsolationTest {
         assertTrue(repo.observeTrips().first().isEmpty())
         assertNull(repo.observeTripSnapshot("trip-1").first())
 
-        // Re-sign-in with a second session -> distinct namespace key
-        val ns1 = SecureSessionStore.computeNamespaceKey(baseUrl, "sess-1")
-        val ns2 = SecureSessionStore.computeNamespaceKey(baseUrl, "sess-2")
+        // Re-sign-in with a second account/session -> distinct namespace key
+        val ns1 = SecureSessionStore.computeNamespaceKey(baseUrl, "sess-1", "user-1")
+        val ns2 = SecureSessionStore.computeNamespaceKey(baseUrl, "sess-2", "user-2")
         assertNotEquals(ns1, ns2)
 
         server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_SESSION_2_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
-        assertTrue(repo.signIn(baseUrl, "pw", "Phone 2") is SignInResult.Success)
+        assertTrue(repo.signIn(baseUrl, "joao", "pw", "Phone 2") is SignInResult.Success)
         assertEquals(1, repo.observeTrips().first().size)
 
         // 401 on refresh immediately revokes local session and wipes Room cache
@@ -180,6 +208,43 @@ class OfflineRepositoryAndIsolationTest {
         assertNull(repo.activeSession.value)
         assertNotNull(repo.sessionExpiredMessage.value)
         assertTrue(repo.observeTrips().first().isEmpty())
+    }
+
+    @Test
+    fun `removing a user from a trip clears their offline copy on next sync`() = runTest {
+        val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
+        val fixedClock = Clock.fixed(Instant.parse("2026-10-09T14:30:00Z"), ZoneOffset.UTC)
+        val store = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+        val dao = database.illucDao()
+        val repo = IllucRepository(IllucApiClient(), dao, store, fixedClock)
+
+        server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+        server.enqueue(jsonResponse(200, LOGIN_SESSION_2_JSON))
+        server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+        assertTrue(repo.signIn(baseUrl, "joao", "pw", "Phone") is SignInResult.Success)
+        val ns = repo.activeSession.value!!.namespaceKey
+        assertNotNull(repo.observeTripSnapshot("trip-1").first())
+        assertEquals(2, dao.observeStopsForTrip(ns, "trip-1").first().size)
+        assertEquals(1, dao.observeBookingsForTrip(ns, "trip-1").first().size)
+
+        // User is removed from trip-1; next full sync returns empty list (even within the same millisecond)
+        server.enqueue(jsonResponse(200, """{"snapshotVersion":1,"generatedAt":"2026-10-09T14:30:00Z","trips":[]}"""))
+        assertTrue(repo.refreshAllTrips() is ApiResult.Success)
+        assertTrue(repo.observeTrips().first().isEmpty())
+        assertNull(repo.observeTripSnapshot("trip-1").first())
+        assertTrue(dao.observeStopsForTrip(ns, "trip-1").first().isEmpty())
+        assertTrue(dao.observeBookingsForTrip(ns, "trip-1").first().isEmpty())
+
+        // Re-cache trip-1 and verify 404 on single-trip refresh also purges cached data immediately
+        server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+        assertTrue(repo.refreshAllTrips() is ApiResult.Success)
+        assertNotNull(repo.observeTripSnapshot("trip-1").first())
+
+        server.enqueue(jsonResponse(404, """{"code":"not_found","message":"Trip not found."}"""))
+        val singleRefresh = repo.refreshTrip("trip-1")
+        assertTrue(singleRefresh is ApiResult.Failure)
+        assertNull(repo.observeTripSnapshot("trip-1").first())
+        assertTrue(dao.observeStopsForTrip(ns, "trip-1").first().isEmpty())
     }
 
     @Test
@@ -200,7 +265,7 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
-        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+        assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
 
         currentInstant = t2
         server.enqueue(
@@ -229,7 +294,7 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
-        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+        assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
         repeat(3) { server.takeRequest() }
 
         val namespace = repo.activeSession.value!!.namespaceKey
@@ -292,7 +357,7 @@ class OfflineRepositoryAndIsolationTest {
                 server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
                 server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
                 server.enqueue(jsonResponse(200, mapsSnapshot))
-                assertTrue(first.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+                assertTrue(first.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
                 server.enqueue(jsonResponse(200, """{"style":{"mode":"disabled","attribution":[]},"capabilities":{"manualPins":true,"savedPlaces":true}}"""))
                 assertTrue(first.refreshMapsConfig() is ApiResult.Success)
             } finally {
@@ -324,7 +389,7 @@ class OfflineRepositoryAndIsolationTest {
                 server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
                 server.enqueue(jsonResponse(200, LOGIN_SESSION_2_JSON))
                 server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
-                assertTrue(reopened.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+                assertTrue(reopened.signIn(baseUrl, "joao", "pw", "Phone") is SignInResult.Success)
                 val next = reopened.observeTripSnapshot("trip-1").first()!!
                 assertNull(next.trip.destination)
                 assertNull(reopened.observeTrips().first().single().destination)
@@ -383,7 +448,7 @@ class OfflineRepositoryAndIsolationTest {
         server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
         server.enqueue(jsonResponse(200, orderedSnapshot))
-        assertTrue(repo.signIn(baseUrl, "pw", "Phone") is SignInResult.Success)
+        assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
 
         val snapshot = repo.observeTripSnapshot("trip-1").first()!!
         assertEquals(listOf("z-early", "a-late"), snapshot.savedPlaces.map { it.id })
@@ -391,8 +456,8 @@ class OfflineRepositoryAndIsolationTest {
     }
 
     @Test
-    fun `Room migrations 1 to 2 to 3 preserve cached data and reset mapsSynced on v2 upgrade`() = runTest {
-        val dbName = "migration-1-to-3-test.db"
+    fun `Room migrations 1 to 2 to 3 to 4 preserve cached data and backfill role metadata`() = runTest {
+        val dbName = "migration-1-to-4-test.db"
         context.deleteDatabase(dbName)
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
@@ -415,7 +480,11 @@ class OfflineRepositoryAndIsolationTest {
             }
 
             val migrated = Room.databaseBuilder(context, IllucDatabase::class.java, dbName)
-                .addMigrations(IllucDatabase.migration1To2, IllucDatabase.migration2To3)
+                .addMigrations(
+                    IllucDatabase.migration1To2,
+                    IllucDatabase.migration2To3,
+                    IllucDatabase.migration3To4,
+                )
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -425,6 +494,9 @@ class OfflineRepositoryAndIsolationTest {
                 assertEquals("Warsaw Legacy", trip!!.title)
                 assertEquals(false, trip.mapsSynced)
                 assertNull(trip.destinationJson)
+                assertEquals("owner", trip.role)
+                assertNull(trip.ownerJson)
+                assertEquals(1, trip.memberCount)
                 assertEquals(1, dao.observeStopsForTrip("ns1", "trip-legacy").first().size)
                 assertEquals("REF-99", dao.observeBookingsForTrip("ns1", "trip-legacy").first().single().referenceCode)
                 assertTrue(dao.observeMapItems("ns1", "trip-legacy").first().isEmpty())
@@ -432,8 +504,8 @@ class OfflineRepositoryAndIsolationTest {
                 migrated.close()
             }
 
-            // Also verify v2 -> v3 resets mapsSynced = 1 back to 0 so destination is backfilled.
-            val v2Name = "migration-2-to-3-test.db"
+            // Also verify v2 -> v3 -> v4 resets mapsSynced = 1 back to 0 so destination & roles are backfilled.
+            val v2Name = "migration-2-to-4-test.db"
             context.deleteDatabase(v2Name)
             val v2File = context.getDatabasePath(v2Name)
             try {
@@ -452,17 +524,23 @@ class OfflineRepositoryAndIsolationTest {
                     sqlite.version = 2
                 }
 
-                val migratedV3 = Room.databaseBuilder(context, IllucDatabase::class.java, v2Name)
-                    .addMigrations(IllucDatabase.migration1To2, IllucDatabase.migration2To3)
+                val migratedV4 = Room.databaseBuilder(context, IllucDatabase::class.java, v2Name)
+                    .addMigrations(
+                        IllucDatabase.migration1To2,
+                        IllucDatabase.migration2To3,
+                        IllucDatabase.migration3To4,
+                    )
                     .allowMainThreadQueries()
                     .build()
                 try {
-                    val trip = migratedV3.illucDao().getTrip("ns1", "trip-v2")
+                    val trip = migratedV4.illucDao().getTrip("ns1", "trip-v2")
                     assertNotNull(trip)
                     assertEquals(false, trip!!.mapsSynced)
                     assertNull(trip.destinationJson)
+                    assertEquals("owner", trip.role)
+                    assertEquals(1, trip.memberCount)
                 } finally {
-                    migratedV3.close()
+                    migratedV4.close()
                 }
             } finally {
                 context.deleteDatabase(v2Name)
@@ -501,10 +579,12 @@ class OfflineRepositoryAndIsolationTest {
         private const val SERVER_INFO_JSON = """
             {
               "name": "Illuc",
-              "version": "0.1.0",
+              "version": "0.2.0",
               "apiVersions": ["v1"],
-              "authMode": "instance_password",
-              "singleHousehold": true
+              "authMode": "accounts",
+              "singleHousehold": false,
+              "needsSetup": false,
+              "registrationMode": "invite_only"
             }
         """
 
@@ -514,7 +594,15 @@ class OfflineRepositoryAndIsolationTest {
               "sessionId": "sess-1",
               "deviceName": "Pixel 9",
               "createdAt": "2026-10-09T14:00:00Z",
-              "expiresAt": "2026-11-08T14:00:00Z"
+              "expiresAt": "2026-11-08T14:00:00Z",
+              "user": {
+                "id": "user-1",
+                "username": "alice",
+                "displayName": "Alice",
+                "role": "admin",
+                "status": "active",
+                "createdAt": "2026-10-01T10:00:00Z"
+              }
             }
         """
 
@@ -524,7 +612,15 @@ class OfflineRepositoryAndIsolationTest {
               "sessionId": "sess-2",
               "deviceName": "Phone 2",
               "createdAt": "2026-10-09T14:05:00Z",
-              "expiresAt": "2026-11-08T14:05:00Z"
+              "expiresAt": "2026-11-08T14:05:00Z",
+              "user": {
+                "id": "user-2",
+                "username": "joao",
+                "displayName": "Joao",
+                "role": "user",
+                "status": "active",
+                "createdAt": "2026-10-02T10:00:00Z"
+              }
             }
         """
 
@@ -543,7 +639,10 @@ class OfflineRepositoryAndIsolationTest {
                     "homeTimeZone": "Europe/Lisbon",
                     "revision": 2,
                     "createdAt": "2026-10-01T10:00:00Z",
-                    "updatedAt": "2026-10-09T14:00:00Z"
+                    "updatedAt": "2026-10-09T14:00:00Z",
+                    "role": "owner",
+                    "owner": { "id": "user-1", "username": "alice", "displayName": "Alice" },
+                    "memberCount": 2
                   },
                   "days": [
                     {

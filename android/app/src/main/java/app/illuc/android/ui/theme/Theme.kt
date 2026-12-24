@@ -1,6 +1,9 @@
 package app.illuc.android.ui.theme
 
 import android.provider.Settings
+import android.os.PowerManager
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +17,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -24,29 +32,29 @@ import app.illuc.android.data.model.ThemePreference
 
 // Shared design tokens from docs/design.md
 object IllucPalette {
-    val LightCanvas = Color(0xFFF5F7F6)
+    val LightCanvas = Color(0xFFFFFFFF)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightPrimaryText = Color(0xFF132F30)
-    val LightSecondaryText = Color(0xFF516769)
-    val LightDivider = Color(0xFFDCE6E4)
-    val LightAction = Color(0xFF006D65)
+    val LightPrimaryText = Color(0xFF111111)
+    val LightSecondaryText = Color(0xFF626262)
+    val LightDivider = Color(0xFFE3E3E3)
+    val LightAction = Color(0xFF111111)
     val LightOnAction = Color(0xFFFFFFFF)
-    val LightSelected = Color(0xFFD7F3ED)
-    val LightSunset = Color(0xFFF9A765)
-    val LightError = Color(0xFFB42332)
-    val LightErrorContainer = Color(0xFFFDECEF)
+    val LightSelected = Color(0xFFECECEC)
+    val LightSunset = Color(0xFFD0D0D0)
+    val LightError = Color(0xFF222222)
+    val LightErrorContainer = Color(0xFFF7F7F7)
 
-    val DarkCanvas = Color(0xFF101B1B)
-    val DarkSurface = Color(0xFF192827)
-    val DarkPrimaryText = Color(0xFFEFF8F6)
-    val DarkSecondaryText = Color(0xFFABC0BE)
-    val DarkDivider = Color(0xFF324745)
-    val DarkAction = Color(0xFF81E5D5)
-    val DarkOnAction = Color(0xFF092F2D)
-    val DarkSelected = Color(0xFF1F4945)
-    val DarkSunset = Color(0xFFFFB47A)
-    val DarkError = Color(0xFFFFB4B9)
-    val DarkErrorContainer = Color(0xFF4B1820)
+    val DarkCanvas = Color(0xFF101010)
+    val DarkSurface = Color(0xFF191919)
+    val DarkPrimaryText = Color(0xFFFAFAFA)
+    val DarkSecondaryText = Color(0xFFBBBBBB)
+    val DarkDivider = Color(0xFF373737)
+    val DarkAction = Color(0xFFFAFAFA)
+    val DarkOnAction = Color(0xFF111111)
+    val DarkSelected = Color(0xFF333333)
+    val DarkSunset = Color(0xFF999999)
+    val DarkError = Color(0xFFFFFFFF)
+    val DarkErrorContainer = Color(0xFF303030)
 }
 
 @Immutable
@@ -79,7 +87,7 @@ private val LightExtendedColors = IllucExtendedColors(
     sunsetAccent = IllucPalette.LightSunset,
     error = IllucPalette.LightError,
     errorContainer = IllucPalette.LightErrorContainer,
-    glassSurface = IllucPalette.LightSurface.copy(alpha = 0.85f),
+    glassSurface = Color(0x99F5F4F6),
     glassBorder = Color.White.copy(alpha = 0.72f),
     isDark = false,
 )
@@ -96,7 +104,7 @@ private val DarkExtendedColors = IllucExtendedColors(
     sunsetAccent = IllucPalette.DarkSunset,
     error = IllucPalette.DarkError,
     errorContainer = IllucPalette.DarkErrorContainer,
-    glassSurface = IllucPalette.DarkSurface.copy(alpha = 0.85f),
+    glassSurface = Color(0xA6333337),
     glassBorder = Color.White.copy(alpha = 0.16f),
     isDark = true,
 )
@@ -121,8 +129,8 @@ private val IllucLightColorScheme = lightColorScheme(
     surfaceContainerLowest = IllucPalette.LightSurface,
     surfaceContainerLow = IllucPalette.LightSurface,
     surfaceContainer = IllucPalette.LightSurface,
-    surfaceContainerHigh = Color(0xFFEBF1EF),
-    surfaceContainerHighest = Color(0xFFE3ECEA),
+    surfaceContainerHigh = Color(0xFFF3F3F3),
+    surfaceContainerHighest = Color(0xFFECECEC),
     outline = IllucPalette.LightSecondaryText,
     outlineVariant = IllucPalette.LightDivider,
     error = IllucPalette.LightError,
@@ -151,8 +159,8 @@ private val IllucDarkColorScheme = darkColorScheme(
     surfaceContainerLowest = IllucPalette.DarkCanvas,
     surfaceContainerLow = IllucPalette.DarkSurface,
     surfaceContainer = IllucPalette.DarkSurface,
-    surfaceContainerHigh = Color(0xFF213433),
-    surfaceContainerHighest = Color(0xFF29403E),
+    surfaceContainerHigh = Color(0xFF242424),
+    surfaceContainerHighest = Color(0xFF333333),
     outline = IllucPalette.DarkSecondaryText,
     outlineVariant = IllucPalette.DarkDivider,
     error = IllucPalette.DarkError,
@@ -161,64 +169,64 @@ private val IllucDarkColorScheme = darkColorScheme(
     onErrorContainer = IllucPalette.DarkError,
 )
 
-val IllucTypography = Typography(
+private fun illucTypography(fontFamily: FontFamily) = Typography(
     // 32/38 Bold for page titles
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-1.5).sp,
     ),
     // 22/28 SemiBold for sections
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.7).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
     ),
     // 16/24 for body
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
     ),
     // 14/20 Medium for controls
     labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
     // 13/18 for metadata
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -258,6 +266,16 @@ fun IllucTheme(
     }
 
     val context = LocalContext.current
+    val interFont = remember(context) {
+        FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+            Font(
+                path = "InterVariable.ttf",
+                assetManager = context.assets,
+                weight = weight,
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            )
+        })
+    }
     val reducedMotion = remember(context) {
         try {
             Settings.Global.getFloat(
@@ -270,17 +288,29 @@ fun IllucTheme(
         }
     }
 
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    if (window != null && !view.isInEditMode) {
+        SideEffect {
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !useDark
+                isAppearanceLightNavigationBars = !useDark
+            }
+        }
+    }
+
     val extended = if (useDark) DarkExtendedColors else LightExtendedColors
     val scheme = if (useDark) IllucDarkColorScheme else IllucLightColorScheme
 
     CompositionLocalProvider(
+        LocalContentColor provides extended.primaryText,
         LocalIllucColors provides extended,
-        LocalReduceTransparency provides reduceTransparency,
+        LocalReduceTransparency provides (reduceTransparency || context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true),
         LocalReducedMotion provides reducedMotion,
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = IllucTypography,
+            typography = illucTypography(interFont),
             shapes = IllucShapes,
             content = content,
         )

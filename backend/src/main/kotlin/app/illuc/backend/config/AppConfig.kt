@@ -10,7 +10,8 @@ data class AppConfig(
     val dbUser: String,
     val dbPassword: String,
     val dbMaxPoolSize: Int,
-    val instancePassword: String,
+    val setupToken: String? = null,
+    val legacyInstancePasswordPresent: Boolean = false,
     val sessionTtlDays: Long,
     val webDir: Path,
     val trustForwardedHeaders: Boolean,
@@ -54,10 +55,8 @@ data class AppConfig(
                 name = "DB_MAX_POOL_SIZE",
             )
 
-            val instancePassword = env["ILLUC_PASSWORD"] ?: ""
-            require(instancePassword.isNotEmpty()) {
-                "ILLUC_PASSWORD environment variable is required and must not be empty."
-            }
+            val setupToken = env["ILLUC_SETUP_TOKEN"]?.trim()?.ifEmpty { null }
+            val legacyInstancePasswordPresent = !env["ILLUC_PASSWORD"].isNullOrEmpty()
 
             val sessionTtlDays = parseIntInRange(
                 env["SESSION_TTL_DAYS"],
@@ -85,7 +84,8 @@ data class AppConfig(
                 dbUser = dbUser,
                 dbPassword = dbPassword,
                 dbMaxPoolSize = dbMaxPoolSize,
-                instancePassword = instancePassword,
+                setupToken = setupToken,
+                legacyInstancePasswordPresent = legacyInstancePasswordPresent,
                 sessionTtlDays = sessionTtlDays,
                 webDir = Path.of(webDirRaw).toAbsolutePath().normalize(),
                 trustForwardedHeaders = trustForwardedHeaders,

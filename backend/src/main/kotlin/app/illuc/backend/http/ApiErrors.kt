@@ -64,11 +64,39 @@ class UnauthorizedException(
     message = message,
 )
 
+class ForbiddenException(
+    code: String = "forbidden",
+    message: String = "You do not have permission to perform this action.",
+) : ApiException(
+    status = HttpStatusCode.Forbidden,
+    code = code,
+    message = message,
+)
+
 class NotFoundException(
     message: String = "Resource not found.",
+    code: String = "not_found",
 ) : ApiException(
     status = HttpStatusCode.NotFound,
-    code = "not_found",
+    code = code,
+    message = message,
+)
+
+class ConflictException(
+    code: String = "conflict",
+    message: String = "The request conflicts with the current state.",
+) : ApiException(
+    status = HttpStatusCode.Conflict,
+    code = code,
+    message = message,
+)
+
+class GoneException(
+    code: String = "gone",
+    message: String = "This resource is no longer available.",
+) : ApiException(
+    status = HttpStatusCode.Gone,
+    code = code,
     message = message,
 )
 

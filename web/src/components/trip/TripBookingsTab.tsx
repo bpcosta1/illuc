@@ -19,6 +19,7 @@ import {
 
 interface TripBookingsTabProps {
   daySlots: TripDaySlot[];
+  canEdit?: boolean;
   onEditStop: (stop: ItineraryStop) => void;
   onShowOnMap: (stop: ItineraryStop) => void;
 }
@@ -31,6 +32,7 @@ interface AggregatedBooking {
 
 export function TripBookingsTab({
   daySlots,
+  canEdit = true,
   onEditStop,
   onShowOnMap,
 }: TripBookingsTabProps) {
@@ -149,26 +151,30 @@ export function TripBookingsTab({
                   {booking.notes && <p className="muted-copy">{booking.notes}</p>}
                 </div>
 
-                <div className="booking-card-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-compact"
-                    onClick={() => onEditStop(stop)}
-                  >
-                    <EditIcon size={15} />
-                    <span>Edit stop</span>
-                  </button>
-                  {hasCoords && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-compact"
-                      onClick={() => onShowOnMap(stop)}
-                    >
-                      <MapPinIcon size={15} />
-                      <span>Show on map</span>
-                    </button>
-                  )}
-                </div>
+                {(canEdit || hasCoords) && (
+                  <div className="booking-card-footer">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        onClick={() => onEditStop(stop)}
+                      >
+                        <EditIcon size={15} />
+                        <span>Edit stop</span>
+                      </button>
+                    )}
+                    {hasCoords && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        onClick={() => onShowOnMap(stop)}
+                      >
+                        <MapPinIcon size={15} />
+                        <span>Show on map</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}

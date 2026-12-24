@@ -2,6 +2,7 @@ package app.illuc.android.data.repository
 
 import app.illuc.android.BuildConfig
 import app.illuc.android.data.api.AddSavedPlace
+import app.illuc.android.data.api.AddTripMemberRequestDto
 import app.illuc.android.data.api.SaveRoute
 import app.illuc.android.data.api.WriteSavedPlace
 import app.illuc.android.data.api.MapLookup
@@ -17,6 +18,7 @@ import app.illuc.android.data.api.ServerUrlValidation
 import app.illuc.android.data.api.StopMutationResult
 import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.api.UpdateStopPayload
+import app.illuc.android.data.api.UpdateTripMemberRequestDto
 import app.illuc.android.data.api.UpdateTripPayload
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.auth.SessionStore
@@ -44,8 +46,13 @@ import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.SyncMetadata
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripCollaboratorRole
+import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripMembersInfo
+import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.UserSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,6 +127,9 @@ class IllucRepository(
                         updatedAt = row.updatedAt,
                         lastRefreshedAt = Instant.ofEpochMilli(row.lastRefreshedAtEpochMillis),
                         destination = row.destinationJson?.let { cacheJson.decodeFromString<PlaceLocation>(it) },
+                        role = TripRole.fromApi(row.role),
+                        owner = row.ownerJson?.let { cacheJson.decodeFromString<UserSummary>(it) },
+                        memberCount = row.memberCount.coerceAtLeast(1),
                     )
                 }
             }
@@ -266,6 +276,7 @@ class IllucRepository(
 
     suspend fun signIn(
         rawServerUrl: String,
+        username: String,
         password: String,
         deviceName: String?,
     ): SignInResult {
@@ -274,11 +285,16 @@ class IllucRepository(
             is ServerUrlValidation.Valid -> validation.normalizedUrl
         }
 
-        if (password.isEmpty()) {
-            return SignInResult.InvalidCredentials("Enter the instance password.")
+        val normalizedUsername = username.trim()
+        if (normalizedUsername.isEmpty()) {
+            return SignInResult.InvalidCredentials("Enter your username.")
         }
 
-        // First confirm connectivity and Illuc API compatibility so connection errors are never confused with wrong password.
+        if (password.isEmpty()) {
+            return SignInResult.InvalidCredentials("Enter your password.")
+        }
+
+        // First confirm connectivity and Illuc API compatibility so connection errors are never confused with wrong credentials.
         when (val infoResult = apiClient.getServerInfo(normalizedUrl)) {
             is ApiResult.Failure -> return when (val err = infoResult.error) {
                 is ApiError.ConnectionFailed -> SignInResult.ConnectionError(err.userMessage)
@@ -292,21 +308,32 @@ class IllucRepository(
                         "Server at $normalizedUrl does not advertise API v1 (supported: ${infoResult.data.apiVersions.joinToString()}).",
                     )
                 }
+                if (infoResult.data.needsSetup) {
+                    return SignInResult.ServerProblem(
+                        "This Illuc server needs initial administrator setup. Open it in a web browser first to create the admin account.",
+                    )
+                }
             }
         }
 
-        return when (val loginResult = apiClient.login(normalizedUrl, password, deviceName)) {
+        return when (val loginResult = apiClient.login(normalizedUrl, normalizedUsername, password, deviceName)) {
             is ApiResult.Failure -> when (val err = loginResult.error) {
                 is ApiError.ConnectionFailed -> SignInResult.ConnectionError(err.userMessage)
                 is ApiError.Unauthorized -> SignInResult.InvalidCredentials(
-                    "Incorrect instance password. Check the password and try again.",
+                    if (err.code == "account_disabled") {
+                        err.userMessage
+                    } else {
+                        "Incorrect username or password. Check your credentials and try again."
+                    },
                 )
+                is ApiError.Forbidden -> SignInResult.InvalidCredentials(err.userMessage)
                 is ApiError.Validation -> SignInResult.InvalidCredentials(err.userMessage)
                 else -> SignInResult.ServerProblem(err.userMessage)
             }
             is ApiResult.Success -> {
                 val dto = loginResult.data
-                val namespaceKey = SecureSessionStore.computeNamespaceKey(normalizedUrl, dto.sessionId)
+                val user = dto.user.toDomain()
+                val namespaceKey = SecureSessionStore.computeNamespaceKey(normalizedUrl, dto.sessionId, user.id)
                 val previous = sessionStore.activeSession.value
 
                 val newSession = ActiveSession(
@@ -317,6 +344,10 @@ class IllucRepository(
                     createdAt = dto.createdAt,
                     expiresAt = dto.expiresAt,
                     namespaceKey = namespaceKey,
+                    userId = user.id,
+                    username = user.username,
+                    displayName = user.displayName,
+                    userRole = user.role,
                 )
                 _sessionExpiredMessage.value = null
                 cacheMutex.withLock {
@@ -366,13 +397,13 @@ class IllucRepository(
         }
     }
 
-    suspend fun refreshTrip(tripId: String): ApiResult<TripFetchResult> {
+    suspend fun refreshTrip(tripId: String, forceFullFetch: Boolean = false): ApiResult<TripFetchResult> {
         val session = requireSession() ?: return ApiResult.Failure(
             ApiError.Unauthorized("not_signed_in", "Sign in to refresh this trip."),
         )
         val cached = dao.getTrip(session.namespaceKey, tripId)
-        // After a cache upgrade, refresh once without an ETag to backfill newly supported fields.
-        val ifNoneMatch = cached?.takeIf { it.mapsSynced }?.let { "\"rev-${it.revision}\"" }
+        // After a cache upgrade or membership update, refresh without an ETag to backfill newly supported fields.
+        val ifNoneMatch = if (forceFullFetch) null else cached?.takeIf { it.mapsSynced }?.let { "\"rev-${it.revision}\"" }
         val now = clock.instant()
 
         return when (
@@ -404,7 +435,11 @@ class IllucRepository(
             }
             is ApiResult.Failure -> {
                 if (result.error is ApiError.NotFound) {
-                    dao.deleteTrip(session.namespaceKey, tripId)
+                    cacheMutex.withLock {
+                        if (activeSession.value == session) {
+                            dao.deleteTrip(session.namespaceKey, tripId)
+                        }
+                    }
                 }
                 handleAuthFailureIfNeeded(session, result.error)
                 result
@@ -586,6 +621,131 @@ class IllucRepository(
         }
     }
 
+    suspend fun searchUsers(query: String? = null): ApiResult<List<UserSummary>> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (val result = apiClient.searchUsers(session.serverUrl, session.token, query)) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun listTripMembers(tripId: String): ApiResult<TripMembersInfo> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (val result = apiClient.listTripMembers(session.serverUrl, session.token, tripId)) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                if (result.error is ApiError.NotFound) {
+                    cacheMutex.withLock {
+                        if (activeSession.value == session) {
+                            dao.deleteTrip(session.namespaceKey, tripId)
+                        }
+                    }
+                }
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun addTripMember(
+        tripId: String,
+        username: String,
+        role: TripCollaboratorRole,
+    ): ApiResult<TripMember> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (
+            val result = apiClient.addTripMember(
+                session.serverUrl,
+                session.token,
+                tripId,
+                AddTripMemberRequestDto(username = username.trim(), role = role.apiValue),
+            )
+        ) {
+            is ApiResult.Success -> {
+                refreshTrip(tripId, forceFullFetch = true)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun updateTripMemberRole(
+        tripId: String,
+        userId: String,
+        role: TripCollaboratorRole,
+    ): ApiResult<TripMember> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (
+            val result = apiClient.updateTripMemberRole(
+                session.serverUrl,
+                session.token,
+                tripId,
+                userId,
+                UpdateTripMemberRequestDto(role = role.apiValue),
+            )
+        ) {
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun removeTripMember(tripId: String, userId: String): ApiResult<Unit> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (val result = apiClient.removeTripMember(session.serverUrl, session.token, tripId, userId)) {
+            is ApiResult.Success -> {
+                refreshTrip(tripId, forceFullFetch = true)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun transferTripOwnership(tripId: String, newOwnerUserId: String): ApiResult<TripMembersInfo> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (
+            val result = apiClient.transferTripOwnership(session.serverUrl, session.token, tripId, newOwnerUserId)
+        ) {
+            is ApiResult.Success -> {
+                refreshTrip(tripId, forceFullFetch = true)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun leaveTrip(tripId: String): ApiResult<Unit> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (val result = apiClient.leaveTrip(session.serverUrl, session.token, tripId)) {
+            is ApiResult.Success -> {
+                cacheMutex.withLock {
+                    if (activeSession.value == session) {
+                        dao.deleteTrip(session.namespaceKey, tripId)
+                    }
+                }
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
     private fun requireSession(): ActiveSession? = sessionStore.activeSession.value
 
     private fun notSignedInFailure(): ApiResult.Failure =
@@ -681,6 +841,9 @@ class IllucRepository(
         lastRefreshedAtEpochMillis = refreshedAtMillis,
         mapsSynced = true,
         destinationJson = trip.destination?.let { cacheJson.encodeToString(it) },
+        role = trip.role.apiValue,
+        ownerJson = trip.owner?.let { cacheJson.encodeToString(it) },
+        memberCount = trip.memberCount.coerceAtLeast(1),
     )
 
     private fun TripSnapshot.toStopAndBookingEntities(
@@ -825,6 +988,9 @@ class IllucRepository(
                 createdAt = tripEntity.createdAt,
                 updatedAt = tripEntity.updatedAt,
                 destination = tripEntity.destinationJson?.let { cacheJson.decodeFromString<PlaceLocation>(it) },
+                role = TripRole.fromApi(tripEntity.role),
+                owner = tripEntity.ownerJson?.let { cacheJson.decodeFromString<UserSummary>(it) },
+                memberCount = tripEntity.memberCount.coerceAtLeast(1),
             ),
             days = days,
             savedPlaces = mapItems

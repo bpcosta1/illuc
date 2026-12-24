@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc · Porto map styles</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#202122);font:14px Inter,var(--font-sans,system-ui)}
+main{max-width:1000px;margin:auto}
+#map{position:relative;overflow:hidden;border-radius:var(--radius,14px);container-type:inline-size}
+#pan{overflow:auto;scrollbar-width:thin}#scene{position:relative;min-width:680px;aspect-ratio:960/680}img,#places{position:absolute;width:100%;inset:0}
+a{color:inherit}
+small{position:absolute;bottom:0;left:0;font:500 max(8px,1.08cqw) Inter,Arial,sans-serif;background:#ffffffdf;color:#303333;padding:.4em .8em;border-top-right-radius:7px}
+section{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:12px 0}
+strong{font-size:13px;width:86px;font-weight:600}
+button{color:inherit;background:none;border:1px solid var(--border,#dedede);padding:7px 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:13px;cursor:pointer;border-radius:10px}
+button:hover{background:var(--secondary,#eee)}
+button[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor;font-weight:600}
+button svg{width:24px;height:24px}
+i{border-radius:50%;width:17px;height:17px;box-shadow:inset 0 0 0 1px #0001}
+label{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;margin-left:6px}
+input{accent-color:var(--foreground,#222)}
+#presets button{flex:1}
+#presets span{opacity:.6;font-size:11px;font-variant-numeric:tabular-nums}
+@media(max-width:660px){#presets,#base{display:grid;grid-template-columns:repeat(3,1fr)}#presets strong,#base strong{grid-column:1/-1}strong{width:100%}button{font-size:12px;padding:6px 7px;gap:3px}#presets span{display:none}section{gap:4px}#base button,#icons button,#presets button{flex-direction:column;flex:1;padding:5px 2px}}
+</style>
+<main>
+<section id="presets" aria-label="Preset combinations"><strong>Presets</strong></section>
+<div id="map"><div id="pan" tabindex="0" aria-label="Porto map, scroll horizontally to explore"><div id="scene">
+<img src="base-0.png" alt="Porcelain">
+<img src="base-1.png" alt="Coast" hidden>
+<img src="base-2.png" alt="Parchment" hidden>
+<img src="base-3.png" alt="Lagoon" hidden>
+<img src="base-4.png" alt="Midnight" hidden>
+<img src="base-5.png" alt="Graphite" hidden>
+<svg id="places" viewBox="0 0 960 680" role="img" aria-label="Porto, Portugal"></svg></div></div>
+<small><a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
+</div>
+<section id="base"><strong>Base map</strong></section>
+<section id="icons"><strong>POI icons</strong></section>
+<section id="density"><strong>Density</strong></section>
+<section id="categories"><strong>Places</strong></section>
+</main>
+
+<script src="map.js"></script>
+<script>
+choices('presets',bases.map((s,i)=>`<span>0${i+1}</span>${s}`),i=>{base=i;pack=pairings[i]})
+choices('base',bases.map((s,i)=>`<i style="background:linear-gradient(135deg,${swatches[i].replace(',',' 47%,white 48% 54%,')} 55%)"></i>${s}`),i=>base=i)
+choices('icons',packs.map((s,i)=>`<svg viewBox="-18 -18 36 36">${badge('coffee',i,false)}</svg>${s}`),i=>pack=i)
+choices('density',['Quiet','Balanced','Detailed'],i=>density=i)
+for(const name of ['Labels',...groups]){
+ const label=document.createElement('label')
+ label.innerHTML='<input type="checkbox" checked>'+name
+ label.onchange=e=>{
+  if(name==='Labels')labels=e.target.checked
+  else if(e.target.checked)shown.add(name)
+  else shown.delete(name)
+  draw()
+ }
+ $(name==='Labels'?'#density':'#categories').append(label)
+}
+draw()
+$("#pan").scrollLeft=($("#scene").offsetWidth-$("#pan").clientWidth)/2
+</script>
+</html>

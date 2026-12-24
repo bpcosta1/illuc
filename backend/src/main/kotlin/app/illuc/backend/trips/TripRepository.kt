@@ -1,6 +1,10 @@
 package app.illuc.backend.trips
 
 import app.illuc.backend.AppJson
+import app.illuc.backend.auth.TripCollaboratorRole
+import app.illuc.backend.auth.TripRole
+import app.illuc.backend.auth.UserSummary
+import app.illuc.backend.http.ForbiddenException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
 import app.illuc.backend.itinerary.BookingReference
@@ -39,6 +43,10 @@ data class TripRecord(
     val revision: Long,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val ownerId: UUID,
+    val owner: UserSummary,
+    val role: TripRole,
+    val memberCount: Int,
 ) {
     fun toDto(): Trip =
         Trip(
@@ -52,6 +60,9 @@ data class TripRecord(
             revision = revision,
             createdAt = createdAt.toString(),
             updatedAt = updatedAt.toString(),
+            role = role,
+            owner = owner,
+            memberCount = memberCount,
         )
 }
 
@@ -74,7 +85,7 @@ data class StopRecord(
 class TripRepository {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun listTripSummaries(conn: Connection): List<TripSummary> =
+    fun listTripSummaries(conn: Connection, userId: UUID): List<TripSummary> =
         conn.prepareStatement(
             """
             SELECT
@@ -88,16 +99,29 @@ class TripRepository {
                 t.revision,
                 t.created_at,
                 t.updated_at,
-                COUNT(s.id) AS stop_count
+                t.owner_id,
+                ou.username AS owner_username,
+                ou.display_name AS owner_display_name,
+                CASE
+                    WHEN t.owner_id = ? THEN 'owner'
+                    ELSE tm.role
+                END AS caller_role,
+                (SELECT COUNT(*) FROM itinerary_stops s WHERE s.trip_id = t.id) AS stop_count,
+                (1 + (SELECT COUNT(*) FROM trip_members m WHERE m.trip_id = t.id)) AS member_count
             FROM trips t
-            LEFT JOIN itinerary_stops s ON s.trip_id = t.id
-            GROUP BY t.id
+            JOIN users ou ON ou.id = t.owner_id
+            LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
+            WHERE t.owner_id = ? OR tm.user_id IS NOT NULL
             ORDER BY COALESCE(t.start_date, DATE '9999-12-31') ASC, t.updated_at DESC, t.id ASC
             """.trimIndent(),
         ).use { stmt ->
+            stmt.setObject(1, userId)
+            stmt.setObject(2, userId)
+            stmt.setObject(3, userId)
             stmt.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
+                        val ownerId = rs.getObject("owner_id", UUID::class.java)
                         add(
                             TripSummary(
                                 id = rs.getObject("id", UUID::class.java).toString(),
@@ -111,6 +135,13 @@ class TripRepository {
                                 revision = rs.getLong("revision"),
                                 createdAt = rs.getTimestamp("created_at").toInstant().toString(),
                                 updatedAt = rs.getTimestamp("updated_at").toInstant().toString(),
+                                role = TripRole.fromDbValue(rs.getString("caller_role")),
+                                owner = UserSummary(
+                                    id = ownerId.toString(),
+                                    username = rs.getString("owner_username"),
+                                    displayName = rs.getString("owner_display_name"),
+                                ),
+                                memberCount = rs.getInt("member_count"),
                             ),
                         )
                     }
@@ -121,6 +152,7 @@ class TripRepository {
     fun insertTrip(
         conn: Connection,
         id: UUID,
+        ownerId: UUID,
         title: String,
         description: String?,
         startDate: LocalDate?,
@@ -131,21 +163,27 @@ class TripRepository {
     ): TripRecord {
         conn.prepareStatement(
             """
-            INSERT INTO trips (id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, 1, ?, ?)
+            INSERT INTO trips (
+                id, owner_id, title, description, start_date, end_date, home_time_zone, destination,
+                revision, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, 1, ?, ?)
             """.trimIndent(),
         ).use { stmt ->
             stmt.setObject(1, id)
-            stmt.setString(2, title)
-            stmt.setString(3, description)
-            setNullableDate(stmt, 4, startDate)
-            setNullableDate(stmt, 5, endDate)
-            stmt.setString(6, homeTimeZone)
-            stmt.setString(7, destination?.let(AppJson::encodeToString))
-            stmt.setTimestamp(8, Timestamp.from(now))
+            stmt.setObject(2, ownerId)
+            stmt.setString(3, title)
+            stmt.setString(4, description)
+            setNullableDate(stmt, 5, startDate)
+            setNullableDate(stmt, 6, endDate)
+            stmt.setString(7, homeTimeZone)
+            stmt.setString(8, destination?.let(AppJson::encodeToString))
             stmt.setTimestamp(9, Timestamp.from(now))
+            stmt.setTimestamp(10, Timestamp.from(now))
             stmt.executeUpdate()
         }
+        val owner = findUserSummary(conn, ownerId)
+            ?: throw IllegalStateException("Owner '$ownerId' was not found after inserting trip.")
         return TripRecord(
             id = id,
             title = title,
@@ -157,38 +195,87 @@ class TripRepository {
             revision = 1L,
             createdAt = now,
             updatedAt = now,
+            ownerId = ownerId,
+            owner = owner,
+            role = TripRole.OWNER,
+            memberCount = 1,
         )
     }
 
-    fun findTrip(conn: Connection, tripId: UUID): TripRecord? =
-        conn.prepareStatement(
+    fun findTripForUser(
+        conn: Connection,
+        tripId: UUID,
+        userId: UUID,
+        forUpdate: Boolean = false,
+    ): TripRecord? {
+        val lockClause = if (forUpdate) " FOR UPDATE OF t" else ""
+        return conn.prepareStatement(
             """
-            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
-            FROM trips
-            WHERE id = ?
+            SELECT
+                t.id,
+                t.title,
+                t.description,
+                t.start_date,
+                t.end_date,
+                t.home_time_zone,
+                t.destination,
+                t.revision,
+                t.created_at,
+                t.updated_at,
+                t.owner_id,
+                ou.username AS owner_username,
+                ou.display_name AS owner_display_name,
+                CASE
+                    WHEN t.owner_id = ? THEN 'owner'
+                    ELSE tm.role
+                END AS caller_role,
+                (1 + (SELECT COUNT(*) FROM trip_members m WHERE m.trip_id = t.id)) AS member_count
+            FROM trips t
+            JOIN users ou ON ou.id = t.owner_id
+            LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
+            WHERE t.id = ?
+              AND (t.owner_id = ? OR tm.user_id IS NOT NULL)$lockClause
             """.trimIndent(),
         ).use { stmt ->
-            stmt.setObject(1, tripId)
+            stmt.setObject(1, userId)
+            stmt.setObject(2, userId)
+            stmt.setObject(3, tripId)
+            stmt.setObject(4, userId)
             stmt.executeQuery().use { rs ->
                 if (!rs.next()) null else readTripRecord(rs)
             }
         }
+    }
 
-    fun lockTripForUpdate(conn: Connection, tripId: UUID, expectedRevision: Long): TripRecord {
-        val trip = conn.prepareStatement(
-            """
-            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
-            FROM trips
-            WHERE id = ?
-            FOR UPDATE
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setObject(1, tripId)
-            stmt.executeQuery().use { rs ->
-                if (!rs.next()) null else readTripRecord(rs)
+    fun requireTripAccess(
+        conn: Connection,
+        tripId: UUID,
+        userId: UUID,
+        minRole: TripRole = TripRole.VIEWER,
+        forUpdate: Boolean = false,
+    ): TripRecord {
+        val trip = findTripForUser(conn, tripId, userId, forUpdate = forUpdate)
+            ?: throw NotFoundException("Trip '$tripId' was not found.")
+        when (minRole) {
+            TripRole.VIEWER -> Unit
+            TripRole.EDITOR -> if (!trip.role.canEdit) {
+                throw ForbiddenException(message = "You have view-only access to this trip.")
             }
-        } ?: throw NotFoundException("Trip '$tripId' was not found.")
+            TripRole.OWNER -> if (!trip.role.isOwner) {
+                throw ForbiddenException(message = "Only the trip owner can perform this action.")
+            }
+        }
+        return trip
+    }
 
+    fun lockTripForUpdate(
+        conn: Connection,
+        tripId: UUID,
+        userId: UUID,
+        expectedRevision: Long,
+        minRole: TripRole = TripRole.EDITOR,
+    ): TripRecord {
+        val trip = requireTripAccess(conn, tripId, userId, minRole = minRole, forUpdate = true)
         if (trip.revision != expectedRevision) {
             throw StaleRevisionException(expectedRevision = expectedRevision, currentRevision = trip.revision)
         }
@@ -253,6 +340,208 @@ class TripRepository {
             stmt.executeUpdate()
         }
     }
+
+    // --- Trip members ---
+
+    fun listTripMembers(conn: Connection, trip: TripRecord): List<TripMember> {
+        val members = mutableListOf(
+            TripMember(
+                user = trip.owner,
+                role = TripRole.OWNER,
+                joinedAt = trip.createdAt.toString(),
+            ),
+        )
+        conn.prepareStatement(
+            """
+            SELECT u.id, u.username, u.display_name, tm.role, tm.created_at
+            FROM trip_members tm
+            JOIN users u ON u.id = tm.user_id
+            WHERE tm.trip_id = ?
+            ORDER BY tm.created_at ASC, u.username ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, trip.id)
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) {
+                    members.add(
+                        TripMember(
+                            user = UserSummary(
+                                id = rs.getObject("id", UUID::class.java).toString(),
+                                username = rs.getString("username"),
+                                displayName = rs.getString("display_name"),
+                            ),
+                            role = TripRole.fromDbValue(rs.getString("role")),
+                            joinedAt = rs.getTimestamp("created_at").toInstant().toString(),
+                        ),
+                    )
+                }
+            }
+        }
+        return members
+    }
+
+    fun findActiveUserByUsername(conn: Connection, username: String): UserSummary? =
+        conn.prepareStatement(
+            """
+            SELECT id, username, display_name
+            FROM users
+            WHERE username = ? AND status = 'active'
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setString(1, username)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null
+                else UserSummary(
+                    id = rs.getObject("id", UUID::class.java).toString(),
+                    username = rs.getString("username"),
+                    displayName = rs.getString("display_name"),
+                )
+            }
+        }
+
+    fun findActiveUserById(conn: Connection, userId: UUID): UserSummary? =
+        conn.prepareStatement(
+            """
+            SELECT id, username, display_name
+            FROM users
+            WHERE id = ? AND status = 'active'
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, userId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null
+                else UserSummary(
+                    id = rs.getObject("id", UUID::class.java).toString(),
+                    username = rs.getString("username"),
+                    displayName = rs.getString("display_name"),
+                )
+            }
+        }
+
+    fun findUserSummary(conn: Connection, userId: UUID): UserSummary? =
+        conn.prepareStatement(
+            "SELECT id, username, display_name FROM users WHERE id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, userId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null
+                else UserSummary(
+                    id = rs.getObject("id", UUID::class.java).toString(),
+                    username = rs.getString("username"),
+                    displayName = rs.getString("display_name"),
+                )
+            }
+        }
+
+    fun isTripCollaborator(conn: Connection, tripId: UUID, userId: UUID): Boolean =
+        conn.prepareStatement(
+            "SELECT EXISTS (SELECT 1 FROM trip_members WHERE trip_id = ? AND user_id = ?)",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, userId)
+            stmt.executeQuery().use { rs -> rs.next() && rs.getBoolean(1) }
+        }
+
+    fun insertTripMember(
+        conn: Connection,
+        tripId: UUID,
+        userId: UUID,
+        role: TripCollaboratorRole,
+        addedByUserId: UUID,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            """
+            INSERT INTO trip_members (trip_id, user_id, role, added_by_user_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, userId)
+            stmt.setString(3, role.dbValue)
+            stmt.setObject(4, addedByUserId)
+            stmt.setTimestamp(5, Timestamp.from(now))
+            stmt.setTimestamp(6, Timestamp.from(now))
+            stmt.executeUpdate()
+        }
+    }
+
+    fun updateTripMemberRole(
+        conn: Connection,
+        tripId: UUID,
+        userId: UUID,
+        role: TripCollaboratorRole,
+        now: Instant,
+    ): Instant? =
+        conn.prepareStatement(
+            """
+            UPDATE trip_members
+            SET role = ?, updated_at = ?
+            WHERE trip_id = ? AND user_id = ?
+            RETURNING created_at
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setString(1, role.dbValue)
+            stmt.setTimestamp(2, Timestamp.from(now))
+            stmt.setObject(3, tripId)
+            stmt.setObject(4, userId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else rs.getTimestamp("created_at").toInstant()
+            }
+        }
+
+    fun deleteTripMember(conn: Connection, tripId: UUID, userId: UUID): Boolean =
+        conn.prepareStatement(
+            "DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, userId)
+            stmt.executeUpdate() > 0
+        }
+
+    fun transferTripOwnership(
+        conn: Connection,
+        tripId: UUID,
+        previousOwnerId: UUID,
+        newOwnerId: UUID,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            "DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, newOwnerId)
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement(
+            """
+            UPDATE trips
+            SET owner_id = ?, revision = revision + 1, updated_at = ?
+            WHERE id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, newOwnerId)
+            stmt.setTimestamp(2, Timestamp.from(now))
+            stmt.setObject(3, tripId)
+            stmt.executeUpdate()
+        }
+        conn.prepareStatement(
+            """
+            INSERT INTO trip_members (trip_id, user_id, role, added_by_user_id, created_at, updated_at)
+            VALUES (?, ?, 'editor', ?, ?, ?)
+            ON CONFLICT (trip_id, user_id) DO UPDATE SET role = 'editor', updated_at = EXCLUDED.updated_at
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, previousOwnerId)
+            stmt.setObject(3, previousOwnerId)
+            stmt.setTimestamp(4, Timestamp.from(now))
+            stmt.setTimestamp(5, Timestamp.from(now))
+            stmt.executeUpdate()
+        }
+    }
+
+    // --- Stops & bookings ---
 
     fun findStop(conn: Connection, tripId: UUID, stopId: UUID): StopRecord? =
         conn.prepareStatement(
@@ -486,22 +775,46 @@ class TripRepository {
     fun loadTripStops(conn: Connection, tripId: UUID): List<ItineraryStop> =
         loadStopsForTrips(conn, listOf(tripId))[tripId].orEmpty()
 
-    fun loadTripSnapshot(conn: Connection, tripId: UUID, generatedAt: Instant): TripSnapshot {
-        val trip = findTrip(conn, tripId) ?: throw NotFoundException("Trip '$tripId' was not found.")
+    fun loadTripSnapshot(conn: Connection, tripId: UUID, userId: UUID, generatedAt: Instant): TripSnapshot {
+        val trip = requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
         val stops = loadTripStops(conn, trip.id)
         val places = SavedMapRepository.places.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
         val routes = SavedMapRepository.routes.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
         return buildSnapshot(trip, stops, generatedAt, places, routes)
     }
 
-    fun loadAllTripSnapshots(conn: Connection, generatedAt: Instant): AllTripsSnapshotResponse {
+    fun loadAllTripSnapshots(conn: Connection, userId: UUID, generatedAt: Instant): AllTripsSnapshotResponse {
         val trips = conn.prepareStatement(
             """
-            SELECT id, title, description, start_date, end_date, home_time_zone, destination, revision, created_at, updated_at
-            FROM trips
-            ORDER BY COALESCE(start_date, DATE '9999-12-31') ASC, updated_at DESC, id ASC
+            SELECT
+                t.id,
+                t.title,
+                t.description,
+                t.start_date,
+                t.end_date,
+                t.home_time_zone,
+                t.destination,
+                t.revision,
+                t.created_at,
+                t.updated_at,
+                t.owner_id,
+                ou.username AS owner_username,
+                ou.display_name AS owner_display_name,
+                CASE
+                    WHEN t.owner_id = ? THEN 'owner'
+                    ELSE tm.role
+                END AS caller_role,
+                (1 + (SELECT COUNT(*) FROM trip_members m WHERE m.trip_id = t.id)) AS member_count
+            FROM trips t
+            JOIN users ou ON ou.id = t.owner_id
+            LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
+            WHERE t.owner_id = ? OR tm.user_id IS NOT NULL
+            ORDER BY COALESCE(t.start_date, DATE '9999-12-31') ASC, t.updated_at DESC, t.id ASC
             """.trimIndent(),
         ).use { stmt ->
+            stmt.setObject(1, userId)
+            stmt.setObject(2, userId)
+            stmt.setObject(3, userId)
             stmt.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
@@ -650,8 +963,9 @@ class TripRepository {
             .groupBy { UUID.fromString(it.tripId) }
     }
 
-    private fun readTripRecord(rs: ResultSet): TripRecord =
-        TripRecord(
+    private fun readTripRecord(rs: ResultSet): TripRecord {
+        val ownerId = rs.getObject("owner_id", UUID::class.java)
+        return TripRecord(
             id = rs.getObject("id", UUID::class.java),
             title = rs.getString("title"),
             description = rs.getString("description"),
@@ -662,7 +976,16 @@ class TripRepository {
             revision = rs.getLong("revision"),
             createdAt = rs.getTimestamp("created_at").toInstant(),
             updatedAt = rs.getTimestamp("updated_at").toInstant(),
+            ownerId = ownerId,
+            owner = UserSummary(
+                id = ownerId.toString(),
+                username = rs.getString("owner_username"),
+                displayName = rs.getString("owner_display_name"),
+            ),
+            role = TripRole.fromDbValue(rs.getString("caller_role")),
+            memberCount = rs.getInt("member_count"),
         )
+    }
 
     private fun readStopRecord(rs: ResultSet): StopRecord {
         val startDate = rs.getDate("start_date")?.toLocalDate()

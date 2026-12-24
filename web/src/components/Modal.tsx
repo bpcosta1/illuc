@@ -36,6 +36,8 @@ export function Modal({
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // The portalled picker has its own focus scope and Escape handler.
+      if (event.target instanceof Element && event.target.closest(".picker-popover")) return;
       if (event.key === "Escape") {
         if (event.defaultPrevented) {
           return;
@@ -68,7 +70,8 @@ export function Modal({
     };
     window.addEventListener("keydown", handleKeyDown);
 
-    const bodyFocusTarget = bodyRef.current?.querySelector<HTMLElement>(
+    const bodyFocusTarget = bodyRef.current?.querySelector<HTMLElement>("[data-initial-focus]") ??
+      bodyRef.current?.querySelector<HTMLElement>(
       'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
     );
     const fallbackTarget = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);

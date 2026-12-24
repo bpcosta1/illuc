@@ -1,8 +1,9 @@
+import { MomentField } from "./Pickers";
 import { useId, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { ItineraryStop, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { formatLocalDateLong, formatLocalDatePill, type TripDaySlot } from "../lib/dates";
+import { parseIsoDateParts, formatLocalDateLong, formatLocalDatePill, type TripDaySlot } from "../lib/dates";
 import { AlertIcon, RefreshIcon } from "./Icons";
 import { Modal } from "./Modal";
 
@@ -35,7 +36,7 @@ export function MoveStopModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!targetDayDate.trim()) {
+    if (!parseIsoDateParts(targetDayDate.trim())) {
       setError("Choose a destination day.");
       return;
     }
@@ -43,12 +44,18 @@ export function MoveStopModal({
     setBusy(true);
     setError(null);
     try {
-      const updated = await api.moveStop(snapshot.trip.id, stop.id, {
+      const dayDate = targetDayDate.trim();
+      const others = daySlots.find(day => day.date === dayDate)?.stops.filter(item => item.id !== stop.id) ?? [];
+      const position = placement === "start" ? 0 : others.length;
+      if (dayDate === stop.dayDate && position === stop.position) {
+        onClose();
+        return;
+      }
+      const updated = await api.updateStop(snapshot.trip.id, stop.id, {
         expectedRevision: baseRevision,
-        targetDayDate: targetDayDate.trim(),
-        targetPosition: placement === "start" ? 0 : null,
+        dayDate, position, start: null, end: null,
       });
-      onMoved(updated, targetDayDate.trim());
+      onMoved(updated.snapshot, dayDate);
     } catch (err) {
       if (isStaleRevisionError(err)) {
         setConflictRev(err.currentRevision);
@@ -80,7 +87,7 @@ export function MoveStopModal({
   return (
     <Modal
       title="Move stop to another day"
-      subtitle={stop.title}
+      subtitle={stop.start || stop.end ? `${stop.title} · Moving clears the scheduled time` : stop.title}
       onClose={onClose}
       size="compact"
       footer={
@@ -164,12 +171,11 @@ export function MoveStopModal({
           <label htmlFor={`${formId}-date`} className="field-label">
             Or choose any calendar date
           </label>
-          <input
+          <MomentField
             id={`${formId}-date`}
             type="date"
-            className="input tabular"
             value={targetDayDate}
-            onChange={(e) => setTargetDayDate(e.target.value)}
+            onChange={(value) => setTargetDayDate(value)}
             required
           />
         </div>

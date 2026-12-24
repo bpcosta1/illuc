@@ -20,7 +20,7 @@ export interface MapBounds {
   north: number;
 }
 
-export const dayColors = ["#006d65", "#9d3e2e", "#4759a0", "#805716", "#743b78", "#376423"];
+export const dayColors = ["#111111", "#373737", "#505050"];
 
 export function coordinates(location?: Location | null): Coordinates | null {
   if (location?.latitude == null || location.longitude == null) return null;

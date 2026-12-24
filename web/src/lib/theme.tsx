@@ -1,3 +1,4 @@
+import { mapStorageKey, readMapAppearance, type MapAppearance } from "./mapAppearance";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -25,15 +26,26 @@ function getSystemTheme(): ResolvedTheme {
 }
 
 interface ThemeContextValue {
+  mapAppearance: MapAppearance;
+  setMapAppearance: (value: MapAppearance) => void;
   preference: ThemePreference;
   resolved: ResolvedTheme;
   setPreference: (pref: ThemePreference) => void;
-  cycleTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [mapAppearance, setMapState] = useState(readMapAppearance);
+  function setMapAppearance(next: MapAppearance) {
+    setMapState(next);
+    try {
+      localStorage.setItem(mapStorageKey, JSON.stringify(next));
+    } catch {
+      // Keep using the in-memory preference if browser storage is restricted.
+    }
+  }
+
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readStoredPreference());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
 
@@ -56,7 +68,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.themePreference = preference;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", resolved === "dark" ? "#101B1B" : "#006D65");
+      themeMeta.setAttribute("content", resolved === "dark" ? "#101010" : "#FFFFFF");
     }
   }, [preference, resolved]);
 
@@ -69,14 +81,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const cycleTheme = () => {
-    const order: ThemePreference[] = ["system", "light", "dark"];
-    const next = order[(order.indexOf(preference) + 1) % order.length] ?? "system";
-    setPreference(next);
-  };
-
   return (
-    <ThemeContext.Provider value={{ preference, resolved, setPreference, cycleTheme }}>
+    <ThemeContext.Provider value={{ mapAppearance, setMapAppearance, preference, resolved, setPreference }}>
       {children}
     </ThemeContext.Provider>
   );

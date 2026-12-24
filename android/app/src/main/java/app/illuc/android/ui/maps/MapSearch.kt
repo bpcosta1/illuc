@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,17 +18,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MapLookup
 import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.ui.components.GlassIcon
 import kotlinx.coroutines.delay
 
 @Composable
@@ -34,6 +37,7 @@ internal fun LocationSearch(
     lookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onSelect: (PlaceLocation) -> Unit,
     bias: MapPoint? = null,
+    onBookmarks: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var submission by remember { mutableIntStateOf(0) }
@@ -66,16 +70,29 @@ internal fun LocationSearch(
         committed = true
         submission += 1
     }
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it.take(160); committed = false },
-        label = { Text("Search addresses or places") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { if (canSearch) submit() }),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (capabilities.geocoding) TextButton(onClick = submit, enabled = canSearch && !busy) { Text("Search") }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(160); committed = false },
+            placeholder = { Text("Search places") },
+            leadingIcon = {
+                IconButton(onClick = submit, enabled = canSearch && !busy) {
+                    Icon(Icons.Rounded.Search, "Search places")
+                }
+            },
+            singleLine = true,
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { if (canSearch) submit() }),
+            modifier = Modifier.weight(1f),
+        )
+        if (onBookmarks != null) GlassIcon(Icons.Rounded.BookmarkBorder, "Saved places", onClick = onBookmarks)
+    }
     if (busy) Text("Searching…", style = MaterialTheme.typography.bodySmall)
     message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     Credits(results.flatMap { it.metadata?.attribution.orEmpty() })

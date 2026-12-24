@@ -2,6 +2,7 @@ package app.illuc.android.data.api
 
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.HealthInfo
+import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocationMetadata
@@ -13,8 +14,13 @@ import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripMembersInfo
+import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.UserProfile
+import app.illuc.android.data.model.UserSummary
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -47,7 +53,9 @@ data class ServerInfoResponseDto(
     val version: String,
     val apiVersions: List<String>,
     val authMode: String,
-    val singleHousehold: Boolean,
+    val singleHousehold: Boolean = false,
+    val needsSetup: Boolean = false,
+    val registrationMode: String = "invite_only",
 ) {
     fun toDomain() = ServerInfo(
         name = name,
@@ -55,8 +63,89 @@ data class ServerInfoResponseDto(
         apiVersions = apiVersions,
         authMode = authMode,
         singleHousehold = singleHousehold,
+        needsSetup = needsSetup,
+        registrationMode = registrationMode,
     )
 }
+
+@Serializable
+data class UserSummaryDto(
+    val id: String,
+    val username: String,
+    val displayName: String,
+) {
+    fun toDomain() = UserSummary(
+        id = id,
+        username = username,
+        displayName = displayName,
+    )
+}
+
+@Serializable
+data class UserProfileDto(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val role: String = "user",
+    val status: String = "active",
+    val createdAt: String = "",
+) {
+    fun toDomain() = UserProfile(
+        id = id,
+        username = username,
+        displayName = displayName,
+        role = InstanceRole.fromApi(role),
+        status = status,
+        createdAt = createdAt,
+    )
+}
+
+@Serializable
+data class UserDirectoryResponseDto(
+    val users: List<UserSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class TripMemberDto(
+    val user: UserSummaryDto,
+    val role: String,
+    val joinedAt: String,
+) {
+    fun toDomain() = TripMember(
+        user = user.toDomain(),
+        role = TripRole.fromApi(role),
+        joinedAt = joinedAt,
+    )
+}
+
+@Serializable
+data class TripMembersResponseDto(
+    val tripId: String,
+    val myRole: String,
+    val members: List<TripMemberDto> = emptyList(),
+) {
+    fun toDomain() = TripMembersInfo(
+        tripId = tripId,
+        myRole = TripRole.fromApi(myRole),
+        members = members.map { it.toDomain() },
+    )
+}
+
+@Serializable
+data class AddTripMemberRequestDto(
+    val username: String,
+    val role: String,
+)
+
+@Serializable
+data class UpdateTripMemberRequestDto(
+    val role: String,
+)
+
+@Serializable
+data class TransferTripOwnershipRequestDto(
+    val newOwnerUserId: String,
+)
 
 @Serializable
 data class FieldErrorDto(
@@ -75,6 +164,7 @@ data class ApiErrorResponseDto(
 
 @Serializable
 data class LoginRequestDto(
+    val username: String,
     val password: String,
     val deviceName: String? = null,
 )
@@ -86,6 +176,7 @@ data class LoginResponseDto(
     val deviceName: String? = null,
     val createdAt: String,
     val expiresAt: String,
+    val user: UserProfileDto,
 )
 
 @Serializable
@@ -96,6 +187,7 @@ data class SessionInfoDto(
     val lastUsedAt: String,
     val expiresAt: String,
     val current: Boolean,
+    val user: UserProfileDto? = null,
 ) {
     fun toDomain() = SessionInfo(
         sessionId = sessionId,
@@ -104,6 +196,7 @@ data class SessionInfoDto(
         lastUsedAt = lastUsedAt,
         expiresAt = expiresAt,
         current = current,
+        user = user?.toDomain(),
     )
 }
 
@@ -240,6 +333,9 @@ data class TripDto(
     val createdAt: String,
     val updatedAt: String,
     val destination: PlaceLocation? = null,
+    val role: String = "owner",
+    val owner: UserSummaryDto? = null,
+    val memberCount: Int = 1,
 ) {
     fun toDomain() = Trip(
         id = id,
@@ -252,6 +348,9 @@ data class TripDto(
         createdAt = createdAt,
         updatedAt = updatedAt,
         destination = destination,
+        role = TripRole.fromApi(role),
+        owner = owner?.toDomain(),
+        memberCount = memberCount.coerceAtLeast(1),
     )
 }
 
@@ -268,6 +367,9 @@ data class TripSummaryDto(
     val createdAt: String,
     val updatedAt: String,
     val destination: PlaceLocation? = null,
+    val role: String = "owner",
+    val owner: UserSummaryDto? = null,
+    val memberCount: Int = 1,
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSummary(
         id = id,
@@ -282,6 +384,9 @@ data class TripSummaryDto(
         updatedAt = updatedAt,
         lastRefreshedAt = lastRefreshedAt,
         destination = destination,
+        role = TripRole.fromApi(role),
+        owner = owner?.toDomain(),
+        memberCount = memberCount.coerceAtLeast(1),
     )
 }
 

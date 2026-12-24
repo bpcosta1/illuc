@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BASEMAP_ATTRIBUTION,
   extractMapPoi,
+  extractMapPoiVisual,
   formatPoiCategory,
+  resolvePoiVisual,
   type RenderedMapFeature,
 } from "./mapPoi";
 
@@ -182,5 +184,32 @@ describe("mapPoi utilities", () => {
         attribution: DEFAULT_BASEMAP_ATTRIBUTION,
       },
     });
+  });
+
+  it("resolves POI symbols and category groups from subclasses, classes, and source layers", () => {
+    expect(resolvePoiVisual("Halt", "railway", "poi")).toEqual({ symbol: "rail", group: "Transit" });
+    expect(resolvePoiVisual("Halt")).toEqual({ symbol: "rail", group: "Transit" });
+    expect(resolvePoiVisual("Science museum")).toEqual({ symbol: "museum", group: "Sights" });
+    expect(resolvePoiVisual("Convenience")).toEqual({ symbol: "shop", group: "Shops" });
+    expect(resolvePoiVisual("Restaurant")).toEqual({ symbol: "food", group: "Food" });
+    expect(resolvePoiVisual("Cafe")).toEqual({ symbol: "coffee", group: "Food" });
+    expect(resolvePoiVisual("Park")).toEqual({ symbol: "tree", group: "Nature" });
+    expect(resolvePoiVisual("Hotel")).toEqual({ symbol: "bed", group: "Hotels" });
+    expect(resolvePoiVisual(undefined, undefined, "aerodrome_label")).toEqual({
+      symbol: "plane",
+      group: "Transit",
+    });
+    expect(resolvePoiVisual("Unknown thing")).toEqual({});
+
+    expect(
+      extractMapPoiVisual([
+        {
+          layer: { id: "poi-places" },
+          sourceLayer: "poi",
+          properties: { name: "Warszawa Zachodnia WKD", subclass: "halt", class: "railway" },
+          geometry: { type: "Point", coordinates: [20.96557, 52.21946] },
+        },
+      ]),
+    ).toEqual({ symbol: "rail", group: "Transit" });
   });
 });

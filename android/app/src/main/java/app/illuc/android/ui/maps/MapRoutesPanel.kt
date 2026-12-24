@@ -34,6 +34,7 @@ internal fun RoutesPanel(
     day: String?,
     onSelectDay: (String?) -> Unit,
     online: Boolean,
+    canEdit: Boolean,
     capabilities: MapCapabilities,
     viewModel: IllucViewModel,
     onOverlay: (RouteOverlay?) -> Unit,
@@ -115,7 +116,7 @@ internal fun RoutesPanel(
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(enabled = canRoute && !busy, onClick = { calculate(false) }) { Text("Calculate route") }
-                if (capabilities.optimizationPreview) {
+                if (canEdit && capabilities.optimizationPreview) {
                     TextButton(enabled = canPreview && !busy, onClick = { calculate(true) }) { Text("Preview faster order") }
                 }
             }
@@ -146,7 +147,7 @@ internal fun RoutesPanel(
                     style = MaterialTheme.typography.bodySmall)
             }
             Credits(current.attribution)
-            if (saved == null && !showPreview && capabilities.savedRoutes && canRoute) {
+            if (canEdit && saved == null && !showPreview && capabilities.savedRoutes && canRoute) {
                 TextButton(enabled = !busy, onClick = { saveName = "${mode.label} route" }) { Text("Save route for offline") }
             }
         }
@@ -164,7 +165,9 @@ internal fun RoutesPanel(
                     MapListRow(route.name, "${route.mode.label} · ${formatDistance(route.route.distanceMeters, locale)}",
                         onSelect = { savedId = route.id; showPreview = false },
                         trailing = {
-                            TextButton(onClick = { delete = route }, enabled = online && !busy && capabilities.savedRoutes) { Text("Delete") }
+                            if (canEdit) {
+                                TextButton(onClick = { delete = route }, enabled = online && !busy && capabilities.savedRoutes) { Text("Delete") }
+                            }
                         })
                 }
             }

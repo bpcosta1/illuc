@@ -3,8 +3,10 @@ import iconUrl from "@assets/icon.svg";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { useAppRoute } from "./lib/router";
 import { ThemeProvider } from "./lib/theme";
+import { InviteView } from "./views/InviteView";
 import { SignInView } from "./views/SignInView";
 import { TripDetailView } from "./views/TripDetailView";
+import { SettingsView } from "./views/SettingsView";
 import { TripsView } from "./views/TripsView";
 
 function AppContent() {
@@ -28,13 +30,34 @@ function AppContent() {
     );
   }
 
+  if (route.name === "invite") {
+    return (
+      <InviteView
+        key={route.token}
+        token={route.token}
+        onAccepted={(joinedTripId) =>
+          navigate(
+            joinedTripId ? { name: "trip", tripId: joinedTripId } : { name: "trips" },
+            { replace: true },
+          )
+        }
+        onGoToSignIn={() => navigate({ name: "login" }, { replace: true })}
+        onGoToTrips={() => navigate({ name: "trips" }, { replace: true })}
+      />
+    );
+  }
+
   if (status === "unauthenticated") {
     return <SignInView />;
   }
 
+  if (route.name === "settings") return <SettingsView onHome={() => navigate({ name: "trips" })} />;
+  const openSettings = () => navigate({ name: "settings" });
+
   if (route.name === "trip") {
     return (
       <TripDetailView
+        onSettings={openSettings}
         key={route.tripId}
         tripId={route.tripId}
         onBack={() => navigate({ name: "trips" })}
@@ -44,6 +67,7 @@ function AppContent() {
 
   return (
     <TripsView
+      onSettings={openSettings}
       onOpenTrip={(tripId) => navigate({ name: "trip", tripId })}
     />
   );

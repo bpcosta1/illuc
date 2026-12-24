@@ -17,8 +17,10 @@
     "test:maps-browser": "bun run scripts/maps-browser.ts"
   },
   "dependencies": {
+    "@internationalized/date": "^3.12.4",
     "maplibre-gl": "^6.23.1",
     "react": "^19.2.0",
+    "react-aria-components": "^1.23.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {

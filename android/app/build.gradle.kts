@@ -12,8 +12,13 @@ android {
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
+    // Use the same offline artwork, cartography and type as the web client.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../assets/ui").absolutePath)
+
+    sourceSets.getByName("main").res.directories.add(rootProject.file("../assets/photos").absolutePath)
+
     defaultConfig {
-        applicationId = "app.illuc.android"
+        applicationId = providers.gradleProperty("illuc.applicationId").orElse("app.illuc.android").get()
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -92,6 +97,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.backdrop)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.room.runtime)

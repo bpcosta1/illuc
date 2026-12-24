@@ -8,7 +8,14 @@ import {
   type ReactNode,
 } from "react";
 import { createApiClient, isApiError, type ApiError, type IllucApiClient } from "../api/client";
-import type { ServerInfoResponse, SessionInfo } from "../api/types";
+import type {
+  AcceptInvitationRequest,
+  AcceptInvitationResponse,
+  InitialSetupRequest,
+  ServerInfoResponse,
+  SessionInfo,
+  UserProfile,
+} from "../api/types";
 
 const TOKEN_STORAGE_KEY = "illuc.sessionToken";
 
@@ -69,11 +76,20 @@ export function guessBrowserDeviceName(): string {
 interface AuthContextValue {
   status: AuthStatus;
   session: SessionInfo | null;
+  user: UserProfile | null;
+  isAdmin: boolean;
+  needsSetup: boolean;
   serverInfo: ServerInfoResponse | null;
   connectionError: string | null;
   sessionNotice: string | null;
   api: IllucApiClient;
-  signIn: (password: string, deviceName?: string) => Promise<void>;
+  completeSetup: (payload: InitialSetupRequest) => Promise<void>;
+  signIn: (username: string, password: string, deviceName?: string) => Promise<void>;
+  acceptInvitation: (
+    token: string,
+    payload: AcceptInvitationRequest,
+  ) => Promise<AcceptInvitationResponse>;
+  updateUserProfile: (user: UserProfile) => void;
   signOut: () => Promise<void>;
   clearNotice: () => void;
   retryCheck: () => Promise<void>;
@@ -217,27 +233,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await runStartupCheck(api, token);
   }, [api, runStartupCheck, token]);
 
-  const signIn = useCallback(
-    async (password: string, deviceName?: string) => {
-      setSessionNotice(null);
-      const trimmedDevice = deviceName?.trim() || guessBrowserDeviceName();
-      const response = await api.login({
-        password,
-        deviceName: trimmedDevice || null,
-      });
-
+  const applyAuthenticatedSession = useCallback(
+    (
+      response: {
+        token: string;
+        sessionId: string;
+        deviceName?: string | null;
+        createdAt: string;
+        expiresAt: string;
+        user: UserProfile;
+      },
+      fallbackDeviceName: string,
+    ) => {
       writeStoredToken(response.token);
       setToken(response.token);
       setConnectionError(null);
       setSession({
         sessionId: response.sessionId,
-        deviceName: response.deviceName ?? trimmedDevice,
+        deviceName: response.deviceName ?? fallbackDeviceName,
         createdAt: response.createdAt,
         lastUsedAt: response.createdAt,
         expiresAt: response.expiresAt,
         current: true,
+        user: response.user,
       });
       setStatus("authenticated");
+    },
+    [],
+  );
+
+  const completeSetup = useCallback(
+    async (payload: InitialSetupRequest) => {
+      setSessionNotice(null);
+      const trimmedDevice = payload.deviceName?.trim() || guessBrowserDeviceName();
+      const response = await api.completeSetup({
+        ...payload,
+        deviceName: trimmedDevice || null,
+      });
+      applyAuthenticatedSession(response, trimmedDevice);
+      setServerInfo((prev) => (prev ? { ...prev, needsSetup: false } : prev));
+      if (!serverInfo) {
+        api
+          .getServerInfo()
+          .then((info) => setServerInfo(info))
+          .catch(() => undefined);
+      }
+    },
+    [api, applyAuthenticatedSession, serverInfo],
+  );
+
+  const signIn = useCallback(
+    async (username: string, password: string, deviceName?: string) => {
+      setSessionNotice(null);
+      const trimmedDevice = deviceName?.trim() || guessBrowserDeviceName();
+      const response = await api.login({
+        username: username.trim(),
+        password,
+        deviceName: trimmedDevice || null,
+      });
+
+      applyAuthenticatedSession(response, trimmedDevice);
 
       if (!serverInfo) {
         api
@@ -246,8 +301,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .catch(() => undefined);
       }
     },
-    [api, serverInfo],
+    [api, applyAuthenticatedSession, serverInfo],
   );
+
+  const acceptInvitation = useCallback(
+    async (inviteToken: string, payload: AcceptInvitationRequest) => {
+      setSessionNotice(null);
+      const trimmedDevice = payload.deviceName?.trim() || guessBrowserDeviceName();
+      const response = await api.acceptInvitation(inviteToken, {
+        ...payload,
+        deviceName: trimmedDevice || null,
+      });
+      applyAuthenticatedSession(response, trimmedDevice);
+      if (!serverInfo) {
+        api
+          .getServerInfo()
+          .then((info) => setServerInfo(info))
+          .catch(() => undefined);
+      }
+      return response;
+    },
+    [api, applyAuthenticatedSession, serverInfo],
+  );
+
+  const updateUserProfile = useCallback((nextUser: UserProfile) => {
+    setSession((prev) => (prev ? { ...prev, user: nextUser } : prev));
+  }, []);
 
   const signOut = useCallback(async () => {
     try {
@@ -269,20 +348,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionNotice(null);
   }, []);
 
+  const user = session?.user ?? null;
+  const isAdmin = user?.role === "admin";
+  const needsSetup = Boolean(serverInfo?.needsSetup);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       session,
+      user,
+      isAdmin,
+      needsSetup,
       serverInfo,
       connectionError,
       sessionNotice,
       api,
+      completeSetup,
       signIn,
+      acceptInvitation,
+      updateUserProfile,
       signOut,
       clearNotice,
       retryCheck,
     }),
-    [status, session, serverInfo, connectionError, sessionNotice, api, signIn, signOut, clearNotice, retryCheck],
+    [
+      status,
+      session,
+      user,
+      isAdmin,
+      needsSetup,
+      serverInfo,
+      connectionError,
+      sessionNotice,
+      api,
+      completeSetup,
+      signIn,
+      acceptInvitation,
+      updateUserProfile,
+      signOut,
+      clearNotice,
+      retryCheck,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

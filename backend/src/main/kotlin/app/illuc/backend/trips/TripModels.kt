@@ -1,5 +1,9 @@
 package app.illuc.backend.trips
 
+import app.illuc.backend.auth.InvitationInfo
+import app.illuc.backend.auth.TripCollaboratorRole
+import app.illuc.backend.auth.TripRole
+import app.illuc.backend.auth.UserSummary
 import app.illuc.backend.http.PatchValue
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
@@ -20,6 +24,9 @@ data class Trip(
     val createdAt: String,
     val updatedAt: String,
     val destination: Location? = null,
+    val role: TripRole = TripRole.OWNER,
+    val owner: UserSummary? = null,
+    val memberCount: Int = 1,
 )
 
 @Serializable
@@ -35,6 +42,9 @@ data class TripSummary(
     val createdAt: String,
     val updatedAt: String,
     val destination: Location? = null,
+    val role: TripRole = TripRole.OWNER,
+    val owner: UserSummary? = null,
+    val memberCount: Int = 1,
 )
 
 @Serializable
@@ -84,4 +94,35 @@ data class UpdateTripRequest(
     val endDate: PatchValue<String> = PatchValue.Unset,
     val homeTimeZone: PatchValue<String> = PatchValue.Unset,
     val destination: PatchValue<Location> = PatchValue.Unset,
+)
+
+@Serializable
+data class TripMember(
+    val user: UserSummary,
+    val role: TripRole,
+    val joinedAt: String,
+)
+
+@Serializable
+data class TripMembersResponse(
+    val tripId: String,
+    val myRole: TripRole,
+    val members: List<TripMember>,
+    val pendingInvitations: List<InvitationInfo> = emptyList(),
+)
+
+@Serializable
+data class AddTripMemberRequest(
+    val username: String,
+    val role: TripCollaboratorRole,
+)
+
+@Serializable
+data class UpdateTripMemberRequest(
+    val role: TripCollaboratorRole,
+)
+
+@Serializable
+data class TransferTripOwnershipRequest(
+    val newOwnerUserId: String,
 )
