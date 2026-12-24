@@ -138,33 +138,34 @@ try {
   await page.getByText("KYOTO123", { exact: true }).waitFor();
   await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
   await inspect("itinerary");
-  await page.getByRole("button", { name: "Edit trip" }).click();
-  await dialog.waitFor();
+  await page.getByRole("tab", { name: "Details", exact: true }).click();
+  const detailsTimeZone = page.getByRole("combobox", { name: "Home time zone" });
   assert.equal(
-    await dialog.getByRole("combobox", { name: "Home time zone" }).inputValue(),
+    await detailsTimeZone.inputValue(),
     "Warsaw, Poland",
   );
-  await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await dialog.waitFor({ state: "detached" });
+  await page.getByText("Europe/Warsaw", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
 
   const map = page.getByRole("region", { name: "Trip map planner" });
   const search = map.getByRole("combobox", { name: "Search places" });
+  const placeDetails = map.getByRole("region", { name: "Selected place details" });
   await map.getByRole("link", { name: "OpenFreeMap", exact: true }).waitFor();
   await map.getByRole("button", { name: "Drop pin", exact: true }).click();
   await map.getByRole("button", { name: "Pin map center" }).click();
+  await placeDetails.getByRole("button", { name: "Save place", exact: true }).click();
+  await placeDetails.getByRole("button", { name: "Edit details", exact: true }).click();
   await dialog.getByLabel("Place name").fill("Kyoto riverside");
   await dialog.getByLabel("Latitude", { exact: true }).fill("35.012");
   await dialog.getByLabel("Longitude", { exact: true }).fill("135.77");
-  await dialog.getByRole("button", { name: "Save place", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
   await search.waitFor();
   await page.reload();
   await search.click();
   await map.getByRole("option", { name: /Kyoto riverside/ }).click();
-  await map.getByRole("button", { name: "Add to day", exact: true }).click();
-  await page.getByRole("button", { name: /Itinerary day/ }).click();
-  await page.getByRole("option").nth(1).click();
-  await dialog.getByRole("button", { name: "Add to itinerary", exact: true }).click();
+  await placeDetails.getByRole("button", { name: "Add to day", exact: true }).click();
+  await placeDetails.getByRole("menuitem", { name: /Day 2/ }).click();
   await map.getByRole("complementary", {name: "Days and routes"}).getByText("Kyoto riverside", { exact: true }).waitFor();
 
   await inspect("keyless-saved-place");

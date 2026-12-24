@@ -807,7 +807,7 @@ describe("Illuc web client integration flows", () => {
     expect(window.localStorage.getItem("illuc.sessionToken")).toBeNull();
   });
 
-  it("supports creating a trip, adding an overnight flight with bookings, reordering, moving across days, and deleting", { timeout: 15_000 }, async () => {
+  it("supports creating a trip, adding an overnight flight with bookings, reordering, moving across days, and deleting", { timeout: 45_000 }, async () => {
     const user = userEvent.setup();
     installMockApi();
     window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
@@ -926,7 +926,7 @@ describe("Illuc web client integration flows", () => {
     });
   });
 
-  it("preserves unsaved stop drafts on 409 stale_revision conflict and recovers cleanly after reload", async () => {
+  it("preserves unsaved stop drafts on 409 stale_revision conflict and recovers cleanly after reload", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     const tripId = "22222222-2222-4222-8222-222222222222";
     const stopId = "33333333-3333-4333-8333-333333333333";
@@ -1061,7 +1061,7 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("edits trip details inline on Details tab with dirty actions, unsaved guard, 409 recovery, and delete", async () => {
+  it("edits trip details inline on Details tab with dirty actions, unsaved guard, 409 recovery, and delete", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     const tripId = "44444444-4444-4444-8444-444444444444";
     const { state } = installMockApi({

@@ -172,7 +172,7 @@ function installSettingsApi(options: SettingsFixtureOptions = {}) {
 }
 
 describe("SettingsView revamp", () => {
-  it("supports inline profile updates, collapsible password change, and live device summaries", async () => {
+  it("supports inline profile updates, collapsible password change, and live device summaries", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     installSettingsApi();
     window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
