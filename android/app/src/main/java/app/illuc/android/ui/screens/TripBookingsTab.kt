@@ -32,8 +32,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +65,10 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.ui.components.ActionMenu
+import app.illuc.android.ui.components.GlassActionButton
+import app.illuc.android.ui.components.MenuAction
+import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.FeaturedTicketItem
@@ -94,6 +96,7 @@ internal fun TripBookingsTab(
     ticketsError: String?,
     listState: LazyListState,
     bottomInset: Dp,
+    menuBackdrop: MenuBackdrop,
     onSelectFilter: (BookingsFilter) -> Unit,
     onAddBooking: () -> Unit,
     onAddQuickTicket: () -> Unit,
@@ -189,31 +192,24 @@ internal fun TripBookingsTab(
                 )
                 if (canEdit) {
                     Box {
-                        Surface(
+                        GlassActionButton(
                             onClick = { addMenuOpen = true },
-                            shape = CircleShape,
-                            color = colors.action,
-                            contentColor = colors.onAction,
+                            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
                             modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                                Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            }
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
-                        DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Add ticket or pass (creates booking)") },
-                                onClick = { addMenuOpen = false; onAddQuickTicket() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Add booking / reservation") },
-                                onClick = { addMenuOpen = false; onAddBooking() },
-                            )
+                        ActionMenu(addMenuOpen, menuBackdrop, { addMenuOpen = false }) {
+                            MenuAction("Add ticket or pass (creates booking)", Icons.Outlined.ConfirmationNumber) {
+                                addMenuOpen = false
+                                onAddQuickTicket()
+                            }
+                            MenuAction("Add booking / reservation", Icons.Rounded.Add) {
+                                addMenuOpen = false
+                                onAddBooking()
+                            }
                         }
                     }
                 }

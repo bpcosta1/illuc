@@ -45,10 +45,9 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -85,8 +85,11 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ActionMenu
+import app.illuc.android.ui.components.GlassActionButton
+import app.illuc.android.ui.components.GlassControlSurface
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
+import app.illuc.android.ui.components.controlGlass
 import app.illuc.android.ui.maps.DayConnectionKey
 import app.illuc.android.ui.maps.DayRouteState
 import app.illuc.android.ui.maps.DayRoutingEngine
@@ -181,15 +184,12 @@ internal fun TripItineraryTab(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (showMapButton) {
-                    Surface(
+                    GlassControlSurface(
                         onClick = { onOpenMap(selectedStopId) },
-                        shape = CircleShape,
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.divider),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -209,25 +209,18 @@ internal fun TripItineraryTab(
                     }
                 }
                 if (canEdit) {
-                    Surface(
+                    GlassActionButton(
                         onClick = { onAddStop(activeDay?.date) },
-                        shape = CircleShape,
-                        color = colors.action,
-                        contentColor = colors.onAction,
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "Add stop",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Add stop",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
@@ -244,17 +237,24 @@ internal fun TripItineraryTab(
                     items(days, key = { it.date }) { day ->
                         val active = !transportOnly && selectedDayDate == day.date
                         val (weekday, dayNum) = DateTimeFormatting.formatDayChipWeekdayAndNumber(day.date)
+                        val shape = RoundedCornerShape(18.dp)
+                        val glass = if (active) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
                         Surface(
                             onClick = {
                                 onToggleTransportOnly(false)
                                 onSelectDay(day.date)
                             },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = shape,
+                            color = if (active) {
+                                if (glass == null) colors.action else Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
                             contentColor = if (active) colors.onAction else colors.primaryText,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 64.dp, minHeight = 72.dp)
-                                .semantics { selected = active },
+                                .semantics { selected = active }
+                                .then(glass ?: Modifier),
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -279,17 +279,24 @@ internal fun TripItineraryTab(
                     }
                     item(key = "all_days_card") {
                         val active = !transportOnly && selectedDayDate == null
+                        val shape = RoundedCornerShape(18.dp)
+                        val glass = if (active) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
                         Surface(
                             onClick = {
                                 onToggleTransportOnly(false)
                                 onSelectDay(null)
                             },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = shape,
+                            color = if (active) {
+                                if (glass == null) colors.action else Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
                             contentColor = if (active) colors.onAction else colors.primaryText,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 64.dp, minHeight = 72.dp)
-                                .semantics { selected = active },
+                                .semantics { selected = active }
+                                .then(glass ?: Modifier),
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -310,14 +317,21 @@ internal fun TripItineraryTab(
                         }
                     }
                     item(key = "transport_filter_card") {
+                        val shape = RoundedCornerShape(18.dp)
+                        val glass = if (transportOnly) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
                         Surface(
                             onClick = { onToggleTransportOnly(!transportOnly) },
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (transportOnly) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = shape,
+                            color = if (transportOnly) {
+                                if (glass == null) colors.action else Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
                             contentColor = if (transportOnly) colors.onAction else colors.primaryText,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 76.dp, minHeight = 72.dp)
-                                .semantics { selected = transportOnly },
+                                .semantics { selected = transportOnly }
+                                .then(glass ?: Modifier),
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -435,6 +449,7 @@ internal fun TripItineraryTab(
                             connectionKey = arrivalKey,
                             dayRouteState = dayRouteState,
                             destinationLocation = firstStop.location,
+                            menuBackdrop = menuBackdrop,
                             onChangeMode = onChangeConnectionMode,
                             onToggleSkip = onToggleConnectionSkip,
                             onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
@@ -510,6 +525,7 @@ internal fun TripItineraryTab(
                                     connectionKey = connKey,
                                     dayRouteState = dayRouteState,
                                     destinationLocation = nextStop.location,
+                                    menuBackdrop = menuBackdrop,
                                     onChangeMode = onChangeConnectionMode,
                                     onToggleSkip = onToggleConnectionSkip,
                                     onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
@@ -1028,6 +1044,7 @@ private fun InlineTravelConnectorRow(
     connectionKey: DayConnectionKey,
     dayRouteState: DayRouteState?,
     destinationLocation: PlaceLocation?,
+    menuBackdrop: MenuBackdrop,
     onChangeMode: (String, DayConnectionKey, RouteMode) -> Unit,
     onToggleSkip: (String, DayConnectionKey, Boolean) -> Unit,
     onDirections: (PlaceLocation) -> Unit,
@@ -1114,37 +1131,37 @@ private fun InlineTravelConnectorRow(
             }
         }
 
-        DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
+        ActionMenu(pickerOpen, menuBackdrop, { pickerOpen = false }) {
             RouteMode.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = if (!isSkipped && option == mode) "${option.label} (current)" else option.label,
-                            fontWeight = if (!isSkipped && option == mode) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                    onClick = {
-                        pickerOpen = false
-                        onChangeMode(dayDate, connectionKey, option)
-                    },
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(if (isSkipped) "Show travel estimate" else "Skip this leg") },
-                onClick = {
+                val optionIcon = when (option) {
+                    RouteMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
+                    RouteMode.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
+                    RouteMode.DRIVING -> Icons.Rounded.DirectionsCar
+                }
+                MenuAction(
+                    label = if (!isSkipped && option == mode) "${option.label} (current)" else option.label,
+                    icon = optionIcon,
+                ) {
                     pickerOpen = false
-                    onToggleSkip(dayDate, connectionKey, !isSkipped)
-                },
-            )
+                    onChangeMode(dayDate, connectionKey, option)
+                }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            MenuAction(
+                label = if (isSkipped) "Show travel estimate" else "Skip this leg",
+                icon = if (isSkipped) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+            ) {
+                pickerOpen = false
+                onToggleSkip(dayDate, connectionKey, !isSkipped)
+            }
             if (destinationLocation != null) {
-                DropdownMenuItem(
-                    text = { Text("Open external directions") },
-                    onClick = {
-                        pickerOpen = false
-                        onDirections(destinationLocation)
-                    },
-                )
+                MenuAction(
+                    label = "Open external directions",
+                    icon = Icons.Rounded.Navigation,
+                ) {
+                    pickerOpen = false
+                    onDirections(destinationLocation)
+                }
             }
         }
     }

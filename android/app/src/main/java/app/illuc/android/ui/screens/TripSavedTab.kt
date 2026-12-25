@@ -68,6 +68,8 @@ import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ActionMenu
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
+import app.illuc.android.ui.components.GlassActionButton
+import app.illuc.android.ui.components.GlassControlSurface
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.maps.point
@@ -227,15 +229,12 @@ internal fun TripSavedTab(
                         .semantics { heading() },
                 )
                 if (showMapButton) {
-                    Surface(
+                    GlassControlSurface(
                         onClick = { onOpenMap(null) },
-                        shape = CircleShape,
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.divider),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -245,21 +244,14 @@ internal fun TripSavedTab(
                     }
                 }
                 if (canEdit) {
-                    Surface(
+                    GlassActionButton(
                         onClick = onAddSavedPlace,
-                        shape = CircleShape,
-                        color = colors.action,
-                        contentColor = colors.onAction,
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                            Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        }
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

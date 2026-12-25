@@ -1,32 +1,12 @@
+import catalog from "../../../assets/ui/map-appearance.json";
 import type { ExpressionSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import { isDarkMap, type BaseMap, type MapAppearance } from "./mapAppearance";
 import { labelColor, symbols, type SymbolName } from "./poiIcons";
 
 type Palette = [ground: string, building: string, water: string, park: string, street: string, major: string, edge: string, label: string];
-const palettes: Record<BaseMap, Palette> = {
-  Porcelain: ["#f3f3f1", "#e2e2df", "#c8d4d9", "#d9e2d6", "#ffffff", "#ffffff", "#d6d6d1", "#66696c"],
-  Coast: ["#f6f4ed", "#e8e4da", "#89cde3", "#b3deb6", "#ffffff", "#ffe2a4", "#e8c888", "#68675e"],
-  Parchment: ["#f7ebd7", "#ebd6bb", "#a3c1bd", "#c7d09e", "#fffaf0", "#fff3d6", "#c88c69", "#805f46"],
-  Lagoon: ["#dfebe4", "#c9ddd5", "#67ada9", "#95c696", "#f7fef9", "#fffff3", "#a7cabc", "#426760"],
-  Midnight: ["#1c2537", "#2a364c", "#0c1628", "#224447", "#394863", "#556788", "#162033", "#acbfd9"],
-  Graphite: ["#242423", "#343433", "#111719", "#263b32", "#484846", "#95866c", "#262725", "#c8c0b3"],
-};
+const palettes = catalog.palettes as Record<BaseMap, Palette>;
 
-const classes: Record<SymbolName, string[]> = {
-  tower: ["castle", "monument", "tower"],
-  church: ["place_of_worship", "church"],
-  museum: ["museum", "art_gallery", "theatre", "cinema", "arts_centre"],
-  camera: ["attraction", "viewpoint", "theme_park", "zoo", "historic", "aquarium"],
-  coffee: ["cafe", "bakery", "ice_cream", "pastry"],
-  food: ["restaurant", "fast_food", "food_court", "bar", "pub", "biergarten"],
-  tree: ["park", "garden", "nature_reserve", "beach", "picnic_site"],
-  rail: ["railway", "subway", "tram_stop", "station", "ferry_terminal"],
-  bus: ["bus", "bus_stop", "bus_station"],
-  plane: ["airport", "aerodrome"],
-  books: ["books", "library"],
-  shop: ["shop", "grocery", "supermarket", "mall", "marketplace", "clothing_store", "convenience"],
-  bed: ["lodging", "hotel", "hostel", "motel", "guest_house", "camp_site"],
-};
+const classes: Record<SymbolName, string[]> = catalog.classes;
 
 // Prefer the specific subtype (e.g. books) over a generic class (shop).
 function matchKind(property: string, fallback: string | ExpressionSpecification): ExpressionSpecification {

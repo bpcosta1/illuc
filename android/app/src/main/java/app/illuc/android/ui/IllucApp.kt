@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.illuc.android.ui.maps.OfflineTripStore
 import app.illuc.android.ui.maps.TripMapScreen
-import app.illuc.android.ui.screens.AccountSheet
+import app.illuc.android.ui.screens.SettingsScreen
 import app.illuc.android.ui.screens.BookingEditorSheet
 import app.illuc.android.ui.screens.CollectionEditorSheet
 import app.illuc.android.ui.screens.DayEditorSheet
@@ -112,6 +112,8 @@ fun IllucApp(
                     onSignIn = viewModel::signIn,
                     onDismissSessionNotice = viewModel::dismissSessionExpiredNotice,
                 )
+            } else if (state.settings.isOpen) {
+                SettingsScreen(session, state, viewModel)
             } else {
                 val selectedSnapshot = state.selectedTripSnapshot
                 val tripTitles = remember(state.trips) { state.trips.associate { it.id to it.title } }
@@ -123,7 +125,6 @@ fun IllucApp(
                     if (showTripListBesideWorkspace) {
                         Row(modifier = Modifier.fillMaxSize()) {
                             TripsScreen(
-                                accountName = session.displayName.ifBlank { session.username },
                                 trips = state.trips,
                                 selectedTripId = state.selectedTripId,
                                 isOnline = state.isOnline,
@@ -133,7 +134,7 @@ fun IllucApp(
                                 onSelectTrip = viewModel::selectTrip,
                                 onNewTrip = { viewModel.openNewTripEditor() },
                                 onRefresh = viewModel::refreshAllTrips,
-                                onOpenAccount = viewModel::openAccountSheet,
+                                onOpenSettings = viewModel::openSettings,
                                 modifier = Modifier
                                     .width(340.dp)
                                     .fillMaxHeight(),
@@ -209,7 +210,6 @@ fun IllucApp(
                         }
                     } else {
                         TripsScreen(
-                            accountName = session.displayName.ifBlank { session.username },
                             trips = state.trips,
                             selectedTripId = state.selectedTripId,
                             isOnline = state.isOnline,
@@ -219,7 +219,7 @@ fun IllucApp(
                             onSelectTrip = viewModel::selectTrip,
                             onNewTrip = { viewModel.openNewTripEditor() },
                             onRefresh = viewModel::refreshAllTrips,
-                            onOpenAccount = viewModel::openAccountSheet,
+                            onOpenSettings = viewModel::openSettings,
                         )
                     }
                 }
@@ -334,23 +334,6 @@ fun IllucApp(
                             onDismiss = viewModel::closeMoveStopDialog,
                         )
                     }
-                }
-
-                if (state.accountSheet.isOpen) {
-                    AccountSheet(
-                        session = session,
-                        sheetState = state.accountSheet,
-                        themePreference = state.themePreference,
-                        reduceTransparency = state.reduceTransparency,
-                        autoRoutingEnabled = state.autoRoutingEnabled,
-                        onSelectTheme = viewModel::setThemePreference,
-                        onToggleReduceTransparency = viewModel::setReduceTransparency,
-                        onToggleAutoRouting = viewModel::setAutoRoutingEnabled,
-                        onRefreshSessions = viewModel::refreshSessions,
-                        onRevokeSession = viewModel::revokeSession,
-                        onSignOut = viewModel::signOut,
-                        onDismiss = viewModel::closeAccountSheet,
-                    )
                 }
 
                 state.tripMembersSheet?.let { membersSheet ->

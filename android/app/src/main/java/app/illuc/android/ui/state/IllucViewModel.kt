@@ -16,6 +16,7 @@ import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.api.WriteBookingRequestDto
 import app.illuc.android.data.api.WriteCollectionRequestDto
 import app.illuc.android.data.api.WriteDayRequestDto
+import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.PlaceCollection
@@ -76,6 +77,7 @@ class IllucViewModel(
         IllucUiState(
             activeSession = repository.activeSession.value,
             themePreference = repository.themePreference.value,
+            mapAppearance = repository.mapAppearance.value,
             reduceTransparency = repository.reduceTransparency.value,
             autoRoutingEnabled = repository.autoRoutingEnabled.value,
             signIn = SignInUiState(
@@ -121,7 +123,7 @@ class IllucViewModel(
                             bookingEditor = null,
                             ticketEditor = null,
                             ticketViewer = null,
-                            accountSheet = AccountSheetUiState(),
+                            settings = SettingsUiState(),
                             tripMembersSheet = null,
                             tripsError = null,
                             tripDetailError = null,
@@ -148,6 +150,11 @@ class IllucViewModel(
             }
         }
 
+        viewModelScope.launch {
+            repository.mapAppearance.collect { appearance ->
+                _uiState.update { it.copy(mapAppearance = appearance) }
+            }
+        }
         viewModelScope.launch {
             repository.reduceTransparency.collect { reduced ->
                 _uiState.update { it.copy(reduceTransparency = reduced) }
@@ -2187,20 +2194,21 @@ class IllucViewModel(
 
     // --- Account, Sessions & Settings ---
 
-    fun openAccountSheet() {
-        _uiState.update { it.copy(accountSheet = it.accountSheet.copy(isOpen = true)) }
+    fun openSettings() {
+        _uiState.update { it.copy(settings = it.settings.copy(isOpen = true)) }
         refreshSessions()
+        refreshMapsConfig()
     }
 
-    fun closeAccountSheet() {
-        _uiState.update { it.copy(accountSheet = it.accountSheet.copy(isOpen = false)) }
+    fun closeSettings() {
+        _uiState.update { it.copy(settings = it.settings.copy(isOpen = false)) }
     }
 
     fun refreshSessions() {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    accountSheet = it.accountSheet.copy(
+                    settings = it.settings.copy(
                         isLoadingSessions = true,
                         sessionsError = null,
                     ),
@@ -2210,7 +2218,7 @@ class IllucViewModel(
                 is ApiResult.Success -> {
                     _uiState.update {
                         it.copy(
-                            accountSheet = it.accountSheet.copy(
+                            settings = it.settings.copy(
                                 isLoadingSessions = false,
                                 sessions = result.data,
                             ),
@@ -2220,7 +2228,7 @@ class IllucViewModel(
                 is ApiResult.Failure -> {
                     _uiState.update {
                         it.copy(
-                            accountSheet = it.accountSheet.copy(
+                            settings = it.settings.copy(
                                 isLoadingSessions = false,
                                 sessionsError = result.error.userMessage,
                             ),
@@ -2234,15 +2242,15 @@ class IllucViewModel(
     fun revokeSession(sessionId: String) {
         viewModelScope.launch {
             _uiState.update {
-                it.copy(accountSheet = it.accountSheet.copy(revokingSessionId = sessionId))
+                it.copy(settings = it.settings.copy(revokingSessionId = sessionId))
             }
             when (val result = repository.revokeSession(sessionId)) {
                 is ApiResult.Success -> {
                     _uiState.update {
                         it.copy(
-                            accountSheet = it.accountSheet.copy(
+                            settings = it.settings.copy(
                                 revokingSessionId = null,
-                                sessions = it.accountSheet.sessions.filterNot { s -> s.sessionId == sessionId },
+                                sessions = it.settings.sessions.filterNot { s -> s.sessionId == sessionId },
                             ),
                             toastMessage = "Session revoked.",
                         )
@@ -2251,7 +2259,7 @@ class IllucViewModel(
                 is ApiResult.Failure -> {
                     _uiState.update {
                         it.copy(
-                            accountSheet = it.accountSheet.copy(
+                            settings = it.settings.copy(
                                 revokingSessionId = null,
                                 sessionsError = result.error.userMessage,
                             ),
@@ -2261,6 +2269,8 @@ class IllucViewModel(
             }
         }
     }
+
+    fun setMapAppearance(appearance: MapAppearance) = repository.setMapAppearance(appearance)
 
     fun setThemePreference(preference: ThemePreference) {
         repository.setThemePreference(preference)

@@ -3,7 +3,6 @@ package app.illuc.android.ui.maps
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,8 +31,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ConfirmationNumber
@@ -60,8 +59,6 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -113,12 +110,18 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ActionMenu
+import app.illuc.android.ui.components.BackdropGlassSurface
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.components.GlassActionButton
+import app.illuc.android.ui.components.GlassControlSurface
+import app.illuc.android.ui.components.GlassIcon
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.components.controlGlass
+import app.illuc.android.ui.components.fadeBehindControls
+import app.illuc.android.ui.components.glassBackdrop
 import app.illuc.android.ui.components.menuBackdrop
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.components.rememberMenuBackdrop
 import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
 import app.illuc.android.ui.screens.BookingDetailSheet
@@ -139,6 +142,8 @@ import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripPlanningLogic
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
 import java.time.LocalDate
@@ -177,12 +182,8 @@ internal fun TripMapScreen(
     val isOwner = snapshot.trip.role.isOwner
     val capabilities = config?.capabilities ?: MapCapabilities()
     val styleUrl = config?.style?.resolveUrl(session.serverUrl)
-    var fallbackStyle by remember(config?.style, colors.isDark) { mutableStateOf(false) }
-    val styleAsset = when {
-        fallbackStyle || config?.style?.mode != "openfreemap" -> null
-        colors.isDark -> "map-liberty-dark.json"
-        else -> "map-index-light.json"
-    }
+    var fallbackStyle by remember(config?.style, uiState.mapAppearance, isOnline) { mutableStateOf(false) }
+    val mapAppearance = uiState.mapAppearance.takeIf { !fallbackStyle && config?.style?.mode == "openfreemap" }
 
     val days = remember(snapshot) { DateTimeFormatting.buildDisplayDays(snapshot) }
     var selectedDayDate by rememberSaveable(snapshot.trip.id) {
@@ -262,7 +263,7 @@ internal fun TripMapScreen(
         }
     }
 
-    var renderedError by remember(styleUrl, styleAsset) { mutableStateOf<String?>(null) }
+    var renderedError by remember(styleUrl, uiState.mapAppearance, isOnline) { mutableStateOf<String?>(null) }
     var viewport by remember { mutableStateOf<MapBounds?>(null) }
     var droppingPin by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<CameraRequest?>(null) }
@@ -501,6 +502,11 @@ internal fun TripMapScreen(
         val mapVisible = isSplitPane || (uiState.mapModeActive && activeTab != TripWorkspaceTab.BOOKINGS)
         val canRenderMap = styleUrl != null && renderedError == null
 
+        val mapBackdrop = if (mapVisible && canRenderMap) rememberGlassSource() else null
+        val listBackdrop = if (isSplitPane || !mapVisible) rememberGlassSource() else null
+        val cardBackdrop = if (!isSplitPane && mapVisible) rememberGlassSource() else null
+        val dockBackdrop = if (!isSplitPane && mapVisible) cardBackdrop else listBackdrop
+
         BackHandler {
             when {
                 droppingPin -> droppingPin = false
@@ -562,7 +568,8 @@ internal fun TripMapScreen(
                         },
                         onSelectMapPoi = { poi -> openPlaceEditor(poi) },
                         basemapAttribution = config.style.attribution,
-                        styleAsset = styleAsset,
+                        backdrop = mapBackdrop,
+                        appearance = mapAppearance,
                         onDrop = { pt ->
                             if (canEdit && capabilities.manualPins) {
                                 openPlaceEditor(
@@ -573,7 +580,7 @@ internal fun TripMapScreen(
                         },
                         onViewport = { viewport = it },
                         onError = { err ->
-                            if (styleAsset != null) fallbackStyle = true
+                            if (mapAppearance != null) fallbackStyle = true
                             else {
                                 renderedError = err
                                 droppingPin = false
@@ -621,7 +628,7 @@ internal fun TripMapScreen(
                     }
                 }
 
-                // Floating top map bar matching android-map.png: [List] [Sat, 15 May] [Layers]
+                // Floating liquid-glass top map bar: [List] [Day / Collection] [Layers]
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -632,19 +639,17 @@ internal fun TripMapScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (showListPill) {
-                        Surface(
+                        GlassControlSurface(
+                            backdrop = mapBackdrop,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             onClick = {
                                 droppingPin = false
                                 viewModel.setMapModeActive(false)
                             },
-                            shape = CircleShape,
-                            color = colors.surface,
-                            shadowElevation = 4.dp,
-                            border = BorderStroke(1.dp, colors.divider.copy(alpha = 0.6f)),
-                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -663,7 +668,7 @@ internal fun TripMapScreen(
                             }
                         }
                     } else {
-                        Spacer(Modifier.width(44.dp))
+                        Spacer(Modifier.width(48.dp))
                     }
 
                     // Center context selector pill: day switcher (Itinerary) or collection switcher (Saved)
@@ -678,17 +683,19 @@ internal fun TripMapScreen(
                                 snapshot.collections.firstOrNull { it.id == f.collectionId }?.name ?: "Collection"
                             is SavedFilterSelection.PlaceCategory -> f.category
                         }
-                        Box {
-                            Surface(
-                                onClick = { collectionMenuOpen = true },
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 8.dp),
+                        ) {
+                            GlassControlSurface(
+                                backdrop = mapBackdrop,
                                 shape = CircleShape,
-                                color = colors.surface,
-                                shadowElevation = 4.dp,
-                                border = BorderStroke(1.dp, colors.divider.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                onClick = { collectionMenuOpen = true },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -708,56 +715,56 @@ internal fun TripMapScreen(
                                     )
                                 }
                             }
-                            DropdownMenu(
-                                expanded = collectionMenuOpen,
-                                onDismissRequest = { collectionMenuOpen = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("All saved (${snapshot.savedPlaces.size})") },
-                                    onClick = {
-                                        savedFilter = SavedFilterSelection.All
-                                        collectionMenuOpen = false
-                                    },
-                                )
-                                snapshot.collections.forEach { col ->
-                                    DropdownMenuItem(
-                                        text = { Text("${col.name} (${col.placeIds.size})") },
-                                        onClick = {
-                                            savedFilter = SavedFilterSelection.CustomCollection(col.id)
-                                            collectionMenuOpen = false
-                                        },
-                                    )
+                            ActionMenu(collectionMenuOpen, menuBackdrop, { collectionMenuOpen = false }) {
+                                MenuAction(
+                                    label = "All saved (${snapshot.savedPlaces.size})",
+                                    icon = if (savedFilter == SavedFilterSelection.All) Icons.Rounded.Check else Icons.Outlined.BookmarkBorder,
+                                ) {
+                                    savedFilter = SavedFilterSelection.All
+                                    collectionMenuOpen = false
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Planned") },
-                                    onClick = {
-                                        savedFilter = SavedFilterSelection.Planned
+                                snapshot.collections.forEach { col ->
+                                    val isCurrent = savedFilter == SavedFilterSelection.CustomCollection(col.id)
+                                    MenuAction(
+                                        label = "${col.name} (${col.placeIds.size})",
+                                        icon = if (isCurrent) Icons.Rounded.Check else Icons.Rounded.CollectionsBookmark,
+                                    ) {
+                                        savedFilter = SavedFilterSelection.CustomCollection(col.id)
                                         collectionMenuOpen = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Unplanned") },
-                                    onClick = {
-                                        savedFilter = SavedFilterSelection.Unplanned
-                                        collectionMenuOpen = false
-                                    },
-                                )
+                                    }
+                                }
+                                MenuAction(
+                                    label = "Planned",
+                                    icon = if (savedFilter == SavedFilterSelection.Planned) Icons.Rounded.Check else Icons.Outlined.BookmarkBorder,
+                                ) {
+                                    savedFilter = SavedFilterSelection.Planned
+                                    collectionMenuOpen = false
+                                }
+                                MenuAction(
+                                    label = "Unplanned",
+                                    icon = if (savedFilter == SavedFilterSelection.Unplanned) Icons.Rounded.Check else Icons.Outlined.BookmarkBorder,
+                                ) {
+                                    savedFilter = SavedFilterSelection.Unplanned
+                                    collectionMenuOpen = false
+                                }
                             }
                         }
                     } else {
                         var dayMenuOpen by remember { mutableStateOf(false) }
                         val dayLabel = selectedDayDate?.let { DateTimeFormatting.formatMapDayPill(it) } ?: "All days"
-                        Box {
-                            Surface(
-                                onClick = { dayMenuOpen = true },
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 8.dp),
+                        ) {
+                            GlassControlSurface(
+                                backdrop = mapBackdrop,
                                 shape = CircleShape,
-                                color = colors.surface,
-                                shadowElevation = 4.dp,
-                                border = BorderStroke(1.dp, colors.divider.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                onClick = { dayMenuOpen = true },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -777,69 +784,49 @@ internal fun TripMapScreen(
                                     )
                                 }
                             }
-                            DropdownMenu(
-                                expanded = dayMenuOpen,
-                                onDismissRequest = { dayMenuOpen = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("All days (${days.size})") },
-                                    onClick = {
-                                        selectedDayDate = null
-                                        selectedStopId = null
-                                        dayMenuOpen = false
-                                    },
-                                )
+                            ActionMenu(dayMenuOpen, menuBackdrop, { dayMenuOpen = false }) {
+                                MenuAction(
+                                    label = "All days (${days.size})",
+                                    icon = if (selectedDayDate == null) Icons.Rounded.Check else Icons.Outlined.CalendarMonth,
+                                ) {
+                                    selectedDayDate = null
+                                    selectedStopId = null
+                                    dayMenuOpen = false
+                                }
                                 days.forEach { d ->
                                     val labelText = listOfNotNull(
                                         DateTimeFormatting.formatMapDayPill(d.date),
                                         d.title?.takeIf { it.isNotBlank() },
                                     ).joinToString(" - ")
-                                    DropdownMenuItem(
-                                        text = { Text(labelText) },
-                                        onClick = {
-                                            selectedDayDate = d.date
-                                            selectedStopId = null
-                                            dayMenuOpen = false
-                                        },
-                                    )
+                                    MenuAction(
+                                        label = labelText,
+                                        icon = if (selectedDayDate == d.date) Icons.Rounded.Check else Icons.Outlined.CalendarMonth,
+                                    ) {
+                                        selectedDayDate = d.date
+                                        selectedStopId = null
+                                        dayMenuOpen = false
+                                    }
                                 }
                             }
                         }
                     }
 
                     // Right circular Layers / Map Tools button
-                    Surface(
-                        onClick = {
-                            mapToolsTab = MapToolsTab.TOOLS
-                            showMapToolsSheet = true
-                        },
-                        shape = CircleShape,
-                        color = colors.surface,
-                        shadowElevation = 4.dp,
-                        border = BorderStroke(1.dp, colors.divider.copy(alpha = 0.6f)),
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Layers,
-                                contentDescription = "Map layers and tools",
-                                tint = colors.primaryText,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                    GlassIcon(Icons.Rounded.Layers, "Map layers and tools", mapBackdrop) {
+                        mapToolsTab = MapToolsTab.TOOLS
+                        showMapToolsSheet = true
                     }
                 }
 
                 // Drop-pin banner if active
                 if (droppingPin) {
-                    Surface(
+                    BackdropGlassSurface(
+                        backdrop = mapBackdrop,
                         shape = CircleShape,
-                        color = colors.surface,
-                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(top = 62.dp),
+                            .padding(top = 68.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -853,14 +840,13 @@ internal fun TripMapScreen(
 
                 // Explore results dismissal banner
                 if (exploreResults.isNotEmpty()) {
-                    Surface(
+                    BackdropGlassSurface(
+                        backdrop = mapBackdrop,
                         shape = CircleShape,
-                        color = colors.surface,
-                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(top = 62.dp),
+                            .padding(top = 68.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 14.dp, end = 6.dp),
@@ -882,13 +868,17 @@ internal fun TripMapScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
+                            val shape = RoundedCornerShape(8.dp)
+                            val glass = Modifier.glassBackdrop(mapBackdrop, shape, colors.surface.copy(alpha = 0.9f))
                             Surface(
-                                onClick = { showCreditsDialog = true },
-                                shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
-                                color = colors.surface.copy(alpha = 0.90f),
+                                shape = shape,
+                                color = if (glass != null) Color.Transparent else colors.surface,
+                                modifier = (glass ?: Modifier)
+                                    .clip(shape)
+                                    .clickable { showCreditsDialog = true },
                             ) {
                                 Text(
                                     text = attribution.joinToString(" · "),
@@ -896,7 +886,7 @@ internal fun TripMapScreen(
                                     color = colors.primaryText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -917,6 +907,7 @@ internal fun TripMapScreen(
                         isMutating = uiState.isMutatingTrip,
                         bottomPadding = if (isSplitPane) 20.dp else navDockClearance,
                         menuBackdrop = menuBackdrop,
+                        backdropSource = cardBackdrop,
                         onEditStop = viewModel::openEditStopEditor,
                         onMoveStopToDay = viewModel::openMoveStopDialog,
                         onMoveStopUp = { stop -> viewModel.reorderStopWithinDay(stop.dayDate, stop.id, moveUp = true) },
@@ -948,7 +939,12 @@ internal fun TripMapScreen(
 
         @Composable
         fun renderListPane(modifier: Modifier, showMapButton: Boolean) {
-            Column(modifier = modifier.background(colors.canvas)) {
+            Column(
+                modifier = modifier
+                    .fadeBehindControls(112.dp)
+                    .then(listBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    .background(colors.canvas),
+            ) {
                 TripWorkspaceHeader(
                     tripTitle = snapshot.trip.title,
                     canEdit = canEdit,
@@ -1119,6 +1115,7 @@ internal fun TripMapScreen(
                         ticketsError = uiState.ticketsError,
                         listState = bookingsListState,
                         bottomInset = navDockClearance,
+                        menuBackdrop = menuBackdrop,
                         onSelectFilter = { bookingsFilter = it },
                         onAddBooking = { viewModel.openBookingEditor() },
                         onAddQuickTicket = { viewModel.openTicketEditor() },
@@ -1167,9 +1164,10 @@ internal fun TripMapScreen(
             )
         }
 
-        // Floating 3-section bottom pill bar matching all 4 Android PNGs
+        // Floating 3-section liquid-glass bottom dock
         TripBottomPillBar(
             activeTab = activeTab,
+            backdrop = dockBackdrop,
             onSelectTab = { tab ->
                 droppingPin = false
                 viewModel.selectWorkspaceTab(tab)
@@ -1514,11 +1512,11 @@ internal fun TripMapScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Credits(attribution)
-                    if (styleAsset != null) {
+                    if (mapAppearance != null) {
                         HorizontalDivider()
-                        Text("Index map style", style = MaterialTheme.typography.titleSmall)
+                        Text("Illuc map styles", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Based on OpenFreeMap Dark, using the OpenMapTiles Dark Matter look-and-feel and Liberty points of interest.",
+                            "Based on OpenFreeMap Liberty and Dark, with Illuc colors and place icons.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
@@ -1566,89 +1564,77 @@ private fun TripWorkspaceHeader(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = if (showBackButton) 8.dp else 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showBackButton) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to trips",
-                    tint = colors.primaryText,
-                )
-            }
+            GlassIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back to trips", onClick = onBack)
         }
-        Text(
-            text = tripTitle,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = colors.primaryText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClick = onOpenTripInfo),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenTripInfo)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalAlignment = if (showBackButton) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            when {
-                isRefreshing -> {
-                    Text(
-                        text = "Syncing...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-                !isOnline -> {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                        tint = colors.secondaryText,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "Offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-                hasSyncedCopy -> {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = colors.secondaryText,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (!canEdit) "View only · Saved offline" else "Saved offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Text(
+                text = tripTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (isRefreshing || !isOnline || hasSyncedCopy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    when {
+                        isRefreshing -> {
+                            Text(
+                                text = "Syncing...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.secondaryText,
+                            )
+                        }
+                        !isOnline -> {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudOff,
+                                contentDescription = null,
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Offline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.secondaryText,
+                            )
+                        }
+                        hasSyncedCopy -> {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = if (!canEdit) "View only · Saved offline" else "Saved offline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
 
         Box {
-            IconButton(
-                onClick = { menuOpen = true },
-                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "Trip options",
-                    tint = colors.primaryText,
-                )
-            }
+            GlassIcon(Icons.Rounded.MoreHoriz, "Trip options") { menuOpen = true }
             ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
                 MenuAction("Trip info & sync", Icons.Rounded.Info) {
                     menuOpen = false
@@ -1686,6 +1672,7 @@ private fun TripWorkspaceHeader(
 @Composable
 private fun TripBottomPillBar(
     activeTab: TripWorkspaceTab,
+    backdrop: LayerBackdrop?,
     onSelectTab: (TripWorkspaceTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1700,12 +1687,10 @@ private fun TripBottomPillBar(
         Triple(TripWorkspaceTab.BOOKINGS, "Bookings", Icons.Outlined.ConfirmationNumber),
     )
 
-    Surface(
+    BackdropGlassSurface(
+        backdrop = backdrop,
         modifier = modifier,
         shape = CircleShape,
-        color = colors.surface,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, colors.divider.copy(alpha = 0.7f)),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1721,19 +1706,20 @@ private fun TripBottomPillBar(
                 animateDpAsState(targetOffset, label = "Bottom tab pill").value
             }
 
-            // Solid active dark pill matching all 4 PNGs
+            val selectionTint = if (colors.isDark) Color(0xB34C4C50) else Color(0xBFDADADD)
+            val lens = Modifier.controlGlass(backdrop, CircleShape, selectionTint)
             Spacer(
                 modifier = Modifier
                     .offset(x = animatedOffset)
                     .width(tabWidth)
                     .height(58.dp)
-                    .background(colors.action, CircleShape),
+                    .then(lens ?: Modifier.background(colors.selected, CircleShape)),
             )
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 items.forEach { (tab, label, icon) ->
                     val isSelected = tab == activeTab
-                    val tint = if (isSelected) colors.onAction else colors.primaryText
+                    val tint = if (isSelected) colors.action else colors.primaryText.copy(alpha = 0.79f)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1784,6 +1770,7 @@ private fun MapSelectedItemCard(
     isMutating: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     menuBackdrop: MenuBackdrop,
+    backdropSource: LayerBackdrop? = null,
     onEditStop: (ItineraryStop) -> Unit,
     onMoveStopToDay: (ItineraryStop) -> Unit,
     onMoveStopUp: (ItineraryStop) -> Unit,
@@ -1804,7 +1791,9 @@ private fun MapSelectedItemCard(
     val context = LocalContext.current
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(backdropSource?.let { Modifier.layerBackdrop(it) } ?: Modifier),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = colors.surface,
         shadowElevation = 10.dp,
@@ -1812,6 +1801,7 @@ private fun MapSelectedItemCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(top = 10.dp, start = 20.dp, end = 20.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1919,47 +1909,33 @@ private fun MapSelectedItemCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (canEdit) {
-                            Surface(
+                            GlassActionButton(
                                 onClick = { onAddSavedPlaceToDay(place) },
-                                shape = CircleShape,
-                                color = colors.action,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Add, null, tint = colors.onAction, modifier = Modifier.size(17.dp))
-                                    Text(
-                                        text = if (plannedStops.isEmpty()) "Add to day" else "Visit again",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onAction,
-                                    )
-                                }
-                            }
-                        }
-                        Surface(
-                            onClick = { openExternalDirections(context, place.location, onCopiedFeedback) },
-                            shape = CircleShape,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.divider),
-                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Rounded.NorthEast, null, tint = colors.primaryText, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Directions",
+                                    text = if (plannedStops.isEmpty()) "Add to day" else "Visit again",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = colors.primaryText,
                                 )
                             }
+                        }
+                        GlassActionButton(
+                            onClick = { openExternalDirections(context, place.location, onCopiedFeedback) },
+                            secondary = true,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                        ) {
+                            Icon(Icons.Rounded.NorthEast, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Directions",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
@@ -2105,75 +2081,57 @@ private fun MapSelectedItemCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (primaryBooking != null) {
-                            Surface(
+                            GlassActionButton(
                                 onClick = { onOpenTicketShortcut(primaryBooking, bookingTickets) },
-                                shape = CircleShape,
-                                color = colors.action,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ConfirmationNumber,
-                                        contentDescription = null,
-                                        tint = colors.onAction,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Text(
-                                        text = if (bookingTickets.isNotEmpty()) "View ticket" else "View booking",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onAction,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ConfirmationNumber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = if (bookingTickets.isNotEmpty()) "View ticket" else "View booking",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                         }
                         if (targetLocation != null) {
-                            Surface(
+                            GlassActionButton(
                                 onClick = { openExternalDirections(context, targetLocation, onCopiedFeedback) },
-                                shape = CircleShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.divider),
+                                secondary = true,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NorthEast,
-                                        contentDescription = null,
-                                        tint = colors.primaryText,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = "Directions",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.primaryText,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.NorthEast,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Directions",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                         } else if (canEdit) {
-                            Surface(
+                            GlassActionButton(
                                 onClick = { onEditStop(selectedStop) },
-                                shape = CircleShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.divider),
+                                secondary = true,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Place, null, tint = colors.primaryText, modifier = Modifier.size(16.dp))
-                                    Text("Add location", style = MaterialTheme.typography.labelLarge, color = colors.primaryText)
-                                }
+                                Icon(Icons.Rounded.Place, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Add location",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                         }
                     }

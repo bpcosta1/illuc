@@ -28,6 +28,7 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.PlaceLocation
 import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
@@ -85,7 +86,7 @@ internal fun NativeTripMap(
     onSelectMapPoi: (PlaceLocation) -> Unit = {},
     basemapAttribution: List<String> = emptyList(),
     backdrop: LayerBackdrop? = null,
-    styleAsset: String? = null,
+    appearance: MapAppearance? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -106,7 +107,8 @@ internal fun NativeTripMap(
     val restoreCamera by rememberUpdatedState(savedCamera)
     val failure by rememberUpdatedState(onError)
     val inset by rememberUpdatedState(top to bottom)
-    val widget = remember(context, styleUrl, styleAsset) {
+    val isDarkMap = appearance?.base?.isDark == true
+    val widget = remember(context, styleUrl, appearance) {
         try {
             TileTransport.initialize(context)
             MapView(context, MapLibreMapOptions.createFromAttributes(context)
@@ -181,19 +183,25 @@ internal fun NativeTripMap(
                 if (positioned) cameraIdle(map.cameraPosition)
                 map.visibleWithoutSheet(inset.first, inset.second)?.let(viewport)
             }
-            val styleBuilder = if (styleAsset != null) {
-                val json = context.assets.open(styleAsset).bufferedReader().use { it.readText() }
-                Style.Builder().fromJson(json)
+            val catalog = appearance?.let { MapAppearanceCatalog(context) }
+            val styleBuilder = if (catalog != null) {
+                val json = context.assets.open("map-index-light.json").bufferedReader().use { it.readText() }
+                Style.Builder().fromJson(catalog.styleJson(json, appearance))
             } else {
                 Style.Builder().fromUri(styleUrl)
             }
             map.setStyle(styleBuilder) { style ->
                 if (!disposed) {
+                    if (catalog != null) {
+                        catalog.symbolNames.filter { catalog.category(it) in appearance.categories }.forEach { symbol ->
+                            style.addImage("poi-$symbol", catalog.icon(symbol, appearance.icons, isDarkMap))
+                        }
+                    }
                     style.addSource(GeoJsonSource(PINS))
                     style.addSource(GeoJsonSource(PIN_LABELS))
                     style.addSource(GeoJsonSource(ROUTE))
                     style.addLayer(LineLayer(ROUTE, ROUTE).withProperties(
-                        lineColor(if (styleAsset == "map-liberty-dark.json") android.graphics.Color.WHITE else android.graphics.Color.BLACK), lineWidth(4f), lineCap("round"), lineJoin("round"),
+                        lineColor(if (isDarkMap) android.graphics.Color.WHITE else android.graphics.Color.BLACK), lineWidth(4f), lineCap("round"), lineJoin("round"),
                     ))
                     style.addLayer(SymbolLayer(PIN_LABELS, PIN_LABELS).withProperties(
                         iconImage(get("image")),
@@ -245,7 +253,6 @@ internal fun NativeTripMap(
     val registeredImages = remember(ready) { mutableSetOf<String>() }
     LaunchedEffect(ready, markers, selectedId) {
         val style = ready?.second ?: return@LaunchedEffect
-        val isDarkMap = styleAsset == "map-liberty-dark.json"
         val pinFeatures = mutableListOf<Feature>()
         val labelFeatures = mutableListOf<Feature>()
         for (marker in markers) {

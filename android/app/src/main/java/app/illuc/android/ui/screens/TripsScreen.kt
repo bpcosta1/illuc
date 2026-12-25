@@ -11,7 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,7 +45,6 @@ import java.time.LocalDate
 
 @Composable
 fun TripsScreen(
-    accountName: String,
     trips: List<TripSummary>,
     selectedTripId: String?,
     isOnline: Boolean,
@@ -55,7 +54,7 @@ fun TripsScreen(
     onSelectTrip: (String) -> Unit,
     onNewTrip: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenAccount: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalIllucColors.current
@@ -79,18 +78,12 @@ fun TripsScreen(
                     IllucBrandMark(iconSize = 34.dp, textColor = colors.primaryText)
                     Spacer(Modifier.weight(1f))
                     GlassActionButton(
-                        onClick = onOpenAccount, contentPadding = PaddingValues(0.dp),
+                        onClick = onOpenSettings, contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.size(48.dp).semantics {
-                            contentDescription = "Server, sessions and settings"
+                            contentDescription = "Settings"
                         },
                     ) {
-                        val initials = accountName.trim().split(' ').filter(String::isNotEmpty).take(2)
-                            .joinToString("") { it.take(1) }.uppercase()
-                        if (initials.isBlank()) {
-                            Icon(Icons.Rounded.Person, contentDescription = null)
-                        } else {
-                            Text(initials, style = MaterialTheme.typography.labelLarge)
-                        }
+                        Icon(Icons.Outlined.Settings, contentDescription = null)
                     }
                 }
                 HorizontalDivider()

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
+import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ThemePreference
@@ -84,6 +85,7 @@ class AndroidKeystoreSecretBox(
 interface SessionStore {
     val activeSession: StateFlow<ActiveSession?>
     val themePreference: StateFlow<ThemePreference>
+    val mapAppearance: StateFlow<MapAppearance>
     val reduceTransparency: StateFlow<Boolean>
     val autoRoutingEnabled: StateFlow<Boolean>
     val lastServerUrl: StateFlow<String>
@@ -91,6 +93,7 @@ interface SessionStore {
     fun saveSession(session: ActiveSession)
     fun clearSession()
     fun setThemePreference(preference: ThemePreference)
+    fun setMapAppearance(appearance: MapAppearance)
     fun setReduceTransparency(enabled: Boolean)
     fun setAutoRoutingEnabled(enabled: Boolean)
     fun setLastServerUrl(url: String)
@@ -124,6 +127,13 @@ class SecureSessionStore(
         ThemePreference.fromStorage(prefs.getString(KEY_THEME, null)),
     )
     override val themePreference: StateFlow<ThemePreference> = _themePreference.asStateFlow()
+
+    private val _mapAppearance = MutableStateFlow(
+        prefs.getString("map_appearance", null)?.let { stored ->
+            runCatching { json.decodeFromString<MapAppearance>(stored) }.getOrNull()
+        } ?: MapAppearance(),
+    )
+    override val mapAppearance: StateFlow<MapAppearance> = _mapAppearance.asStateFlow()
 
     private val _reduceTransparency = MutableStateFlow(
         prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false),
@@ -172,6 +182,11 @@ class SecureSessionStore(
     override fun setThemePreference(preference: ThemePreference) {
         prefs.edit { putString(KEY_THEME, preference.storageValue) }
         _themePreference.value = preference
+    }
+
+    override fun setMapAppearance(appearance: MapAppearance) {
+        prefs.edit { putString("map_appearance", json.encodeToString(MapAppearance.serializer(), appearance)) }
+        _mapAppearance.value = appearance
     }
 
     override fun setReduceTransparency(enabled: Boolean) {

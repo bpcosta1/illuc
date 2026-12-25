@@ -41,6 +41,7 @@ import app.illuc.android.data.local.TripDayEntity
 import app.illuc.android.data.local.TripEntity
 import app.illuc.android.data.local.TripMemberCacheEntity
 import app.illuc.android.data.local.VerifiedTicketFile
+import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.ItineraryDay
@@ -109,6 +110,7 @@ class IllucRepository(
 
     val activeSession: StateFlow<ActiveSession?> = sessionStore.activeSession
     val themePreference: StateFlow<ThemePreference> = sessionStore.themePreference
+    val mapAppearance = sessionStore.mapAppearance
     val reduceTransparency: StateFlow<Boolean> = sessionStore.reduceTransparency
     val autoRoutingEnabled: StateFlow<Boolean> = sessionStore.autoRoutingEnabled
     val lastServerUrl: StateFlow<String> = sessionStore.lastServerUrl
@@ -119,6 +121,8 @@ class IllucRepository(
     fun dismissSessionExpiredMessage() {
         _sessionExpiredMessage.value = null
     }
+
+    fun setMapAppearance(appearance: MapAppearance) = sessionStore.setMapAppearance(appearance)
 
     fun setThemePreference(preference: ThemePreference) {
         sessionStore.setThemePreference(preference)

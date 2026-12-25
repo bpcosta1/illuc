@@ -25,6 +25,7 @@ android {
 
     // Use the same offline artwork, cartography and type as the web client.
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../assets/ui").absolutePath)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../web/src/assets/maps").absolutePath)
 
     sourceSets.getByName("main").res.directories.add(tripCovers.get().asFile.absolutePath)
 
@@ -32,8 +33,8 @@ android {
         applicationId = providers.gradleProperty("illuc.applicationId").orElse("app.illuc.android").get()
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
 
         val offlineStyle = providers.gradleProperty("illuc.offlineStyleUrl").orElse("").get()
         require(offlineStyle.matches(Regex("[A-Za-z0-9._:/%~-]*"))) { "Invalid offline style URL" }

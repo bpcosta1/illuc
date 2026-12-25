@@ -13,6 +13,7 @@ import app.illuc.android.data.api.WriteBookingRequestDto
 import app.illuc.android.data.api.WriteCollectionRequestDto
 import app.illuc.android.data.api.WriteDayRequestDto
 import app.illuc.android.data.api.WriteTicketRequestDto
+import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReferenceDraft
 import app.illuc.android.data.model.ItineraryDay
@@ -604,7 +605,7 @@ data class TicketViewerState(
     val localFilePath: String,
 )
 
-data class AccountSheetUiState(
+data class SettingsUiState(
     val isOpen: Boolean = false,
     val sessions: List<SessionInfo> = emptyList(),
     val isLoadingSessions: Boolean = false,
@@ -631,6 +632,7 @@ data class IllucUiState(
     val activeSession: ActiveSession? = null,
     val isOnline: Boolean = true,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val mapAppearance: MapAppearance = MapAppearance(),
     val reduceTransparency: Boolean = false,
     val autoRoutingEnabled: Boolean = true,
     val sessionExpiredNotice: String? = null,
@@ -667,7 +669,7 @@ data class IllucUiState(
     val bookingEditor: BookingEditorUiState? = null,
     val ticketEditor: TicketEditorUiState? = null,
     val ticketViewer: TicketViewerState? = null,
-    val accountSheet: AccountSheetUiState = AccountSheetUiState(),
+    val settings: SettingsUiState = SettingsUiState(),
     val tripMembersSheet: TripMembersSheetUiState? = null,
 )
 

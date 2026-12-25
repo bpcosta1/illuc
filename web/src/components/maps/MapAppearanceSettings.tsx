@@ -1,3 +1,4 @@
+import catalog from "../../../../assets/ui/map-appearance.json";
 import { useState } from "react";
 import { useTheme } from "../../lib/theme";
 import { useAuth } from "../../lib/auth";
@@ -13,43 +14,7 @@ import "../../styles/map-appearance.css";
 // Porto snapshot in 960 x 680 coordinates. Keeping the sample local lets users
 // compare styles without WebGL or contacting a tile provider from Settings.
 type Place = [x: number, y: number, icon: SymbolName, name: string, tier: number, anchor?: "b" | "t" | "l"];
-const sample: Place[] = [
-  [348, 64, "books", "Livraria Lello", 0],
-  [360, 147, "tower", "Torre dos Clérigos", 0, "b"],
-  [576, 159, "rail", "São Bento", 0],
-  [540, 347, "church", "Sé do Porto", 0, "b"],
-  [287, 451, "museum", "Palácio da Bolsa", 0, "l"],
-  [122, 179, "tree", "Parque das|Virtudes", 0, "b"],
-  [781, 41, "coffee", "Café Majestic", 0],
-  [639, 568, "camera", "Ponte Luís I", 0],
-  [495, 511, "shop", "Mercado da Ribeira", 0, "b"],
-  [300, 324, "camera", "Miradouro|da Vitória", 1, "b"],
-  [50, 71, "coffee", "Viriato", 1],
-  [785, 108, "church", "Santo Ildefonso", 1],
-  [724, 303, "food", "Shiko", 1],
-  [734, 224, "museum", "Teatro São João", 1],
-  [461, 238, "coffee", "Mercador Café", 1, "l"],
-  [678, 369, "tree", "Jardim Arnaldo Gama", 1],
-  [94, 281, "bed", "Hotel das Virtudes", 1],
-  [448, 448, "food", "Taberna dos|Mercadores", 1],
-  [97, 339, "museum", "Museu de|Arte Sacra", 1, "b"],
-  [589, 46, "food", "Costume Bistrô", 1, "b"],
-  [727, 649, "church", "Serra do Pilar", 1, "t"],
-  [188, 108, "coffee", "Jardim 31", 2],
-  [272, 75, "rail", "Carmo", 2, "l"],
-  [657, 250, "bed", "Cats Hostel Porto", 2],
-  [416, 277, "tower", "Palácio Corrêa de Mello", 2, "b"],
-  [195, 366, "tower", "São João Novo", 2, "b"],
-  [768, 161, "books", "Biblioteca Batalha", 2],
-  [551, 245, "tree", "Vandoma", 2],
-  [873, 300, "bed", "Porto Jardim", 2, "b"],
-  [673, 430, "food", "A Tasquinha dos Guindais", 2],
-  [345, 407, "shop", "Urban Market", 2],
-  [419, 110, "food", "Encaixados", 2, "t"],
-  [256, 243, "food", "The Door", 2],
-  [301, 526, "tower", "Torre da Reboleira", 2, "b"],
-  [274, 505, "rail", "Infante", 1],
-];
+const sample = catalog.sample as Place[];
 
 function MapPreview({ settings }: { settings: MapAppearance }) {
   const [expanded, setExpanded] = useState(false);
