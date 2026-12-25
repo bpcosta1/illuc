@@ -15,8 +15,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookingEntity::class,
         MapItemEntity::class,
         MapsConfigEntity::class,
+        TripDayEntity::class,
+        PlaceCollectionEntity::class,
+        TripBookingEntity::class,
+        PrivateTicketEntity::class,
+        TripMemberCacheEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -62,12 +67,119 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stops ADD COLUMN savedPlaceId TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_days` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `title` TEXT,
+                        `notes` TEXT,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `date`),
+                        FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `place_collections` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `id` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `placeIdsJson` TEXT NOT NULL,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `id`),
+                        FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_place_collections_namespaceKey_tripId_sortOrder` ON `place_collections` (`namespaceKey`, `tripId`, `sortOrder`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_bookings` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `id` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `stopIdsJson` TEXT NOT NULL,
+                        `provider` TEXT,
+                        `referenceCode` TEXT,
+                        `url` TEXT,
+                        `notes` TEXT,
+                        `startDate` TEXT,
+                        `startTime` TEXT,
+                        `startTimeZone` TEXT,
+                        `endDate` TEXT,
+                        `endTime` TEXT,
+                        `endTimeZone` TEXT,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `id`),
+                        FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_trip_bookings_namespaceKey_tripId_sortOrder` ON `trip_bookings` (`namespaceKey`, `tripId`, `sortOrder`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `private_tickets` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `id` TEXT NOT NULL,
+                        `bookingId` TEXT NOT NULL,
+                        `uploaderId` TEXT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `holderIdsJson` TEXT NOT NULL,
+                        `recipientIdsJson` TEXT NOT NULL,
+                        `url` TEXT,
+                        `mediaType` TEXT,
+                        `sizeBytes` INTEGER,
+                        `localFileName` TEXT,
+                        `localVerifiedBytes` INTEGER,
+                        `localVerifiedMediaType` TEXT,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_private_tickets_namespaceKey_tripId_bookingId` ON `private_tickets` (`namespaceKey`, `tripId`, `bookingId`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_members` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `username` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `joinedAt` TEXT NOT NULL,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `userId`)
+                    )
+                    """.trimIndent(),
+                )
+                // Force a full snapshot fetch on next refresh to backfill days, collections, bookings, and savedPlaceId.
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
             DATABASE_NAME,
         )
-            .addMigrations(migration1To2, migration2To3, migration3To4)
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5)
             .build()
     }
 }

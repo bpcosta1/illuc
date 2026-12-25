@@ -105,10 +105,11 @@ export function PlaceEditor({
           </div>
         </div>
         {!validPoint && <p className="field-error">Enter a latitude from −90 to 90 and a longitude from −180 to 180.</p>}
-        {place && (
+        {(place || savedPlaces) && (
           <div className="field">
-            <label className="field-label" htmlFor={`${id}-notes`}>Notes</label>
-            <textarea id={`${id}-notes`} className="textarea" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={10000} />
+            <label className="field-label" htmlFor={`${id}-notes`}>Research note</label>
+            <textarea id={`${id}-notes`} className="textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Try the custard tart, go early to avoid the queue..." maxLength={10000} />
+            <p className="field-hint">Saved place note - visible to all trip members.</p>
           </div>
         )}
         {!place && onAdd && (

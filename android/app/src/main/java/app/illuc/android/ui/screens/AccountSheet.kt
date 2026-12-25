@@ -61,8 +61,10 @@ fun AccountSheet(
     sheetState: AccountSheetUiState,
     themePreference: ThemePreference,
     reduceTransparency: Boolean,
+    autoRoutingEnabled: Boolean = true,
     onSelectTheme: (ThemePreference) -> Unit,
     onToggleReduceTransparency: (Boolean) -> Unit,
+    onToggleAutoRouting: (Boolean) -> Unit = {},
     onRefreshSessions: () -> Unit,
     onRevokeSession: (String) -> Unit,
     onSignOut: () -> Unit,
@@ -258,6 +260,31 @@ fun AccountSheet(
                 Switch(
                     checked = reduceTransparency,
                     onCheckedChange = onToggleReduceTransparency,
+                )
+            }
+
+            // Automatic travel estimates toggle with coordinate-sharing disclosure
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Automatic travel estimates",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.primaryText,
+                    )
+                    Text(
+                        text = "Sends stop coordinates only to your server's routing provider to show walking estimates and map routes. Titles, notes, and bookings are never sent.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = autoRoutingEnabled,
+                    onCheckedChange = onToggleAutoRouting,
                 )
             }
 

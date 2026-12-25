@@ -92,7 +92,7 @@ export function useStopDrag(
         panel.setPointerCapture(pointerId);
         ghost = document.createElement("div");
         ghost.className = "stop-drag-label";
-        ghost.textContent = stop.title + (stop.start || stop.end ? " · Clears time" : "");
+        ghost.textContent = stop.title;
         document.body.append(ghost);
         labelWidth = ghost.offsetWidth;
         setDrag({ id: stop.id });

@@ -1,16 +1,25 @@
 import { MomentField } from "./Pickers";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { ItineraryStop, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { parseIsoDateParts, formatLocalDateLong, formatLocalDatePill, type TripDaySlot } from "../lib/dates";
-import { AlertIcon, RefreshIcon } from "./Icons";
+import {
+  formatLocalDateLong,
+  formatLocalDatePill,
+  formatStopSchedule,
+  parseIsoDateParts,
+  previewMovedStopSchedule,
+  type TripDaySlot,
+} from "../lib/dates";
+import { AlertIcon, ArrowRightIcon, ClockIcon, RefreshIcon, TicketIcon } from "./Icons";
 import { Modal } from "./Modal";
 
 interface MoveStopModalProps {
   snapshot: TripSnapshot;
   daySlots: TripDaySlot[];
   stop: ItineraryStop;
+  initialTargetDay?: string;
+  initialTargetPosition?: number;
   onClose: () => void;
   onMoved: (snapshot: TripSnapshot, targetDayDate: string) => void;
   onReloadLatest: () => Promise<TripSnapshot | null>;
@@ -20,6 +29,8 @@ export function MoveStopModal({
   snapshot,
   daySlots,
   stop,
+  initialTargetDay,
+  initialTargetPosition,
   onClose,
   onMoved,
   onReloadLatest,
@@ -27,35 +38,103 @@ export function MoveStopModal({
   const { api } = useAuth();
   const formId = useId();
 
-  const [targetDayDate, setTargetDayDate] = useState(stop.dayDate);
-  const [placement, setPlacement] = useState<"end" | "start">("end");
+  const [targetDayDate, setTargetDayDate] = useState(initialTargetDay ?? stop.dayDate);
+  const [placement, setPlacement] = useState<"end" | "start" | "custom">(
+    initialTargetPosition !== undefined ? "custom" : "end",
+  );
+  const [clearTimes, setClearTimes] = useState(false);
+  const [bookingReviewed, setBookingReviewed] = useState(false);
   const [baseRevision, setBaseRevision] = useState(snapshot.trip.revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflictRev, setConflictRev] = useState<number | null>(null);
 
+  const validTargetDate = Boolean(parseIsoDateParts(targetDayDate.trim()));
+  const cleanTargetDay = targetDayDate.trim();
+  const changingDay = validTargetDate && cleanTargetDay !== stop.dayDate;
+
+  const linkedBookings = useMemo(() => {
+    const tripBookings = (snapshot.bookings ?? []).filter((b) => b.stopIds.includes(stop.id));
+    if (tripBookings.length > 0) return tripBookings;
+    return stop.bookings.map((b) => ({
+      id: b.id,
+      title: stop.title,
+      provider: b.provider,
+      referenceCode: b.referenceCode,
+    }));
+  }, [snapshot.bookings, stop]);
+
+  const requiresBookingReview = changingDay && linkedBookings.length > 0;
+
+  const movePreview = useMemo(() => {
+    if (!validTargetDate) return null;
+    return previewMovedStopSchedule(stop, cleanTargetDay);
+  }, [stop, cleanTargetDay, validTargetDate]);
+
+  const currentSchedule = useMemo(
+    () => formatStopSchedule(stop.dayDate, stop.start, stop.end, snapshot.trip.homeTimeZone),
+    [stop, snapshot.trip.homeTimeZone],
+  );
+
+  const nextSchedule = useMemo(() => {
+    if (!movePreview?.hasTimes || clearTimes) return null;
+    return formatStopSchedule(
+      cleanTargetDay,
+      movePreview.nextStart,
+      movePreview.nextEnd,
+      snapshot.trip.homeTimeZone,
+    );
+  }, [cleanTargetDay, clearTimes, movePreview, snapshot.trip.homeTimeZone]);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!parseIsoDateParts(targetDayDate.trim())) {
+    if (!validTargetDate) {
       setError("Choose a destination day.");
+      return;
+    }
+    if (requiresBookingReview && !bookingReviewed) {
+      setError("Confirm that you have reviewed the linked reservation before moving this stop.");
       return;
     }
 
     setBusy(true);
     setError(null);
     try {
-      const dayDate = targetDayDate.trim();
-      const others = daySlots.find(day => day.date === dayDate)?.stops.filter(item => item.id !== stop.id) ?? [];
-      const position = placement === "start" ? 0 : others.length;
-      if (dayDate === stop.dayDate && position === stop.position) {
+      const others =
+        daySlots
+          .find((day) => day.date === cleanTargetDay)
+          ?.stops.filter((item) => item.id !== stop.id) ?? [];
+      const position =
+        placement === "custom" && initialTargetPosition !== undefined
+          ? Math.max(0, Math.min(initialTargetPosition, others.length))
+          : placement === "start"
+            ? 0
+            : others.length;
+
+      if (!changingDay && position === stop.position && !clearTimes) {
         onClose();
         return;
       }
-      const updated = await api.updateStop(snapshot.trip.id, stop.id, {
+
+      if (!changingDay && !clearTimes) {
+        const stopIds = others.map((item) => item.id);
+        stopIds.splice(position, 0, stop.id);
+        const updated = await api.reorderDayStops(snapshot.trip.id, {
+          expectedRevision: baseRevision,
+          dayDate: cleanTargetDay,
+          stopIds,
+        });
+        onMoved(updated, cleanTargetDay);
+        return;
+      }
+
+      const updated = await api.moveStop(snapshot.trip.id, stop.id, {
         expectedRevision: baseRevision,
-        dayDate, position, start: null, end: null,
+        targetDayDate: cleanTargetDay,
+        targetPosition: position,
+        clearTimes,
       });
-      onMoved(updated.snapshot, dayDate);
+      onMoved(updated, cleanTargetDay);
     } catch (err) {
       if (isStaleRevisionError(err)) {
         setConflictRev(err.currentRevision);
@@ -84,10 +163,17 @@ export function MoveStopModal({
     }
   };
 
+  const currentRangeText = [currentSchedule.startText, currentSchedule.endText]
+    .filter(Boolean)
+    .join(" -> ");
+  const nextRangeText = nextSchedule
+    ? [nextSchedule.startText, nextSchedule.endText].filter(Boolean).join(" -> ")
+    : null;
+
   return (
     <Modal
       title="Move stop to another day"
-      subtitle={stop.start || stop.end ? `${stop.title} · Moving clears the scheduled time` : stop.title}
+      subtitle={stop.title}
       onClose={onClose}
       size="compact"
       footer={
@@ -99,7 +185,12 @@ export function MoveStopModal({
             type="submit"
             form={formId}
             className="btn btn-primary"
-            disabled={busy || conflictRev !== null}
+            disabled={
+              busy ||
+              conflictRev !== null ||
+              (requiresBookingReview && !bookingReviewed) ||
+              Boolean(movePreview?.invalidOrder && !clearTimes)
+            }
           >
             {busy ? "Moving..." : "Move stop"}
           </button>
@@ -125,7 +216,7 @@ export function MoveStopModal({
               disabled={busy}
             >
               <RefreshIcon size={16} />
-              <span>Reload latest & retry</span>
+              <span>Reload latest &amp; retry</span>
             </button>
           </div>
         ) : (
@@ -149,11 +240,17 @@ export function MoveStopModal({
                     key={slot.date}
                     type="button"
                     className={`move-day-option ${selected ? "move-day-option--selected" : ""}`}
-                    onClick={() => setTargetDayDate(slot.date)}
+                    onClick={() => {
+                      setTargetDayDate(slot.date);
+                      if (slot.date !== initialTargetDay && placement === "custom") {
+                        setPlacement("end");
+                      }
+                    }}
                   >
                     <span className="move-day-main">
                       <strong>
                         {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
+                        {slot.title ? ` · ${slot.title}` : ""}
                       </strong>
                       <span className="muted-inline">{formatLocalDateLong(slot.date)}</span>
                     </span>
@@ -175,7 +272,12 @@ export function MoveStopModal({
             id={`${formId}-date`}
             type="date"
             value={targetDayDate}
-            onChange={(value) => setTargetDayDate(value)}
+            onChange={(value) => {
+              setTargetDayDate(value);
+              if (value !== initialTargetDay && placement === "custom") {
+                setPlacement("end");
+              }
+            }}
             required
           />
         </div>
@@ -199,6 +301,98 @@ export function MoveStopModal({
             </button>
           </div>
         </fieldset>
+
+        {movePreview?.hasTimes && changingDay && (
+          <div className="move-preview-card" role="region" aria-label="Schedule preview">
+            <div className="move-preview-header">
+              <ClockIcon size={15} />
+              <strong>Schedule preview</strong>
+            </div>
+
+            {clearTimes ? (
+              <p className="muted-copy">
+                Scheduled times will be removed. This stop will move to{" "}
+                <strong>{formatLocalDateLong(cleanTargetDay)}</strong> as an untimed stop.
+              </p>
+            ) : (
+              <div className="move-preview-shift tabular">
+                <div className="move-preview-row">
+                  <span className="meta-text">Current</span>
+                  <span>
+                    {formatLocalDatePill(stop.dayDate).monthDay} · {currentRangeText}
+                  </span>
+                </div>
+                <div className="move-preview-row move-preview-row--next">
+                  <span className="meta-text">
+                    <ArrowRightIcon size={13} /> New
+                  </span>
+                  <span>
+                    <strong>
+                      {formatLocalDatePill(cleanTargetDay).monthDay} · {nextRangeText}
+                    </strong>
+                    {nextSchedule?.dayOffsetBadge && (
+                      <span className="pill pill--sunset"> {nextSchedule.dayOffsetBadge}</span>
+                    )}
+                    {nextSchedule?.durationText && (
+                      <span className="pill"> {nextSchedule.durationText}</span>
+                    )}
+                  </span>
+                </div>
+                <p className="field-hint">
+                  Clock times, time zones, and overnight offsets are preserved.
+                </p>
+              </div>
+            )}
+
+            {!clearTimes && movePreview.warnings.length > 0 && (
+              <div className="inline-banner inline-banner--error" role="alert">
+                <AlertIcon size={16} />
+                <div>
+                  {movePreview.warnings.map((warning) => (
+                    <p key={warning} className="move-preview-warning-line">
+                      {warning}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={clearTimes}
+                onChange={(event) => setClearTimes(event.target.checked)}
+              />
+              <span>Remove scheduled times when moving</span>
+            </label>
+          </div>
+        )}
+
+        {requiresBookingReview && (
+          <div className="move-booking-warning" role="region" aria-label="Booked travel notice">
+            <div className="move-preview-header">
+              <TicketIcon size={15} />
+              <strong>Linked booking</strong>
+            </div>
+            <p className="muted-copy">
+              Moving this stop updates your itinerary only. It never changes your issued
+              reservation or tickets (
+              {linkedBookings
+                .map((item) => item.referenceCode || item.provider || item.title)
+                .filter(Boolean)
+                .join(", ")}
+              ).
+            </p>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={bookingReviewed}
+                onChange={(event) => setBookingReviewed(event.target.checked)}
+              />
+              <span>I reviewed this booking and want to move the planned stop</span>
+            </label>
+          </div>
+        )}
       </form>
     </Modal>
   );

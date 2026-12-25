@@ -10,9 +10,12 @@ import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.auth.SecretBox
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
+import app.illuc.android.data.local.LocalTicketFileStore
 import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TripRole
+import app.illuc.android.util.DateTimeFormatting
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -20,8 +23,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -31,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -456,8 +462,8 @@ class OfflineRepositoryAndIsolationTest {
     }
 
     @Test
-    fun `Room migrations 1 to 2 to 3 to 4 preserve cached data and backfill role metadata`() = runTest {
-        val dbName = "migration-1-to-4-test.db"
+    fun `Room migrations 1 to 2 to 3 to 4 to 5 preserve cached data and backfill metadata`() = runTest {
+        val dbName = "migration-1-to-5-test.db"
         context.deleteDatabase(dbName)
         val dbFile = context.getDatabasePath(dbName)
         dbFile.parentFile?.mkdirs()
@@ -484,6 +490,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration1To2,
                     IllucDatabase.migration2To3,
                     IllucDatabase.migration3To4,
+                    IllucDatabase.migration4To5,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -497,56 +504,308 @@ class OfflineRepositoryAndIsolationTest {
                 assertEquals("owner", trip.role)
                 assertNull(trip.ownerJson)
                 assertEquals(1, trip.memberCount)
-                assertEquals(1, dao.observeStopsForTrip("ns1", "trip-legacy").first().size)
+                val stops = dao.observeStopsForTrip("ns1", "trip-legacy").first()
+                assertEquals(1, stops.size)
+                assertNull(stops.single().savedPlaceId)
                 assertEquals("REF-99", dao.observeBookingsForTrip("ns1", "trip-legacy").first().single().referenceCode)
                 assertTrue(dao.observeMapItems("ns1", "trip-legacy").first().isEmpty())
+                assertTrue(dao.observeTripDays("ns1", "trip-legacy").first().isEmpty())
+                assertTrue(dao.observePlaceCollections("ns1", "trip-legacy").first().isEmpty())
+                assertTrue(dao.observeTripBookings("ns1", "trip-legacy").first().isEmpty())
+                assertTrue(dao.observePrivateTickets("ns1", "trip-legacy").first().isEmpty())
+                assertTrue(dao.observeTripMembersCache("ns1", "trip-legacy").first().isEmpty())
             } finally {
                 migrated.close()
             }
 
-            // Also verify v2 -> v3 -> v4 resets mapsSynced = 1 back to 0 so destination & roles are backfilled.
-            val v2Name = "migration-2-to-4-test.db"
-            context.deleteDatabase(v2Name)
-            val v2File = context.getDatabasePath(v2Name)
+            // Also verify v4 -> v5 resets mapsSynced = 1 back to 0 so new planning fields backfill.
+            val v4Name = "migration-4-to-5-test.db"
+            context.deleteDatabase(v4Name)
+            val v4File = context.getDatabasePath(v4Name)
             try {
-                SQLiteDatabase.openOrCreateDatabase(v2File, null).use { sqlite ->
+                SQLiteDatabase.openOrCreateDatabase(v4File, null).use { sqlite ->
                     sqlite.execSQL("CREATE TABLE IF NOT EXISTS `sync_metadata` (`namespaceKey` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`))")
-                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, `mapsSynced` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`namespaceKey`, `id`))")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, `mapsSynced` INTEGER NOT NULL DEFAULT 0, `destinationJson` TEXT, `role` TEXT NOT NULL DEFAULT 'owner', `ownerJson` TEXT, `memberCount` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`namespaceKey`, `id`))")
                     sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_namespaceKey_startDate_updatedAt` ON `trips` (`namespaceKey`, `startDate`, `updatedAt`)")
-                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `stops` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `locationMetadataJson` TEXT, `arrivalMetadataJson` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `stops` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `locationMetadataJson` TEXT, `arrivalMetadataJson` TEXT, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
                     sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_stops_namespaceKey_tripId_dayDate_position` ON `stops` (`namespaceKey`, `tripId`, `dayDate`, `position`)")
                     sqlite.execSQL("CREATE TABLE IF NOT EXISTS `bookings` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `stopId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `provider` TEXT, `referenceCode` TEXT NOT NULL, `url` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `stopId`) REFERENCES `stops`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
                     sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_stopId` ON `bookings` (`namespaceKey`, `stopId`)")
                     sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_tripId_stopId_sortOrder` ON `bookings` (`namespaceKey`, `tripId`, `stopId`, `sortOrder`)")
                     sqlite.execSQL("CREATE TABLE IF NOT EXISTS `map_items` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `kind` TEXT NOT NULL, `id` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `kind`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
                     sqlite.execSQL("CREATE TABLE IF NOT EXISTS `maps_config` (`namespaceKey` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`))")
-                    sqlite.execSQL("INSERT INTO trips VALUES ('ns1', 'trip-v2', 'Lisbon v2', NULL, NULL, NULL, NULL, 4, '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 1, '2026-10-01T10:00:00Z', 1700000000000, 1)")
-                    sqlite.version = 2
+                    sqlite.execSQL("INSERT INTO trips VALUES ('ns1', 'trip-v4', 'Porto v4', NULL, '2026-05-14', '2026-05-18', 'Europe/Lisbon', 7, '2026-05-01T10:00:00Z', '2026-05-01T10:00:00Z', 1, '2026-05-01T10:00:00Z', 1700000000000, 1, NULL, 'editor', NULL, 2)")
+                    sqlite.version = 4
                 }
 
-                val migratedV4 = Room.databaseBuilder(context, IllucDatabase::class.java, v2Name)
-                    .addMigrations(
-                        IllucDatabase.migration1To2,
-                        IllucDatabase.migration2To3,
-                        IllucDatabase.migration3To4,
-                    )
+                val migratedV5 = Room.databaseBuilder(context, IllucDatabase::class.java, v4Name)
+                    .addMigrations(IllucDatabase.migration4To5)
                     .allowMainThreadQueries()
                     .build()
                 try {
-                    val trip = migratedV4.illucDao().getTrip("ns1", "trip-v2")
+                    val trip = migratedV5.illucDao().getTrip("ns1", "trip-v4")
                     assertNotNull(trip)
                     assertEquals(false, trip!!.mapsSynced)
-                    assertNull(trip.destinationJson)
-                    assertEquals("owner", trip.role)
-                    assertEquals(1, trip.memberCount)
+                    assertEquals("editor", trip.role)
+                    assertEquals(2, trip.memberCount)
                 } finally {
-                    migratedV4.close()
+                    migratedV5.close()
                 }
             } finally {
-                context.deleteDatabase(v2Name)
+                context.deleteDatabase(v4Name)
             }
         } finally {
             context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `empty named days, collections, trip bookings, and savedPlaceId survive offline cold restart`() = runTest {
+        val dbName = "planning-offline-test.db"
+        context.deleteDatabase(dbName)
+        val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
+        val store = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+
+        val planningSnapshotJson = """
+            {
+              "snapshotVersion": 1,
+              "generatedAt": "2026-05-10T10:00:00Z",
+              "trips": [
+                {
+                  "trip": {
+                    "id": "trip-porto",
+                    "title": "Porto",
+                    "startDate": "2026-05-14",
+                    "endDate": "2026-05-16",
+                    "homeTimeZone": "Europe/Lisbon",
+                    "revision": 5,
+                    "createdAt": "2026-05-01T10:00:00Z",
+                    "updatedAt": "2026-05-10T10:00:00Z",
+                    "role": "owner",
+                    "memberCount": 2
+                  },
+                  "savedPlaces": [
+                    {
+                      "id": "place-bolsa",
+                      "tripId": "trip-porto",
+                      "location": { "name": "Palacio da Bolsa", "address": "Rua de Ferreira Borges", "latitude": 41.1414, "longitude": -8.6156 },
+                      "notes": "Book the English tour.",
+                      "createdAt": "2026-05-01T10:00:00Z",
+                      "updatedAt": "2026-05-01T10:00:00Z"
+                    }
+                  ],
+                  "collections": [
+                    { "id": "col-rainy", "name": "Rainy day", "placeIds": ["place-bolsa"] }
+                  ],
+                  "bookings": [
+                    {
+                      "id": "bk-bolsa",
+                      "title": "Palacio da Bolsa",
+                      "category": "activity",
+                      "stopIds": ["stop-bolsa"],
+                      "provider": "Bolsa Porto",
+                      "referenceCode": "BOLSA-22",
+                      "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" }
+                    }
+                  ],
+                  "days": [
+                    {
+                      "date": "2026-05-14",
+                      "title": "Rest & arrival",
+                      "notes": "Take it slow after the flight.",
+                      "stops": []
+                    },
+                    {
+                      "date": "2026-05-15",
+                      "title": "Old town & riverside",
+                      "notes": "Comfy shoes today.",
+                      "stops": [
+                        {
+                          "id": "stop-bolsa",
+                          "tripId": "trip-porto",
+                          "dayDate": "2026-05-15",
+                          "position": 0,
+                          "category": "activity",
+                          "title": "Palacio da Bolsa",
+                          "savedPlaceId": "place-bolsa",
+                          "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" },
+                          "notes": "Meet at main door.",
+                          "bookings": [],
+                          "createdAt": "2026-05-01T10:00:00Z",
+                          "updatedAt": "2026-05-10T10:00:00Z"
+                        }
+                      ]
+                    }
+                  ],
+                  "snapshotVersion": 1,
+                  "generatedAt": "2026-05-10T10:00:00Z"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        try {
+            val db1 = Room.databaseBuilder(context, IllucDatabase::class.java, dbName).allowMainThreadQueries().build()
+            try {
+                val repo1 = IllucRepository(IllucApiClient(), db1.illucDao(), store)
+                server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+                server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+                server.enqueue(jsonResponse(200, planningSnapshotJson))
+                assertTrue(repo1.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
+            } finally {
+                db1.close()
+            }
+
+            // Shut down server and cold-start from disk offline.
+            server.close()
+            val db2 = Room.databaseBuilder(context, IllucDatabase::class.java, dbName).allowMainThreadQueries().build()
+            try {
+                val coldStore = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+                val repo2 = IllucRepository(IllucApiClient(), db2.illucDao(), coldStore)
+                val snap = repo2.observeTripSnapshot("trip-porto").first()
+                assertNotNull(snap)
+                val restDay = snap!!.days.first { it.date == "2026-05-14" }
+                assertEquals("Rest & arrival", restDay.title)
+                assertEquals("Take it slow after the flight.", restDay.notes)
+                assertTrue(restDay.stops.isEmpty())
+
+                val displayDays = DateTimeFormatting.buildDisplayDays(snap)
+                assertEquals(3, displayDays.size)
+                assertEquals("Rest & arrival", displayDays[0].title)
+                assertEquals("Old town & riverside", displayDays[1].title)
+
+                assertEquals("Rainy day", snap.collections.single().name)
+                assertEquals(listOf("place-bolsa"), snap.collections.single().placeIds)
+                assertEquals("BOLSA-22", snap.bookings.single().referenceCode)
+                assertEquals(listOf("stop-bolsa"), snap.bookings.single().stopIds)
+                val stop = snap.allStops.single()
+                assertEquals("place-bolsa", stop.savedPlaceId)
+                // Saved place notes and visit notes stay completely independent.
+                assertEquals("Book the English tour.", snap.savedPlaces.single().notes)
+                assertEquals("Meet at main door.", stop.notes)
+            } finally {
+                db2.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `private tickets verify offline across cold start and purge on revocation, 403, 401, and sign-out`() = runTest {
+        val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
+        val ticketRoot = File(context.filesDir, "test_tickets_${System.nanoTime()}")
+        val ticketStore = LocalTicketFileStore(ticketRoot)
+        val store = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+        val repo = IllucRepository(
+            apiClient = IllucApiClient(),
+            dao = database.illucDao(),
+            sessionStore = store,
+            ticketFileStore = ticketStore,
+        )
+
+        val pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF".toByteArray()
+        val ticketsListJson = """
+            {
+              "tickets": [
+                {
+                  "id": "t-pdf",
+                  "bookingId": "book-1",
+                  "uploaderId": "user-1",
+                  "label": "Guided tour - Alice",
+                  "holderIds": ["user-1"],
+                  "recipientIds": ["user-1"],
+                  "mediaType": "application/pdf",
+                  "sizeBytes": ${pdfBytes.size}
+                },
+                {
+                  "id": "t-link",
+                  "bookingId": "book-1",
+                  "uploaderId": "user-1",
+                  "label": "Airline app pass",
+                  "holderIds": ["user-1"],
+                  "recipientIds": ["user-1"],
+                  "url": "https://airline.example/pass/1"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        try {
+            server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+            server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+            server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+            assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
+            val ns = repo.activeSession.value!!.namespaceKey
+
+            // Fetch permitted tickets metadata
+            server.enqueue(jsonResponse(200, ticketsListJson))
+            assertTrue(repo.refreshTripTickets("trip-1") is ApiResult.Success)
+
+            val beforeDownload = repo.observeTripTickets("trip-1").first()
+            assertEquals(2, beforeDownload.size)
+            assertEquals(TicketOfflineStatus.NOT_DOWNLOADED, beforeDownload.first { it.ticket.id == "t-pdf" }.offlineStatus)
+            assertEquals(TicketOfflineStatus.ISSUER_ONLY, beforeDownload.first { it.ticket.id == "t-link" }.offlineStatus)
+
+            // Download PDF file and verify local verification marks AVAILABLE_OFFLINE
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(200)
+                    .addHeader("Content-Type", "application/pdf")
+                    .body(Buffer().write(pdfBytes))
+                    .build(),
+            )
+            val downloaded = repo.downloadTicketFile("trip-1", "t-pdf")
+            assertTrue(downloaded is ApiResult.Success)
+            val localFile = File((downloaded as ApiResult.Success).data.absolutePath)
+            assertTrue(localFile.exists())
+
+            // Refreshing TripSnapshot must NOT wipe private_tickets or local file!
+            val singleSnap = Json.parseToJsonElement(ALL_TRIPS_SNAPSHOT_JSON).jsonObject
+                .getValue("trips").jsonArray.single().toString()
+            server.enqueue(jsonResponse(200, singleSnap))
+            assertTrue(repo.refreshTrip("trip-1") is ApiResult.Success)
+
+            // Cold-start verification reads file from disk and confirms AVAILABLE_OFFLINE
+            val verified = repo.verifyLocalTicketFile("trip-1", "t-pdf")
+            assertNotNull(verified)
+            assertEquals(localFile.absolutePath, verified!!.absolutePath)
+            val afterDownload = repo.observeTripTickets("trip-1").first()
+            assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, afterDownload.first { it.ticket.id == "t-pdf" }.offlineStatus)
+
+            // If server replaces ticket with different sizeBytes, local copy becomes OUTDATED
+            val replacedListJson = ticketsListJson.replace("\"sizeBytes\": ${pdfBytes.size}", "\"sizeBytes\": ${pdfBytes.size + 42}")
+            server.enqueue(jsonResponse(200, replacedListJson))
+            assertTrue(repo.refreshTripTickets("trip-1") is ApiResult.Success)
+            val outdated = repo.observeTripTickets("trip-1").first().first { it.ticket.id == "t-pdf" }
+            assertEquals(TicketOfflineStatus.OUTDATED, outdated.offlineStatus)
+
+            // If a ticket is revoked (403 on file fetch), local copy and Room row are immediately purged
+            server.enqueue(jsonResponse(403, """{"code":"forbidden","message":"Access revoked."}"""))
+            assertTrue(repo.downloadTicketFile("trip-1", "t-pdf") is ApiResult.Failure)
+            assertFalse(localFile.exists())
+            assertNull(repo.observeTripTickets("trip-1").first().firstOrNull { it.ticket.id == "t-pdf" })
+
+            // Re-download and verify sign-out purges everything on disk and in DB
+            server.enqueue(jsonResponse(200, ticketsListJson))
+            assertTrue(repo.refreshTripTickets("trip-1") is ApiResult.Success)
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(200)
+                    .addHeader("Content-Type", "application/pdf")
+                    .body(Buffer().write(pdfBytes))
+                    .build(),
+            )
+            val redownloaded = File((repo.downloadTicketFile("trip-1", "t-pdf") as ApiResult.Success).data.absolutePath)
+            assertTrue(redownloaded.exists())
+            assertTrue(database.illucDao().observePrivateTickets(ns, "trip-1").first().isNotEmpty())
+
+            server.enqueue(jsonResponse(204, ""))
+            repo.signOut()
+            assertFalse(redownloaded.exists())
+            assertTrue(database.illucDao().observePrivateTickets(ns, "trip-1").first().isEmpty())
+        } finally {
+            ticketRoot.deleteRecursively()
         }
     }
 

@@ -147,6 +147,33 @@ viewer_edit_status=$(curl -sS -H "$guest_auth" -X PATCH --json '{"expectedRevisi
   -o /dev/null -w '%{http_code}' "$api/trips/$trip")
 test "$viewer_edit_status" = 403
 
+# Planning data and private tickets share the trip revision, but never the file contents.
+trip_api="$api/trips/$trip"
+guest_id=$(curl -fsS -H "$auth" "$trip_api/members" | jq -er '.members[] | select(.user.username=="guest") | .user.id')
+booking=$(curl -fsS -H "$auth" "$trip_api" | jq -er '.bookings[] | select(.referenceCode == "ILLUC1") | .id')
+curl -fsS -X PUT -H "$auth" --json '{"expectedRevision":5,"title":"Rest day","notes":"Sleep in"}' \
+  "$trip_api/days/2027-04-06" | jq -e '.days[] | select(.title == "Rest day") | .stops == []' >/dev/null
+curl -fsS -H "$auth" --json "{\"expectedRevision\":6,\"name\":\"Rainy day\",\"placeIds\":[\"$place\"]}" \
+  "$trip_api/collections" | jq -e --arg place "$place" '.collections[0].placeIds == [$place]' >/dev/null
+
+# A holder label alone never grants access. Grant a viewer access by replacing the permissions.
+png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+ticket_data=$(jq -nc --arg guest "$guest_id" --arg png "$png" \
+  '{expectedRevision:7,label:"Private admission",holderIds:[$guest],recipientIds:[],mediaType:"image/png",contentBase64:$png}')
+curl -fsS -H "$auth" --json "$ticket_data" "$trip_api/bookings/$booking/tickets" |
+  jq -e '.trip.revision == 8 and (tostring | contains("Private admission") | not)' >/dev/null
+old_ticket=$(curl -fsS -H "$auth" "$trip_api/tickets" | jq -er '.tickets[0].id')
+curl -fsS -H "$guest_auth" "$trip_api/tickets" | jq -e '.tickets == []' >/dev/null
+test "$(curl -sS -H "$guest_auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$old_ticket/file")" = 404
+grants=$(jq -c 'del(.mediaType,.contentBase64) | .recipientIds=.holderIds | .expectedRevision=8' <<<"$ticket_data")
+curl -fsS -X PUT -H "$auth" --json "$grants" "$trip_api/tickets/$old_ticket" | jq -e '.trip.revision == 9' >/dev/null
+ticket=$(curl -fsS -H "$guest_auth" "$trip_api/tickets" | jq -er '.tickets[0].id')
+test "$old_ticket" != "$ticket"
+test "$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$old_ticket/file")" = 404
+test "$(curl -fsS -H "$guest_auth" "$trip_api/tickets/$ticket/file" | openssl base64 -A)" = "$png"
+test "$(curl -sS -X DELETE -H "$guest_auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$ticket?expectedRevision=9")" = 403
+test "$(curl -sS -X DELETE -H "$auth" -o /dev/null -w '%{http_code}' "$trip_api/bookings/$booking?expectedRevision=9")" = 409
+
 curl -fsS -H "$auth" -X POST "$api/auth/logout" > /dev/null
 status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/trips")
 test "$status" = 401
@@ -166,11 +193,30 @@ curl -fsS -H "$auth" "$api/maps/config" | jq -e '
 status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$api/maps/geocode?q=Lisbon")
 test "$status" = 503
 curl -fsS -H "$auth" "$api/trips/$trip/snapshot" | jq -e --arg place "$place" --arg stop "$stop" '
-  .trip.title == "Lisbon to Tokyo" and .trip.revision == 5
+  .trip.title == "Lisbon to Tokyo" and .trip.revision == 9
+  and .collections[0].name == "Rainy day" and any(.days[]; .title == "Rest day" and .notes == "Sleep in")
   and (.savedPlaces[] | select(.id == $place) | .notes == "Sunset"
        and .location == {"name":"Manual pin","latitude":38.711,"longitude":-9.13})
-  and (.days[].stops[] | select(.id == $stop) | .title == "Manual pin" and .notes == "Sunset"
+  and (.days[].stops[] | select(.id == $stop) | .title == "Manual pin" and .notes == null and .savedPlaceId == $place
        and .location == {"name":"Manual pin","latitude":38.711,"longitude":-9.13})' > /dev/null
+
+test "$(curl -fsS -H "$guest_auth" "$api/trips/$trip/tickets/$ticket/file" | openssl base64 -A)" = "$png"
+curl -fsS -X DELETE -H "$auth" "$api/trips/$trip/tickets/$ticket?expectedRevision=9" | jq -e '.trip.revision == 10' >/dev/null
+curl -fsS -H "$guest_auth" "$api/trips/$trip/tickets" | jq -e '.tickets == []' >/dev/null
+
+# A change of plan keeps independent visit notes, clock times and reservations.
+trip_api="$api/trips/$trip"
+flight=$(curl -fsS -H "$auth" "$trip_api" | jq -er '.bookings[0].stopIds[0]')
+curl -fsS -H "$auth" -X PATCH --json '{"expectedRevision":10,"notes":"Meet at the bridge"}' "$trip_api/stops/$stop" |
+  jq -e '.stop.notes == "Meet at the bridge" and .snapshot.savedPlaces[0].notes == "Sunset"' >/dev/null
+curl -fsS -H "$auth" --json "{\"expectedRevision\":11,\"dayDate\":\"2027-04-04\",\"stopIds\":[\"$stop\",\"$flight\"]}" "$trip_api/stops/reorder" |
+  jq -e '.days[0].stops[1].start.time == "17:15"' >/dev/null
+curl -fsS -H "$auth" --json '{"expectedRevision":12,"targetDayDate":"2027-04-05"}' "$trip_api/stops/$flight/move" |
+  jq -e '.days[].stops[] | select(.category=="flight") | .start.date=="2027-04-05" and .end.date=="2027-04-06" and .end.timeZone=="Asia/Tokyo"' >/dev/null
+curl -fsS -H "$auth" -X DELETE "$trip_api/saved-places/$place?expectedRevision=13" |
+  jq -e '.collections[0].placeIds == [] and (.days[0].stops[0] | .savedPlaceId == null and .notes == "Meet at the bridge")' >/dev/null
+curl -fsS -H "$auth" -X DELETE "$trip_api/stops/$flight?expectedRevision=14" |
+  jq -e '.bookings[0] | .stopIds == [] and .referenceCode == "ILLUC1"' >/dev/null
 
 echo "[3/4] Testing restart without setup token once initialized..."
 "${compose_zero[@]}" up -d --wait --wait-timeout 120

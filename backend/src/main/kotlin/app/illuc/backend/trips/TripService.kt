@@ -15,16 +15,22 @@ import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.ItineraryValidator
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
+import app.illuc.backend.itinerary.StopBookingChanges
+import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.ValidatedLocation
+import app.illuc.backend.itinerary.ValidatedMoment
+import app.illuc.backend.itinerary.WriteDayRequest
 import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
 import app.illuc.backend.maps.SavedMapRepository
 import java.sql.Connection
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 class TripService(
@@ -65,7 +71,12 @@ class TripService(
         database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
             val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
             val stops = if (includeStops) repository.loadTripStops(conn, tripId) else emptyList()
-            TripRoutingContext(trip.revision, stops)
+            val bookedStopIds = if (includeStops) {
+                repository.listBookedStopIds(conn, tripId).mapTo(hashSetOf()) { it.toString() }
+            } else {
+                emptySet()
+            }
+            TripRoutingContext(trip.revision, stops, bookedStopIds)
         }
 
     fun createTrip(userId: UUID, request: CreateTripRequest): TripSnapshot {
@@ -168,6 +179,11 @@ class TripService(
                 throw ValidationException(errors)
             }
 
+            if (request.shiftFlexibleDays && existing.startDate != null && startDate != null && startDate != existing.startDate) {
+                val deltaDays = ChronoUnit.DAYS.between(existing.startDate, startDate)
+                shiftFlexiblePlan(conn, tripId, deltaDays, now)
+            }
+
             repository.updateTripFields(
                 conn = conn,
                 tripId = tripId,
@@ -180,6 +196,114 @@ class TripService(
                 now = now,
             )
             repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    private fun shiftFlexiblePlan(
+        conn: Connection,
+        tripId: UUID,
+        deltaDays: Long,
+        now: Instant,
+    ) {
+        val allStops = repository.listStopRecordsForTrip(conn, tripId)
+        val bookedStopIds = repository.listBookedStopIds(conn, tripId)
+
+        val (fixedStops, flexibleStops) = allStops.partition { stop ->
+            stop.category in FIXED_SHIFT_CATEGORIES || stop.id in bookedStopIds
+        }
+
+        val shiftErrors = mutableListOf<FieldError>()
+        val shiftedScheduleByStop = mutableMapOf<UUID, Pair<ValidatedMoment?, ValidatedMoment?>>()
+        flexibleStops.forEach { stop ->
+            val shiftedStart = ItineraryValidator.shiftMoment(stop.start, deltaDays)
+            val shiftedEnd = ItineraryValidator.shiftMoment(stop.end, deltaDays)
+            ItineraryValidator.validateDstGap(shiftedStart, "stops.${stop.id}.start", shiftErrors)
+            ItineraryValidator.validateDstGap(shiftedEnd, "stops.${stop.id}.end", shiftErrors)
+            ItineraryValidator.validateMomentOrder(
+                shiftedStart,
+                shiftedEnd,
+                shiftErrors,
+                endFieldName = "stops.${stop.id}.end",
+            )
+            shiftedScheduleByStop[stop.id] = shiftedStart to shiftedEnd
+        }
+        if (shiftErrors.isNotEmpty()) {
+            throw ValidationException(
+                shiftErrors,
+                "Could not shift flexible stops because one or more shifted times are invalid across a daylight-saving transition.",
+            )
+        }
+
+        if (flexibleStops.isNotEmpty()) {
+            val fixedByDay = fixedStops.groupBy { it.dayDate }
+            val incomingFlexibleByDay = flexibleStops.groupBy { it.dayDate.plusDays(deltaDays) }
+            val affectedDates = (allStops.map { it.dayDate } + incomingFlexibleByDay.keys).toSortedSet()
+
+            val updates = mutableListOf<StopShiftUpdate>()
+            affectedDates.forEach { day ->
+                val orderedForDay = buildList {
+                    fixedByDay[day].orEmpty()
+                        .sortedWith(compareBy<StopRecord> { it.position }.thenBy { it.id.toString() })
+                        .forEach { stop ->
+                            add(Triple(stop, stop.start, stop.end))
+                        }
+                    incomingFlexibleByDay[day].orEmpty()
+                        .sortedWith(compareBy<StopRecord> { it.position }.thenBy { it.id.toString() })
+                        .forEach { stop ->
+                            val (shiftedStart, shiftedEnd) = shiftedScheduleByStop.getValue(stop.id)
+                            add(Triple(stop, shiftedStart, shiftedEnd))
+                        }
+                }
+                orderedForDay.forEachIndexed { newPosition, (stop, newStart, newEnd) ->
+                    if (stop.dayDate != day || stop.position != newPosition || stop.start != newStart || stop.end != newEnd) {
+                        updates.add(
+                            StopShiftUpdate(
+                                stopId = stop.id,
+                                dayDate = day,
+                                position = newPosition,
+                                start = newStart,
+                                end = newEnd,
+                            ),
+                        )
+                    }
+                }
+            }
+            repository.batchUpdateStopSchedulesAndPositions(conn, tripId, updates, now)
+        }
+
+        val existingDays = repository.loadTripDaysForTrips(conn, listOf(tripId))[tripId].orEmpty()
+        if (existingDays.isNotEmpty()) {
+            val fixedDayDates = fixedStops.mapTo(hashSetOf()) { it.dayDate }
+            val occupiedDates = existingDays
+                .filter { it.dayDate in fixedDayDates }
+                .mapTo(hashSetOf()) { it.dayDate }
+            val flexibleDays = existingDays.filter { it.dayDate !in fixedDayDates }
+            val stayingFlexible = mutableSetOf<LocalDate>()
+
+            var changed = true
+            while (changed) {
+                changed = false
+                for (day in flexibleDays) {
+                    if (day.dayDate in stayingFlexible) continue
+                    val targetDate = day.dayDate.plusDays(deltaDays)
+                    if (targetDate in occupiedDates) {
+                        stayingFlexible.add(day.dayDate)
+                        occupiedDates.add(day.dayDate)
+                        changed = true
+                    }
+                }
+            }
+
+            val movingDays = flexibleDays.filter { it.dayDate !in stayingFlexible }
+            if (movingDays.isNotEmpty()) {
+                repository.replaceShiftedTripDays(
+                    conn = conn,
+                    tripId = tripId,
+                    datesToDelete = movingDays.map { it.dayDate },
+                    rowsToInsert = movingDays.map { it.copy(dayDate = it.dayDate.plusDays(deltaDays)) },
+                    now = now,
+                )
+            }
         }
     }
 
@@ -357,7 +481,304 @@ class TripService(
         }
     }
 
+    // --- Days, collections & independent bookings ---
+
+    fun updateDay(
+        tripId: UUID,
+        userId: UUID,
+        dayDate: LocalDate,
+        request: WriteDayRequest,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(request.expectedRevision, errors)
+        val title = Validation.normalizeOptionalText(request.title, "title", 200, errors)
+        val notes = Validation.normalizeOptionalText(request.notes, "notes", 10_000, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            if (title == null && notes == null) {
+                repository.deleteTripDay(conn, tripId, dayDate)
+            } else {
+                repository.upsertTripDay(conn, tripId, dayDate, title, notes, now)
+            }
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun createCollection(
+        tripId: UUID,
+        userId: UUID,
+        request: WriteCollectionRequest,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(request.expectedRevision, errors)
+        val name = Validation.validateRequiredText(request.name, "name", 200, errors)
+        val placeIds = Validation.parseUuidList(request.placeIds, "placeIds", MAX_COLLECTION_PLACES, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            validateSavedPlacesBelongToTrip(conn, tripId, placeIds, "placeIds")
+            repository.insertCollection(conn, UUID.randomUUID(), tripId, name, placeIds, now)
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun updateCollection(
+        tripId: UUID,
+        userId: UUID,
+        collectionId: UUID,
+        request: WriteCollectionRequest,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(request.expectedRevision, errors)
+        val name = Validation.validateRequiredText(request.name, "name", 200, errors)
+        val placeIds = Validation.parseUuidList(request.placeIds, "placeIds", MAX_COLLECTION_PLACES, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            if (!repository.collectionExists(conn, tripId, collectionId)) {
+                throw NotFoundException("Collection '$collectionId' was not found in trip '$tripId'.")
+            }
+            validateSavedPlacesBelongToTrip(conn, tripId, placeIds, "placeIds")
+            repository.updateCollection(conn, tripId, collectionId, name, placeIds, now)
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun deleteCollection(
+        tripId: UUID,
+        userId: UUID,
+        collectionId: UUID,
+        expectedRevision: Long,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(expectedRevision, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, expectedRevision, minRole = TripRole.EDITOR)
+            if (!repository.deleteCollection(conn, tripId, collectionId)) {
+                throw NotFoundException("Collection '$collectionId' was not found in trip '$tripId'.")
+            }
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun createBooking(
+        tripId: UUID,
+        userId: UUID,
+        request: WriteBookingRequest,
+    ): TripSnapshot {
+        val validated = validateWriteBookingRequest(request)
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
+            repository.insertBooking(
+                conn = conn,
+                id = UUID.randomUUID(),
+                tripId = tripId,
+                title = validated.title,
+                category = request.category,
+                stopIds = validated.stopIds,
+                provider = validated.provider,
+                referenceCode = validated.referenceCode,
+                url = validated.url,
+                notes = validated.notes,
+                start = validated.start,
+                end = validated.end,
+                now = now,
+            )
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun updateBooking(
+        tripId: UUID,
+        userId: UUID,
+        bookingId: UUID,
+        request: WriteBookingRequest,
+    ): TripSnapshot {
+        val validated = validateWriteBookingRequest(request)
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            if (repository.findBooking(conn, tripId, bookingId) == null) {
+                throw NotFoundException("Booking '$bookingId' was not found in trip '$tripId'.")
+            }
+            validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
+            repository.updateBooking(
+                conn = conn,
+                tripId = tripId,
+                bookingId = bookingId,
+                title = validated.title,
+                category = request.category,
+                stopIds = validated.stopIds,
+                provider = validated.provider,
+                referenceCode = validated.referenceCode,
+                url = validated.url,
+                notes = validated.notes,
+                start = validated.start,
+                end = validated.end,
+                now = now,
+            )
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun deleteBooking(
+        tripId: UUID,
+        userId: UUID,
+        bookingId: UUID,
+        expectedRevision: Long,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(expectedRevision, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, expectedRevision, minRole = TripRole.EDITOR)
+            if (!repository.deleteBooking(conn, tripId, bookingId)) {
+                throw NotFoundException("Booking '$bookingId' was not found in trip '$tripId'.")
+            }
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    private data class ValidatedWriteBooking(
+        val title: String,
+        val stopIds: List<UUID>,
+        val provider: String?,
+        val referenceCode: String?,
+        val url: String?,
+        val notes: String?,
+        val start: ValidatedMoment?,
+        val end: ValidatedMoment?,
+    )
+
+    private fun validateWriteBookingRequest(request: WriteBookingRequest): ValidatedWriteBooking {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(request.expectedRevision, errors)
+        val title = Validation.validateRequiredText(request.title, "title", 200, errors)
+        val stopIds = Validation.parseUuidList(request.stopIds, "stopIds", MAX_STOPS_PER_BOOKING, errors)
+        val provider = Validation.normalizeOptionalText(request.provider, "provider", 200, errors)
+        val referenceCode = Validation.normalizeOptionalText(request.referenceCode, "referenceCode", 120, errors)
+        val url = Validation.validateHttpUrl(request.url, "url", 2048, errors)
+        val notes = Validation.normalizeOptionalText(request.notes, "notes", 10_000, errors)
+        val start = ItineraryValidator.validateMoment(request.start, "start", errors)
+        val end = ItineraryValidator.validateMoment(request.end, "end", errors)
+        ItineraryValidator.validateMomentOrder(start, end, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+        return ValidatedWriteBooking(
+            title = title,
+            stopIds = stopIds,
+            provider = provider,
+            referenceCode = referenceCode,
+            url = url,
+            notes = notes,
+            start = start,
+            end = end,
+        )
+    }
+
+    private fun validateSavedPlacesBelongToTrip(
+        conn: Connection,
+        tripId: UUID,
+        placeIds: List<UUID>,
+        field: String,
+    ) {
+        if (placeIds.isEmpty()) return
+        val existing = repository.findExistingSavedPlaceIds(conn, tripId, placeIds)
+        val missingErrors = placeIds.mapIndexedNotNull { index, id ->
+            if (id in existing) null
+            else FieldError("$field[$index]", "Saved place '$id' was not found in this trip.")
+        }
+        if (missingErrors.isNotEmpty()) {
+            throw ValidationException(missingErrors)
+        }
+    }
+
+    private fun validateStopsBelongToTrip(
+        conn: Connection,
+        tripId: UUID,
+        stopIds: List<UUID>,
+        field: String,
+    ) {
+        if (stopIds.isEmpty()) return
+        val existing = repository.findExistingStopIds(conn, tripId, stopIds)
+        val missingErrors = stopIds.mapIndexedNotNull { index, id ->
+            if (id in existing) null
+            else FieldError("$field[$index]", "Stop '$id' was not found in this trip.")
+        }
+        if (missingErrors.isNotEmpty()) {
+            throw ValidationException(missingErrors)
+        }
+    }
+
     // --- Stops ---
+
+    private fun applyBookingChanges(
+        conn: Connection, tripId: UUID, stopId: UUID, changes: StopBookingChanges?,
+        hasLegacyBookings: Boolean, title: String, category: StopCategory,
+        start: ValidatedMoment?, end: ValidatedMoment?, now: Instant,
+    ) {
+        if (changes == null) return
+        val errors = mutableListOf<FieldError>()
+        val link = Validation.parseUuidList(changes.link, "bookingChanges.link", 50, errors)
+        val unlink = Validation.parseUuidList(changes.unlink, "bookingChanges.unlink", 50, errors)
+        if (hasLegacyBookings || link.intersect(unlink.toSet()).isNotEmpty()) {
+            errors.add(FieldError("bookingChanges", "Conflicting booking edits."))
+        }
+        if (changes.create.size > 50) errors.add(FieldError("bookingChanges.create", "At most 50 bookings are allowed."))
+        if (errors.isNotEmpty()) throw ValidationException(errors)
+        for (id in link + unlink) {
+            if (!repository.changeBookingLink(conn, tripId, stopId, id, id in link, MAX_STOPS_PER_BOOKING)) {
+                throw ValidationException(listOf(FieldError("bookingChanges", "Booking missing or at its stop limit.")))
+            }
+        }
+        changes.create.forEachIndexed { index, item ->
+            val field = "bookingChanges.create[$index]"
+            val provider = Validation.normalizeOptionalText(item.provider, "$field.provider", 200, errors)
+            val reference = Validation.normalizeOptionalText(item.referenceCode, "$field.referenceCode", 120, errors)
+            val url = Validation.validateHttpUrl(item.url, "$field.url", 2048, errors)
+            val notes = Validation.normalizeOptionalText(item.notes, "$field.notes", 10_000, errors)
+            if (listOf(provider, reference, url, notes).all { it == null }) {
+                errors.add(FieldError(field, "Enter booking details."))
+            }
+            if (errors.isNotEmpty()) throw ValidationException(errors)
+            repository.insertBooking(
+                conn, UUID.randomUUID(), tripId, title, category, listOf(stopId),
+                provider, reference, url, notes, start, end, now,
+            )
+        }
+    }
 
     fun createStop(tripId: UUID, userId: UUID, request: CreateStopRequest): StopMutationResponse {
         val now = Instant.now(clock)
@@ -388,7 +809,8 @@ class TripService(
                 category = request.category,
                 title = place.location.name,
                 location = place.location,
-                notes = place.notes,
+                notes = if (request.copyNotes) place.notes else null,
+                savedPlaceId = place.id,
             )
             insertStop(conn, tripId, userId, stop, now) {}
         }
@@ -416,12 +838,18 @@ class TripService(
         val arrivalLocation = ItineraryValidator.validateLocation(request.arrivalLocation, "arrivalLocation", errors)
         val notes = Validation.normalizeOptionalText(request.notes, "notes", 10_000, errors)
         val bookings = ItineraryValidator.validateBookings(request.bookings, errors)
+        val savedPlaceId = Validation.parseOptionalUuid(request.savedPlaceId, "savedPlaceId", errors)
 
         if (errors.isNotEmpty() || dayDate == null) {
             throw ValidationException(errors)
         }
 
         lockTrip()
+        if (savedPlaceId != null && savedPlaceId !in repository.findExistingSavedPlaceIds(conn, tripId, listOf(savedPlaceId))) {
+            throw ValidationException(
+                listOf(FieldError("savedPlaceId", "Saved place '$savedPlaceId' was not found in this trip.")),
+            )
+        }
         val stopId = UUID.randomUUID()
         val dayIds = repository.listStopIdsForDay(conn, tripId, dayDate)
         val targetIndex = request.position ?: dayIds.size
@@ -444,11 +872,17 @@ class TripService(
             location = location,
             arrivalLocation = arrivalLocation,
             notes = notes,
+            savedPlaceId = savedPlaceId,
             now = now,
         )
         dayIds.add(targetIndex, stopId)
         repository.reindexDayStops(conn, tripId, dayDate, dayIds, now)
-        repository.replaceStopBookings(conn, stopId, bookings, now)
+        if (bookings.isNotEmpty()) {
+            repository.syncLegacyStopBookings(conn, tripId, stopId, title, request.category, bookings, now)
+        }
+        applyBookingChanges(
+            conn, tripId, stopId, request.bookingChanges, bookings.isNotEmpty(), title, request.category, start, end, now,
+        )
         repository.bumpTripRevision(conn, tripId, now)
 
         val snapshot = repository.loadTripSnapshot(conn, tripId, userId, now)
@@ -500,16 +934,23 @@ class TripService(
                 PatchValue.Null -> existing.title
                 is PatchValue.Present -> Validation.validateRequiredText(patch.value, "title", 200, errors)
             }
-            val start = when (val patch = request.start) {
-                PatchValue.Unset -> existing.start
+            // Editing just the calendar day must preserve the same offsets as the Move action.
+            val delta = ChronoUnit.DAYS.between(existing.dayDate, targetDayDate)
+            fun patchedMoment(
+                patch: PatchValue<LocalMoment>,
+                previous: ValidatedMoment?,
+                field: String,
+            ): ValidatedMoment? = when (patch) {
+                PatchValue.Unset -> if (delta == 0L) previous else {
+                    ItineraryValidator.shiftMoment(previous, delta).also {
+                        ItineraryValidator.validateDstGap(it, field, errors)
+                    }
+                }
                 PatchValue.Null -> null
-                is PatchValue.Present -> ItineraryValidator.validateMoment(patch.value, "start", errors)
+                is PatchValue.Present -> ItineraryValidator.validateMoment(patch.value, field, errors)
             }
-            val end = when (val patch = request.end) {
-                PatchValue.Unset -> existing.end
-                PatchValue.Null -> null
-                is PatchValue.Present -> ItineraryValidator.validateMoment(patch.value, "end", errors)
-            }
+            val start = patchedMoment(request.start, existing.start, "start")
+            val end = patchedMoment(request.end, existing.end, "end")
             ItineraryValidator.validateMomentOrder(start, end, errors)
 
             val location = when (val patch = request.location) {
@@ -534,9 +975,38 @@ class TripService(
                 PatchValue.Null -> null
                 is PatchValue.Present -> ItineraryValidator.validateBookings(patch.value, errors)
             }
+            val explicitSavedPlaceId = when (val patch = request.savedPlaceId) {
+                PatchValue.Unset -> null
+                PatchValue.Null -> null
+                is PatchValue.Present -> Validation.parseOptionalUuid(patch.value, "savedPlaceId", errors)
+            }
 
             if (errors.isNotEmpty()) {
                 throw ValidationException(errors)
+            }
+
+            val savedPlaceId: UUID? = when (request.savedPlaceId) {
+                is PatchValue.Present -> {
+                    val targetPlaceId = requireNotNull(explicitSavedPlaceId)
+                    if (targetPlaceId !in repository.findExistingSavedPlaceIds(conn, tripId, listOf(targetPlaceId))) {
+                        throw ValidationException(
+                            listOf(FieldError("savedPlaceId", "Saved place '$targetPlaceId' was not found in this trip.")),
+                        )
+                    }
+                    targetPlaceId
+                }
+                PatchValue.Null -> null
+                PatchValue.Unset -> when (request.location) {
+                    PatchValue.Unset -> existing.savedPlaceId
+                    PatchValue.Null -> null
+                    is PatchValue.Present -> {
+                        if (location != null && ItineraryValidator.isSameVenue(location, existing.location)) {
+                            existing.savedPlaceId
+                        } else {
+                            null
+                        }
+                    }
+                }
             }
 
             repository.updateStopDetails(
@@ -550,12 +1020,16 @@ class TripService(
                 location = location,
                 arrivalLocation = arrivalLocation,
                 notes = notes,
+                savedPlaceId = savedPlaceId,
                 now = now,
             )
 
             if (validatedBookings != null) {
-                repository.replaceStopBookings(conn, stopId, validatedBookings, now)
+                repository.syncLegacyStopBookings(conn, tripId, stopId, title, category, validatedBookings, now)
             }
+            applyBookingChanges(
+                conn, tripId, stopId, request.bookingChanges, validatedBookings != null, title, category, start, end, now,
+            )
 
             if (targetDayDate != existing.dayDate || (requestedPosition != null && requestedPosition != existing.position)) {
                 relocateStop(
@@ -594,6 +1068,27 @@ class TripService(
             val existing = repository.findStop(conn, tripId, stopId)
                 ?: throw NotFoundException("Stop '$stopId' was not found in trip '$tripId'.")
 
+            val (newStart, newEnd) = if (request.clearTimes) {
+                null to null
+            } else if (targetDayDate != existing.dayDate) {
+                val deltaDays = ChronoUnit.DAYS.between(existing.dayDate, targetDayDate)
+                val shiftedStart = ItineraryValidator.shiftMoment(existing.start, deltaDays)
+                val shiftedEnd = ItineraryValidator.shiftMoment(existing.end, deltaDays)
+                val shiftErrors = mutableListOf<FieldError>()
+                ItineraryValidator.validateDstGap(shiftedStart, "start", shiftErrors)
+                ItineraryValidator.validateDstGap(shiftedEnd, "end", shiftErrors)
+                ItineraryValidator.validateMomentOrder(shiftedStart, shiftedEnd, shiftErrors)
+                if (shiftErrors.isNotEmpty()) {
+                    throw ValidationException(
+                        shiftErrors,
+                        "Shifted stop times are invalid for day $targetDayDate; adjust times or pass clearTimes=true.",
+                    )
+                }
+                shiftedStart to shiftedEnd
+            } else {
+                existing.start to existing.end
+            }
+
             relocateStop(
                 conn = conn,
                 tripId = tripId,
@@ -604,6 +1099,9 @@ class TripService(
                 positionFieldName = "targetPosition",
                 now = now,
             )
+            if (newStart != existing.start || newEnd != existing.end) {
+                repository.updateStopSchedule(conn, stopId, tripId, newStart, newEnd, now)
+            }
             repository.bumpTripRevision(conn, tripId, now)
             repository.loadTripSnapshot(conn, tripId, userId, now)
         }
@@ -725,6 +1223,19 @@ class TripService(
             .flatMap { it.stops.asSequence() }
             .firstOrNull { it.id == stopId.toString() }
             ?: throw IllegalStateException("Stop '$stopId' missing from freshly loaded snapshot.")
+    companion object {
+        private const val MAX_COLLECTION_PLACES = 500
+        private const val MAX_STOPS_PER_BOOKING = 200
+        private val FIXED_SHIFT_CATEGORIES = setOf(
+            StopCategory.FLIGHT,
+            StopCategory.TRANSIT,
+            StopCategory.LODGING,
+        )
+    }
 }
 
-internal data class TripRoutingContext(val revision: Long, val stops: List<ItineraryStop>)
+internal data class TripRoutingContext(
+    val revision: Long,
+    val stops: List<ItineraryStop>,
+    val bookedStopIds: Set<String> = emptySet(),
+)

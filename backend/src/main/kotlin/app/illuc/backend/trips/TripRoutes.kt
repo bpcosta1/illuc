@@ -6,6 +6,7 @@ import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.UpdateStopRequest
+import app.illuc.backend.itinerary.WriteDayRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -17,6 +18,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 
 fun Route.tripRoutes(tripService: TripService) {
@@ -116,6 +118,84 @@ fun Route.tripRoutes(tripService: TripService) {
                 val tripId = Validation.parseUuidPathParam(call, "tripId")
                 tripService.leaveTrip(tripId, userId)
                 call.respond(HttpStatusCode.NoContent)
+            }
+
+            route("/days") {
+                put("/{date}") {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val dayDate = Validation.parseLocalDatePathParam(call, "date")
+                    val request = call.receive<WriteDayRequest>()
+                    val snapshot = tripService.updateDay(tripId, userId, dayDate, request)
+                    call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                    call.respond(HttpStatusCode.OK, snapshot)
+                }
+            }
+
+            route("/collections") {
+                post {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val request = call.receive<WriteCollectionRequest>()
+                    val snapshot = tripService.createCollection(tripId, userId, request)
+                    call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                    call.respond(HttpStatusCode.OK, snapshot)
+                }
+
+                route("/{collectionId}") {
+                    put {
+                        val userId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val collectionId = Validation.parseUuidPathParam(call, "collectionId")
+                        val request = call.receive<WriteCollectionRequest>()
+                        val snapshot = tripService.updateCollection(tripId, userId, collectionId, request)
+                        call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                        call.respond(HttpStatusCode.OK, snapshot)
+                    }
+
+                    delete {
+                        val userId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val collectionId = Validation.parseUuidPathParam(call, "collectionId")
+                        val expectedRevision = Validation.parseExpectedRevisionFromDelete(call)
+                        val snapshot = tripService.deleteCollection(tripId, userId, collectionId, expectedRevision)
+                        call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                        call.respond(HttpStatusCode.OK, snapshot)
+                    }
+                }
+            }
+
+            route("/bookings") {
+                post {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val request = call.receive<WriteBookingRequest>()
+                    val snapshot = tripService.createBooking(tripId, userId, request)
+                    call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                    call.respond(HttpStatusCode.OK, snapshot)
+                }
+
+                route("/{bookingId}") {
+                    put {
+                        val userId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val bookingId = Validation.parseUuidPathParam(call, "bookingId")
+                        val request = call.receive<WriteBookingRequest>()
+                        val snapshot = tripService.updateBooking(tripId, userId, bookingId, request)
+                        call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                        call.respond(HttpStatusCode.OK, snapshot)
+                    }
+
+                    delete {
+                        val userId = call.currentSession().userId
+                        val tripId = Validation.parseUuidPathParam(call, "tripId")
+                        val bookingId = Validation.parseUuidPathParam(call, "bookingId")
+                        val expectedRevision = Validation.parseExpectedRevisionFromDelete(call)
+                        val snapshot = tripService.deleteBooking(tripId, userId, bookingId, expectedRevision)
+                        call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                        call.respond(HttpStatusCode.OK, snapshot)
+                    }
+                }
             }
 
             route("/stops") {

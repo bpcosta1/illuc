@@ -1,6 +1,7 @@
 package app.illuc.android.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,13 +20,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MapLookup
 import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ConflictDraftBanner
 import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.EditorSheet
@@ -42,6 +47,7 @@ import app.illuc.android.ui.state.TripEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TimeZoneCatalog
+import app.illuc.android.util.TripPlanningLogic
 
 private enum class TripDateTarget { START, END }
 
@@ -49,6 +55,7 @@ private enum class TripDateTarget { START, END }
 @Composable
 fun TripEditorScreen(
     state: TripEditorUiState,
+    snapshot: TripSnapshot? = null,
     isOnline: Boolean,
     mapsCapabilities: MapCapabilities?,
     onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
@@ -214,6 +221,84 @@ fun TripEditorScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        val dateChangePreview = remember(snapshot, draft.isEditing, draft.startDate, draft.endDate) {
+            if (draft.isEditing && snapshot != null && snapshot.trip.id == draft.tripId) {
+                TripPlanningLogic.previewTripDateChange(
+                    snapshot = snapshot,
+                    newStartDate = draft.startDate.trim().ifEmpty { null },
+                    newEndDate = draft.endDate.trim().ifEmpty { null },
+                )
+            } else {
+                null
+            }
+        }
+        val deltaDays = dateChangePreview?.startDeltaDays ?: 0L
+        if (dateChangePreview != null && (
+                dateChangePreview.stopsOutsideRange > 0 ||
+                    dateChangePreview.namedDaysOutsideRange > 0 ||
+                    (deltaDays != 0L && (dateChangePreview.flexibleShiftCount > 0 || dateChangePreview.fixedKeptCount > 0))
+                )
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.canvas,
+                border = BorderStroke(1.dp, colors.divider),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (dateChangePreview.stopsOutsideRange > 0 || dateChangePreview.namedDaysOutsideRange > 0) {
+                        val parts = buildList {
+                            if (dateChangePreview.stopsOutsideRange > 0) {
+                                add("${dateChangePreview.stopsOutsideRange} ${if (dateChangePreview.stopsOutsideRange == 1) "stop" else "stops"}")
+                            }
+                            if (dateChangePreview.namedDaysOutsideRange > 0) {
+                                add("${dateChangePreview.namedDaysOutsideRange} named ${if (dateChangePreview.namedDaysOutsideRange == 1) "day" else "days"}")
+                            }
+                        }.joinToString(" and ")
+                        Text(
+                            text = "$parts fall outside the new dates and will remain visible.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.primaryText,
+                        )
+                    }
+                    if (deltaDays != 0L && dateChangePreview.flexibleShiftCount > 0) {
+                        val delta = if (deltaDays > 0) "+$deltaDays" else "$deltaDays"
+                        val dayWord = if (kotlin.math.abs(deltaDays) == 1L) "day" else "days"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onUpdateDraft { it.copy(shiftFlexibleDays = !it.shiftFlexibleDays) } },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(
+                                checked = draft.shiftFlexibleDays,
+                                onCheckedChange = { checked -> onUpdateDraft { it.copy(shiftFlexibleDays = checked) } },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Shift flexible plans by $delta $dayWord",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.primaryText,
+                                )
+                                Text(
+                                    text = "${dateChangePreview.flexibleShiftCount} flexible stop${if (dateChangePreview.flexibleShiftCount == 1) "" else "s"} will shift. " +
+                                        "${dateChangePreview.fixedKeptCount} booked, transport, or lodging stop${if (dateChangePreview.fixedKeptCount == 1) "" else "s"} stay fixed.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.secondaryText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Column {

@@ -1,0 +1,181 @@
+import { useState } from "react";
+import type { Ticket } from "../../api/types";
+import { AlertIcon, ExternalLinkIcon, RefreshIcon } from "../Icons";
+import { Modal } from "../Modal";
+import { formatFileSize, formatTicketMediaLabel, type TicketMediaType } from "./bookingsModel";
+
+interface TicketViewerModalProps {
+  ticket: Ticket;
+  bookingTitle: string;
+  holderLabel: string;
+  objectUrl: string | null;
+  mediaType: TicketMediaType | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onClose: () => void;
+}
+
+function fileExtensionForMediaType(mediaType: TicketMediaType | null): string {
+  if (mediaType === "application/pdf") return "pdf";
+  if (mediaType === "image/jpeg") return "jpg";
+  if (mediaType === "image/png") return "png";
+  return "bin";
+}
+
+function buildDownloadFilename(label: string, mediaType: TicketMediaType | null): string {
+  const safeBase =
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || "ticket";
+  return `${safeBase}.${fileExtensionForMediaType(mediaType)}`;
+}
+
+export function TicketViewerModal({
+  ticket,
+  bookingTitle,
+  holderLabel,
+  objectUrl,
+  mediaType,
+  loading,
+  error,
+  onRetry,
+  onClose,
+}: TicketViewerModalProps) {
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const resolvedMedia = mediaType ?? ticket.mediaType ?? null;
+  const isImage = resolvedMedia === "image/jpeg" || resolvedMedia === "image/png";
+  const isPdf = resolvedMedia === "application/pdf";
+  const subtitleParts = [
+    bookingTitle,
+    holderLabel,
+    formatTicketMediaLabel(ticket),
+    formatFileSize(ticket.sizeBytes),
+  ].filter(Boolean);
+
+  return (
+    <Modal
+      title={ticket.label}
+      subtitle={subtitleParts.join(" · ")}
+      onClose={onClose}
+      size="wide"
+      footer={
+        <div className="ticket-viewer-toolbar" style={{ width: "100%" }}>
+          {isImage && objectUrl ? (
+            <div className="ticket-viewer-zoom-controls" aria-label="Zoom controls">
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => setZoomPercent((prev) => Math.max(50, prev - 25))}
+                disabled={zoomPercent <= 50}
+                aria-label="Zoom out"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact tabular"
+                onClick={() => setZoomPercent(100)}
+                aria-label="Reset zoom"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => setZoomPercent((prev) => Math.min(250, prev + 25))}
+                disabled={zoomPercent >= 250}
+                aria-label="Zoom in"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <span />
+          )}
+
+          <div className="dialog-actions">
+            {objectUrl && (
+              <>
+                <a
+                  href={objectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-compact"
+                >
+                  <ExternalLinkIcon size={15} />
+                  <span>Open in new tab</span>
+                </a>
+                <a
+                  href={objectUrl}
+                  download={buildDownloadFilename(ticket.label, resolvedMedia)}
+                  className="btn btn-secondary btn-compact"
+                >
+                  Download
+                </a>
+              </>
+            )}
+            <button type="button" className="btn btn-primary btn-compact" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      }
+    >
+      {loading && (
+        <div className="bookings-notice" role="status">
+          <span>Loading ticket file...</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="bookings-notice bookings-notice--error" role="alert">
+          <span className="bookings-notice-lead">
+            <AlertIcon size={18} />
+            <span>{error}</span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            onClick={onRetry}
+          >
+            <RefreshIcon size={15} />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && objectUrl && (
+        <div className="ticket-viewer-stage">
+          {isImage ? (
+            <img
+              src={objectUrl}
+              alt={`${ticket.label} for ${holderLabel}`}
+              className="ticket-viewer-image"
+              style={{ width: `${zoomPercent}%` }}
+            />
+          ) : isPdf ? (
+            <object
+              data={objectUrl}
+              type="application/pdf"
+              aria-label={`${ticket.label} PDF preview`}
+              className="ticket-viewer-pdf"
+            >
+              <p className="muted-copy">
+                Inline PDF preview is unavailable in this browser. Use Open in new tab or Download
+                below.
+              </p>
+            </object>
+          ) : (
+            <p className="muted-copy">
+              Preview unavailable for this format. Use Open in new tab or Download below.
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}

@@ -8,9 +8,10 @@ import {
   type ItineraryStop,
   type MapsConfig,
   type PinnedLocation,
+  type SavedPlace,
   type StopCategory,
   type Trip,
-  type SavedPlace,
+  type TripBooking,
   type TripSnapshot,
 } from "../api/types";
 import { useAuth } from "../lib/auth";
@@ -18,6 +19,7 @@ import {
   addDaysToIsoDate,
   formatStopSchedule,
   getTodayIsoDate,
+  isValidIanaTimeZone,
 } from "../lib/dates";
 import {
   clearDraftBackup,
@@ -34,12 +36,14 @@ import {
 } from "../lib/drafts";
 import {
   AlertIcon,
-  BookmarkIcon,
-  EditIcon,
-  NoteIcon,
   ArrowRightIcon,
+  BookmarkIcon,
   CategoryIcon,
   ClockIcon,
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  ExternalLinkIcon,
   GlobeIcon,
   MapPinIcon,
   PlusIcon,
@@ -47,7 +51,6 @@ import {
   TicketIcon,
   TrashIcon,
 } from "./Icons";
-import { isValidIanaTimeZone } from "../lib/dates";
 import { coordinates, type Coordinates } from "../lib/maps";
 import { Attribution } from "./maps/Attribution";
 import { LocationSearch } from "./maps/LocationSearch";
@@ -58,15 +61,18 @@ interface StopFormModalProps {
   mode: "create" | "edit";
   trip: Trip;
   savedPlaces: SavedPlace[];
+  tripBookings?: TripBooking[];
   defaultDayDate: string;
   defaultCategory?: StopCategory;
   initialStop?: ItineraryStop;
   initialLocation?: PinnedLocation;
+  initialSavedPlaceId?: string | null;
   revealCoordinates?: boolean;
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot, savedStop: ItineraryStop) => void;
+  onOpenBooking?: (bookingId: string) => void;
   onReloadLatest: () => Promise<TripSnapshot | null>;
 }
 
@@ -82,15 +88,18 @@ export function StopFormModal({
   mode,
   trip,
   savedPlaces,
+  tripBookings = [],
   defaultDayDate,
   defaultCategory,
   initialStop,
   initialLocation,
+  initialSavedPlaceId,
   revealCoordinates,
   mapsConfig,
   searchBias,
   onClose,
   onSaved,
+  onOpenBooking,
   onReloadLatest,
 }: StopFormModalProps) {
   const { api } = useAuth();
@@ -102,33 +111,74 @@ export function StopFormModal({
 
   const [draft, setDraft] = useState<StopDraft>(() => {
     const restored = loadDraftBackup<StopDraft>(backupKey);
-    const base = restored ?? (mode === "edit" && initialStop
-      ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
-      : createEmptyStopDraft(defaultDayDate || trip.startDate || getTodayIsoDate(), trip.homeTimeZone ?? ""));
-    const withCategory = mode === "create" && !restored && defaultCategory
-      ? { ...base, category: defaultCategory }
-      : base;
-    if (!initialLocation) return withCategory;
+    const base =
+      restored ??
+      (mode === "edit" && initialStop
+        ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
+        : createEmptyStopDraft(
+            defaultDayDate || trip.startDate || getTodayIsoDate(),
+            trip.homeTimeZone ?? "",
+          ));
+    const withCategory =
+      mode === "create" && !restored && defaultCategory
+        ? { ...base, category: defaultCategory }
+        : base;
+    if (!initialLocation) {
+      return initialSavedPlaceId !== undefined
+        ? { ...withCategory, savedPlaceId: initialSavedPlaceId }
+        : withCategory;
+    }
     return {
       ...withCategory,
       title: withCategory.title || initialLocation.name,
       dayDate: mode === "create" ? defaultDayDate : withCategory.dayDate,
       location: locationToDraft(initialLocation),
+      savedPlaceId: initialSavedPlaceId ?? withCategory.savedPlaceId ?? null,
     };
   });
 
-  const searchable = mapsConfig?.capabilities.geocoding || mapsConfig?.capabilities.autocomplete;
-  const [manual, setManual] = useState(mode === "edit" || (!searchable && !initialLocation && !savedPlaces.length)
-    || Boolean(defaultCategory && defaultCategory !== "activity") || Boolean(!initialLocation && draft.title));
+  // Track which existing trip bookings are linked to this stop (separate from inline new bookings).
+  const [initialLinkedBookingIds] = useState(() => {
+    if (mode !== "edit" || !initialStop) return new Set<string>();
+    return new Set(
+      tripBookings.filter((booking) => booking.stopIds.includes(initialStop.id)).map((b) => b.id),
+    );
+  });
+
+  const [linkedBookingIds, setLinkedBookingIds] = useState<Set<string>>(
+    () => new Set(initialLinkedBookingIds),
+  );
+  const [newBookings, setNewBookings] = useState<BookingDraft[]>([]);
+
+  const isTransport = draft.category === "flight" || draft.category === "transit";
+  const isLodging = draft.category === "lodging";
+
   const [showSaved, setShowSaved] = useState(false);
-  const [showNote, setShowNote] = useState(Boolean(draft.notes) || mode === "edit");
-  const selectedDate = draft.dayDate ? new Date(draft.dayDate + "T00:00:00Z") : null;
-  const weekday = selectedDate?.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
-  const dateLabel = selectedDate?.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
+  const [showManualAddress, setShowManualAddress] = useState<boolean>(() =>
+    Boolean(
+      mode === "edit" ||
+        revealCoordinates ||
+        initialStop?.location ||
+        initialStop?.arrivalLocation ||
+        defaultCategory === "flight" ||
+        defaultCategory === "transit",
+    ),
+  );
+  const [showScheduleDetails, setShowScheduleDetails] = useState<boolean>(() =>
+    Boolean(
+      mode === "edit" ||
+        draft.start.enabled ||
+        draft.end.enabled ||
+        defaultCategory === "flight" ||
+        defaultCategory === "transit" ||
+        defaultCategory === "lodging",
+    ),
+  );
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() =>
     Boolean(
-      revealCoordinates || initialLocation || initialStop?.location?.latitude != null ||
+      revealCoordinates ||
+        initialLocation ||
+        initialStop?.location?.latitude != null ||
         initialStop?.location?.longitude != null ||
         initialStop?.arrivalLocation?.latitude != null ||
         initialStop?.arrivalLocation?.longitude != null,
@@ -144,6 +194,19 @@ export function StopFormModal({
     ),
   );
 
+  const selectedDate = draft.dayDate ? new Date(draft.dayDate + "T00:00:00Z") : null;
+  const weekday = selectedDate?.toLocaleDateString("en-US", {
+    weekday: "long",
+    timeZone: "UTC",
+  });
+  const dateLabel = selectedDate?.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+
+  const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<StopConflictState | null>(null);
@@ -153,6 +216,11 @@ export function StopFormModal({
   useEffect(() => {
     saveDraftBackup(backupKey, draft);
   }, [backupKey, draft]);
+
+  const linkedSavedPlace = useMemo(
+    () => (draft.savedPlaceId ? savedPlaces.find((item) => item.id === draft.savedPlaceId) : undefined),
+    [draft.savedPlaceId, savedPlaces],
+  );
 
   const errorFor = (field: string): string | undefined =>
     fieldErrors.find((item) => item.field === field)?.message;
@@ -189,20 +257,76 @@ export function StopFormModal({
   ) => {
     setDraft((prev) => ({
       ...prev,
+      ...(key === "location" && (patch.name !== undefined || patch.latitude !== undefined || patch.longitude !== undefined)
+        ? { savedPlaceId: null }
+        : {}),
       [key]: {
         ...prev[key],
-        ...(patch.latitude !== undefined || patch.longitude !== undefined ? { metadata: undefined } : {}),
+        ...(patch.latitude !== undefined || patch.longitude !== undefined
+          ? { metadata: undefined }
+          : {}),
         ...patch,
       },
     }));
   };
 
-  const pickLocation = (key: "location" | "arrivalLocation", location: PinnedLocation) => {
+  const pickLocation = (
+    key: "location" | "arrivalLocation",
+    location: PinnedLocation,
+    savedPlaceId: string | null = null,
+  ) => {
     setDraft((prev) => ({
       ...prev,
+      ...(key === "location" ? { savedPlaceId } : {}),
       [key]: locationToDraft(location),
-      title: key === "location" && (!prev.title.trim() || (mode === "create" && prev.title === prev.location.name)) ? location.name.slice(0, 200) : prev.title,
+      title:
+        key === "location" &&
+        (!prev.title.trim() || (mode === "create" && prev.title === prev.location.name))
+          ? location.name.slice(0, 200)
+          : prev.title,
     }));
+  };
+
+  const clearPrimaryLocation = () => {
+    setDraft((prev) => ({
+      ...prev,
+      savedPlaceId: null,
+      location: { name: "", address: "", latitude: "", longitude: "" },
+    }));
+  };
+
+  const handleCategoryChange = (category: StopCategory) => {
+    setDraft((prev) => {
+      const next = { ...prev, category };
+      if (category === "lodging" && !prev.end.enabled) {
+        const checkoutDate = addDaysToIsoDate(prev.dayDate, 1) ?? prev.dayDate;
+        next.end = {
+          ...prev.end,
+          date: prev.end.date > prev.dayDate ? prev.end.date : checkoutDate,
+          time: prev.end.time || "11:00",
+          timeZone: prev.end.timeZone || prev.start.timeZone || trip.homeTimeZone || "",
+        };
+      }
+      return next;
+    });
+    if (category === "flight" || category === "transit") {
+      setShowArrivalLocation(true);
+      setShowManualAddress(true);
+      setShowScheduleDetails(true);
+    } else if (category === "lodging") {
+      setShowScheduleDetails(true);
+    }
+  };
+
+  const handleCopySavedNote = () => {
+    const savedNote = linkedSavedPlace?.notes?.trim();
+    if (!savedNote) return;
+    setDraft((prev) => {
+      const existing = prev.notes.trim();
+      if (!existing) return { ...prev, notes: savedNote };
+      if (existing.includes(savedNote)) return prev;
+      return { ...prev, notes: `${existing}\n${savedNote}` };
+    });
   };
 
   const suggestZone = (key: "location" | "arrivalLocation", moment: "start" | "end") => {
@@ -214,9 +338,18 @@ export function StopFormModal({
           <div className="map-zone-suggestion">
             <span>Suggested time zone · {zone}</span>
             {draft[moment].enabled && draft[moment].timeZone !== zone && (
-              <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({
-                ...prev, [moment]: { ...prev[moment], timeZone: zone },
-              }))}>Use time zone for {moment === "start" ? "start" : "end"}</button>
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    [moment]: { ...prev[moment], timeZone: zone },
+                  }))
+                }
+              >
+                Use time zone for {moment === "start" ? "start" : "end"}
+              </button>
             )}
           </div>
         )}
@@ -224,30 +357,74 @@ export function StopFormModal({
     );
   };
 
-  const updateBooking = (clientKey: string, patch: Partial<BookingDraft>) => {
-    setDraft((prev) => ({
-      ...prev,
-      bookings: prev.bookings.map((item) =>
-        item.clientKey === clientKey ? { ...item, ...patch } : item,
-      ),
-    }));
+  const updateNewBooking = (clientKey: string, patch: Partial<BookingDraft>) => {
+    setNewBookings((prev) =>
+      prev.map((item) => (item.clientKey === clientKey ? { ...item, ...patch } : item)),
+    );
   };
 
-  const removeBooking = (clientKey: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      bookings: prev.bookings.filter((item) => item.clientKey !== clientKey),
-    }));
+  const removeNewBooking = (clientKey: string) => {
+    setNewBookings((prev) => prev.filter((item) => item.clientKey !== clientKey));
+  };
+
+  const toggleLinkedBooking = (bookingId: string) => {
+    setLinkedBookingIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(bookingId)) next.delete(bookingId);
+      else next.add(bookingId);
+      return next;
+    });
+  };
+
+  const validateNewBookings = (): FieldError[] => {
+    const errors: FieldError[] = [];
+    newBookings.forEach((item, index) => {
+      const provider = item.provider.trim();
+      const referenceCode = item.referenceCode.trim();
+      const url = item.url.trim();
+      const notes = item.notes.trim();
+      if (!provider && !referenceCode && !url && !notes) return;
+      if (referenceCode.length > 120) {
+        errors.push({
+          field: `newBookings[${index}].referenceCode`,
+          message: "Keep booking references under 120 characters.",
+        });
+      }
+      if (url) {
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            errors.push({
+              field: `newBookings[${index}].url`,
+              message: "Booking URL must start with http:// or https://.",
+            });
+          }
+        } catch {
+          errors.push({
+            field: `newBookings[${index}].url`,
+            message: "Enter a valid URL starting with http:// or https://.",
+          });
+        }
+      }
+    });
+    return errors;
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
 
-    const parsed = parseStopDraft(draft);
-    if (parsed.errors.length > 0) {
-      setManual(true);
-      setFieldErrors(parsed.errors);
+    const parsed = parseStopDraft({ ...draft, bookings: [] });
+    const bookingErrors = validateNewBookings();
+    const allErrors = [...parsed.errors, ...bookingErrors];
+    if (allErrors.length > 0) {
+      if (allErrors.some((e) => e.field.startsWith("location") || e.field.startsWith("arrivalLocation"))) {
+        setShowManualAddress(true);
+      }
+      if (allErrors.some((e) => e.field.startsWith("start") || e.field.startsWith("end"))) {
+        setShowScheduleDetails(true);
+      }
+      setFieldErrors(allErrors);
       return;
     }
     setFieldErrors([]);
@@ -255,9 +432,26 @@ export function StopFormModal({
 
     try {
       const shouldCreate = mode === "create" || Boolean(conflict?.deletedOnServer);
+      const createBody = parsed.createPayload(baseRevision);
+      const updateBody = parsed.updatePayload(baseRevision);
+      // Do not overwrite independent trip bookings via legacy stop booking lists.
+      delete createBody.bookings;
+      delete updateBody.bookings;
+
+      // Save the stop, link edits and new reservations under one revision. A failed
+      // link or booking must never leave a second stop behind on a retry.
+      const link = [...linkedBookingIds].filter(id => shouldCreate || !initialLinkedBookingIds.has(id));
+      const unlink = shouldCreate ? [] : [...initialLinkedBookingIds].filter(id => !linkedBookingIds.has(id));
+      const create = newBookings.map(item => ({
+        provider: item.provider.trim() || undefined,
+        referenceCode: item.referenceCode.trim() || undefined,
+        url: item.url.trim() || undefined,
+        notes: item.notes.trim() || undefined,
+      })).filter(item => item.provider || item.referenceCode || item.url || item.notes);
+      const bookingChanges = link.length || unlink.length || create.length ? { link, unlink, create } : undefined;
       const response = shouldCreate
-        ? await api.createStop(trip.id, parsed.createPayload(baseRevision))
-        : await api.updateStop(trip.id, initialStop!.id, parsed.updatePayload(baseRevision));
+        ? await api.createStop(trip.id, { ...createBody, bookingChanges })
+        : await api.updateStop(trip.id, initialStop!.id, { ...updateBody, bookingChanges });
 
       clearDraftBackup(backupKey);
       onSaved(response.snapshot, response.stop);
@@ -272,8 +466,7 @@ export function StopFormModal({
         });
       } else if (isApiError(error)) {
         if (error.fields.length > 0) {
-          setManual(true);
-          setFieldErrors(error.fields);
+          setFieldErrors(error.fields.map(item => ({ ...item, field: item.field.replace(/^bookingChanges\.create/, "newBookings") })));
         }
         setSubmitError(error.message);
       } else {
@@ -353,8 +546,21 @@ export function StopFormModal({
         ? `Recreate stop on rev ${baseRevision}`
         : `Save my draft to rev ${baseRevision}`
       : mode === "create"
-        ? weekday ? `Add to ${weekday}` : "Add stop"
+        ? weekday
+          ? `Add to ${weekday}`
+          : "Add stop"
         : "Save stop";
+
+  const startLabel = isTransport
+    ? "Include departure time"
+    : isLodging
+      ? "Include check-in time"
+      : "Include start time";
+  const endLabel = isTransport
+    ? "Include arrival time"
+    : isLodging
+      ? "Include check-out date & time"
+      : "Include end time";
 
   return (
     <Modal
@@ -364,21 +570,32 @@ export function StopFormModal({
       size="wide"
       footer={
         <div className="dialog-actions">
-          {mode === "edit" && <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleCancel}
+            disabled={saving}
+          >
             Cancel
-          </button>}
+          </button>
           <button
             type="submit"
             form={formId}
             className="btn btn-primary"
             disabled={saving || (Boolean(conflict) && !conflict?.reloadedSnapshot)}
           >
-            {mode === "create" && <PlusIcon size={18} />}{submitLabel}
+            {mode === "create" && <PlusIcon size={18} />}
+            <span>{submitLabel}</span>
           </button>
         </div>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className={`form-stack stop-editor ${mode === "create" ? "stop-create" : ""}`} noValidate>
+      <form
+        id={formId}
+        onSubmit={(e) => void handleSubmit(e)}
+        className={`form-stack stop-editor ${mode === "create" ? "stop-create" : ""}`}
+        noValidate
+      >
         {conflict && (
           <div className="conflict-card" role="alert">
             <div className="conflict-card-header">
@@ -430,7 +647,7 @@ export function StopFormModal({
                 onClick={() => void handleDiscardAndReload()}
                 disabled={reloading}
               >
-                Discard draft & load latest
+                Discard draft &amp; load latest
               </button>
             </div>
           </div>
@@ -443,82 +660,91 @@ export function StopFormModal({
           </div>
         )}
 
+        {/* Day & inline start time */}
         <div className="stop-when">
-          <MomentField type="date" aria-label="Itinerary day" value={draft.dayDate} required
-            compactLabel={dateLabel || "Choose day"} aria-invalid={Boolean(errorFor("dayDate"))}
-            onChange={dayDate => setDraft(prev => ({
-              ...prev, dayDate,
-              start: prev.start.date === prev.dayDate ? { ...prev.start, date: dayDate } : prev.start,
-              end: prev.end.date === prev.dayDate ? { ...prev.end, date: dayDate } : prev.end,
-            }))} />
-          <MomentField type="time" aria-label="Time of stop" value={draft.start.enabled ? draft.start.time : ""}
-            compactLabel={draft.start.enabled && draft.start.time ? draft.start.time : "Add time"}
-            onChange={time => setDraft(prev => ({
-              ...prev, start: { ...prev.start, time, enabled: Boolean(time), date: prev.start.date || prev.dayDate },
-            }))} />
+          <MomentField
+            type="date"
+            aria-label="Itinerary day"
+            value={draft.dayDate}
+            required
+            compactLabel={dateLabel || "Choose day"}
+            aria-invalid={Boolean(errorFor("dayDate"))}
+            onChange={(dayDate) =>
+              setDraft((prev) => ({
+                ...prev,
+                dayDate,
+                start:
+                  prev.start.date === prev.dayDate ? { ...prev.start, date: dayDate } : prev.start,
+                end: prev.end.date === prev.dayDate ? { ...prev.end, date: dayDate } : prev.end,
+              }))
+            }
+          />
+          <MomentField
+            type="time"
+            aria-label="Time of stop"
+            value={draft.start.enabled ? draft.start.time : ""}
+            compactLabel={
+              draft.start.enabled && draft.start.time
+                ? draft.start.time
+                : isTransport
+                  ? "Departure time"
+                  : isLodging
+                    ? "Check-in time"
+                    : "Add time"
+            }
+            onChange={(time) =>
+              setDraft((prev) => ({
+                ...prev,
+                start: {
+                  ...prev.start,
+                  time,
+                  enabled: Boolean(time),
+                  date: prev.start.date || prev.dayDate,
+                  timeZone: prev.start.timeZone || trip.homeTimeZone || "",
+                },
+              }))
+            }
+          />
         </div>
-        {errorFor("dayDate") && <p className="field-error" role="alert">{errorFor("dayDate")}</p>}
-        <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
-            bias={coordinates(initialStop?.location) ?? searchBias} label="Place"
-            onSelect={(location) => pickLocation("location", location)} />
-
-        {mode === "create" && (
-          <>
-            {draft.location.name && !manual && (
-              <div className="chosen-place">
-                <MapPinIcon size={20} />
-                <div><strong>{draft.location.name}</strong><p>{draft.location.address}</p>
-                  <Attribution labels={draft.location.metadata?.attribution} />
-                </div>
-                <button type="button" className="btn-link" onClick={() => setManual(true)}>Edit</button>
-              </div>
-            )}
-            <div className="entry-actions">
-              <button type="button" className="btn btn-secondary" aria-expanded={showSaved}
-                onClick={() => setShowSaved(!showSaved)}><BookmarkIcon size={17} />Saved places</button>
-              <button type="button" className="btn btn-secondary" aria-expanded={manual} onClick={() => setManual(!manual)}>
-                <EditIcon size={17}/>{manual ? "Hide details" : draft.location.name ? "More details" : "Enter manually"}
-              </button>
-            </div>
-            {showSaved && <div className="saved-options">
-              {!savedPlaces.length && <p className="muted-copy">No saved places for this trip yet.</p>}
-              {savedPlaces.map(saved => <div key={saved.id}>
-                <button type="button" className="place-result" onClick={() => {
-                  pickLocation("location", saved.location);
-                  setShowSaved(false);
-                }}>{saved.location.name}<span>{saved.location.address}</span></button>
-                <Attribution labels={saved.location.metadata?.attribution}/>
-              </div>)}
-            </div>}
-          </>
+        {errorFor("dayDate") && (
+          <p className="field-error" role="alert">
+            {errorFor("dayDate")}
+          </p>
         )}
 
-        {showNote ? <>        {/* Notes */}
+        {/* Stop title - always immediately available */}
         <div className="field">
-          <label htmlFor={`${formId}-notes`} className="field-label">
-            Notes
+          <label htmlFor={`${formId}-title`} className="field-label">
+            Stop title <span className="required-mark">*</span>
           </label>
-          <textarea
-            id={`${formId}-notes`}
-            className="textarea"
-            rows={3}
-            value={draft.notes}
-            onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
-            placeholder="Gate instructions, door codes, luggage notes, or recommendations..."
-            maxLength={10000}
+          <input
+            id={`${formId}-title`}
+            data-initial-focus
+            type="text"
+            className="input"
+            value={draft.title}
+            onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+            placeholder={
+              draft.category === "flight"
+                ? "e.g. TP 1042 Lisbon to Tokyo"
+                : draft.category === "transit"
+                  ? "e.g. Porto to Lisbon train"
+                  : draft.category === "lodging"
+                    ? "e.g. Porto River Hotel"
+                    : "e.g. Morning walk in Alfama"
+            }
+            maxLength={200}
+            required
+            aria-invalid={Boolean(errorFor("title"))}
           />
-          {errorFor("notes") && (
+          {errorFor("title") && (
             <p className="field-error" role="alert">
-              {errorFor("notes")}
+              {errorFor("title")}
             </p>
           )}
         </div>
 
-</> : <button type="button" className="note-trigger" onClick={() => setShowNote(true)}>
-          <NoteIcon size={18} />Add a note<PlusIcon size={18}/>
-        </button>}
-        {manual && <>
-        {/* Category & basics */}
+        {/* Category selector */}
         <fieldset className="form-section">
           <legend className="form-section-title">Category</legend>
           <div className="category-grid" role="radiogroup" aria-label="Stop category">
@@ -531,12 +757,7 @@ export function StopFormModal({
                   role="radio"
                   aria-checked={selected}
                   className={`category-pill ${selected ? "category-pill--selected" : ""}`}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, category }));
-                    if (category === "flight" || category === "transit") {
-                      setShowArrivalLocation(true);
-                    }
-                  }}
+                  onClick={() => handleCategoryChange(category)}
                 >
                   <CategoryIcon category={category} size={18} />
                   <span>{STOP_CATEGORY_LABELS[category]}</span>
@@ -546,482 +767,149 @@ export function StopFormModal({
           </div>
         </fieldset>
 
-        <div>
-          <div className="field">
-            <label htmlFor={`${formId}-title`} className="field-label">
-              Stop title <span className="required-mark">*</span>
-            </label>
-            <input
-              id={`${formId}-title`}
-              type="text"
-              className="input"
-              value={draft.title}
-              onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder={
-                draft.category === "flight"
-                  ? "e.g. TP 1042 Lisbon to Tokyo"
-                  : draft.category === "lodging"
-                    ? "e.g. Check in at Hotel Koe"
-                    : "e.g. Morning walk in Alfama"
-              }
-              maxLength={200}
-              required
-              aria-invalid={Boolean(errorFor("title"))}
-            />
-            {errorFor("title") && (
-              <p className="field-error" role="alert">
-                {errorFor("title")}
-              </p>
-            )}
-          </div>
-
-        </div>
-
-        {/* Local times and time zones */}
-        <fieldset className="form-section">
-          <legend className="form-section-title">
-            <ClockIcon size={17} />
-            <span>Local times & time zones</span>
-          </legend>
-
-          {schedulePreview && (schedulePreview.startText || schedulePreview.endText) && (
-            <div className="schedule-preview tabular">
-              <span>{schedulePreview.startText ?? "No start"}</span>
-              {schedulePreview.endText && (
-                <>
-                  <span className="schedule-arrow" aria-hidden="true">
-                    <ArrowRightIcon size={15} />
-                  </span>
-                  <span>{schedulePreview.endText}</span>
-                </>
-              )}
-              {schedulePreview.dayOffsetBadge && (
-                <span className="pill pill--sunset">{schedulePreview.dayOffsetBadge}</span>
-              )}
-              {schedulePreview.durationText && (
-                <span className="pill">{schedulePreview.durationText}</span>
-              )}
-            </div>
-          )}
-
-          <div className="moment-box">
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={draft.start.enabled}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setDraft((prev) => ({
-                    ...prev,
-                    start: {
-                      ...prev.start,
-                      enabled,
-                      date: prev.start.date || prev.dayDate,
-                      timeZone: prev.start.timeZone || trip.homeTimeZone || "",
-                    },
-                  }));
-                }}
-              />
-              <span>
-                {draft.category === "flight" || draft.category === "transit"
-                  ? "Include departure time"
-                  : "Include start time"}
-              </span>
-            </label>
-
-            {draft.start.enabled && (
-              <div className="moment-fields">
-                <div className="field-grid-2">
-                  <div className="field">
-                    <label htmlFor={`${formId}-start-date`} className="field-label">
-                      Local date
-                    </label>
-                    <MomentField
-                      id={`${formId}-start-date`}
-                      type="date"
-                      value={draft.start.date}
-                      onChange={(value) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          start: { ...prev.start, date: value },
-                        }))
-                      }
-                    />
-                    {errorFor("start.date") && (
-                      <p className="field-error" role="alert">
-                        {errorFor("start.date")}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor={`${formId}-start-time`} className="field-label">
-                      Local time
-                    </label>
-                    <MomentField
-                      id={`${formId}-start-time`}
-                      type="time"
-                      value={draft.start.time}
-                      onChange={(value) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          start: { ...prev.start, time: value },
-                        }))
-                      }
-                    />
-                    {errorFor("start.time") && (
-                      <p className="field-error" role="alert">
-                        {errorFor("start.time")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="field">
-                  <div className="field-label-row">
-                    <label htmlFor={`${formId}-start-tz`} className="field-label">
-                      Time zone
-                    </label>
-                    {trip.homeTimeZone && draft.start.timeZone !== trip.homeTimeZone && (
-                      <button
-                        type="button"
-                        className="btn-link"
-                        onClick={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            start: { ...prev.start, timeZone: trip.homeTimeZone ?? "" },
-                          }))
-                        }
-                      >
-                        <GlobeIcon size={14} />
-                        <span>Use trip zone</span>
-                      </button>
-                    )}
-                  </div>
-                  <TimeZoneCombobox
-                    id={`${formId}-start-tz`}
-                    value={draft.start.timeZone}
-                    onChange={(nextZone) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        start: { ...prev.start, timeZone: nextZone },
-                      }))
-                    }
-                    referenceDate={draft.start.date || draft.dayDate}
-                    placeholder="Search departure city or country..."
-                    ariaInvalid={Boolean(errorFor("start.timeZone"))}
-                  />
-                  {errorFor("start.timeZone") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("start.timeZone")}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="moment-box">
-            <div className="moment-box-top">
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={draft.end.enabled}
-                  onChange={(e) => {
-                    const enabled = e.target.checked;
-                    setDraft((prev) => ({
-                      ...prev,
-                      end: {
-                        ...prev.end,
-                        enabled,
-                        date: prev.end.date || prev.start.date || prev.dayDate,
-                        timeZone:
-                          prev.end.timeZone || prev.start.timeZone || trip.homeTimeZone || "",
-                      },
-                    }));
-                  }}
-                />
-                <span>
-                  {draft.category === "flight" || draft.category === "transit"
-                    ? "Include arrival time"
-                    : "Include end time"}
-                </span>
-              </label>
-
-              {draft.end.enabled && draft.start.enabled && draft.start.date && (
-                <button
-                  type="button"
-                  className="btn-link"
-                  onClick={() => {
-                    const nextDay = addDaysToIsoDate(draft.start.date, 1);
-                    if (nextDay) {
-                      setDraft((prev) => ({
-                        ...prev,
-                        end: { ...prev.end, date: nextDay },
-                      }));
-                    }
-                  }}
-                >
-                  Set arrival +1 day
-                </button>
-              )}
-            </div>
-
-            {draft.end.enabled && (
-              <div className="moment-fields">
-                <div className="field-grid-2">
-                  <div className="field">
-                    <label htmlFor={`${formId}-end-date`} className="field-label">
-                      Local date
-                    </label>
-                    <MomentField
-                      id={`${formId}-end-date`}
-                      type="date"
-                      value={draft.end.date}
-                      onChange={(value) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          end: { ...prev.end, date: value },
-                        }))
-                      }
-                    />
-                    {errorFor("end.date") && (
-                      <p className="field-error" role="alert">
-                        {errorFor("end.date")}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor={`${formId}-end-time`} className="field-label">
-                      Local time
-                    </label>
-                    <MomentField
-                      id={`${formId}-end-time`}
-                      type="time"
-                      value={draft.end.time}
-                      onChange={(value) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          end: { ...prev.end, time: value },
-                        }))
-                      }
-                    />
-                    {errorFor("end.time") && (
-                      <p className="field-error" role="alert">
-                        {errorFor("end.time")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="field">
-                  <div className="field-label-row">
-                    <label htmlFor={`${formId}-end-tz`} className="field-label">
-                      Time zone
-                    </label>
-                    {draft.start.enabled &&
-                      draft.start.timeZone &&
-                      draft.end.timeZone !== draft.start.timeZone && (
-                        <button
-                          type="button"
-                          className="btn-link"
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              end: { ...prev.end, timeZone: prev.start.timeZone },
-                            }))
-                          }
-                        >
-                          <GlobeIcon size={14} />
-                          <span>Same as departure</span>
-                        </button>
-                      )}
-                  </div>
-                  <TimeZoneCombobox
-                    id={`${formId}-end-tz`}
-                    value={draft.end.timeZone}
-                    onChange={(nextZone) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        end: { ...prev.end, timeZone: nextZone },
-                      }))
-                    }
-                    referenceDate={draft.end.date || draft.dayDate}
-                    placeholder="Search arrival city or country..."
-                    ariaInvalid={Boolean(errorFor("end.timeZone"))}
-                  />
-                  {errorFor("end.timeZone") && (
-                    <p className="field-error" role="alert">
-                      {errorFor("end.timeZone")}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {errorFor("end") && (
-              <p className="field-error" role="alert">
-                {errorFor("end")}
-              </p>
-            )}
-          </div>
-        </fieldset>
-
-        {/* Locations */}
+        {/* Place search, Saved places, and manual location together */}
         <fieldset className="form-section">
           <div className="form-section-header">
             <legend className="form-section-title">
               <MapPinIcon size={17} />
               <span>
-                {draft.category === "flight" || draft.category === "transit"
-                  ? "Departure & arrival places"
-                  : "Place & address"}
+                {isTransport ? "Departure & arrival places" : "Place & address"}
               </span>
             </legend>
             <div className="form-section-toggles">
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => setShowArrivalLocation((v) => !v)}
-              >
-                {showArrivalLocation ? "Hide arrival place" : "+ Arrival place"}
-              </button>
-              <button
-                type="button"
-                className="btn-link"
-                onClick={() => setShowCoordinates((v) => !v)}
-              >
-                {showCoordinates ? "Hide coordinates" : "+ Coordinates"}
-              </button>
-            </div>
-          </div>
-
-          {suggestZone("location", "start")}
-          <div className="field-grid-2">
-            <div className="field">
-              <label htmlFor={`${formId}-loc-name`} className="field-label">
-                {showArrivalLocation ? "Departure place name" : "Place name"}
-              </label>
-              <input
-                id={`${formId}-loc-name`}
-                type="text"
-                className="input"
-                value={draft.location.name}
-                onChange={(e) => updateLocation("location", { name: e.target.value })}
-                placeholder="e.g. Lisbon Airport (LIS)"
-                maxLength={200}
-              />
-              {errorFor("location.name") && (
-                <p className="field-error" role="alert">
-                  {errorFor("location.name")}
-                </p>
+              {savedPlaces.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-link"
+                  aria-expanded={showSaved}
+                  onClick={() => setShowSaved((v) => !v)}
+                >
+                  <BookmarkIcon size={14} />
+                  <span>{showSaved ? "Hide saved" : "From Saved"}</span>
+                </button>
               )}
-            </div>
-
-            <div className="field">
-              <label htmlFor={`${formId}-loc-addr`} className="field-label">
-                Address
-              </label>
-              <input
-                id={`${formId}-loc-addr`}
-                type="text"
-                className="input"
-                value={draft.location.address}
-                onChange={(e) => updateLocation("location", { address: e.target.value })}
-                placeholder="Street, terminal, or city"
-                maxLength={500}
-              />
+              <button
+                type="button"
+                className="btn-link"
+                aria-expanded={showManualAddress}
+                onClick={() => setShowManualAddress((v) => !v)}
+              >
+                <EditIcon size={14} />
+                <span>{showManualAddress ? "Hide address" : "Enter manually"}</span>
+              </button>
             </div>
           </div>
 
-          {showCoordinates && (
-            <div className="field-grid-2">
-              <div className="field">
-                <label htmlFor={`${formId}-loc-lat`} className="field-label">
-                  Latitude
-                </label>
-                <input
-                  id={`${formId}-loc-lat`}
-                  type="text"
-                  inputMode="decimal"
-                  className="input tabular"
-                  value={draft.location.latitude}
-                  onChange={(e) => updateLocation("location", { latitude: e.target.value })}
-                  placeholder="38.7756"
-                />
-                {errorFor("location.latitude") && (
-                  <p className="field-error" role="alert">
-                    {errorFor("location.latitude")}
-                  </p>
-                )}
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-loc-lng`} className="field-label">
-                  Longitude
-                </label>
-                <input
-                  id={`${formId}-loc-lng`}
-                  type="text"
-                  inputMode="decimal"
-                  className="input tabular"
-                  value={draft.location.longitude}
-                  onChange={(e) => updateLocation("location", { longitude: e.target.value })}
-                  placeholder="-9.1354"
-                />
-                {errorFor("location.longitude") && (
-                  <p className="field-error" role="alert">
-                    {errorFor("location.longitude")}
-                  </p>
-                )}
-              </div>
+          <LocationSearch
+            api={api}
+            capabilities={mapsConfig?.capabilities}
+            bias={coordinates(initialStop?.location) ?? searchBias}
+            label={isTransport ? "Search departure place" : "Search place"}
+            onSelect={(location) => pickLocation("location", location, null)}
+          />
+
+          {showSaved && (
+            <div className="saved-options" role="region" aria-label="Pick from saved places">
+              {savedPlaces.map((saved) => (
+                <div key={saved.id}>
+                  <button
+                    type="button"
+                    className="place-result"
+                    onClick={() => {
+                      pickLocation("location", saved.location, saved.id);
+                      setShowSaved(false);
+                    }}
+                  >
+                    <strong>{saved.location.name}</strong>
+                    {saved.location.address && <span>{saved.location.address}</span>}
+                  </button>
+                  <Attribution labels={saved.location.metadata?.attribution} />
+                </div>
+              ))}
             </div>
           )}
-          {errorFor("location") && (
-            <p className="field-error" role="alert">
-              {errorFor("location")}
-            </p>
+
+          {draft.location.name && !showManualAddress && (
+            <div className="chosen-place">
+              <MapPinIcon size={18} />
+              <div>
+                <strong>{draft.location.name}</strong>
+                {draft.location.address && <p>{draft.location.address}</p>}
+                {linkedSavedPlace && (
+                  <p className="field-hint">Linked to Saved place</p>
+                )}
+                <Attribution labels={draft.location.metadata?.attribution} />
+              </div>
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => setShowManualAddress(true)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="plan-dock-close"
+                aria-label="Clear place"
+                onClick={clearPrimaryLocation}
+              >
+                <CloseIcon size={15} />
+              </button>
+            </div>
           )}
 
-          {showArrivalLocation && (
-            <div className="sub-panel">
-              <p className="sub-panel-title">Arrival place</p>
-              <LocationSearch api={api} capabilities={mapsConfig?.capabilities}
-                bias={coordinates(initialStop?.arrivalLocation) ?? searchBias} label="Find an arrival location"
-                onSelect={(location) => pickLocation("arrivalLocation", location)} />
-              {suggestZone("arrivalLocation", "end")}
+          {showManualAddress && (
+            <>
+              <div className="form-section-toggles">
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => setShowArrivalLocation((v) => !v)}
+                >
+                  {showArrivalLocation ? "Hide arrival place" : "+ Arrival place"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => setShowCoordinates((v) => !v)}
+                >
+                  {showCoordinates ? "Hide coordinates" : "+ Coordinates"}
+                </button>
+              </div>
+
+              {suggestZone("location", "start")}
               <div className="field-grid-2">
                 <div className="field">
-                  <label htmlFor={`${formId}-arr-name`} className="field-label">
-                    Arrival place name
+                  <label htmlFor={`${formId}-loc-name`} className="field-label">
+                    {showArrivalLocation ? "Departure place name" : "Place name"}
                   </label>
                   <input
-                    id={`${formId}-arr-name`}
+                    id={`${formId}-loc-name`}
                     type="text"
                     className="input"
-                    value={draft.arrivalLocation.name}
-                    onChange={(e) => updateLocation("arrivalLocation", { name: e.target.value })}
-                    placeholder="e.g. Haneda Airport (HND)"
+                    value={draft.location.name}
+                    onChange={(e) => updateLocation("location", { name: e.target.value })}
+                    placeholder="e.g. Lisbon Airport (LIS)"
                     maxLength={200}
                   />
-                  {errorFor("arrivalLocation.name") && (
+                  {errorFor("location.name") && (
                     <p className="field-error" role="alert">
-                      {errorFor("arrivalLocation.name")}
+                      {errorFor("location.name")}
                     </p>
                   )}
                 </div>
 
                 <div className="field">
-                  <label htmlFor={`${formId}-arr-addr`} className="field-label">
-                    Arrival address
+                  <label htmlFor={`${formId}-loc-addr`} className="field-label">
+                    Address
                   </label>
                   <input
-                    id={`${formId}-arr-addr`}
+                    id={`${formId}-loc-addr`}
                     type="text"
                     className="input"
-                    value={draft.arrivalLocation.address}
-                    onChange={(e) => updateLocation("arrivalLocation", { address: e.target.value })}
-                    placeholder="Terminal, station, or street"
+                    value={draft.location.address}
+                    onChange={(e) => updateLocation("location", { address: e.target.value })}
+                    placeholder="Street, terminal, or city"
                     maxLength={500}
                   />
                 </div>
@@ -1030,85 +918,569 @@ export function StopFormModal({
               {showCoordinates && (
                 <div className="field-grid-2">
                   <div className="field">
-                    <label htmlFor={`${formId}-arr-lat`} className="field-label">
-                      Arrival latitude
+                    <label htmlFor={`${formId}-loc-lat`} className="field-label">
+                      Latitude
                     </label>
                     <input
-                      id={`${formId}-arr-lat`}
+                      id={`${formId}-loc-lat`}
                       type="text"
                       inputMode="decimal"
                       className="input tabular"
-                      value={draft.arrivalLocation.latitude}
-                      onChange={(e) =>
-                        updateLocation("arrivalLocation", { latitude: e.target.value })
-                      }
-                      placeholder="35.5494"
+                      value={draft.location.latitude}
+                      onChange={(e) => updateLocation("location", { latitude: e.target.value })}
+                      placeholder="38.7756"
                     />
+                    {errorFor("location.latitude") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("location.latitude")}
+                      </p>
+                    )}
                   </div>
                   <div className="field">
-                    <label htmlFor={`${formId}-arr-lng`} className="field-label">
-                      Arrival longitude
+                    <label htmlFor={`${formId}-loc-lng`} className="field-label">
+                      Longitude
                     </label>
                     <input
-                      id={`${formId}-arr-lng`}
+                      id={`${formId}-loc-lng`}
                       type="text"
                       inputMode="decimal"
                       className="input tabular"
-                      value={draft.arrivalLocation.longitude}
-                      onChange={(e) =>
-                        updateLocation("arrivalLocation", { longitude: e.target.value })
-                      }
-                      placeholder="139.7798"
+                      value={draft.location.longitude}
+                      onChange={(e) => updateLocation("location", { longitude: e.target.value })}
+                      placeholder="-9.1354"
                     />
+                    {errorFor("location.longitude") && (
+                      <p className="field-error" role="alert">
+                        {errorFor("location.longitude")}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
-              {errorFor("arrivalLocation") && (
+              {errorFor("location") && (
                 <p className="field-error" role="alert">
-                  {errorFor("arrivalLocation")}
+                  {errorFor("location")}
                 </p>
               )}
-            </div>
+
+              {showArrivalLocation && (
+                <div className="sub-panel">
+                  <p className="sub-panel-title">Arrival place</p>
+                  <LocationSearch
+                    api={api}
+                    capabilities={mapsConfig?.capabilities}
+                    bias={coordinates(initialStop?.arrivalLocation) ?? searchBias}
+                    label="Find an arrival location"
+                    onSelect={(location) => pickLocation("arrivalLocation", location)}
+                  />
+                  {suggestZone("arrivalLocation", "end")}
+                  <div className="field-grid-2">
+                    <div className="field">
+                      <label htmlFor={`${formId}-arr-name`} className="field-label">
+                        Arrival place name
+                      </label>
+                      <input
+                        id={`${formId}-arr-name`}
+                        type="text"
+                        className="input"
+                        value={draft.arrivalLocation.name}
+                        onChange={(e) =>
+                          updateLocation("arrivalLocation", { name: e.target.value })
+                        }
+                        placeholder="e.g. Haneda Airport (HND)"
+                        maxLength={200}
+                      />
+                      {errorFor("arrivalLocation.name") && (
+                        <p className="field-error" role="alert">
+                          {errorFor("arrivalLocation.name")}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor={`${formId}-arr-addr`} className="field-label">
+                        Arrival address
+                      </label>
+                      <input
+                        id={`${formId}-arr-addr`}
+                        type="text"
+                        className="input"
+                        value={draft.arrivalLocation.address}
+                        onChange={(e) =>
+                          updateLocation("arrivalLocation", { address: e.target.value })
+                        }
+                        placeholder="Terminal, station, or street"
+                        maxLength={500}
+                      />
+                    </div>
+                  </div>
+
+                  {showCoordinates && (
+                    <div className="field-grid-2">
+                      <div className="field">
+                        <label htmlFor={`${formId}-arr-lat`} className="field-label">
+                          Arrival latitude
+                        </label>
+                        <input
+                          id={`${formId}-arr-lat`}
+                          type="text"
+                          inputMode="decimal"
+                          className="input tabular"
+                          value={draft.arrivalLocation.latitude}
+                          onChange={(e) =>
+                            updateLocation("arrivalLocation", { latitude: e.target.value })
+                          }
+                          placeholder="35.5494"
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-arr-lng`} className="field-label">
+                          Arrival longitude
+                        </label>
+                        <input
+                          id={`${formId}-arr-lng`}
+                          type="text"
+                          inputMode="decimal"
+                          className="input tabular"
+                          value={draft.arrivalLocation.longitude}
+                          onChange={(e) =>
+                            updateLocation("arrivalLocation", { longitude: e.target.value })
+                          }
+                          placeholder="139.7798"
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {errorFor("arrivalLocation") && (
+                    <p className="field-error" role="alert">
+                      {errorFor("arrivalLocation")}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </fieldset>
 
-        {/* Bookings */}
+        {/* Inline Visit Notes */}
+        <div className="field">
+          <div className="field-label-row">
+            <label htmlFor={`${formId}-notes`} className="field-label">
+              Notes
+            </label>
+            {linkedSavedPlace?.notes && (
+              <button
+                type="button"
+                className="btn-link"
+                onClick={handleCopySavedNote}
+              >
+                <CopyIcon size={14} />
+                <span>Copy saved note</span>
+              </button>
+            )}
+          </div>
+          <textarea
+            id={`${formId}-notes`}
+            className="textarea"
+            rows={3}
+            value={draft.notes}
+            onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+            placeholder="Meet Joao under the clock, gate instructions, or visit notes..."
+            maxLength={10000}
+          />
+          <p className="field-hint">
+            Visit note for this stop only - visible to all trip members.
+          </p>
+          {errorFor("notes") && (
+            <p className="field-error" role="alert">
+              {errorFor("notes")}
+            </p>
+          )}
+        </div>
+
+        {/* Local times and time zones (expanded for transport/stays/edit, toggleable otherwise) */}
+        <fieldset className="form-section">
+          <div className="form-section-header">
+            <legend className="form-section-title">
+              <ClockIcon size={17} />
+              <span>
+                {isTransport
+                  ? "Departure & arrival times"
+                  : isLodging
+                    ? "Check-in & check-out"
+                    : "End time & time zones"}
+              </span>
+            </legend>
+            {!isTransport && !isLodging && (
+              <button
+                type="button"
+                className="btn-link"
+                aria-expanded={showScheduleDetails}
+                onClick={() => setShowScheduleDetails((v) => !v)}
+              >
+                {showScheduleDetails ? "Hide time options" : "More time options"}
+              </button>
+            )}
+          </div>
+
+          {(showScheduleDetails || isTransport || isLodging) && (
+            <>
+              {schedulePreview && (schedulePreview.startText || schedulePreview.endText) && (
+                <div className="schedule-preview tabular">
+                  <span>{schedulePreview.startText ?? "No start"}</span>
+                  {schedulePreview.endText && (
+                    <>
+                      <span className="schedule-arrow" aria-hidden="true">
+                        <ArrowRightIcon size={15} />
+                      </span>
+                      <span>{schedulePreview.endText}</span>
+                    </>
+                  )}
+                  {schedulePreview.dayOffsetBadge && (
+                    <span className="pill pill--sunset">{schedulePreview.dayOffsetBadge}</span>
+                  )}
+                  {schedulePreview.durationText && (
+                    <span className="pill">{schedulePreview.durationText}</span>
+                  )}
+                </div>
+              )}
+
+              <div className="moment-box">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={draft.start.enabled}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      setDraft((prev) => ({
+                        ...prev,
+                        start: {
+                          ...prev.start,
+                          enabled,
+                          date: prev.start.date || prev.dayDate,
+                          timeZone: prev.start.timeZone || trip.homeTimeZone || "",
+                        },
+                      }));
+                    }}
+                  />
+                  <span>{startLabel}</span>
+                </label>
+
+                {draft.start.enabled && (
+                  <div className="moment-fields">
+                    <div className="field-grid-2">
+                      <div className="field">
+                        <label htmlFor={`${formId}-start-date`} className="field-label">
+                          Local date
+                        </label>
+                        <MomentField
+                          id={`${formId}-start-date`}
+                          type="date"
+                          value={draft.start.date}
+                          onChange={(value) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              start: { ...prev.start, date: value },
+                            }))
+                          }
+                        />
+                        {errorFor("start.date") && (
+                          <p className="field-error" role="alert">
+                            {errorFor("start.date")}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor={`${formId}-start-time`} className="field-label">
+                          Local time
+                        </label>
+                        <MomentField
+                          id={`${formId}-start-time`}
+                          type="time"
+                          value={draft.start.time}
+                          onChange={(value) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              start: { ...prev.start, time: value },
+                            }))
+                          }
+                        />
+                        {errorFor("start.time") && (
+                          <p className="field-error" role="alert">
+                            {errorFor("start.time")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <div className="field-label-row">
+                        <label htmlFor={`${formId}-start-tz`} className="field-label">
+                          Time zone
+                        </label>
+                        {trip.homeTimeZone && draft.start.timeZone !== trip.homeTimeZone && (
+                          <button
+                            type="button"
+                            className="btn-link"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                start: { ...prev.start, timeZone: trip.homeTimeZone ?? "" },
+                              }))
+                            }
+                          >
+                            <GlobeIcon size={14} />
+                            <span>Use trip zone</span>
+                          </button>
+                        )}
+                      </div>
+                      <TimeZoneCombobox
+                        id={`${formId}-start-tz`}
+                        value={draft.start.timeZone}
+                        onChange={(nextZone) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            start: { ...prev.start, timeZone: nextZone },
+                          }))
+                        }
+                        referenceDate={draft.start.date || draft.dayDate}
+                        placeholder="Search departure city or country..."
+                        ariaInvalid={Boolean(errorFor("start.timeZone"))}
+                      />
+                      {errorFor("start.timeZone") && (
+                        <p className="field-error" role="alert">
+                          {errorFor("start.timeZone")}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="moment-box">
+                <div className="moment-box-top">
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={draft.end.enabled}
+                      onChange={(e) => {
+                        const enabled = e.target.checked;
+                        const defaultEndDate =
+                          isLodging && draft.dayDate
+                            ? addDaysToIsoDate(draft.dayDate, 1) ?? draft.dayDate
+                            : draft.start.date || draft.dayDate;
+                        setDraft((prev) => ({
+                          ...prev,
+                          end: {
+                            ...prev.end,
+                            enabled,
+                            date: prev.end.date || defaultEndDate,
+                            time: prev.end.time || (isLodging ? "11:00" : "10:30"),
+                            timeZone:
+                              prev.end.timeZone || prev.start.timeZone || trip.homeTimeZone || "",
+                          },
+                        }));
+                      }}
+                    />
+                    <span>{endLabel}</span>
+                  </label>
+
+                  {draft.end.enabled && draft.start.enabled && draft.start.date && (
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => {
+                        const nextDay = addDaysToIsoDate(draft.start.date, 1);
+                        if (nextDay) {
+                          setDraft((prev) => ({
+                            ...prev,
+                            end: { ...prev.end, date: nextDay },
+                          }));
+                        }
+                      }}
+                    >
+                      {isLodging ? "Check-out +1 night" : "Set arrival +1 day"}
+                    </button>
+                  )}
+                </div>
+
+                {draft.end.enabled && (
+                  <div className="moment-fields">
+                    <div className="field-grid-2">
+                      <div className="field">
+                        <label htmlFor={`${formId}-end-date`} className="field-label">
+                          Local date
+                        </label>
+                        <MomentField
+                          id={`${formId}-end-date`}
+                          type="date"
+                          value={draft.end.date}
+                          onChange={(value) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              end: { ...prev.end, date: value },
+                            }))
+                          }
+                        />
+                        {errorFor("end.date") && (
+                          <p className="field-error" role="alert">
+                            {errorFor("end.date")}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor={`${formId}-end-time`} className="field-label">
+                          Local time
+                        </label>
+                        <MomentField
+                          id={`${formId}-end-time`}
+                          type="time"
+                          value={draft.end.time}
+                          onChange={(value) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              end: { ...prev.end, time: value },
+                            }))
+                          }
+                        />
+                        {errorFor("end.time") && (
+                          <p className="field-error" role="alert">
+                            {errorFor("end.time")}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <div className="field-label-row">
+                        <label htmlFor={`${formId}-end-tz`} className="field-label">
+                          Time zone
+                        </label>
+                        {draft.start.enabled &&
+                          draft.start.timeZone &&
+                          draft.end.timeZone !== draft.start.timeZone && (
+                            <button
+                              type="button"
+                              className="btn-link"
+                              onClick={() =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  end: { ...prev.end, timeZone: prev.start.timeZone },
+                                }))
+                              }
+                            >
+                              <GlobeIcon size={14} />
+                              <span>Same as start</span>
+                            </button>
+                          )}
+                      </div>
+                      <TimeZoneCombobox
+                        id={`${formId}-end-tz`}
+                        value={draft.end.timeZone}
+                        onChange={(nextZone) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            end: { ...prev.end, timeZone: nextZone },
+                          }))
+                        }
+                        referenceDate={draft.end.date || draft.dayDate}
+                        placeholder="Search arrival city or country..."
+                        ariaInvalid={Boolean(errorFor("end.timeZone"))}
+                      />
+                      {errorFor("end.timeZone") && (
+                        <p className="field-error" role="alert">
+                          {errorFor("end.timeZone")}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {errorFor("end") && (
+                  <p className="field-error" role="alert">
+                    {errorFor("end")}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </fieldset>
+
+        {/* Link booking - ALWAYS visible without expanding manual address */}
         <fieldset className="form-section">
           <div className="form-section-header">
             <legend className="form-section-title">
               <TicketIcon size={17} />
-              <span>Booking references</span>
+              <span>Link booking</span>
             </legend>
             <button
               type="button"
               className="btn btn-secondary btn-compact"
-              onClick={() =>
-                setDraft((prev) => ({
-                  ...prev,
-                  bookings: [...prev.bookings, createEmptyBookingDraft()],
-                }))
-              }
+              onClick={() => setNewBookings((prev) => [...prev, createEmptyBookingDraft()])}
             >
               <PlusIcon size={16} />
               <span>Add booking</span>
             </button>
           </div>
 
-          {draft.bookings.length === 0 ? (
+          {tripBookings.length > 0 && (
+            <ul className="booking-link-list" aria-label="Trip bookings">
+              {tripBookings.map((booking) => {
+                const checked = linkedBookingIds.has(booking.id);
+                return (
+                  <li key={booking.id} className="booking-link-item">
+                    <label className="checkbox-row booking-link-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleLinkedBooking(booking.id)}
+                      />
+                      <span className="booking-link-copy">
+                        <strong>{booking.title}</strong>
+                        <span className="meta-text">
+                          {[booking.provider, booking.referenceCode].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                    </label>
+                    {onOpenBooking && (
+                      <button
+                        type="button"
+                        className="btn-link"
+                        onClick={() => {
+                          onClose();
+                          onOpenBooking(booking.id);
+                        }}
+                      >
+                        <ExternalLinkIcon size={13} />
+                        <span>Open</span>
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {tripBookings.length === 0 && newBookings.length === 0 && (
             <p className="field-hint">
-              Add confirmation codes, airline locators, hotel reservations, or ticket links.
+              Link an existing reservation or add a confirmation code. Bookings stay saved even if
+              you remove this stop.
             </p>
-          ) : (
+          )}
+
+          {newBookings.length > 0 && (
             <div className="booking-draft-list">
-              {draft.bookings.map((booking, index) => (
+              {newBookings.map((booking, index) => (
                 <div key={booking.clientKey} className="booking-draft-card">
                   <div className="booking-draft-header">
-                    <span className="booking-draft-badge">Booking {index + 1}</span>
+                    <span className="booking-draft-badge">New booking {index + 1}</span>
                     <button
                       type="button"
                       className="btn btn-ghost-danger btn-compact"
-                      onClick={() => removeBooking(booking.clientKey)}
-                      aria-label={`Remove booking ${index + 1}`}
+                      onClick={() => removeNewBooking(booking.clientKey)}
+                      aria-label={`Remove new booking ${index + 1}`}
                     >
                       <TrashIcon size={15} />
                       <span>Remove</span>
@@ -1118,7 +1490,7 @@ export function StopFormModal({
                   <div className="field-grid-2">
                     <div className="field">
                       <label htmlFor={`${formId}-bk-ref-${index}`} className="field-label">
-                        Reference code <span className="required-mark">*</span>
+                        Reference code
                       </label>
                       <input
                         id={`${formId}-bk-ref-${index}`}
@@ -1126,14 +1498,14 @@ export function StopFormModal({
                         className="input mono-input"
                         value={booking.referenceCode}
                         onChange={(e) =>
-                          updateBooking(booking.clientKey, { referenceCode: e.target.value })
+                          updateNewBooking(booking.clientKey, { referenceCode: e.target.value })
                         }
                         placeholder="e.g. ZX94KP"
                         maxLength={120}
                       />
-                      {errorFor(`bookings[${index}].referenceCode`) && (
+                      {errorFor(`newBookings[${index}].referenceCode`) && (
                         <p className="field-error" role="alert">
-                          {errorFor(`bookings[${index}].referenceCode`)}
+                          {errorFor(`newBookings[${index}].referenceCode`)}
                         </p>
                       )}
                     </div>
@@ -1148,7 +1520,7 @@ export function StopFormModal({
                         className="input"
                         value={booking.provider}
                         onChange={(e) =>
-                          updateBooking(booking.clientKey, { provider: e.target.value })
+                          updateNewBooking(booking.clientKey, { provider: e.target.value })
                         }
                         placeholder="e.g. TAP Air Portugal"
                         maxLength={200}
@@ -1166,13 +1538,15 @@ export function StopFormModal({
                         type="url"
                         className="input"
                         value={booking.url}
-                        onChange={(e) => updateBooking(booking.clientKey, { url: e.target.value })}
+                        onChange={(e) =>
+                          updateNewBooking(booking.clientKey, { url: e.target.value })
+                        }
                         placeholder="https://..."
                         maxLength={2048}
                       />
-                      {errorFor(`bookings[${index}].url`) && (
+                      {errorFor(`newBookings[${index}].url`) && (
                         <p className="field-error" role="alert">
-                          {errorFor(`bookings[${index}].url`)}
+                          {errorFor(`newBookings[${index}].url`)}
                         </p>
                       )}
                     </div>
@@ -1187,7 +1561,7 @@ export function StopFormModal({
                         className="input"
                         value={booking.notes}
                         onChange={(e) =>
-                          updateBooking(booking.clientKey, { notes: e.target.value })
+                          updateNewBooking(booking.clientKey, { notes: e.target.value })
                         }
                         placeholder="Seat 14A, free cancellation until Oct 1"
                         maxLength={2000}
@@ -1199,7 +1573,6 @@ export function StopFormModal({
             </div>
           )}
         </fieldset>
-        </>}
       </form>
     </Modal>
   );

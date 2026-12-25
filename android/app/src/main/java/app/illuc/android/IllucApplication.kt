@@ -4,9 +4,11 @@ import android.app.Application
 import app.illuc.android.data.api.IllucApiClient
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
+import app.illuc.android.data.local.LocalTicketFileStore
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.util.AndroidNetworkStatusMonitor
 import app.illuc.android.util.NetworkStatusMonitor
+import java.io.File
 
 class IllucApplication : Application() {
     lateinit var repository: IllucRepository
@@ -19,11 +21,14 @@ class IllucApplication : Application() {
         super.onCreate()
         val database = IllucDatabase.create(this)
         val sessionStore = SecureSessionStore.create(this)
+        val ticketFileStore = LocalTicketFileStore(File(filesDir, "private_tickets"))
+        ticketFileStore.clearOtherNamespaces(sessionStore.activeSession.value?.namespaceKey)
         val apiClient = IllucApiClient()
         repository = IllucRepository(
             apiClient = apiClient,
             dao = database.illucDao(),
             sessionStore = sessionStore,
+            ticketFileStore = ticketFileStore,
         )
         networkMonitor = AndroidNetworkStatusMonitor(this)
     }

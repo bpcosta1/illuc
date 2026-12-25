@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,13 +52,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MapLookup
-import app.illuc.android.data.model.BookingReferenceDraft
 import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TripBooking
 import app.illuc.android.ui.components.ConflictDraftBanner
 import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.EditorSheet
@@ -89,12 +92,14 @@ private enum class StopTimeTarget { START, END }
 @Composable
 fun StopEditorScreen(
     state: StopEditorUiState,
-    savedPlaces: List<app.illuc.android.data.model.SavedPlace>,
+    savedPlaces: List<SavedPlace>,
+    tripBookings: List<TripBooking> = emptyList(),
     tripHomeTimeZone: String?,
     tripDestination: PlaceLocation?,
     isOnline: Boolean,
     onUpdateDraft: ((StopDraft) -> StopDraft) -> Unit,
     onSave: () -> Unit,
+    onCreateNewBooking: () -> Unit = {},
     mapsCapabilities: MapCapabilities?,
     onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onReloadConflict: (keepDraft: Boolean) -> Unit,
@@ -103,6 +108,10 @@ fun StopEditorScreen(
     val colors = LocalIllucColors.current
     val draft = state.draft
     val isTravelLeg = draft.category == StopCategory.FLIGHT || draft.category == StopCategory.TRANSIT
+    val isLodging = draft.category == StopCategory.LODGING
+    val linkedSavedPlace = remember(draft.savedPlaceId, savedPlaces) {
+        draft.savedPlaceId?.let { id -> savedPlaces.firstOrNull { it.id == id } }
+    }
 
     var tzPickerTarget by remember { mutableStateOf<TimeZoneTarget?>(null) }
     var dateTarget by remember { mutableStateOf<StopDateTarget?>(null) }
@@ -112,7 +121,8 @@ fun StopEditorScreen(
         mutableStateOf(
             draft.endTime.isNotBlank() ||
                 draft.category == StopCategory.FLIGHT ||
-                draft.category == StopCategory.TRANSIT,
+                draft.category == StopCategory.TRANSIT ||
+                draft.category == StopCategory.LODGING,
         )
     }
     var showArrivalSection by rememberSaveable(draft.stopId) {
@@ -349,15 +359,71 @@ fun StopEditorScreen(
                 onUpdateDraft {
                     it.copy(
                         title = it.title.ifBlank { place.name.take(200) },
-                        locationName = place.name, locationAddress = place.address.orEmpty(),
+                        locationName = place.name,
+                        locationAddress = place.address.orEmpty(),
                         locationLatitude = place.latitude?.toString().orEmpty(),
                         locationLongitude = place.longitude?.toString().orEmpty(),
                         locationMetadata = place.metadata,
+                        // Picking a different geocoded venue replaces the saved place link.
+                        savedPlaceId = null,
+                    )
+                }
+            },
+            onSelectedSavedPlace = { saved ->
+                val place = saved.location
+                onUpdateDraft {
+                    it.copy(
+                        title = it.title.ifBlank { place.name.take(200) },
+                        locationName = place.name,
+                        locationAddress = place.address.orEmpty(),
+                        locationLatitude = place.latitude?.toString().orEmpty(),
+                        locationLongitude = place.longitude?.toString().orEmpty(),
+                        locationMetadata = place.metadata,
+                        // Link explicitly; do NOT silently copy saved notes.
+                        savedPlaceId = saved.id,
                     )
                 }
             },
             onUseZone = { zone -> onUpdateDraft { it.copy(startTimeZone = zone) } },
         )
+
+        if (linkedSavedPlace != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Linked to saved place: ${linkedSavedPlace.location.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!linkedSavedPlace.notes.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                onUpdateDraft { cur ->
+                                    val existing = cur.notes.trim()
+                                    val savedNote = linkedSavedPlace.notes.trim()
+                                    val merged = if (existing.isEmpty()) savedNote else "$existing\n$savedNote"
+                                    cur.copy(notes = merged)
+                                }
+                            },
+                        ) {
+                            Text("Copy saved note")
+                        }
+                    }
+                }
+            }
+        }
 
         IllucLabeledTextField(
             value = draft.title,
@@ -388,10 +454,22 @@ fun StopEditorScreen(
             var otherCategories by remember { mutableStateOf(false) }
             val quick = listOf(StopCategory.ACTIVITY, StopCategory.FOOD)
             fun selectCategory(category: StopCategory) {
-                onUpdateDraft { it.copy(category = category) }
+                onUpdateDraft { prev ->
+                    if (category == StopCategory.LODGING && prev.endDate.isBlank()) {
+                        val nextDay = DateTimeFormatting.addDays(prev.startDate.ifBlank { prev.dayDate }, 1L)
+                        prev.copy(
+                            category = category,
+                            endDate = nextDay ?: prev.dayDate,
+                        )
+                    } else {
+                        prev.copy(category = category)
+                    }
+                }
                 if (category == StopCategory.FLIGHT || category == StopCategory.TRANSIT) {
                     showEndMoment = true
                     showArrivalSection = true
+                } else if (category == StopCategory.LODGING) {
+                    showEndMoment = true
                 }
                 otherCategories = false
             }
@@ -420,15 +498,23 @@ fun StopEditorScreen(
         val timingErrors = state.fieldErrors.keys.any { it.startsWith("start.") && it != "start.time" }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
             Column {
-                PickerRow("Date", DateTimeFormatting.formatFullDate(draft.dayDate) ?: "Select day",
+                PickerRow(if (isLodging) "Check-in date" else "Date", DateTimeFormatting.formatFullDate(draft.dayDate) ?: "Select day",
                     Icons.Rounded.CalendarMonth, state.fieldErrors["dayDate"]) { dateTarget = StopDateTarget.DAY }
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
-                PickerRow(if (isTravelLeg) "Departure" else "Start", draft.startTime.ifBlank { "Optional" },
+                PickerRow(when {
+                    isTravelLeg -> "Departure"
+                    isLodging -> "Check-in time"
+                    else -> "Start"
+                }, draft.startTime.ifBlank { "Optional" },
                     Icons.Rounded.Schedule, state.fieldErrors["start.time"]) { timeTarget = StopTimeTarget.START }
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isTravelLeg) "Arrival time" else "End time", style = MaterialTheme.typography.bodyMedium)
+                    Text(when {
+                        isTravelLeg -> "Arrival time"
+                        isLodging -> "Check-out"
+                        else -> "End time"
+                    }, style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = showEndMoment,
                         modifier = Modifier.semantics { contentDescription = if (isTravelLeg) "Arrival time" else "End time" },
                         colors = SwitchDefaults.colors(uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -534,7 +620,11 @@ fun StopEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isTravelLeg) "Arrival" else "End",
+                            text = when {
+                                isTravelLeg -> "Arrival"
+                                isLodging -> "Check-out"
+                                else -> "End"
+                            },
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.primaryText,
                         )
@@ -620,7 +710,7 @@ fun StopEditorScreen(
 
             IllucLabeledTextField(
                 value = draft.locationName,
-                onValueChange = { v -> onUpdateDraft { it.copy(locationName = v) } },
+                onValueChange = { v -> onUpdateDraft { it.copy(locationName = v, savedPlaceId = null) } },
                 label = "Place name",
                 placeholder = { Text("e.g. Warsaw Chopin Airport (WAW)") },
                 singleLine = true,
@@ -649,7 +739,7 @@ fun StopEditorScreen(
                 ) {
                     IllucLabeledTextField(
                         value = draft.locationLatitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v, locationMetadata = null) } },
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLatitude = v, locationMetadata = null, savedPlaceId = null) } },
                         label = "Latitude",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -661,7 +751,7 @@ fun StopEditorScreen(
                     )
                     IllucLabeledTextField(
                         value = draft.locationLongitude,
-                        onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v, locationMetadata = null) } },
+                        onValueChange = { v -> onUpdateDraft { it.copy(locationLongitude = v, locationMetadata = null, savedPlaceId = null) } },
                         label = "Longitude",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -770,8 +860,8 @@ fun StopEditorScreen(
         IllucLabeledTextField(
             value = draft.notes,
             onValueChange = { v -> onUpdateDraft { it.copy(notes = v) } },
-            label = "Notes",
-            placeholder = { Text("Terminal info, check-in window, seat numbers") },
+            label = "Visit notes (visible to trip members)",
+            placeholder = { Text("Meet-up notes, terminal info, check-in window, seat numbers") },
             singleLine = false,
             minLines = 3,
             maxLines = 8,
@@ -780,146 +870,92 @@ fun StopEditorScreen(
 
         HorizontalDivider(color = colors.divider)
 
-        // Bookings
+        // Link existing trip bookings or create a new one inline
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Bookings",
+                text = "Link booking",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.primaryText,
             )
-            TextButton(
-                onClick = {
-                    onUpdateDraft { it.copy(bookings = it.bookings + BookingReferenceDraft()) }
-                },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Add booking")
+            if (isOnline) {
+                TextButton(
+                    onClick = onCreateNewBooking,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("New booking")
+                }
             }
         }
 
-        draft.bookings.forEachIndexed { index, booking ->
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.canvas,
-                border = BorderStroke(1.dp, colors.divider),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Booking ${index + 1}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.secondaryText,
-                        )
-                        IconButton(
-                            onClick = {
+        if (tripBookings.isEmpty()) {
+            Text(
+                text = "No trip bookings yet. Add bookings in Bookings or tap New booking to link confirmations and tickets to this stop.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tripBookings.forEach { booking ->
+                    val linked = booking.id in draft.linkedBookingIds
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.canvas,
+                        border = BorderStroke(1.dp, if (linked) colors.action else colors.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
                                 onUpdateDraft { prev ->
-                                    prev.copy(
-                                        bookings = prev.bookings.filterIndexed { i, _ -> i != index },
-                                    )
+                                    val next = if (linked) prev.linkedBookingIds - booking.id else prev.linkedBookingIds + booking.id
+                                    prev.copy(linkedBookingIds = next)
                                 }
                             },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Remove booking ${index + 1}",
-                                tint = colors.error,
+                            Checkbox(
+                                checked = linked,
+                                onCheckedChange = { checked ->
+                                    onUpdateDraft { prev ->
+                                        val next = if (checked) prev.linkedBookingIds + booking.id else prev.linkedBookingIds - booking.id
+                                        prev.copy(linkedBookingIds = next)
+                                    }
+                                },
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = booking.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.primaryText,
+                                )
+                                val subtitle = listOfNotNull(
+                                    booking.provider?.takeIf { it.isNotBlank() },
+                                    booking.referenceCode?.takeIf { it.isNotBlank() },
+                                    DateTimeFormatting.formatBookingDateRange(booking.start, booking.end),
+                                ).joinToString(" · ")
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.secondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
-
-                    IllucLabeledTextField(
-                        value = booking.provider,
-                        onValueChange = { v ->
-                            onUpdateDraft { prev ->
-                                prev.copy(
-                                    bookings = prev.bookings.mapIndexed { i, b ->
-                                        if (i == index) b.copy(provider = v) else b
-                                    },
-                                )
-                            }
-                        },
-                        label = "Provider",
-                        placeholder = { Text("e.g. LOT Polish Airlines, Booking.com") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    IllucLabeledTextField(
-                        value = booking.referenceCode,
-                        onValueChange = { v ->
-                            onUpdateDraft { prev ->
-                                prev.copy(
-                                    bookings = prev.bookings.mapIndexed { i, b ->
-                                        if (i == index) b.copy(referenceCode = v) else b
-                                    },
-                                )
-                            }
-                        },
-                        label = "Booking reference *",
-                        placeholder = { Text("e.g. PNR9X4") },
-                        singleLine = true,
-                        isError = state.fieldErrors["bookings[$index].referenceCode"] != null,
-                        supportingText = state.fieldErrors["bookings[$index].referenceCode"]?.let { msg ->
-                            { Text(msg, color = colors.error) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    IllucLabeledTextField(
-                        value = booking.url,
-                        onValueChange = { v ->
-                            onUpdateDraft { prev ->
-                                prev.copy(
-                                    bookings = prev.bookings.mapIndexed { i, b ->
-                                        if (i == index) b.copy(url = v) else b
-                                    },
-                                )
-                            }
-                        },
-                        label = "Booking link (optional)",
-                        placeholder = { Text("https://...") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        isError = state.fieldErrors["bookings[$index].url"] != null,
-                        supportingText = state.fieldErrors["bookings[$index].url"]?.let { msg ->
-                            { Text(msg, color = colors.error) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    IllucLabeledTextField(
-                        value = booking.notes,
-                        onValueChange = { v ->
-                            onUpdateDraft { prev ->
-                                prev.copy(
-                                    bookings = prev.bookings.mapIndexed { i, b ->
-                                        if (i == index) b.copy(notes = v) else b
-                                    },
-                                )
-                            }
-                        },
-                        label = "Notes (optional)",
-                        singleLine = false,
-                        minLines = 1,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -955,13 +991,14 @@ private fun CategoryChip(
 @Composable
 private fun StopLocationLookup(
     initiallyOpen: Boolean = false,
-    savedPlaces: List<app.illuc.android.data.model.SavedPlace> = emptyList(),
+    savedPlaces: List<SavedPlace> = emptyList(),
     place: PlaceLocation?,
     tripDestination: PlaceLocation?,
     capabilities: MapCapabilities?,
     online: Boolean,
     lookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onSelected: (PlaceLocation) -> Unit,
+    onSelectedSavedPlace: ((SavedPlace) -> Unit)? = null,
     onUseZone: (String) -> Unit,
 ) {
     var searchOpen by remember { mutableStateOf(initiallyOpen && place == null) }
@@ -987,7 +1024,8 @@ private fun StopLocationLookup(
             androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(16.dp)) {
                 items(savedPlaces, key = { it.id }) { saved ->
                     Column(Modifier.fillMaxWidth().clickable {
-                        onSelected(saved.location)
+                        if (onSelectedSavedPlace != null) onSelectedSavedPlace(saved)
+                        else onSelected(saved.location)
                         searchOpen = false
                         savedOpen = false
                     }.padding(vertical = 14.dp)) {

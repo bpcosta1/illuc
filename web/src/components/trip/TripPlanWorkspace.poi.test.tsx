@@ -3,27 +3,33 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { IllucApiClient } from "../../api/client";
-import type { PinnedLocation, SavedPlace, TripSnapshot } from "../../api/types";
+import type { ItineraryStop, PinnedLocation, PlaceCollection, SavedPlace, TripSnapshot } from "../../api/types";
+import type { TripDaySlot } from "../../lib/dates";
+import type { TravelLeg } from "../../lib/useDayTravel";
 import { ThemeProvider } from "../../lib/theme";
-import type { MapPin } from "../maps/MapCanvas";
+import type { MapLines, MapPin } from "../maps/MapCanvas";
 import type { PoiVisual } from "../../lib/mapPoi";
 import { TripPlanWorkspace } from "./TripPlanWorkspace";
 
 let capturedPins: MapPin[] = [];
+let capturedLines: MapLines | undefined;
 let capturedOnSelectMapPoi: ((location: PinnedLocation, visual?: PoiVisual) => void) | undefined;
 let capturedOnPin: ((point: [number, number]) => void) | undefined;
 
 vi.mock("../maps/MapCanvas", () => ({
   MapCanvas: ({
     pins,
+    lines,
     onSelectMapPoi,
     onPin,
   }: {
     pins: MapPin[];
+    lines?: MapLines;
     onSelectMapPoi?: (location: PinnedLocation, visual?: PoiVisual) => void;
     onPin?: (point: [number, number]) => void;
   }) => {
     capturedPins = pins;
+    capturedLines = lines;
     capturedOnSelectMapPoi = onSelectMapPoi;
     capturedOnPin = onPin;
     return (
@@ -80,30 +86,45 @@ const baseSnapshot: TripSnapshot = {
 };
 
 function renderWorkspace(options?: {
-  days?: { date: string; dayNumber: number; isOutsideTripRange: boolean; stops: [] }[];
+  days?: TripDaySlot[];
   initialSavedPlaces?: SavedPlace[];
+  initialCollections?: PlaceCollection[];
   panelMode?: "itinerary" | "saved";
   reverseGeocoding?: boolean;
+  routingEnabled?: boolean;
+  travelLegs?: Record<string, TravelLeg>;
+  onSetTravelMode?: (fromStopId: string, mode: "walking" | "cycling" | "driving" | "skip") => void;
   onAddLocation?: (location: PinnedLocation, dayDate: string) => void;
   onHideMap?: () => void;
   reverseMapLocation?: IllucApiClient["reverseMapLocation"];
 }) {
   capturedPins = [];
+  capturedLines = undefined;
   capturedOnSelectMapPoi = undefined;
   capturedOnPin = undefined;
   let idCounter = 1;
-  let currentSnapshot: TripSnapshot = {
-    ...baseSnapshot,
-    savedPlaces: [...(options?.initialSavedPlaces ?? [])],
-  };
 
-  const days = options?.days ?? [
+  const days: TripDaySlot[] = options?.days ?? [
     { date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [] },
     { date: "2027-05-15", dayNumber: 2, isOutsideTripRange: false, stops: [] },
     { date: "2027-05-16", dayNumber: 3, isOutsideTripRange: false, stops: [] },
   ];
+
+  let currentSnapshot: TripSnapshot = {
+    ...baseSnapshot,
+    days: days.map((slot) => ({
+      date: slot.date,
+      title: slot.title ?? null,
+      notes: slot.notes ?? null,
+      stops: [...slot.stops],
+    })),
+    savedPlaces: [...(options?.initialSavedPlaces ?? [])],
+    collections: [...(options?.initialCollections ?? [])],
+  };
+
   const onAddLocation = options?.onAddLocation ?? vi.fn();
   const onHideMap = options?.onHideMap ?? vi.fn();
+  const onSetTravelMode = options?.onSetTravelMode ?? vi.fn();
 
   const writeSavedPlace = vi.fn().mockImplementation(async (_tripId, body, placeId?: string) => {
     const now = `2027-01-01T10:0${idCounter}:00Z`;
@@ -133,33 +154,80 @@ function renderWorkspace(options?: {
       ...currentSnapshot,
       trip: { ...currentSnapshot.trip, revision: currentSnapshot.trip.revision + 1 },
       savedPlaces: (currentSnapshot.savedPlaces ?? []).filter((item) => item.id !== placeId),
+      collections: (currentSnapshot.collections ?? []).map((col) => ({
+        ...col,
+        placeIds: col.placeIds.filter((id) => id !== placeId),
+      })),
     };
     return currentSnapshot;
   });
 
-  const addSavedPlaceToItinerary = vi.fn().mockImplementation(async (_tripId, placeId: string, body: { dayDate: string }) => {
-    const place = (currentSnapshot.savedPlaces ?? []).find((item) => item.id === placeId)!;
-    const stop = {
-      id: `stop-${idCounter++}`,
-      tripId: currentSnapshot.trip.id,
-      dayDate: body.dayDate,
-      position: 0,
-      category: "activity" as const,
-      title: place.location.name,
-      location: place.location,
-      notes: place.notes ?? null,
-      bookings: [],
-      createdAt: "2027-01-01T10:00:00Z",
-      updatedAt: "2027-01-01T10:00:00Z",
-    };
+  const addSavedPlaceToItinerary = vi.fn().mockImplementation(
+    async (_tripId, placeId: string, body: { dayDate: string; copyNotes?: boolean }) => {
+      const place = (currentSnapshot.savedPlaces ?? []).find((item) => item.id === placeId)!;
+      const stop: ItineraryStop = {
+        id: `stop-${idCounter++}`,
+        tripId: currentSnapshot.trip.id,
+        dayDate: body.dayDate,
+        position: 0,
+        category: "activity" as const,
+        title: place.location.name,
+        savedPlaceId: place.id,
+        location: place.location,
+        notes: body.copyNotes ? (place.notes ?? null) : null,
+        bookings: [],
+        createdAt: "2027-01-01T10:00:00Z",
+        updatedAt: "2027-01-01T10:00:00Z",
+      };
+      currentSnapshot = {
+        ...currentSnapshot,
+        trip: { ...currentSnapshot.trip, revision: currentSnapshot.trip.revision + 1 },
+        days: currentSnapshot.days.map((day) =>
+          day.date === body.dayDate ? { ...day, stops: [...day.stops, stop] } : day,
+        ),
+      };
+      return { stop, snapshot: currentSnapshot };
+    },
+  );
+
+  const createCollection = vi.fn().mockImplementation(
+    async (_tripId, body: { name: string; placeIds?: string[] }) => {
+      const created: PlaceCollection = {
+        id: `col-${idCounter++}`,
+        name: body.name,
+        placeIds: [...(body.placeIds ?? [])],
+      };
+      currentSnapshot = {
+        ...currentSnapshot,
+        trip: { ...currentSnapshot.trip, revision: currentSnapshot.trip.revision + 1 },
+        collections: [...(currentSnapshot.collections ?? []), created],
+      };
+      return currentSnapshot;
+    },
+  );
+
+  const updateCollection = vi.fn().mockImplementation(
+    async (_tripId, collectionId: string, body: { name: string; placeIds?: string[] }) => {
+      currentSnapshot = {
+        ...currentSnapshot,
+        trip: { ...currentSnapshot.trip, revision: currentSnapshot.trip.revision + 1 },
+        collections: (currentSnapshot.collections ?? []).map((col) =>
+          col.id === collectionId
+            ? { ...col, name: body.name, placeIds: [...(body.placeIds ?? col.placeIds)] }
+            : col,
+        ),
+      };
+      return currentSnapshot;
+    },
+  );
+
+  const deleteCollection = vi.fn().mockImplementation(async (_tripId, collectionId: string) => {
     currentSnapshot = {
       ...currentSnapshot,
       trip: { ...currentSnapshot.trip, revision: currentSnapshot.trip.revision + 1 },
-      days: currentSnapshot.days.map((day) =>
-        day.date === body.dayDate ? { ...day, stops: [...day.stops, stop] } : day,
-      ),
+      collections: (currentSnapshot.collections ?? []).filter((col) => col.id !== collectionId),
     };
-    return { stop, snapshot: currentSnapshot };
+    return currentSnapshot;
   });
 
   const api = {
@@ -178,6 +246,9 @@ function renderWorkspace(options?: {
     writeSavedPlace,
     deleteSavedPlace,
     addSavedPlaceToItinerary,
+    createCollection,
+    updateCollection,
+    deleteCollection,
   } as unknown as IllucApiClient;
 
   function Harness() {
@@ -205,7 +276,7 @@ function renderWorkspace(options?: {
               reverseGeocoding: options?.reverseGeocoding ?? true,
               places: false,
               placeDetails: false,
-              routing: false,
+              routing: options?.routingEnabled ?? false,
               optimizationPreview: false,
               savedPlaces: true,
               savedRoutes: true,
@@ -223,6 +294,9 @@ function renderWorkspace(options?: {
           wide
           basemap
           onToggleBasemap={vi.fn()}
+          travelLegs={options?.travelLegs}
+          autoTravelEnabled={options?.routingEnabled ?? false}
+          onSetTravelMode={onSetTravelMode}
           write={async (fn) => {
             const next = await fn();
             setSnapshot(next);
@@ -250,7 +324,18 @@ function renderWorkspace(options?: {
   }
 
   render(<Harness />);
-  return { onAddLocation, onHideMap, api, writeSavedPlace, deleteSavedPlace, addSavedPlaceToItinerary };
+  return {
+    onAddLocation,
+    onHideMap,
+    onSetTravelMode,
+    api,
+    writeSavedPlace,
+    deleteSavedPlace,
+    addSavedPlaceToItinerary,
+    createCollection,
+    updateCollection,
+    deleteCollection,
+  };
 }
 
 describe("TripPlanWorkspace POI marker, instant save, and Saved places split view", () => {
@@ -451,7 +536,8 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
 
     const panel = screen.getByRole("complementary", { name: "Saved places" });
     expect(within(panel).getByText("Palace on the Isle")).toBeVisible();
-    expect(within(panel).getByRole("button", { name: "All (1)" })).toHaveAttribute("aria-pressed", "true");
+    expect(panel.querySelector("img")).toBeNull();
+    expect(within(panel).getByRole("button", { name: "All 1" })).toHaveAttribute("aria-pressed", "true");
     expect(capturedPins.find((pin) => pin.id === "saved:sp-1")).toMatchObject({
       title: "Palace on the Isle",
       saved: true,
@@ -462,13 +548,134 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
     expect(addSavedPlaceToItinerary).toHaveBeenCalledWith(
       "trip-1",
       "sp-1",
-      expect.objectContaining({ dayDate: "2027-05-14" }),
+      expect.objectContaining({ dayDate: "2027-05-14", copyNotes: false }),
     );
     expect(await within(panel).findByRole("button", { name: /Day 1 · May 14/i })).toBeVisible();
 
     expect(within(panel).queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Hide map" }));
     expect(onHideMap).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders inline travel legs and routed map geometry without straight-line fallbacks", async () => {
+    const user = userEvent.setup();
+    const stopA: ItineraryStop = {
+      id: "stop-a",
+      tripId: "trip-1",
+      dayDate: "2027-05-14",
+      position: 0,
+      category: "activity",
+      title: "Royal Castle",
+      location: { name: "Royal Castle", latitude: 52.2479, longitude: 21.0144 },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+    const stopB: ItineraryStop = {
+      id: "stop-b",
+      tripId: "trip-1",
+      dayDate: "2027-05-14",
+      position: 1,
+      category: "food",
+      title: "Old Town Cafe",
+      location: { name: "Old Town Cafe", latitude: 52.2498, longitude: 21.0122 },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+
+    // Without routed legs, no straight-line features are drawn on the map.
+    const unrouted = renderWorkspace({
+      days: [{ date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [stopA, stopB] }],
+    });
+    expect(capturedLines?.features).toEqual([]);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+
+    // Re-render with routed travel leg geometry from useDayTravel.
+    document.body.innerHTML = "";
+    const onSetTravelMode = vi.fn();
+    renderWorkspace({
+      routingEnabled: true,
+      days: [{ date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [stopA, stopB] }],
+      onSetTravelMode,
+      travelLegs: {
+        "stop-a": {
+          mode: "walking",
+          toStopId: "stop-b",
+          route: {
+            order: [0, 1],
+            distanceMeters: 620,
+            durationSeconds: 480,
+            geometry: {
+              type: "MultiLineString",
+              coordinates: [
+                [
+                  [21.0144, 52.2479],
+                  [21.0135, 52.2488],
+                  [21.0122, 52.2498],
+                ],
+              ],
+            },
+            legs: [{ fromIndex: 0, toIndex: 1, distanceMeters: 620, durationSeconds: 480 }],
+            attribution: ["OpenRouteService"],
+          },
+        },
+      },
+    });
+
+    expect(unrouted.api).toBeDefined();
+    expect(capturedLines?.features).toHaveLength(1);
+    expect(capturedLines?.features[0]?.properties?.dashed).toBe(false);
+    const itineraryPanel = screen.getByRole("complementary", { name: "Days and routes" });
+    expect(within(itineraryPanel).getByText(/8 min walk/i)).toBeVisible();
+    expect(within(itineraryPanel).getByText(/620 m/i)).toBeVisible();
+
+    await user.click(within(itineraryPanel).getByRole("button", { name: /Travel from Royal Castle to Old Town Cafe/i }));
+    await user.click(within(itineraryPanel).getByRole("menuitemradio", { name: "Driving" }));
+    expect(onSetTravelMode).toHaveBeenCalledWith("stop-a", "driving");
+  });
+
+  it("supports creating collections, filtering by collection, and removing a place from a collection without unsaving", async () => {
+    const user = userEvent.setup();
+    const { updateCollection, deleteSavedPlace } = renderWorkspace({
+      panelMode: "saved",
+      initialSavedPlaces: [
+        {
+          id: "sp-1",
+          tripId: "trip-1",
+          location: {
+            name: "Palace on the Isle",
+            address: "Agrykola 1, Warsaw",
+            latitude: 52.21512,
+            longitude: 21.03528,
+            metadata: { category: "Museum" },
+          },
+          createdAt: "2027-01-01T10:00:00Z",
+          updatedAt: "2027-01-01T10:00:00Z",
+        },
+      ],
+      initialCollections: [
+        { id: "col-rainy", name: "Rainy day", placeIds: ["sp-1"] },
+      ],
+    });
+
+    const panel = screen.getByRole("complementary", { name: "Saved places" });
+    await user.click(within(panel).getByRole("button", { name: "Rainy day 1" }));
+    expect(within(panel).getByText("Palace on the Isle")).toBeVisible();
+
+    await user.click(within(panel).getByLabelText("More actions for Palace on the Isle"));
+    await user.click(within(panel).getByRole("button", { name: "Remove from Rainy day" }));
+
+    expect(updateCollection).toHaveBeenCalledWith(
+      "trip-1",
+      "col-rainy",
+      expect.objectContaining({ name: "Rainy day", placeIds: [] }),
+    );
+    expect(deleteSavedPlace).not.toHaveBeenCalled();
+
+    // Place still exists under All!
+    await user.click(within(panel).getByRole("button", { name: "All 1" }));
+    expect(within(panel).getByText("Palace on the Isle")).toBeVisible();
   });
 
   it("resizes the split panel with magnetic detents, keyboard controls, and double-click reset", async () => {

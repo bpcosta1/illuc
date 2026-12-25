@@ -1,0 +1,242 @@
+import { useId, useState, type FormEvent } from "react";
+import type { IllucApiClient } from "../../api/client";
+import type { PlaceCollection, SavedPlace, TripSnapshot } from "../../api/types";
+import type { TripWrite } from "../maps/DayRoutes";
+import { FolderIcon, PlusIcon } from "../Icons";
+import { Modal } from "../Modal";
+
+interface PlaceCollectionsModalProps {
+  api: IllucApiClient;
+  snapshot: TripSnapshot;
+  place: SavedPlace;
+  online: boolean;
+  busy: boolean;
+  feedback?: React.ReactNode;
+  write: TripWrite;
+  onClose: () => void;
+}
+
+export function PlaceCollectionsModal({
+  api,
+  snapshot,
+  place,
+  online,
+  busy,
+  feedback,
+  write,
+  onClose,
+}: PlaceCollectionsModalProps) {
+  const newNameId = useId();
+  const [newName, setNewName] = useState("");
+  const collections = snapshot.collections ?? [];
+
+  const handleToggle = (collection: PlaceCollection) => {
+    if (busy || !online) return;
+    const isMember = collection.placeIds.includes(place.id);
+    const nextPlaceIds = isMember
+      ? collection.placeIds.filter((id) => id !== place.id)
+      : [...collection.placeIds, place.id];
+    void write(
+      () =>
+        api.updateCollection(snapshot.trip.id, collection.id, {
+          expectedRevision: snapshot.trip.revision,
+          name: collection.name,
+          placeIds: nextPlaceIds,
+        }),
+      isMember
+        ? `Removed "${place.location.name}" from ${collection.name}.`
+        : `Added "${place.location.name}" to ${collection.name}.`,
+    );
+  };
+
+  const handleCreate = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed || busy || !online) return;
+    void write(
+      () =>
+        api.createCollection(snapshot.trip.id, {
+          expectedRevision: snapshot.trip.revision,
+          name: trimmed,
+          placeIds: [place.id],
+        }),
+      `Added "${place.location.name}" to ${trimmed}.`,
+    ).then((ok) => {
+      if (ok) setNewName("");
+    });
+  };
+
+  return (
+    <Modal
+      title="Add to collection"
+      subtitle={place.location.name}
+      size="compact"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      footer={
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose} disabled={busy}>
+            Done
+          </button>
+        </div>
+      }
+    >
+      <div className="form-stack">
+        {feedback}
+        {collections.length > 0 ? (
+          <ul className="collection-check-list" aria-label="Trip collections">
+            {collections.map((collection) => {
+              const checked = collection.placeIds.includes(place.id);
+              return (
+                <li key={collection.id}>
+                  <label className="collection-check-row">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy || !online}
+                      onChange={() => handleToggle(collection)}
+                    />
+                    <FolderIcon size={16} />
+                    <span className="collection-check-name">{collection.name}</span>
+                    <span className="meta-text tabular">{collection.placeIds.length}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="muted-copy">
+            Create a collection like Breakfast or Rainy day to group saved places.
+          </p>
+        )}
+
+        <form className="collection-inline-create" onSubmit={handleCreate}>
+          <label htmlFor={newNameId} className="sr-only">
+            New collection name
+          </label>
+          <input
+            id={newNameId}
+            type="text"
+            className="input"
+            value={newName}
+            onChange={(event) => setNewName(event.target.value)}
+            placeholder="New collection name..."
+            maxLength={80}
+            disabled={busy || !online}
+          />
+          <button
+            type="submit"
+            className="btn btn-secondary btn-compact"
+            disabled={busy || !online || !newName.trim()}
+          >
+            <PlusIcon size={15} />
+            <span>Create</span>
+          </button>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
+interface CollectionEditorModalProps {
+  api: IllucApiClient;
+  snapshot: TripSnapshot;
+  collection?: PlaceCollection;
+  online: boolean;
+  busy: boolean;
+  feedback?: React.ReactNode;
+  write: TripWrite;
+  onClose: () => void;
+  onSaved?: (collectionName: string) => void;
+}
+
+export function CollectionEditorModal({
+  api,
+  snapshot,
+  collection,
+  online,
+  busy,
+  feedback,
+  write,
+  onClose,
+  onSaved,
+}: CollectionEditorModalProps) {
+  const inputId = useId();
+  const [name, setName] = useState(collection?.name ?? "");
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || busy || !online) return;
+    const request = collection
+      ? () =>
+          api.updateCollection(snapshot.trip.id, collection.id, {
+            expectedRevision: snapshot.trip.revision,
+            name: trimmed,
+            placeIds: collection.placeIds,
+          })
+      : () =>
+          api.createCollection(snapshot.trip.id, {
+            expectedRevision: snapshot.trip.revision,
+            name: trimmed,
+            placeIds: [],
+          });
+    void write(
+      request,
+      collection ? `Renamed collection to "${trimmed}".` : `Created collection "${trimmed}".`,
+    ).then((ok) => {
+      if (ok) {
+        onSaved?.(trimmed);
+        onClose();
+      }
+    });
+  };
+
+  return (
+    <Modal
+      title={collection ? "Rename collection" : "New collection"}
+      size="compact"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      footer={
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form={`${inputId}-form`}
+            className="btn btn-primary"
+            disabled={busy || !online || !name.trim()}
+          >
+            {collection ? "Save name" : "Create collection"}
+          </button>
+        </div>
+      }
+    >
+      <form id={`${inputId}-form`} className="form-stack" onSubmit={handleSubmit}>
+        {feedback}
+        <div className="field">
+          <label htmlFor={inputId} className="field-label">
+            Collection name
+          </label>
+          <input
+            id={inputId}
+            type="text"
+            className="input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g. Breakfast, Rainy day, Kid-friendly"
+            maxLength={80}
+            required
+          />
+          <p className="field-hint">
+            A saved place can belong to multiple collections.
+          </p>
+        </div>
+      </form>
+    </Modal>
+  );
+}

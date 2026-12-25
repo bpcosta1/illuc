@@ -135,6 +135,73 @@ export function useMapRequest() {
 
 export const routeModes: Record<RouteMode, string> = { walking: "Walking", cycling: "Cycling", driving: "Driving" };
 
+export const routeModeVerbs: Record<RouteMode, string> = {
+  walking: "walk",
+  cycling: "cycle",
+  driving: "drive",
+};
+
+export function formatDistanceMeters(distanceMeters: number): string {
+  return distanceMeters < 1000
+    ? `${Math.round(distanceMeters)} m`
+    : `${(distanceMeters / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km`;
+}
+
+export function formatTravelMinutes(durationSeconds: number): string {
+  const minutes = Math.round(durationSeconds / 60);
+  if (minutes <= 0) return "<1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hrs = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem === 0 ? `${hrs} hr` : `${hrs} hr ${rem} min`;
+}
+
+export function formatTravelLegLabel(
+  mode: RouteMode,
+  route: Pick<RouteLeg, "distanceMeters" | "durationSeconds">,
+): string {
+  return `${formatTravelMinutes(route.durationSeconds)} ${routeModeVerbs[mode]} · ${formatDistanceMeters(route.distanceMeters)}`;
+}
+
+const osmEngineByMode: Record<RouteMode, string> = {
+  walking: "fossgis_osrm_foot",
+  cycling: "fossgis_osrm_bike",
+  driving: "fossgis_osrm_car",
+};
+
+/**
+ * Builds an external directions link using only coordinates or address/place name.
+ * Never includes stop titles, visit notes, or booking details.
+ */
+export function buildDirectionsUrl(
+  destination?: Location | null,
+  origin?: Location | null,
+  mode: RouteMode = "walking",
+): string | null {
+  if (!destination) return null;
+  const destCoords = coordinates(destination);
+  const originCoords = coordinates(origin);
+
+  if (destCoords && originCoords) {
+    const engine = osmEngineByMode[mode];
+    return `https://www.openstreetmap.org/directions?engine=${engine}&route=${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}`;
+  }
+  if (destCoords) {
+    return `https://www.openstreetmap.org/directions?to=${destCoords[1]},${destCoords[0]}`;
+  }
+  const query = destination.address?.trim() || destination.name?.trim();
+  if (!query) return null;
+  return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(query)}`;
+}
+
+export function stopExitLocation(stop?: ItineraryStop | null): Location | null {
+  if (!stop) return null;
+  if (stop.category === "flight" || stop.category === "transit") {
+    return stop.arrivalLocation ?? null;
+  }
+  return stop.arrivalLocation ?? stop.location ?? null;
+}
+
 export function routeKey(day: TripDaySlot | undefined, mode: RouteMode) {
   return JSON.stringify([day?.date, mode, ...(day?.stops.map((stop) => [stop.id, coordinates(stop.location)]) ?? [])]);
 }

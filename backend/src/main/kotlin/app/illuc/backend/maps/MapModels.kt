@@ -125,6 +125,7 @@ data class AddSavedPlaceToItineraryRequest(
     val dayDate: String,
     val position: Int? = null,
     val category: StopCategory = StopCategory.ACTIVITY,
+    val copyNotes: Boolean = false,
 )
 
 @Serializable

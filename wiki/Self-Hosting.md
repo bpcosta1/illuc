@@ -79,7 +79,7 @@ The default zero-config install uses a keyless OpenFreeMap Liberty basemap and k
 - **Manual.** Set `ILLUC_MAP_GEOCODER=disabled`, `ILLUC_MAP_PLACES=disabled`, and `ILLUC_MAP_ROUTER=disabled`. Set `ILLUC_MAP_STYLE_MODE=disabled` if you also want to stop basemap requests. Coordinates can still be entered and saved.
 - **Local.** Point the matching `ILLUC_MAP_LOCAL_GEOCODER_URL`, `ILLUC_MAP_LOCAL_PLACES_URL`, or `ILLUC_MAP_LOCAL_ROUTER_URL` at a private gateway and set each corresponding selector to `local`. For a regional basemap, set `ILLUC_MAP_STYLE_MODE=custom` plus `ILLUC_MAP_STYLE_URL` and `ILLUC_MAP_STYLE_ATTRIBUTION`. The assets must be reachable from clients. [Regional setup guide](https://github.com/bpcosta1/illuc/blob/main/docs/regional-maps.md)
 
-Clients load basemap assets directly. The asset host receives the client's IP and can infer the viewed area from tile requests. The default style credits OpenFreeMap, OpenMapTiles, and OpenStreetMap contributors. The Illuc server forwards lookup text and coordinates, or route mode and waypoint coordinates, only to the configured provider for that request. Trip titles, bookings, identities, and notes stay in Illuc. [OpenFreeMap setup](https://openfreemap.org/quick_start/) · [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+Clients load basemap assets directly. The asset host receives the client's IP and can infer the viewed area from tile requests. The default style credits OpenFreeMap, OpenMapTiles, and OpenStreetMap contributors. The Illuc server forwards lookup text and coordinates, or route mode and waypoint coordinates, only to the configured provider for that request. When routing is configured, opening a day can automatically send its waypoint coordinates for travel estimates. Set `ILLUC_MAP_ROUTER=disabled` to opt out across the server. Trip titles, bookings, identities, and notes stay in Illuc. [OpenFreeMap setup](https://openfreemap.org/quick_start/) · [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
 
 For a blank map, check the client can reach the style and its sources, including HTTPS and cross-origin access. For missing lookup or routing controls, check the selector and key or local URL. See the [map configuration and troubleshooting guide](https://github.com/bpcosta1/illuc/blob/main/docs/deployment.md#maps-and-place-providers).
 
@@ -147,8 +147,10 @@ Your database (`data` volume) and generated credentials (`secrets` volume) persi
 
 Illuc stores application state in two named Docker volumes:
 
-- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing users, invitations, trips, trip memberships, stops, saved places and routes, bookings, and sessions.
+- `data` - PostgreSQL 17 cluster (`/var/lib/postgresql/data`) containing users, invitations, trips, trip memberships, stops, saved places and routes, collections, bookings, original ticket files, and sessions.
 - `secrets` - Generated credentials (`/run/illuc-secrets/db_password` and `/run/illuc-secrets/setup_token`) when not overridden via `.env`.
+
+Ticket uploads support PDF, JPEG and PNG files up to 8 MiB. Allow 12 MiB JSON requests at the reverse proxy to account for base64 encoding. Originals are part of the database backup. Restrict access to backups and avoid logging request bodies.
 
 ### Create a verified database backup
 

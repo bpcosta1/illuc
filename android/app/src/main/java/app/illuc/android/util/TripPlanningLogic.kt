@@ -1,0 +1,394 @@
+package app.illuc.android.util
+
+import android.net.Uri
+import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TicketWithOfflineState
+import app.illuc.android.data.model.TripBooking
+import app.illuc.android.data.model.TripSnapshot
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+
+data class MoveStopPreview(
+    val dayDelta: Long,
+    val previewStart: LocalMoment?,
+    val previewEnd: LocalMoment?,
+    val dstWarnings: List<String> = emptyList(),
+    val elapsedTimeError: String? = null,
+    val requiresBookingReview: Boolean = false,
+)
+
+data class TripDateChangePreview(
+    val startDeltaDays: Long?,
+    val stopsOutsideRange: Int,
+    val namedDaysOutsideRange: Int,
+    val flexibleShiftCount: Int,
+    val fixedKeptCount: Int,
+)
+
+data class DayTimelineExtras(
+    val arrivals: List<ItineraryStop> = emptyList(),
+    val stayingNights: List<ItineraryStop> = emptyList(),
+    val checkouts: List<ItineraryStop> = emptyList(),
+)
+
+data class FeaturedTicketItem(
+    val booking: TripBooking,
+    val ticketState: TicketWithOfflineState,
+    val relevantDate: String?,
+    val relevantTime: String?,
+)
+
+object TripPlanningLogic {
+
+    /**
+     * Detects same-day stops whose start time is earlier than a preceding timed stop in manual order.
+     * Returns a map of stopId -> human-readable conflict description while preserving manual order.
+     */
+    fun findSameDayTimeConflicts(stops: List<ItineraryStop>): Map<String, String> {
+        val conflicts = linkedMapOf<String, String>()
+        var latestSeenTime: java.time.LocalTime? = null
+        var latestSeenTitle: String? = null
+        var latestSeenRaw: String? = null
+        for (stop in stops) {
+            val start = stop.start ?: continue
+            val parsed = DateTimeFormatting.parseLocalTime(start.time) ?: continue
+            val prev = latestSeenTime
+            if (prev != null && parsed.isBefore(prev)) {
+                conflicts[stop.id] = "${start.time} is scheduled earlier than ${latestSeenRaw ?: prev} (${latestSeenTitle.orEmpty()})"
+            } else {
+                latestSeenTime = parsed
+                latestSeenTitle = stop.title
+                latestSeenRaw = start.time
+            }
+        }
+        return conflicts
+    }
+
+    fun previewMoveStop(
+        stop: ItineraryStop,
+        targetDayDate: String,
+        clearTimes: Boolean,
+        linkedBookings: List<TripBooking>,
+    ): MoveStopPreview {
+        val sourceDate = DateTimeFormatting.parseLocalDate(stop.dayDate)
+        val destDate = DateTimeFormatting.parseLocalDate(targetDayDate)
+        val delta = if (sourceDate != null && destDate != null) {
+            ChronoUnit.DAYS.between(sourceDate, destDate)
+        } else {
+            0L
+        }
+        val requiresReview = stop.category == StopCategory.FLIGHT ||
+            stop.category == StopCategory.TRANSIT ||
+            linkedBookings.isNotEmpty() ||
+            stop.bookings.isNotEmpty()
+
+        if (clearTimes || (stop.start == null && stop.end == null)) {
+            return MoveStopPreview(
+                dayDelta = delta,
+                previewStart = null,
+                previewEnd = null,
+                requiresBookingReview = requiresReview,
+            )
+        }
+
+        val shiftedStart = stop.start?.let { shiftMoment(it, delta) }
+        val shiftedEnd = stop.end?.let { shiftMoment(it, delta) }
+        val warnings = mutableListOf<String>()
+
+        shiftedStart?.let { moment ->
+            checkDstTransition(moment, "Start")?.let { warnings += it }
+        }
+        shiftedEnd?.let { moment ->
+            checkDstTransition(moment, "End")?.let { warnings += it }
+        }
+
+        val elapsedError = validateElapsedOrder(shiftedStart, shiftedEnd)
+        return MoveStopPreview(
+            dayDelta = delta,
+            previewStart = shiftedStart,
+            previewEnd = shiftedEnd,
+            dstWarnings = warnings,
+            elapsedTimeError = elapsedError,
+            requiresBookingReview = requiresReview,
+        )
+    }
+
+    fun previewTripDateChange(
+        snapshot: TripSnapshot,
+        newStartDate: String?,
+        newEndDate: String?,
+    ): TripDateChangePreview {
+        val oldStart = DateTimeFormatting.parseLocalDate(snapshot.trip.startDate)
+        val parsedNewStart = DateTimeFormatting.parseLocalDate(newStartDate)
+        val parsedNewEnd = DateTimeFormatting.parseLocalDate(newEndDate)
+        val delta = if (oldStart != null && parsedNewStart != null) {
+            ChronoUnit.DAYS.between(oldStart, parsedNewStart)
+        } else {
+            null
+        }
+
+        val bookedStopIds = effectiveBookingsForTrip(snapshot)
+            .flatMapTo(mutableSetOf()) { it.stopIds }
+
+        var outsideStops = 0
+        var flexibleCount = 0
+        var fixedCount = 0
+        for (stop in snapshot.allStops) {
+            val stopDate = DateTimeFormatting.parseLocalDate(stop.dayDate)
+            val outside = stopDate != null && (
+                (parsedNewStart != null && stopDate.isBefore(parsedNewStart)) ||
+                    (parsedNewEnd != null && stopDate.isAfter(parsedNewEnd))
+                )
+            if (outside) outsideStops += 1
+
+            val isFixed = stop.category == StopCategory.FLIGHT ||
+                stop.category == StopCategory.TRANSIT ||
+                stop.category == StopCategory.LODGING ||
+                stop.id in bookedStopIds ||
+                stop.bookings.isNotEmpty()
+            if (isFixed) fixedCount += 1 else flexibleCount += 1
+        }
+
+        val outsideNamedDays = snapshot.days.count { day ->
+            val hasMeta = !day.title.isNullOrBlank() || !day.notes.isNullOrBlank()
+            val d = DateTimeFormatting.parseLocalDate(day.date)
+            hasMeta && d != null && (
+                (parsedNewStart != null && d.isBefore(parsedNewStart)) ||
+                    (parsedNewEnd != null && d.isAfter(parsedNewEnd))
+                )
+        }
+
+        return TripDateChangePreview(
+            startDeltaDays = delta,
+            stopsOutsideRange = outsideStops,
+            namedDaysOutsideRange = outsideNamedDays,
+            flexibleShiftCount = flexibleCount,
+            fixedKeptCount = fixedCount,
+        )
+    }
+
+    fun buildDayExtras(snapshot: TripSnapshot, dayDate: String): DayTimelineExtras {
+        val target = DateTimeFormatting.parseLocalDate(dayDate) ?: return DayTimelineExtras()
+        val arrivals = mutableListOf<ItineraryStop>()
+        val stayingNights = mutableListOf<ItineraryStop>()
+        val checkouts = mutableListOf<ItineraryStop>()
+
+        for (stop in snapshot.allStops) {
+            val startDay = DateTimeFormatting.parseLocalDate(stop.start?.date ?: stop.dayDate) ?: continue
+            val endDay = DateTimeFormatting.parseLocalDate(stop.end?.date)
+            when (stop.category) {
+                StopCategory.FLIGHT, StopCategory.TRANSIT -> {
+                    if (endDay != null && endDay == target && stop.dayDate != dayDate) {
+                        arrivals += stop
+                    }
+                }
+                StopCategory.LODGING -> {
+                    if (endDay != null && endDay.isAfter(startDay)) {
+                        if (endDay == target && stop.dayDate != dayDate) {
+                            checkouts += stop
+                        } else if (!target.isBefore(startDay) && target.isBefore(endDay) && stop.dayDate != dayDate) {
+                            stayingNights += stop
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return DayTimelineExtras(
+            arrivals = arrivals.sortedBy { it.end?.time ?: "99:99" },
+            stayingNights = stayingNights,
+            checkouts = checkouts.sortedBy { it.end?.time ?: "99:99" },
+        )
+    }
+
+    /**
+     * Returns trip-level bookings from the snapshot. When connected to an older server that
+     * does not return TripSnapshot.bookings, projects legacy stop.bookings with their original IDs.
+     */
+    fun effectiveBookingsForTrip(snapshot: TripSnapshot): List<TripBooking> {
+        if (snapshot.bookings.isNotEmpty()) return snapshot.bookings
+        val projected = mutableListOf<TripBooking>()
+        val seenIds = mutableSetOf<String>()
+        for (stop in snapshot.allStops) {
+            for (ref in stop.bookings) {
+                if (seenIds.add(ref.id)) {
+                    projected += TripBooking(
+                        id = ref.id,
+                        title = ref.provider?.takeIf { it.isNotBlank() } ?: stop.title,
+                        category = stop.category,
+                        stopIds = listOf(stop.id),
+                        provider = ref.provider,
+                        referenceCode = ref.referenceCode,
+                        url = ref.url,
+                        notes = ref.notes,
+                        start = stop.start,
+                        end = stop.end,
+                    )
+                }
+            }
+        }
+        return projected
+    }
+
+    fun bookingsForStop(snapshot: TripSnapshot, stopId: String): List<TripBooking> =
+        effectiveBookingsForTrip(snapshot).filter { stopId in it.stopIds }
+
+    fun bookingTimeDiscrepancy(booking: TripBooking, stop: ItineraryStop): String? {
+        val bookingStart = booking.start
+        val stopStart = stop.start
+        if (bookingStart != null && stopStart != null) {
+            if (bookingStart.date != stopStart.date || bookingStart.time != stopStart.time) {
+                return "Confirmed ${bookingStart.date} ${bookingStart.time} differs from planned ${stopStart.date} ${stopStart.time}"
+            }
+        } else if (bookingStart != null && bookingStart.date != stop.dayDate) {
+            return "Confirmed date ${DateTimeFormatting.formatMapDayPill(bookingStart.date)} differs from planned day ${DateTimeFormatting.formatMapDayPill(stop.dayDate)}"
+        }
+        val bookingEnd = booking.end
+        val stopEnd = stop.end
+        if (bookingEnd != null && stopEnd != null) {
+            if (bookingEnd.date != stopEnd.date || bookingEnd.time != stopEnd.time) {
+                return "Confirmed end ${bookingEnd.date} ${bookingEnd.time} differs from planned ${stopEnd.date} ${stopEnd.time}"
+            }
+        }
+        return null
+    }
+
+    fun bookingEffectiveDate(booking: TripBooking, stopsById: Map<String, ItineraryStop>): String? {
+        booking.start?.date?.let { return it }
+        return booking.stopIds.mapNotNull { stopsById[it]?.dayDate }.minOrNull()
+    }
+
+    fun bookingEffectiveTime(booking: TripBooking, stopsById: Map<String, ItineraryStop>): String? {
+        booking.start?.time?.let { return it }
+        return booking.stopIds.mapNotNull { stopsById[it]?.start?.time }.minOrNull()
+    }
+
+    fun isBookingPast(booking: TripBooking, stopsById: Map<String, ItineraryStop>, today: LocalDate): Boolean {
+        val endOrStart = DateTimeFormatting.parseLocalDate(booking.end?.date)
+            ?: DateTimeFormatting.parseLocalDate(booking.start?.date)
+            ?: booking.stopIds.mapNotNull { stopsById[it]?.end?.date ?: stopsById[it]?.dayDate }
+                .mapNotNull { DateTimeFormatting.parseLocalDate(it) }
+                .maxOrNull()
+            ?: return false
+        return endOrStart.isBefore(today)
+    }
+
+    fun selectNextRelevantTicket(
+        snapshot: TripSnapshot,
+        tickets: List<TicketWithOfflineState>,
+        currentUserId: String,
+        today: LocalDate = LocalDate.now(),
+    ): FeaturedTicketItem? {
+        if (tickets.isEmpty()) return null
+        val bookingsById = effectiveBookingsForTrip(snapshot).associateBy { it.id }
+        val stopsById = snapshot.allStops.associateBy { it.id }
+        val candidates = tickets.mapNotNull { state ->
+            val booking = bookingsById[state.ticket.bookingId] ?: return@mapNotNull null
+            if (isBookingPast(booking, stopsById, today)) return@mapNotNull null
+            FeaturedTicketItem(
+                booking = booking,
+                ticketState = state,
+                relevantDate = bookingEffectiveDate(booking, stopsById),
+                relevantTime = bookingEffectiveTime(booking, stopsById),
+            )
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.sortedWith(
+            compareBy<FeaturedTicketItem>(
+                { currentUserId.isNotBlank() && currentUserId !in it.ticketState.ticket.holderIds },
+                { it.relevantDate ?: "9999-99-99" },
+                { it.relevantTime ?: "99:99" },
+                { it.booking.title.lowercase() },
+            ),
+        ).firstOrNull()
+    }
+
+    /**
+     * Explicit planned visits only. Never infers links from coordinates or generic names.
+     */
+    fun visitsForSavedPlace(snapshot: TripSnapshot, savedPlaceId: String): List<ItineraryStop> =
+        snapshot.allStops.filter { it.savedPlaceId == savedPlaceId }
+
+    /**
+     * Optional link suggestions for legacy unlinked stops using reliable provider identity only.
+     */
+    fun suggestedMatchesForSavedPlace(snapshot: TripSnapshot, place: SavedPlace): List<ItineraryStop> {
+        val source = place.location.metadata?.source?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val sourceId = place.location.metadata.sourceId?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return snapshot.allStops.filter { stop ->
+            stop.savedPlaceId == null &&
+                stop.location?.metadata?.source == source &&
+                stop.location.metadata.sourceId == sourceId
+        }
+    }
+
+    fun buildDirectionsUri(destination: PlaceLocation): String? {
+        val lat = destination.latitude
+        val lng = destination.longitude
+        if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
+            val label = destination.name.ifBlank { destination.address.orEmpty() }
+            return if (label.isNotBlank()) {
+                "geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})"
+            } else {
+                "geo:$lat,$lng?q=$lat,$lng"
+            }
+        }
+        val query = destination.address?.takeIf { it.isNotBlank() }
+            ?: destination.name.takeIf { it.isNotBlank() }
+            ?: return null
+        return "geo:0,0?q=${Uri.encode(query)}"
+    }
+
+    private fun shiftMoment(moment: LocalMoment, dayDelta: Long): LocalMoment {
+        val parsed = DateTimeFormatting.parseLocalDate(moment.date) ?: return moment
+        return moment.copy(date = parsed.plusDays(dayDelta).toString())
+    }
+
+    private fun checkDstTransition(moment: LocalMoment, label: String): String? {
+        val tzId = moment.timeZone?.takeIf { it.isNotBlank() } ?: return null
+        if (!DateTimeFormatting.isValidTimeZone(tzId)) return null
+        val date = DateTimeFormatting.parseLocalDate(moment.date) ?: return null
+        val time = DateTimeFormatting.parseLocalTime(moment.time) ?: return null
+        val zone = ZoneId.of(tzId)
+        val local = LocalDateTime.of(date, time)
+        val transition = zone.rules.getTransition(local)
+        return when {
+            transition != null && transition.isGap -> {
+                val resolved = ZonedDateTime.of(local, zone)
+                "$label time ${moment.time} falls in a daylight-saving gap in $tzId and resolves to ${resolved.toLocalTime()}."
+            }
+            transition != null && transition.isOverlap -> {
+                "$label time ${moment.time} occurs twice due to a daylight-saving change in $tzId."
+            }
+            else -> null
+        }
+    }
+
+    private fun validateElapsedOrder(start: LocalMoment?, end: LocalMoment?): String? {
+        if (start == null || end == null) return null
+        val sd = DateTimeFormatting.parseLocalDate(start.date) ?: return null
+        val st = DateTimeFormatting.parseLocalTime(start.time) ?: return null
+        val ed = DateTimeFormatting.parseLocalDate(end.date) ?: return null
+        val et = DateTimeFormatting.parseLocalTime(end.time) ?: return null
+        val stz = start.timeZone?.takeIf { DateTimeFormatting.isValidTimeZone(it) }
+        val etz = end.timeZone?.takeIf { DateTimeFormatting.isValidTimeZone(it) }
+        return if (stz != null && etz != null) {
+            val sInst = ZonedDateTime.of(sd, st, ZoneId.of(stz)).toInstant()
+            val eInst = ZonedDateTime.of(ed, et, ZoneId.of(etz)).toInstant()
+            if (eInst.isBefore(sInst)) "Shifted end time falls before start time after time-zone adjustment." else null
+        } else {
+            if (LocalDateTime.of(ed, et).isBefore(LocalDateTime.of(sd, st))) {
+                "Shifted end time falls before start time."
+            } else {
+                null
+            }
+        }
+    }
+}

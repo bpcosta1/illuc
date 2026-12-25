@@ -1,54 +1,552 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isApiError, isStaleRevisionError, type ApiClient } from "../../api/client";
 import {
   STOP_CATEGORY_LABELS,
-  type BookingReference,
   type ItineraryStop,
+  type StopCategory,
+  type Ticket,
+  type TripBooking,
+  type TripMember,
+  type TripSnapshot,
+  type UserSummary,
 } from "../../api/types";
+import { useAuth } from "../../lib/auth";
 import { copyTextToClipboard } from "../../lib/clipboard";
-import { formatLocalDateLong, formatStopSchedule, type TripDaySlot } from "../../lib/dates";
-import { coordinates } from "../../lib/maps";
 import {
+  formatLocalDateLong,
+  formatStopSchedule,
+  getTodayIsoDate,
+  type TripDaySlot,
+} from "../../lib/dates";
+import { coordinates } from "../../lib/maps";
+import { ConfirmDialog } from "../ConfirmDialog";
+import {
+  AlertIcon,
+  CategoryIcon,
   CheckIcon,
-  ClockIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CopyIcon,
   EditIcon,
   ExternalLinkIcon,
+  ListIcon,
+  LockIcon,
   MapPinIcon,
+  MoreIcon,
+  PlaneIcon,
+  PlusIcon,
+  RefreshIcon,
   TicketIcon,
+  TrashIcon,
+  WifiOffIcon,
 } from "../Icons";
+import { BookingFormModal } from "./BookingFormModal";
+import { TicketFormModal } from "./TicketFormModal";
+import { TicketViewerModal } from "./TicketViewerModal";
+import {
+  buildStopIndex,
+  formatBookingDetailSchedule,
+  formatBookingSecondaryLine,
+  formatBookingSummaryLine,
+  formatFileSize,
+  formatTicketMediaLabel,
+  formatTodayGroupHeading,
+  getInitials,
+  getMemberDisplayName,
+  isTicketForUser,
+  matchesBookingsFilter,
+  normalizeDisplayBookings,
+  pickNextRelevantTicket,
+  resolveBookings,
+  sanitizeHttpUrl,
+  type BookingsFilter,
+  type ResolvedBooking,
+  type TicketMediaType,
+} from "./bookingsModel";
+import "./bookings.css";
 
-interface TripBookingsTabProps {
+export interface TripBookingsTabProps {
   daySlots: TripDaySlot[];
   canEdit?: boolean;
   onEditStop: (stop: ItineraryStop) => void;
   onShowOnMap: (stop: ItineraryStop) => void;
+  api?: ApiClient;
+  snapshot?: TripSnapshot;
+  onSnapshot?: (snapshot: TripSnapshot) => void;
+  online?: boolean;
+  selectedBookingId?: string;
+  onAddTransport?: (date: string) => void;
+  onViewStop?: (stop: ItineraryStop) => void;
+  onReloadLatest?: () => Promise<TripSnapshot | null>;
+  currentUserId?: string;
 }
 
-interface AggregatedBooking {
-  booking: BookingReference;
-  stop: ItineraryStop;
-  dayNumber: number | null;
+const FILTER_OPTIONS: ReadonlyArray<{ id: BookingsFilter; label: string }> = [
+  { id: "all", label: "All bookings" },
+  { id: "mine", label: "Mine" },
+  { id: "transport", label: "Transport" },
+  { id: "stays", label: "Stays" },
+  { id: "activities", label: "Activities" },
+];
+
+function useOptionalAuth() {
+  try {
+    return useAuth();
+  } catch {
+    return null;
+  }
+}
+
+function getDefaultCategoryForFilter(filter: BookingsFilter): StopCategory {
+  if (filter === "transport") return "flight";
+  if (filter === "stays") return "lodging";
+  return "activity";
+}
+
+function getBookingAddressSummary(resolved: ResolvedBooking): string | null {
+  const { booking, linkedStops } = resolved;
+  if (linkedStops.length === 0) return null;
+  const first = linkedStops[0]!.stop;
+  if (booking.category === "flight" || booking.category === "transit") {
+    const from = first.location?.name;
+    const to = first.arrivalLocation?.name;
+    if (from && to) return `${from} -> ${to}`;
+    return from || to || null;
+  }
+  return first.location?.address || first.location?.name || null;
+}
+
+interface ScopedTicketsState {
+  scopeKey: string;
+  items: Ticket[];
+  loading: boolean;
+  error: string | null;
+  supported: boolean;
+}
+
+interface ViewerState {
+  scopeKey: string;
+  ticket: Ticket;
+  bookingTitle: string;
+  holderLabel: string;
+  objectUrl: string | null;
+  mediaType: TicketMediaType | null;
+  loading: boolean;
+  error: string | null;
+}
+
+interface SelectionInteractionState {
+  forPropId: string | undefined;
+  chosenBookingId: string | null;
+  chosenFilter: BookingsFilter;
+  filterOverriddenForProp: boolean;
+  pastExpanded: boolean | null;
 }
 
 export function TripBookingsTab({
   daySlots,
-  canEdit = true,
+  canEdit,
   onEditStop,
   onShowOnMap,
+  api: apiProp,
+  snapshot,
+  onSnapshot,
+  online = true,
+  selectedBookingId,
+  onAddTransport,
+  onViewStop,
+  onReloadLatest,
+  currentUserId: currentUserIdProp,
 }: TripBookingsTabProps) {
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const auth = useOptionalAuth();
+  const authApi = auth?.api ?? null;
+  const authUser = auth?.user ?? null;
+  const api = apiProp ?? authApi;
 
-  const bookings = useMemo<AggregatedBooking[]>(() => {
-    const items: AggregatedBooking[] = [];
-    for (const slot of daySlots) {
-      for (const stop of slot.stops) {
-        for (const booking of stop.bookings) {
-          items.push({ booking, stop, dayNumber: slot.dayNumber });
+  const tripId = snapshot?.trip.id ?? null;
+  const tripRevision = snapshot?.trip.revision ?? 0;
+  const tripMemberCount = snapshot?.trip.memberCount ?? 1;
+  const tripZone = snapshot?.trip.homeTimeZone ?? null;
+  const tripRole = snapshot?.trip.role ?? null;
+  const tripOwner = snapshot?.trip.owner ?? null;
+  const defaultAddDayDate = daySlots[0]?.date ?? snapshot?.trip.startDate ?? getTodayIsoDate();
+
+  const [sessionUser, setSessionUser] = useState<UserSummary | null>(null);
+  const [membersState, setMembersState] = useState<{ tripId: string | null; list: TripMember[] }>({
+    tripId: null,
+    list: [],
+  });
+  const [ticketsState, setTicketsState] = useState<ScopedTicketsState>({
+    scopeKey: "",
+    items: [],
+    loading: false,
+    error: null,
+    supported: true,
+  });
+
+  const [selectionState, setSelectionState] = useState<SelectionInteractionState>(() => ({
+    forPropId: selectedBookingId,
+    chosenBookingId: selectedBookingId ?? null,
+    chosenFilter: "all",
+    filterOverriddenForProp: false,
+    pastExpanded: null,
+  }));
+
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [conflictNotice, setConflictNotice] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+
+  // Modals & confirmations
+  const [bookingEditor, setBookingEditor] = useState<
+    { mode: "create"; defaultCategory: StopCategory } | { mode: "edit"; booking: TripBooking } | null
+  >(null);
+  const [deletingBooking, setDeletingBooking] = useState<TripBooking | null>(null);
+  const [deleteBookingError, setDeleteBookingError] = useState<string | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+
+  const [ticketEditor, setTicketEditor] = useState<
+    | { mode: "create"; bookingId?: string }
+    | { mode: "edit"; ticket: Ticket }
+    | null
+  >(null);
+  const [deletingTicket, setDeletingTicket] = useState<Ticket | null>(null);
+  const [deleteTicketError, setDeleteTicketError] = useState<string | null>(null);
+  const [deleteTicketBusy, setDeleteTicketBusy] = useState(false);
+
+  const [viewerState, setViewerState] = useState<ViewerState | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const viewerRequestIdRef = useRef(0);
+  const detailCardRef = useRef<HTMLElement | null>(null);
+  const bookingMenuRef = useRef<HTMLDetailsElement | null>(null);
+
+  const { bookings: displayBookings, isLegacyMode } = useMemo(
+    () => normalizeDisplayBookings(daySlots, snapshot),
+    [daySlots, snapshot],
+  );
+
+  const canManageBookings = Boolean(
+    !isLegacyMode &&
+      api &&
+      snapshot &&
+      (canEdit !== undefined ? canEdit : tripRole !== "viewer"),
+  );
+
+  const effectiveCanEditStops = Boolean(
+    canEdit !== undefined ? canEdit : snapshot ? tripRole !== "viewer" : true,
+  );
+
+  const members = useMemo(
+    () => (membersState.tripId === tripId ? membersState.list : []),
+    [membersState, tripId],
+  );
+
+  const membersById = useMemo(() => {
+    const map = new Map<string, TripMember>();
+    for (const member of members) {
+      map.set(member.user.id, member);
+    }
+    return map;
+  }, [members]);
+
+  const currentUser: UserSummary | null = useMemo(() => {
+    if (authUser) {
+      return {
+        id: authUser.id,
+        username: authUser.username,
+        displayName: authUser.displayName,
+      };
+    }
+    if (currentUserIdProp) {
+      const fromMembers = membersById.get(currentUserIdProp)?.user;
+      if (fromMembers) return fromMembers;
+      return { id: currentUserIdProp, username: "me", displayName: "You" };
+    }
+    if (sessionUser) return sessionUser;
+    if (tripRole === "owner" && tripOwner) {
+      return tripOwner;
+    }
+    return null;
+  }, [authUser, currentUserIdProp, membersById, sessionUser, tripRole, tripOwner]);
+
+  const currentUserId = currentUser?.id ?? null;
+  const ticketScopeKey = `${tripId ?? ""}:${currentUserId ?? ""}`;
+
+  const tickets = useMemo(
+    () => (ticketsState.scopeKey === ticketScopeKey ? ticketsState.items : []),
+    [ticketsState, ticketScopeKey],
+  );
+  const ticketsLoading = ticketsState.scopeKey === ticketScopeKey ? ticketsState.loading : false;
+  const ticketsError = ticketsState.scopeKey === ticketScopeKey ? ticketsState.error : null;
+  const ticketsSupported =
+    ticketsState.scopeKey === ticketScopeKey ? ticketsState.supported : true;
+  const viewer = viewerState && viewerState.scopeKey === ticketScopeKey ? viewerState : null;
+
+  const revokeActiveObjectUrl = useCallback(() => {
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+      activeObjectUrlRef.current = null;
+    }
+  }, []);
+
+  // Revoke any active blob URL on unmount or when trip/user scope changes.
+  useEffect(() => {
+    return () => {
+      revokeActiveObjectUrl();
+    };
+  }, [ticketScopeKey, revokeActiveObjectUrl]);
+
+  // Resolve current session user when rendered outside AuthProvider.
+  useEffect(() => {
+    if (authUser || currentUserIdProp || !api || !online) return;
+    if (typeof api.getCurrentSession !== "function") return;
+    let cancelled = false;
+    void api
+      .getCurrentSession()
+      .then((session) => {
+        if (!cancelled && session?.user) {
+          setSessionUser({
+            id: session.user.id,
+            username: session.user.username,
+            displayName: session.user.displayName,
+          });
         }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, authUser, currentUserIdProp, online]);
+
+  // Load trip members for holder & recipient attribution and pickers.
+  useEffect(() => {
+    if (!api || !tripId || !online || isLegacyMode) return;
+    if (typeof api.listTripMembers !== "function") return;
+    let cancelled = false;
+    void api
+      .listTripMembers(tripId)
+      .then((response) => {
+        if (!cancelled && Array.isArray(response?.members)) {
+          setMembersState({ tripId, list: response.members });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tripId, tripRevision, tripMemberCount, online, isLegacyMode]);
+
+  const fetchTickets = useCallback(async () => {
+    if (!api || !tripId || !online || isLegacyMode) return;
+    if (typeof api.listTickets !== "function") {
+      setTicketsState({
+        scopeKey: ticketScopeKey,
+        items: [],
+        loading: false,
+        error: null,
+        supported: false,
+      });
+      return;
+    }
+
+    setTicketsState((prev) => ({
+      scopeKey: ticketScopeKey,
+      items: prev.scopeKey === ticketScopeKey ? prev.items : [],
+      loading: true,
+      error: null,
+      supported: true,
+    }));
+
+    try {
+      const response = await api.listTickets(tripId);
+      setTicketsState({
+        scopeKey: ticketScopeKey,
+        items: Array.isArray(response?.tickets) ? response.tickets : [],
+        loading: false,
+        error: null,
+        supported: true,
+      });
+    } catch (err) {
+      if (isApiError(err) && (err.status === 404 || err.status === 405 || err.status === 501)) {
+        setTicketsState({
+          scopeKey: ticketScopeKey,
+          items: [],
+          loading: false,
+          error: null,
+          supported: false,
+        });
+      } else if (isApiError(err) && err.status === 403) {
+        setTicketsState({
+          scopeKey: ticketScopeKey,
+          items: [],
+          loading: false,
+          error: err.message,
+          supported: true,
+        });
+      } else {
+        setTicketsState((prev) => ({
+          scopeKey: ticketScopeKey,
+          items: prev.scopeKey === ticketScopeKey ? prev.items : [],
+          loading: false,
+          error: isApiError(err) ? err.message : "Could not load your private tickets.",
+          supported: true,
+        }));
       }
     }
-    return items;
-  }, [daySlots]);
+  }, [api, tripId, online, isLegacyMode, ticketScopeKey]);
+
+  useEffect(() => {
+    if (!api || !tripId || !online || isLegacyMode) return;
+    let cancelled = false;
+
+    const load = async () => {
+      if (typeof api.listTickets !== "function") {
+        if (!cancelled) {
+          setTicketsState({
+            scopeKey: ticketScopeKey,
+            items: [],
+            loading: false,
+            error: null,
+            supported: false,
+          });
+        }
+        return;
+      }
+
+      try {
+        const response = await api.listTickets(tripId);
+        if (cancelled) return;
+        setTicketsState({
+          scopeKey: ticketScopeKey,
+          items: Array.isArray(response?.tickets) ? response.tickets : [],
+          loading: false,
+          error: null,
+          supported: true,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        if (isApiError(err) && (err.status === 404 || err.status === 405 || err.status === 501)) {
+          setTicketsState({
+            scopeKey: ticketScopeKey,
+            items: [],
+            loading: false,
+            error: null,
+            supported: false,
+          });
+        } else if (isApiError(err) && err.status === 403) {
+          setTicketsState({
+            scopeKey: ticketScopeKey,
+            items: [],
+            loading: false,
+            error: err.message,
+            supported: true,
+          });
+        } else {
+          setTicketsState((prev) => ({
+            scopeKey: ticketScopeKey,
+            items: prev.scopeKey === ticketScopeKey ? prev.items : [],
+            loading: false,
+            error: isApiError(err) ? err.message : "Could not load your private tickets.",
+            supported: true,
+          }));
+        }
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tripId, tripRevision, online, isLegacyMode, ticketScopeKey]);
+
+  const todayIso = getTodayIsoDate();
+  const stopIndex = useMemo(() => buildStopIndex(daySlots, snapshot), [daySlots, snapshot]);
+  const allResolved = useMemo(
+    () => resolveBookings(displayBookings, stopIndex, tickets, todayIso),
+    [displayBookings, stopIndex, tickets, todayIso],
+  );
+
+  // Derive active filter & selected ID smoothly when selectedBookingId prop changes.
+  const propTarget = useMemo(
+    () => (selectedBookingId ? allResolved.find((entry) => entry.booking.id === selectedBookingId) ?? null : null),
+    [selectedBookingId, allResolved],
+  );
+
+  const propChanged = selectionState.forPropId !== selectedBookingId;
+
+  const filter: BookingsFilter = useMemo(() => {
+    if (
+      selectedBookingId &&
+      propTarget &&
+      (propChanged || !selectionState.filterOverriddenForProp) &&
+      !matchesBookingsFilter(propTarget, selectionState.chosenFilter, currentUserId)
+    ) {
+      return "all";
+    }
+    return selectionState.chosenFilter;
+  }, [
+    selectedBookingId,
+    propTarget,
+    propChanged,
+    selectionState.filterOverriddenForProp,
+    selectionState.chosenFilter,
+    currentUserId,
+  ]);
+
+  const effectiveSelectedId = propChanged
+    ? (selectedBookingId ?? selectionState.chosenBookingId)
+    : selectionState.chosenBookingId;
+
+  const filteredEntries = useMemo(
+    () => allResolved.filter((entry) => matchesBookingsFilter(entry, filter, currentUserId)),
+    [allResolved, filter, currentUserId],
+  );
+
+  const todayEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.bucket === "today"),
+    [filteredEntries],
+  );
+  const upcomingEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.bucket === "upcoming"),
+    [filteredEntries],
+  );
+  const unscheduledEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.bucket === "unscheduled"),
+    [filteredEntries],
+  );
+  const pastEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.bucket === "past"),
+    [filteredEntries],
+  );
+
+  const hasCurrentOrUnscheduled =
+    todayEntries.length > 0 || upcomingEntries.length > 0 || unscheduledEntries.length > 0;
+  const forceOpenPastForProp = Boolean(propChanged && propTarget?.bucket === "past");
+  const isPastOpen = forceOpenPastForProp
+    ? true
+    : (selectionState.pastExpanded ?? !hasCurrentOrUnscheduled);
+
+  const activeEntry = useMemo(() => {
+    if (filteredEntries.length === 0) return null;
+    return (
+      filteredEntries.find((entry) => entry.booking.id === effectiveSelectedId) ??
+      filteredEntries[0]!
+    );
+  }, [filteredEntries, effectiveSelectedId]);
+
+  const nextTicket = useMemo(() => {
+    if (isLegacyMode || !ticketsSupported) return null;
+    if (filter !== "all" && filter !== "mine") return null;
+    return pickNextRelevantTicket(filteredEntries, currentUserId);
+  }, [isLegacyMode, ticketsSupported, filter, filteredEntries, currentUserId]);
+
+  const flashStatus = useCallback((message: string) => {
+    setStatusMessage(message);
+    window.setTimeout(() => {
+      setStatusMessage((prev) => (prev === message ? null : prev));
+    }, 3200);
+  }, []);
 
   const handleCopy = async (id: string, value: string) => {
     const ok = await copyTextToClipboard(value);
@@ -59,130 +557,1246 @@ export function TripBookingsTab({
     }, 1800);
   };
 
+  const handleReloadLatest = useCallback(async (): Promise<TripSnapshot | null> => {
+    if (!api || !tripId || !online) return null;
+    setReloading(true);
+    setActionError(null);
+    try {
+      const latest = onReloadLatest
+        ? await onReloadLatest()
+        : (await api.getTripSnapshot(tripId)).snapshot;
+      if (latest) {
+        onSnapshot?.(latest);
+        setConflictNotice(null);
+        await fetchTickets();
+      }
+      return latest;
+    } catch (err) {
+      setActionError(isApiError(err) ? err.message : "Could not reload the latest trip data.");
+      return null;
+    } finally {
+      setReloading(false);
+    }
+  }, [api, tripId, online, onReloadLatest, onSnapshot, fetchTickets]);
+
+  const describeHolders = useCallback(
+    (ticket: Ticket): { primaryName: string; avatarText: string; isAssignedToMe: boolean } => {
+      const isAssignedToMe = Boolean(currentUserId && ticket.holderIds.includes(currentUserId));
+      if (ticket.holderIds.length === 0) {
+        return {
+          primaryName: ticket.label,
+          avatarText: getInitials(ticket.label),
+          isAssignedToMe: false,
+        };
+      }
+      const names = ticket.holderIds.map((id) => getMemberDisplayName(id, membersById, currentUser));
+      return {
+        primaryName: names.join(", "),
+        avatarText: getInitials(names[0]!),
+        isAssignedToMe,
+      };
+    },
+    [currentUserId, membersById, currentUser],
+  );
+
+  const describeSharing = useCallback(
+    (ticket: Ticket): string => {
+      const otherRecipients = ticket.recipientIds.filter((id) => id !== ticket.uploaderId);
+      const isUploader = Boolean(currentUserId && ticket.uploaderId === currentUserId);
+      if (!isUploader) {
+        const uploaderName = getMemberDisplayName(ticket.uploaderId, membersById, currentUser);
+        return `Shared by ${uploaderName}`;
+      }
+      if (otherRecipients.length === 0) {
+        return "Only you can open";
+      }
+      if (otherRecipients.length === 1) {
+        return `Shared with ${getMemberDisplayName(otherRecipients[0]!, membersById, currentUser)}`;
+      }
+      return `Shared with ${otherRecipients.length} travelers`;
+    },
+    [currentUserId, membersById, currentUser],
+  );
+
+  const loadTicketFile = useCallback(
+    async (ticket: Ticket, bookingTitle: string, holderLabel: string) => {
+      if (!api || !tripId) return;
+      if (!online) {
+        setActionError("You are offline. Reconnect to open remote ticket files.");
+        return;
+      }
+
+      const requestId = ++viewerRequestIdRef.current;
+      revokeActiveObjectUrl();
+      setActionError(null);
+      setViewerState({
+        scopeKey: ticketScopeKey,
+        ticket,
+        bookingTitle,
+        holderLabel,
+        objectUrl: null,
+        mediaType: ticket.mediaType ?? null,
+        loading: true,
+        error: null,
+      });
+
+      try {
+        const blob = await api.getTicketFile(tripId, ticket.id);
+        if (viewerRequestIdRef.current !== requestId) return;
+        const objectUrl = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = objectUrl;
+        const resolvedType =
+          blob.type === "application/pdf" ||
+          blob.type === "image/jpeg" ||
+          blob.type === "image/png"
+            ? (blob.type as TicketMediaType)
+            : ticket.mediaType ?? null;
+
+        setViewerState({
+          scopeKey: ticketScopeKey,
+          ticket,
+          bookingTitle,
+          holderLabel,
+          objectUrl,
+          mediaType: resolvedType,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        if (viewerRequestIdRef.current !== requestId) return;
+        let message = isApiError(err) ? err.message : "Could not open this ticket file.";
+        if (isApiError(err) && err.status === 403) {
+          message = "You no longer have permission to open this ticket.";
+          void fetchTickets();
+        } else if (isApiError(err) && err.status === 404) {
+          message = "This ticket was replaced or removed. Refreshing your tickets...";
+          void fetchTickets();
+        }
+        setViewerState((prev) =>
+          prev && prev.scopeKey === ticketScopeKey
+            ? { ...prev, loading: false, error: message }
+            : null,
+        );
+      }
+    },
+    [api, tripId, online, ticketScopeKey, revokeActiveObjectUrl, fetchTickets],
+  );
+
+  const closeViewer = useCallback(() => {
+    viewerRequestIdRef.current += 1;
+    revokeActiveObjectUrl();
+    setViewerState(null);
+  }, [revokeActiveObjectUrl]);
+
+  const handleConfirmDeleteBooking = async () => {
+    if (!deletingBooking || !api || !snapshot || deletingBusy) return;
+    if (!online) {
+      setDeleteBookingError("You are offline. Reconnect before deleting this booking.");
+      return;
+    }
+
+    const visibleTicketsForBooking = tickets.filter((t) => t.bookingId === deletingBooking.id);
+    if (visibleTicketsForBooking.length > 0) {
+      setDeleteBookingError(
+        `Remove all ${visibleTicketsForBooking.length} attached ${visibleTicketsForBooking.length === 1 ? "ticket" : "tickets"} before deleting this booking.`,
+      );
+      return;
+    }
+
+    setDeletingBusy(true);
+    setDeleteBookingError(null);
+    try {
+      const updated = await api.deleteBooking(
+        snapshot.trip.id,
+        deletingBooking.id,
+        snapshot.trip.revision,
+      );
+      onSnapshot?.(updated);
+      setDeletingBooking(null);
+      if (effectiveSelectedId === deletingBooking.id) {
+        setSelectionState((prev) => ({
+          ...prev,
+          forPropId: selectedBookingId,
+          chosenBookingId: null,
+        }));
+      }
+      flashStatus(`Deleted "${deletingBooking.title}".`);
+      void fetchTickets();
+    } catch (err) {
+      if (isStaleRevisionError(err)) {
+        setDeleteBookingError(
+          "This trip changed elsewhere. Close this dialog and reload the latest version before deleting.",
+        );
+        setConflictNotice("Trip bookings changed elsewhere. Reload to get the latest version.");
+      } else {
+        setDeleteBookingError(
+          isApiError(err) ? err.message : "Could not delete this booking.",
+        );
+      }
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteTicket = async () => {
+    if (!deletingTicket || !api || !snapshot || deleteTicketBusy) return;
+    if (!online) {
+      setDeleteTicketError("You are offline. Reconnect before deleting this ticket.");
+      return;
+    }
+
+    setDeleteTicketBusy(true);
+    setDeleteTicketError(null);
+    try {
+      const updated = await api.deleteTicket(
+        snapshot.trip.id,
+        deletingTicket.id,
+        snapshot.trip.revision,
+      );
+      onSnapshot?.(updated);
+      setDeletingTicket(null);
+      flashStatus(`Deleted ticket "${deletingTicket.label}".`);
+      await fetchTickets();
+    } catch (err) {
+      if (isStaleRevisionError(err)) {
+        setDeleteTicketError(
+          "This trip changed elsewhere. Reload the latest version before deleting this ticket.",
+        );
+        setConflictNotice("Trip data changed elsewhere. Reload to get the latest version.");
+      } else {
+        setDeleteTicketError(
+          isApiError(err) ? err.message : "Could not delete this ticket.",
+        );
+      }
+    } finally {
+      setDeleteTicketBusy(false);
+    }
+  };
+
+  const handleSelectBooking = (bookingId: string) => {
+    setSelectionState((prev) => ({
+      ...prev,
+      forPropId: selectedBookingId,
+      chosenBookingId: bookingId,
+    }));
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      !window.matchMedia("(min-width: 920px)").matches
+    ) {
+      detailCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const handleSelectFilter = (nextFilter: BookingsFilter) => {
+    setSelectionState((prev) => ({
+      ...prev,
+      forPropId: selectedBookingId,
+      chosenFilter: nextFilter,
+      filterOverriddenForProp: true,
+    }));
+  };
+
+  const handleViewLinkedStop = (stop: ItineraryStop) => {
+    if (onViewStop) {
+      onViewStop(stop);
+      return;
+    }
+    if (coordinates(stop.location) || coordinates(stop.arrivalLocation)) {
+      onShowOnMap(stop);
+      return;
+    }
+    if (effectiveCanEditStops) {
+      onEditStop(stop);
+    }
+  };
+
+  const renderBookingRow = (entry: ResolvedBooking) => {
+    const isSelected = activeEntry?.booking.id === entry.booking.id;
+    const summaryLine = formatBookingSummaryLine(entry, tripZone);
+    const secondaryLine = formatBookingSecondaryLine(entry);
+    return (
+      <li
+        key={entry.booking.id}
+        className={`bookings-row-item${isSelected ? " bookings-row-item--selected" : ""}`}
+      >
+        <button
+          type="button"
+          className={`booking-row-btn${isSelected ? " booking-row-btn--selected" : ""}`}
+          aria-pressed={isSelected}
+          onClick={() => handleSelectBooking(entry.booking.id)}
+        >
+          <span className="booking-row-icon" aria-hidden="true">
+            <CategoryIcon category={entry.booking.category} size={20} />
+          </span>
+          <span className="booking-row-body">
+            <span className="booking-row-title-line">
+              <span className="booking-row-title">{entry.booking.title}</span>
+              {entry.discrepancies.length > 0 && (
+                <span className="booking-row-badge">Time differs</span>
+              )}
+            </span>
+            <span className="booking-row-subtitle tabular">{summaryLine}</span>
+            {secondaryLine && <span className="booking-row-meta tabular">{secondaryLine}</span>}
+          </span>
+          <ChevronRightIcon size={18} className="booking-row-chevron" />
+        </button>
+      </li>
+    );
+  };
+
+  const activeBooking = activeEntry?.booking ?? null;
+  const activeSafeUrl = sanitizeHttpUrl(activeBooking?.url);
+  const activeAddress = activeEntry ? getBookingAddressSummary(activeEntry) : null;
+  const activeSchedule = activeEntry ? formatBookingDetailSchedule(activeEntry, tripZone) : null;
+  const activeVisibleTickets = activeEntry?.tickets ?? [];
+
+  const nextTicketHolderInfo = nextTicket ? describeHolders(nextTicket.ticket) : null;
+  const nextTicketSafeUrl = nextTicket ? sanitizeHttpUrl(nextTicket.ticket.url) : null;
+  const nextTicketIsFile = Boolean(nextTicket?.ticket.mediaType);
+
+  const singleLinkedStop =
+    activeEntry && activeEntry.linkedStops.length === 1 ? activeEntry.linkedStops[0]! : null;
+  const singleLinkedHasCoords = Boolean(
+    singleLinkedStop &&
+      (coordinates(singleLinkedStop.stop.location) ||
+        coordinates(singleLinkedStop.stop.arrivalLocation)),
+  );
+
+  const emptyStateCopy = useMemo(() => {
+    if (filter === "mine") {
+      return "No tickets are assigned to you yet. Upload a ticket and assign yourself as a holder, or ask a trip editor to share yours.";
+    }
+    if (filter === "transport") {
+      return "No flight or transit reservations yet. Add a booking here or add a transport stop to the itinerary.";
+    }
+    if (filter === "stays") {
+      return "No hotel or lodging bookings yet.";
+    }
+    if (filter === "activities") {
+      return "No activity or dining bookings yet.";
+    }
+    if (isLegacyMode) {
+      return "Add confirmation codes, ticket links, or reservation numbers to any stop to see them collected here for quick access.";
+    }
+    return "File flight confirmations, hotel reservations, and admission tickets here before or after placing them on your itinerary.";
+  }, [filter, isLegacyMode]);
+
   return (
-    <div className="container trip-tab-page" aria-label="Bookings view">
-      <div className="trip-tab-toolbar">
-        <div>
-          <h2 className="section-title">Tickets &amp; Bookings</h2>
+    <div className="container trip-tab-page bookings-page" aria-label="Bookings view">
+      <div className="bookings-header">
+        <div className="bookings-header-copy">
+          <h2 className="bookings-page-title">Bookings &amp; tickets</h2>
           <p className="meta-text tabular">
-            {bookings.length} {bookings.length === 1 ? "booking reference" : "booking references"}
+            {allResolved.length} {allResolved.length === 1 ? "booking" : "bookings"}
+            {tickets.length > 0
+              ? ` · ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`
+              : ""}
           </p>
+        </div>
+
+        <div className="bookings-header-actions">
+          {effectiveCanEditStops && onAddTransport && (
+            <button
+              type="button"
+              className="bookings-secondary-pill-btn"
+              onClick={() => onAddTransport(defaultAddDayDate)}
+              disabled={!online}
+            >
+              <PlaneIcon size={16} />
+              <span>Add transport</span>
+            </button>
+          )}
+          {canManageBookings && ticketsSupported && (
+            <button
+              type="button"
+              className="bookings-secondary-pill-btn"
+              onClick={() => setTicketEditor({ mode: "create" })}
+              disabled={!online}
+            >
+              <TicketIcon size={16} />
+              <span>New ticket</span>
+            </button>
+          )}
+          {canManageBookings && (
+            <button
+              type="button"
+              className="bookings-add-btn"
+              onClick={() =>
+                setBookingEditor({
+                  mode: "create",
+                  defaultCategory: getDefaultCategoryForFilter(filter),
+                })
+              }
+              disabled={!online}
+            >
+              <PlusIcon size={17} />
+              <span>Add booking</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {bookings.length === 0 ? (
-        <div className="empty-journal-card">
-          <TicketIcon size={36} />
-          <h3 className="empty-journal-title">No booking references yet</h3>
-          <p className="empty-journal-copy">
-            Add confirmation codes, ticket links, or reservation numbers to any stop to see them
-            collected here for quick offline access.
-          </p>
-        </div>
-      ) : (
-        <ul className="bookings-grid">
-          {bookings.map(({ booking, stop, dayNumber }) => {
-            const schedule = formatStopSchedule(stop.dayDate, stop.start, stop.end);
-            const hasCoords = Boolean(coordinates(stop.location) || coordinates(stop.arrivalLocation));
+      <div className="bookings-filter-bar">
+        <div className="bookings-filter-pills" role="group" aria-label="Filter bookings">
+          {FILTER_OPTIONS.map((option) => {
+            const active = filter === option.id;
             return (
-              <li key={`${stop.id}:${booking.id}`} className="booking-card">
-                <div className="booking-card-top">
-                  <div className="booking-card-badges">
-                    <span className={`pill pill--category pill--${stop.category}`}>
-                      {STOP_CATEGORY_LABELS[stop.category]}
-                    </span>
-                    <span className="pill tabular">
-                      {dayNumber ? `Day ${dayNumber} · ` : ""}
-                      {formatLocalDateLong(stop.dayDate)}
-                    </span>
-                  </div>
-                  <h3 className="booking-card-stop">{stop.title}</h3>
-                  {(schedule.startText || schedule.endText) && (
-                    <div className="booking-card-time tabular">
-                      <ClockIcon size={14} />
-                      <span>
-                        {[schedule.startText, schedule.endText].filter(Boolean).join(" - ")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="booking-card-ref">
-                  {booking.provider && (
-                    <span className="booking-provider">{booking.provider}</span>
-                  )}
-                  <div className="booking-card-code-row">
-                    <code className="booking-code booking-code--large tabular">
-                      {booking.referenceCode}
-                    </code>
-                    <div className="booking-item-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-compact"
-                        onClick={() => void handleCopy(booking.id, booking.referenceCode)}
-                        aria-label={`Copy booking reference ${booking.referenceCode}`}
-                      >
-                        {copiedId === booking.id ? (
-                          <>
-                            <CheckIcon size={15} />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <CopyIcon size={15} />
-                            <span>Copy</span>
-                          </>
-                        )}
-                      </button>
-                      {booking.url && (
-                        <a
-                          href={booking.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-compact"
-                          aria-label={`Open booking link for ${booking.provider || booking.referenceCode}`}
-                        >
-                          <ExternalLinkIcon size={15} />
-                          <span>Open URL</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                  {booking.notes && <p className="muted-copy">{booking.notes}</p>}
-                </div>
-
-                {(canEdit || hasCoords) && (
-                  <div className="booking-card-footer">
-                    {canEdit && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-compact"
-                        onClick={() => onEditStop(stop)}
-                      >
-                        <EditIcon size={15} />
-                        <span>Edit stop</span>
-                      </button>
-                    )}
-                    {hasCoords && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-compact"
-                        onClick={() => onShowOnMap(stop)}
-                      >
-                        <MapPinIcon size={15} />
-                        <span>Show on map</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </li>
+              <button
+                key={option.id}
+                type="button"
+                className={`bookings-filter-pill${active ? " bookings-filter-pill--active" : ""}`}
+                aria-pressed={active}
+                onClick={() => handleSelectFilter(option.id)}
+              >
+                {option.label}
+              </button>
             );
           })}
-        </ul>
+        </div>
+      </div>
+
+      {(!online || statusMessage || actionError || conflictNotice || ticketsError || isLegacyMode) && (
+        <div className="bookings-banners">
+          {!online && (
+            <div className="bookings-notice" role="status">
+              <span className="bookings-notice-lead">
+                <WifiOffIcon size={17} />
+                <span>
+                  You are offline. Saved booking references stay available to copy, while editing
+                  bookings and opening remote ticket files require a connection.
+                </span>
+              </span>
+            </div>
+          )}
+
+          {isLegacyMode && snapshot && (
+            <div className="bookings-notice" role="status">
+              <span className="bookings-notice-lead">
+                <TicketIcon size={17} />
+                <span>
+                  Showing booking references from itinerary stops (legacy server compatibility
+                  mode).
+                </span>
+              </span>
+            </div>
+          )}
+
+          {conflictNotice && (
+            <div className="bookings-notice bookings-notice--error" role="alert">
+              <span className="bookings-notice-lead">
+                <AlertIcon size={17} />
+                <span>{conflictNotice}</span>
+              </span>
+              {api && tripId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => void handleReloadLatest()}
+                  disabled={reloading || !online}
+                >
+                  <RefreshIcon size={15} />
+                  <span>{reloading ? "Reloading..." : "Reload latest"}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {actionError && (
+            <div className="bookings-notice bookings-notice--error" role="alert">
+              <span className="bookings-notice-lead">
+                <AlertIcon size={17} />
+                <span>{actionError}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => setActionError(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {ticketsError && (
+            <div className="bookings-notice bookings-notice--error" role="alert">
+              <span className="bookings-notice-lead">
+                <AlertIcon size={17} />
+                <span>{ticketsError}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => void fetchTickets()}
+                disabled={ticketsLoading || !online}
+              >
+                <RefreshIcon size={15} />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          {statusMessage && (
+            <div className="bookings-notice" role="status" aria-live="polite">
+              <span className="bookings-notice-lead">
+                <CheckIcon size={17} />
+                <span>{statusMessage}</span>
+              </span>
+            </div>
+          )}
+        </div>
       )}
+
+      {filteredEntries.length === 0 ? (
+        <div className="empty-journal-card">
+          <TicketIcon size={36} />
+          <h3 className="empty-journal-title">
+            {allResolved.length === 0 ? "No bookings yet" : "No matching bookings"}
+          </h3>
+          <p className="empty-journal-copy">{emptyStateCopy}</p>
+          <div className="bookings-empty-actions">
+            {filter !== "all" && allResolved.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => handleSelectFilter("all")}
+              >
+                Show all bookings
+              </button>
+            )}
+            {filter === "transport" && effectiveCanEditStops && onAddTransport && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onAddTransport(defaultAddDayDate)}
+                disabled={!online}
+              >
+                <PlaneIcon size={17} />
+                <span>Add transport</span>
+              </button>
+            )}
+            {canManageBookings && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  setBookingEditor({
+                    mode: "create",
+                    defaultCategory: getDefaultCategoryForFilter(filter),
+                  })
+                }
+                disabled={!online}
+              >
+                <PlusIcon size={17} />
+                <span>Add booking</span>
+              </button>
+            )}
+            {canManageBookings && ticketsSupported && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setTicketEditor({ mode: "create" })}
+                disabled={!online}
+              >
+                <TicketIcon size={17} />
+                <span>Add ticket</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="bookings-split">
+          <div className="bookings-list-column">
+            {nextTicket && nextTicketHolderInfo && (
+              <section className="next-ticket-card" aria-label="My next ticket">
+                <div className="next-ticket-top">
+                  <span className="next-ticket-eyebrow">
+                    <TicketIcon size={16} />
+                    <span>My next ticket</span>
+                  </span>
+                  <span className="next-ticket-status">
+                    {!online
+                      ? "Offline - reconnect to open"
+                      : nextTicketIsFile
+                        ? `${formatTicketMediaLabel(nextTicket.ticket)}${formatFileSize(nextTicket.ticket.sizeBytes) ? ` · ${formatFileSize(nextTicket.ticket.sizeBytes)}` : ""}`
+                        : "Issuer link"}
+                  </span>
+                </div>
+                <div className="next-ticket-main">
+                  <h3 className="next-ticket-title">{nextTicket.resolved.booking.title}</h3>
+                  <p className="next-ticket-meta tabular">
+                    {formatBookingSummaryLine(nextTicket.resolved, tripZone)}
+                    {nextTicketHolderInfo.primaryName !== nextTicket.ticket.label &&
+                      ` · ${nextTicket.ticket.label}`}
+                  </p>
+                </div>
+                <hr className="next-ticket-divider" />
+                <div className="next-ticket-footer">
+                  <span className="next-ticket-holder">{nextTicketHolderInfo.primaryName}</span>
+                  <div className="next-ticket-actions">
+                    <button
+                      type="button"
+                      className="next-ticket-details-btn"
+                      onClick={() => handleSelectBooking(nextTicket.resolved.booking.id)}
+                    >
+                      Details
+                    </button>
+                    {nextTicketIsFile ? (
+                      <button
+                        type="button"
+                        className="next-ticket-open-btn"
+                        disabled={!online}
+                        onClick={() =>
+                          void loadTicketFile(
+                            nextTicket.ticket,
+                            nextTicket.resolved.booking.title,
+                            nextTicketHolderInfo.primaryName,
+                          )
+                        }
+                      >
+                        <TicketIcon size={16} />
+                        <span>Open my ticket</span>
+                      </button>
+                    ) : nextTicketSafeUrl ? (
+                      <a
+                        href={nextTicketSafeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="next-ticket-open-btn"
+                      >
+                        <ExternalLinkIcon size={15} />
+                        <span>Open in issuer app</span>
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {(todayEntries.length > 0 || upcomingEntries.length > 0) && (
+              <section className="bookings-section" aria-label="Upcoming bookings">
+                <h3 className="bookings-section-heading">Upcoming</h3>
+
+                {todayEntries.length > 0 && (
+                  <div className="bookings-subgroup">
+                    <p className="bookings-subgroup-label">
+                      {formatTodayGroupHeading(todayIso)}
+                    </p>
+                    <ul className="bookings-rows">{todayEntries.map(renderBookingRow)}</ul>
+                  </div>
+                )}
+
+                {upcomingEntries.length > 0 && (
+                  <div className="bookings-subgroup">
+                    {todayEntries.length > 0 && (
+                      <p className="bookings-subgroup-label">Stays &amp; onward travel</p>
+                    )}
+                    <ul className="bookings-rows">{upcomingEntries.map(renderBookingRow)}</ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {unscheduledEntries.length > 0 && (
+              <section className="bookings-section" aria-label="Unscheduled bookings">
+                <h3 className="bookings-section-heading">Unscheduled</h3>
+                <ul className="bookings-rows">{unscheduledEntries.map(renderBookingRow)}</ul>
+              </section>
+            )}
+
+            {pastEntries.length > 0 && (
+              <details
+                className="bookings-past-details"
+                open={isPastOpen}
+                onToggle={(event) => {
+                  const isOpen = (event.currentTarget as HTMLDetailsElement).open;
+                  setSelectionState((prev) => ({
+                    ...prev,
+                    forPropId: selectedBookingId,
+                    pastExpanded: isOpen,
+                  }));
+                }}
+              >
+                <summary className="bookings-past-summary">
+                  <span>Past ({pastEntries.length})</span>
+                  <span className="bookings-past-chevron" aria-hidden="true">
+                    <ChevronDownIcon size={18} />
+                  </span>
+                </summary>
+                <ul className="bookings-rows">{pastEntries.map(renderBookingRow)}</ul>
+              </details>
+            )}
+          </div>
+
+          {activeEntry && activeBooking && (
+            <aside
+              ref={detailCardRef}
+              className="booking-detail-card"
+              aria-label={`Booking details for ${activeBooking.title}`}
+            >
+              <div className="booking-detail-top">
+                <div className="booking-detail-badges">
+                  <span className={`pill pill--category pill--${activeBooking.category}`}>
+                    <CategoryIcon category={activeBooking.category} size={14} />
+                    <span>{STOP_CATEGORY_LABELS[activeBooking.category]}</span>
+                  </span>
+                  {activeBooking.isLegacy && <span className="pill">Stop reference</span>}
+                </div>
+
+                {canManageBookings && activeBooking.sourceBooking && (
+                  <details className="booking-overflow-menu" ref={bookingMenuRef}>
+                    <summary
+                      role="button"
+                      aria-label={`More actions for ${activeBooking.title}`}
+                      title="Booking actions"
+                    >
+                      <MoreIcon size={18} />
+                    </summary>
+                    <div
+                      className="booking-overflow-popover"
+                      role="group"
+                      aria-label={`Actions for ${activeBooking.title}`}
+                    >
+                      <button
+                        type="button"
+                        className="booking-overflow-item"
+                        disabled={!online}
+                        onClick={() => {
+                          bookingMenuRef.current?.removeAttribute("open");
+                          setBookingEditor({
+                            mode: "edit",
+                            booking: activeBooking.sourceBooking!,
+                          });
+                        }}
+                      >
+                        <EditIcon size={15} />
+                        <span>Edit booking</span>
+                      </button>
+                      {ticketsSupported && (
+                        <button
+                          type="button"
+                          className="booking-overflow-item"
+                          disabled={!online}
+                          onClick={() => {
+                            bookingMenuRef.current?.removeAttribute("open");
+                            setTicketEditor({
+                              mode: "create",
+                              bookingId: activeBooking.id,
+                            });
+                          }}
+                        >
+                          <TicketIcon size={15} />
+                          <span>Add ticket</span>
+                        </button>
+                      )}
+                      <hr className="booking-overflow-divider" />
+                      <button
+                        type="button"
+                        className="booking-overflow-item booking-overflow-item--danger"
+                        disabled={!online}
+                        onClick={() => {
+                          bookingMenuRef.current?.removeAttribute("open");
+                          setDeleteBookingError(null);
+                          setDeletingBooking(activeBooking.sourceBooking!);
+                        }}
+                      >
+                        <TrashIcon size={15} />
+                        <span>Delete booking</span>
+                      </button>
+                    </div>
+                  </details>
+                )}
+              </div>
+
+              <div className="booking-detail-header">
+                <h3 className="booking-detail-title">{activeBooking.title}</h3>
+                {activeSchedule && (
+                  <p className="booking-detail-schedule tabular">{activeSchedule}</p>
+                )}
+                {activeAddress && <p className="booking-detail-address">{activeAddress}</p>}
+              </div>
+
+              {activeEntry.discrepancies.length > 0 && (
+                <div className="booking-detail-discrepancy" role="alert">
+                  <span className="booking-detail-discrepancy-title">
+                    <AlertIcon size={16} />
+                    <span>Confirmed time differs from itinerary plan</span>
+                  </span>
+                  <ul className="booking-detail-discrepancy-list tabular">
+                    {activeEntry.discrepancies.map((item) => (
+                      <li key={item.stop.id}>
+                        <strong>{item.stop.title}</strong>: Booked {item.bookedText} - Planned{" "}
+                        {item.plannedText}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {singleLinkedStop && (
+                <div className="booking-linked-stops">
+                  <button
+                    type="button"
+                    className="booking-itinerary-btn"
+                    onClick={() => handleViewLinkedStop(singleLinkedStop.stop)}
+                  >
+                    <ListIcon size={16} />
+                    <span>View in itinerary</span>
+                  </button>
+                  {(effectiveCanEditStops || singleLinkedHasCoords) && (
+                    <div className="booking-ref-actions">
+                      {effectiveCanEditStops && (
+                        <button
+                          type="button"
+                          className="booking-pill-action"
+                          onClick={() => onEditStop(singleLinkedStop.stop)}
+                        >
+                          <EditIcon size={14} />
+                          <span>Edit stop</span>
+                        </button>
+                      )}
+                      {singleLinkedHasCoords && (
+                        <button
+                          type="button"
+                          className="booking-pill-action"
+                          onClick={() => onShowOnMap(singleLinkedStop.stop)}
+                        >
+                          <MapPinIcon size={14} />
+                          <span>Show on map</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeEntry.linkedStops.length > 1 && (
+                <div className="booking-linked-stops">
+                  <span className="booking-ref-label">
+                    Linked itinerary stops ({activeEntry.linkedStops.length})
+                  </span>
+                  <ul className="booking-linked-stop-list">
+                    {activeEntry.linkedStops.map(({ stop, dayNumber }) => {
+                      const schedule = formatStopSchedule(
+                        stop.dayDate,
+                        stop.start,
+                        stop.end,
+                        tripZone,
+                      );
+                      const timeText = [schedule.startText, schedule.endText]
+                        .filter(Boolean)
+                        .join(" - ");
+                      const hasCoords = Boolean(
+                        coordinates(stop.location) || coordinates(stop.arrivalLocation),
+                      );
+                      return (
+                        <li key={stop.id} className="booking-linked-stop-row">
+                          <div className="booking-linked-stop-info">
+                            <span className="booking-linked-stop-title">{stop.title}</span>
+                            <span className="booking-linked-stop-meta tabular">
+                              {dayNumber ? `Day ${dayNumber} · ` : ""}
+                              {formatLocalDateLong(stop.dayDate)}
+                              {timeText ? ` · ${timeText}` : ""}
+                            </span>
+                          </div>
+                          <div className="booking-linked-stop-actions">
+                            <button
+                              type="button"
+                              className="booking-pill-action"
+                              onClick={() => handleViewLinkedStop(stop)}
+                            >
+                              <ListIcon size={14} />
+                              <span>View</span>
+                            </button>
+                            {hasCoords && (
+                              <button
+                                type="button"
+                                className="booking-pill-action"
+                                onClick={() => onShowOnMap(stop)}
+                                aria-label={`Show ${stop.title} on map`}
+                              >
+                                <MapPinIcon size={14} />
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              {activeEntry.linkedStops.length === 0 && !activeBooking.isLegacy && (
+                <div className="booking-linked-stops">
+                  <p className="field-hint">
+                    Not linked to an itinerary stop yet.
+                    {canManageBookings &&
+                      activeBooking.sourceBooking &&
+                      " Edit booking to link one or more stops."}
+                  </p>
+                </div>
+              )}
+
+              {(activeBooking.referenceCode ||
+                activeBooking.provider ||
+                activeSafeUrl ||
+                activeBooking.notes) && (
+                <>
+                  <hr className="booking-detail-divider" />
+                  <div className="booking-ref-section">
+                    <div className="booking-ref-row">
+                      <div className="booking-ref-copy-group">
+                        <span className="booking-ref-label">Booking reference</span>
+                        {activeBooking.provider && (
+                          <span className="booking-provider">{activeBooking.provider}</span>
+                        )}
+                        {activeBooking.referenceCode ? (
+                          <code className="booking-ref-code tabular">
+                            {activeBooking.referenceCode}
+                          </code>
+                        ) : (
+                          <span className="meta-text">No reference code</span>
+                        )}
+                      </div>
+
+                      <div className="booking-ref-actions">
+                        {activeBooking.referenceCode && (
+                          <button
+                            type="button"
+                            className="booking-pill-action"
+                            onClick={() =>
+                              void handleCopy(activeBooking.id, activeBooking.referenceCode!)
+                            }
+                            aria-label={`Copy booking reference ${activeBooking.referenceCode}`}
+                          >
+                            {copiedId === activeBooking.id ? (
+                              <>
+                                <CheckIcon size={15} />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <CopyIcon size={15} />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {activeSafeUrl && (
+                          <a
+                            href={activeSafeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="booking-pill-action"
+                            aria-label={`Open booking link for ${activeBooking.provider || activeBooking.referenceCode || activeBooking.title}`}
+                          >
+                            <ExternalLinkIcon size={15} />
+                            <span>Open URL</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {activeBooking.notes && (
+                      <div className="booking-notes-block">
+                        <span className="booking-ref-label">Notes (shared with trip)</span>
+                        <p className="booking-notes-text">{activeBooking.notes}</p>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {!activeBooking.isLegacy && (
+                <>
+                  <hr className="booking-detail-divider" />
+                  <section className="booking-tickets-section" aria-label="Tickets">
+                    <div className="booking-tickets-header">
+                      <h4 className="booking-tickets-heading">Tickets</h4>
+                      {canManageBookings && ticketsSupported && (
+                        <button
+                          type="button"
+                          className="booking-pill-action"
+                          disabled={!online}
+                          onClick={() =>
+                            setTicketEditor({ mode: "create", bookingId: activeBooking.id })
+                          }
+                        >
+                          <PlusIcon size={15} />
+                          <span>Add ticket</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {!ticketsSupported ? (
+                      <p className="tickets-empty-copy">
+                        Ticket uploads are not enabled on this server version. Booking references
+                        and links above remain available.
+                      </p>
+                    ) : ticketsLoading && activeVisibleTickets.length === 0 ? (
+                      <p className="tickets-empty-copy">Loading tickets...</p>
+                    ) : activeVisibleTickets.length === 0 ? (
+                      <p className="tickets-empty-copy">
+                        No tickets visible to your account for this booking yet. A booking reference
+                        is not a boarding pass - upload an original PDF, JPEG, or PNG or add an
+                        issuer link.
+                      </p>
+                    ) : (
+                      <ul className="ticket-list">
+                        {activeVisibleTickets.map((ticket) => {
+                          const holderInfo = describeHolders(ticket);
+                          const sharingLabel = describeSharing(ticket);
+                          const mediaLabel = formatTicketMediaLabel(ticket);
+                          const sizeText = formatFileSize(ticket.sizeBytes);
+                          const safeTicketUrl = sanitizeHttpUrl(ticket.url);
+                          const isFileTicket = Boolean(ticket.mediaType);
+                          const isUploader = Boolean(
+                            canManageBookings &&
+                              currentUserId &&
+                              ticket.uploaderId === currentUserId,
+                          );
+                          const forMe = isTicketForUser(ticket, currentUserId);
+
+                          return (
+                            <li key={ticket.id} className="ticket-row">
+                              <div className="ticket-row-lead">
+                                <span className="ticket-avatar" aria-hidden="true">
+                                  {holderInfo.avatarText}
+                                </span>
+                                <div className="ticket-row-copy">
+                                  <span className="ticket-holder-line">
+                                    <span className="ticket-holder-name">
+                                      {holderInfo.primaryName}
+                                    </span>
+                                    {forMe && (
+                                      <span className="booking-row-badge">Mine</span>
+                                    )}
+                                  </span>
+                                  <span className="ticket-meta-line tabular">
+                                    {ticket.holderIds.length > 0 ? `${ticket.label} · ` : ""}
+                                    {mediaLabel}
+                                    {sizeText ? ` · ${sizeText}` : ""}
+                                  </span>
+                                  <span className="ticket-access-line">
+                                    <LockIcon size={12} />
+                                    <span>{sharingLabel}</span>
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="ticket-row-actions">
+                                {isFileTicket ? (
+                                  <button
+                                    type="button"
+                                    className="booking-pill-action"
+                                    disabled={!online}
+                                    onClick={() =>
+                                      void loadTicketFile(
+                                        ticket,
+                                        activeBooking.title,
+                                        holderInfo.primaryName,
+                                      )
+                                    }
+                                    aria-label={`Open ${ticket.label} for ${holderInfo.primaryName}`}
+                                  >
+                                    <TicketIcon size={15} />
+                                    <span>Open</span>
+                                  </button>
+                                ) : safeTicketUrl ? (
+                                  <a
+                                    href={safeTicketUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="booking-pill-action"
+                                    aria-label={`Open ${ticket.label} in issuer app`}
+                                  >
+                                    <ExternalLinkIcon size={15} />
+                                    <span>Open link</span>
+                                  </a>
+                                ) : null}
+
+                                {isUploader && (
+                                  <details className="booking-overflow-menu">
+                                    <summary
+                                      role="button"
+                                      aria-label={`More actions for ticket ${ticket.label}`}
+                                      title="Ticket actions"
+                                    >
+                                      <MoreIcon size={17} />
+                                    </summary>
+                                    <div
+                                      className="booking-overflow-popover"
+                                      role="group"
+                                      aria-label={`Actions for ticket ${ticket.label}`}
+                                    >
+                                      <button
+                                        type="button"
+                                        className="booking-overflow-item"
+                                        disabled={!online}
+                                        onClick={(event) => {
+                                          event.currentTarget.closest("details")?.removeAttribute("open");
+                                          setTicketEditor({ mode: "edit", ticket });
+                                        }}
+                                      >
+                                        <EditIcon size={15} />
+                                        <span>Edit sharing or replace</span>
+                                      </button>
+                                      <hr className="booking-overflow-divider" />
+                                      <button
+                                        type="button"
+                                        className="booking-overflow-item booking-overflow-item--danger"
+                                        disabled={!online}
+                                        onClick={(event) => {
+                                          event.currentTarget.closest("details")?.removeAttribute("open");
+                                          setDeleteTicketError(null);
+                                          setDeletingTicket(ticket);
+                                        }}
+                                      >
+                                        <TrashIcon size={15} />
+                                        <span>Delete ticket</span>
+                                      </button>
+                                    </div>
+                                  </details>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {ticketsSupported && (
+                      <p className="tickets-access-footnote">
+                        {activeVisibleTickets.length > 0
+                          ? "Each traveler can only open tickets shared with them. Only the uploader can replace or delete a ticket."
+                          : "Tickets are private to their uploader and selected recipients."}
+                      </p>
+                    )}
+                  </section>
+                </>
+              )}
+            </aside>
+          )}
+        </div>
+      )}
+
       <span className="sr-only" role="status" aria-live="polite">
         {copiedId ? "Copied booking reference to clipboard." : ""}
       </span>
+
+      {bookingEditor && api && snapshot && (
+        <BookingFormModal
+          mode={bookingEditor.mode}
+          api={api}
+          snapshot={snapshot}
+          daySlots={daySlots}
+          initialBooking={bookingEditor.mode === "edit" ? bookingEditor.booking : undefined}
+          defaultCategory={bookingEditor.mode === "create" ? bookingEditor.defaultCategory : undefined}
+          online={online}
+          onClose={() => setBookingEditor(null)}
+          onReloadedSnapshot={(latest) => {
+            onSnapshot?.(latest);
+            void fetchTickets();
+          }}
+          onSaved={(updated, savedId) => {
+            onSnapshot?.(updated);
+            if (savedId) {
+              setSelectionState((prev) => ({
+                ...prev,
+                forPropId: selectedBookingId,
+                chosenBookingId: savedId,
+              }));
+            }
+            flashStatus(
+              bookingEditor.mode === "edit" ? "Booking updated." : "Booking added.",
+            );
+            void fetchTickets();
+          }}
+          onReloadLatest={onReloadLatest}
+        />
+      )}
+
+      {ticketEditor && api && snapshot && (
+        <TicketFormModal
+          mode={ticketEditor.mode}
+          api={api}
+          snapshot={snapshot}
+          members={members}
+          currentUser={currentUser}
+          online={online}
+          initialBookingId={ticketEditor.mode === "create" ? ticketEditor.bookingId : undefined}
+          initialTicket={ticketEditor.mode === "edit" ? ticketEditor.ticket : undefined}
+          onClose={() => setTicketEditor(null)}
+          onIntermediateSnapshot={(updated) => {
+            onSnapshot?.(updated);
+          }}
+          onSaved={(updated, bookingId) => {
+            onSnapshot?.(updated);
+            setSelectionState((prev) => ({
+              ...prev,
+              forPropId: selectedBookingId,
+              chosenBookingId: bookingId,
+            }));
+            flashStatus(
+              ticketEditor.mode === "edit" ? "Ticket updated." : "Ticket added.",
+            );
+            void fetchTickets();
+          }}
+          onReloadLatest={onReloadLatest}
+        />
+      )}
+
+      {viewer && (
+        <TicketViewerModal
+          ticket={viewer.ticket}
+          bookingTitle={viewer.bookingTitle}
+          holderLabel={viewer.holderLabel}
+          objectUrl={viewer.objectUrl}
+          mediaType={viewer.mediaType}
+          loading={viewer.loading}
+          error={viewer.error}
+          onRetry={() =>
+            void loadTicketFile(viewer.ticket, viewer.bookingTitle, viewer.holderLabel)
+          }
+          onClose={closeViewer}
+        />
+      )}
+
+      {deletingBooking && (
+        <ConfirmDialog
+          title={`Delete "${deletingBooking.title}"?`}
+          message={
+            tickets.some((t) => t.bookingId === deletingBooking.id)
+              ? "This booking still has attached tickets. Delete all tickets on this booking first before removing the booking."
+              : "This removes the booking from the trip while leaving linked itinerary stops in place."
+          }
+          confirmLabel="Delete booking"
+          destructive
+          busy={deletingBusy}
+          error={deleteBookingError}
+          onConfirm={() => void handleConfirmDeleteBooking()}
+          onCancel={() => {
+            setDeletingBooking(null);
+            setDeleteBookingError(null);
+          }}
+        />
+      )}
+
+      {deletingTicket && (
+        <ConfirmDialog
+          title={`Delete ticket "${deletingTicket.label}"?`}
+          message="This removes the ticket for everyone who had access. Copies already saved offline on other devices cannot be recalled."
+          confirmLabel="Delete ticket"
+          destructive
+          busy={deleteTicketBusy}
+          error={deleteTicketError}
+          onConfirm={() => void handleConfirmDeleteTicket()}
+          onCancel={() => {
+            setDeletingTicket(null);
+            setDeleteTicketError(null);
+          }}
+        />
+      )}
     </div>
   );
 }

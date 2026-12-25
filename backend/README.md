@@ -96,10 +96,21 @@ All trip, membership, and itinerary endpoints require `Authorization: Bearer <to
 ### Ordered Itinerary Stops and Bookings
 
 - `POST /api/v1/trips/{tripId}/stops` - Insert a stop onto `dayDate` at optional 0-based `position` (appends if omitted), with optional `start`/`end` local moments (`date`, `time`, optional IANA `timeZone`), `location`, `arrivalLocation`, `notes`, and `bookings`.
-- `PATCH /api/v1/trips/{tripId}/stops/{stopId}` - Update stop fields, bookings, or move to another `dayDate`/`position`.
+- `PATCH /api/v1/trips/{tripId}/stops/{stopId}` - Update stop fields, bookings, or move to another `dayDate`/`position`. When changing the day, omitted times shift by the same number of calendar days. Explicit times or null take precedence.
 - `POST /api/v1/trips/{tripId}/stops/{stopId}/move` - Atomically move a stop within the same day or across days and compact positions on both days.
 - `POST /api/v1/trips/{tripId}/stops/reorder` - Atomically reorder all stops on a single `dayDate` by supplying an exact permutation in `stopIds`.
 - `DELETE /api/v1/trips/{tripId}/stops/{stopId}?expectedRevision=<n>` - Delete a stop and compact remaining positions on that day (returns updated `TripSnapshot`).
+
+### Day plans, collections, bookings and tickets
+
+Paths below are relative to `/api/v1/trips/{tripId}`. Use the current revision for each mutation. Writes return the updated trip snapshot. See [OpenAPI](openapi.yaml) for payloads.
+
+- `PUT /days/{date}` replaces the title and note of a local calendar day. A named day can have no stops.
+- `POST /collections`, `PUT /collections/{collectionId}` and `DELETE /collections/{collectionId}` manage sets of saved place IDs. A place can appear in several collections.
+- `POST /bookings`, `PUT /bookings/{bookingId}` and `DELETE /bookings/{bookingId}` manage trip reservations and their stop links. Removing a stop preserves the booking. Remove associated tickets before deleting a booking.
+- `GET /tickets` lists the caller’s accessible ticket metadata. `GET /tickets/{ticketId}/file` downloads an authorized original. Both require a live session and membership. Shared snapshots include bookings but omit private tickets.
+- `POST /bookings/{bookingId}/tickets` accepts a label, holder and recipient ID lists, plus an issuer URL or a base64-encoded PDF, JPEG or PNG of at most 8 MiB. Only the uploader and explicit recipients can read it. Setting a holder alone grants no access.
+- `PUT /tickets/{ticketId}` replaces a ticket, retaining the source if omitted. The ID changes even on a permissions edit. Refresh the list and invalidate obsolete cached files. `DELETE /tickets/{ticketId}` removes an original. Both operations require the uploader to have edit access.
 
 ### Optimistic Concurrency Control (Stale Edits)
 

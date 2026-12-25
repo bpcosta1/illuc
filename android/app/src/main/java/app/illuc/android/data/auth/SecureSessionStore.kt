@@ -85,12 +85,14 @@ interface SessionStore {
     val activeSession: StateFlow<ActiveSession?>
     val themePreference: StateFlow<ThemePreference>
     val reduceTransparency: StateFlow<Boolean>
+    val autoRoutingEnabled: StateFlow<Boolean>
     val lastServerUrl: StateFlow<String>
 
     fun saveSession(session: ActiveSession)
     fun clearSession()
     fun setThemePreference(preference: ThemePreference)
     fun setReduceTransparency(enabled: Boolean)
+    fun setAutoRoutingEnabled(enabled: Boolean)
     fun setLastServerUrl(url: String)
 }
 
@@ -127,6 +129,11 @@ class SecureSessionStore(
         prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false),
     )
     override val reduceTransparency: StateFlow<Boolean> = _reduceTransparency.asStateFlow()
+
+    private val _autoRoutingEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_AUTO_ROUTING, true),
+    )
+    override val autoRoutingEnabled: StateFlow<Boolean> = _autoRoutingEnabled.asStateFlow()
 
     private val _lastServerUrl = MutableStateFlow(
         prefs.getString(KEY_LAST_SERVER_URL, "") ?: "",
@@ -172,6 +179,11 @@ class SecureSessionStore(
         _reduceTransparency.value = enabled
     }
 
+    override fun setAutoRoutingEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_AUTO_ROUTING, enabled) }
+        _autoRoutingEnabled.value = enabled
+    }
+
     override fun setLastServerUrl(url: String) {
         prefs.edit { putString(KEY_LAST_SERVER_URL, url) }
         _lastServerUrl.value = url
@@ -209,6 +221,7 @@ class SecureSessionStore(
         private const val KEY_SESSION_CIPHERTEXT = "session_ciphertext_v1"
         private const val KEY_THEME = "theme_preference"
         private const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
+        private const val KEY_AUTO_ROUTING = "auto_routing_enabled"
         private const val KEY_LAST_SERVER_URL = "last_server_url"
 
         fun create(context: Context): SecureSessionStore {

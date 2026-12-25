@@ -114,21 +114,21 @@ function buildPoiPinSvg(symbol?: SymbolName, saved = false): SVGSVGElement {
   shape.classList.add("map-poi-pin-body");
   svg.appendChild(shape);
 
-  if (saved) {
-    const g = document.createElementNS(ns, "g");
-    g.setAttribute("transform", "translate(20 18) scale(0.66) translate(-12 -12)");
-    g.classList.add("map-poi-pin-bookmark");
-    const bookmark = document.createElementNS(ns, "path");
-    bookmark.setAttribute("d", "M6.5 4h11a1.5 1.5 0 0 1 1.5 1.5V20.5l-7-4.3-7 4.3V5.5A1.5 1.5 0 0 1 6.5 4Z");
-    g.appendChild(bookmark);
-    svg.appendChild(g);
-  } else if (symbol && symbols[symbol]) {
+  if (symbol && symbols[symbol]) {
     const g = document.createElementNS(ns, "g");
     g.setAttribute("transform", "translate(20 18) scale(0.7) translate(-12 -12)");
     g.classList.add("map-poi-pin-glyph");
     const glyph = document.createElementNS(ns, "path");
     glyph.setAttribute("d", symbols[symbol].path);
     g.appendChild(glyph);
+    svg.appendChild(g);
+  } else if (saved) {
+    const g = document.createElementNS(ns, "g");
+    g.setAttribute("transform", "translate(20 18) scale(0.66) translate(-12 -12)");
+    g.classList.add("map-poi-pin-bookmark");
+    const bookmark = document.createElementNS(ns, "path");
+    bookmark.setAttribute("d", "M6.5 4h11a1.5 1.5 0 0 1 1.5 1.5V20.5l-7-4.3-7 4.3V5.5A1.5 1.5 0 0 1 6.5 4Z");
+    g.appendChild(bookmark);
     svg.appendChild(g);
   } else {
     const dot = document.createElementNS(ns, "circle");
@@ -361,12 +361,15 @@ export function MapCanvas(props: MapCanvasProps) {
           button.classList.toggle("map-marker--label-left", rightEdge - x < 128);
           const roomForLabels = rightEdge - (stateRef.current.cameraPadding?.left ?? 0) >= 440;
           button.dataset.name =
-            !clustered && (first.id === selected || (!isPoi && roomForLabels && pins.length <= 4))
+            !clustered &&
+            (first.id === selected ||
+              (!isPoi && roomForLabels && pins.length <= 4) ||
+              (isPoi && Boolean(first.saved) && roomForLabels && pins.length <= 6))
               ? first.title
               : "";
           button.title = clustered ? `${group.length} places` : first.title;
           if (isPoi) {
-            const symbolKey = first.saved ? "bookmark" : (first.poiSymbol ?? "default");
+            const symbolKey = first.poiSymbol ?? (first.saved ? "bookmark" : "default");
             if (button.dataset.poiSymbol !== symbolKey || !button.querySelector("svg")) {
               button.dataset.poiSymbol = symbolKey;
               button.replaceChildren(buildPoiPinSvg(first.poiSymbol, Boolean(first.saved)));

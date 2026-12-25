@@ -3,33 +3,40 @@ import type { IllucApiClient } from "../../api/client";
 import type {
   ItineraryStop,
   MapsConfig,
+  PlaceCollection,
   SavedPlace,
   TripSnapshot,
 } from "../../api/types";
 import { formatLocalDateLong, type TripDaySlot } from "../../lib/dates";
-import { placePhoto } from "../../lib/photos";
+import { resolvePoiVisual } from "../../lib/mapPoi";
+import { buildDirectionsUrl } from "../../lib/maps";
 import {
-  findPlannedMatchesForPlace,
+  buildSavedPlaceEntries,
+  computeSavedFilterCounts,
+  filterSavedPlaceEntries,
   formatPlaceSubtitle,
-  formatPlannedDayBadge,
+  formatPlannedVisitChip,
   type PlannedPlaceMatch,
+  type SavedPlacesFilter,
 } from "../../lib/savedPlaces";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   BookmarkIcon,
   CheckIcon,
-  CloseIcon,
+  FolderIcon,
+  LinkIcon,
   PlusIcon,
-  SearchIcon,
+  PoiSymbolIcon,
 } from "../Icons";
 import { Modal } from "../Modal";
 import { ChoiceField, MomentField } from "../Pickers";
 import type { TripWrite } from "../maps/DayRoutes";
 import { PlaceEditor } from "../maps/PlaceEditor";
+import { CollectionEditorModal, PlaceCollectionsModal } from "./PlaceCollectionsModal";
 import {
+  SavedFilterControls,
   SavedPlaceActionsMenu,
   SavedPlaceDayPicker,
-  type SavedPlacesFilter,
 } from "./SavedPlaceControls";
 
 interface TripSavedPlacesTabProps {
@@ -82,7 +89,13 @@ export function TripSavedPlacesTab({
   const [reloadPending, setReloadPending] = useState(false);
   const [addingCustomDay, setAddingCustomDay] = useState<SavedPlace | null>(null);
   const [targetDay, setTargetDay] = useState(defaultDay);
+  const [copyNoteOnAdd, setCopyNoteOnAdd] = useState(false);
   const [deleting, setDeleting] = useState<{ place: SavedPlace; revision: number } | null>(null);
+  const [collectionsForPlace, setCollectionsForPlace] = useState<SavedPlace | null>(null);
+  const [collectionModal, setCollectionModal] = useState<
+    { mode: "create" } | { mode: "rename"; collection: PlaceCollection } | null
+  >(null);
+  const [deletingCollection, setDeletingCollection] = useState<PlaceCollection | null>(null);
 
   const savedPlaces = useMemo(
     () =>
@@ -91,42 +104,30 @@ export function TripSavedPlacesTab({
       ),
     [snapshot.savedPlaces],
   );
+  const collections = useMemo(() => snapshot.collections ?? [], [snapshot.collections]);
   const capabilities = mapsConfig?.capabilities;
   const savedPlacesEnabled = capabilities?.savedPlaces ?? true;
 
-  const entries = useMemo(() => {
-    return savedPlaces.map((place) => {
-      const plannedMatches = findPlannedMatchesForPlace(place, days);
-      return { place, plannedMatches, planned: plannedMatches.length > 0 };
-    });
-  }, [savedPlaces, days]);
+  const activeCollection = useMemo(() => {
+    if (!filter.startsWith("collection:")) return null;
+    const id = filter.slice("collection:".length);
+    return collections.find((col) => col.id === id) ?? null;
+  }, [collections, filter]);
 
-  const counts = useMemo(() => {
-    let planned = 0;
-    for (const entry of entries) {
-      if (entry.planned) planned += 1;
-    }
-    return {
-      all: entries.length,
-      unplanned: entries.length - planned,
-      planned,
-    };
-  }, [entries]);
+  const entries = useMemo(
+    () => buildSavedPlaceEntries(savedPlaces, days, collections),
+    [savedPlaces, days, collections],
+  );
+  const counts = useMemo(
+    () => computeSavedFilterCounts(entries, collections),
+    [entries, collections],
+  );
+  const filteredEntries = useMemo(
+    () => filterSavedPlaceEntries(entries, filter, search),
+    [entries, filter, search],
+  );
 
-  const filteredEntries = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return entries.filter((entry) => {
-      if (filter === "unplanned" && entry.planned) return false;
-      if (filter === "planned" && !entry.planned) return false;
-      if (!query) return true;
-      const { location, notes } = entry.place;
-      return [location.name, location.address, location.metadata?.category, notes].some((value) =>
-        value?.toLowerCase().includes(query),
-      );
-    });
-  }, [entries, filter, search]);
-
-  const handleAddToDay = (place: SavedPlace, dayDate: string) => {
+  const handleAddToDay = (place: SavedPlace, dayDate: string, copyNotes = false) => {
     if (busy || !online) return;
     const slot = days.find((item) => item.date === dayDate);
     const label = slot?.dayNumber ? `Day ${slot.dayNumber}` : formatLocalDateLong(dayDate);
@@ -136,21 +137,44 @@ export function TripSavedPlacesTab({
           await api.addSavedPlaceToItinerary(snapshot.trip.id, place.id, {
             expectedRevision: snapshot.trip.revision,
             dayDate,
+            copyNotes,
           })
         ).snapshot,
       `Added "${place.location.name}" to ${label}.`,
     );
   };
 
-  const openCustomDayModal = (place: SavedPlace) => {
-    setTargetDay(days[0]?.date ?? defaultDay);
-    setAddingCustomDay(place);
+  const handleRemoveFromCollection = (place: SavedPlace, collection: PlaceCollection) => {
+    if (busy || !online) return;
+    void write(
+      () =>
+        api.updateCollection(snapshot.trip.id, collection.id, {
+          expectedRevision: snapshot.trip.revision,
+          name: collection.name,
+          placeIds: collection.placeIds.filter((id) => id !== place.id),
+        }),
+      `Removed "${place.location.name}" from ${collection.name}.`,
+    );
   };
 
-  const handleViewPlanned = (matches: PlannedPlaceMatch[]) => {
-    if (matches[0]) {
-      onViewStop(matches[0].stop);
-    }
+  const handleLinkSuggestedStop = (place: SavedPlace, match: PlannedPlaceMatch) => {
+    if (busy || !online) return;
+    void write(
+      async () =>
+        (
+          await api.updateStop(snapshot.trip.id, match.stop.id, {
+            expectedRevision: snapshot.trip.revision,
+            savedPlaceId: place.id,
+          })
+        ).snapshot,
+      `Linked "${match.stop.title}" to ${place.location.name}.`,
+    );
+  };
+
+  const openCustomDayModal = (place: SavedPlace) => {
+    setTargetDay(days[0]?.date ?? defaultDay);
+    setCopyNoteOnAdd(false);
+    setAddingCustomDay(place);
   };
 
   const reloadEditor = () => {
@@ -197,7 +221,7 @@ export function TripSavedPlacesTab({
   return (
     <div className="container trip-tab-page saved-places-page" aria-label="Saved places view">
       <div className="trip-tab-toolbar">
-        <h2 className="workspace-page-title">Saved places</h2>
+        <h2 className="workspace-page-title">Saved</h2>
         {canEdit && savedPlacesEnabled && (
           <div className="saved-page-actions">
             <button
@@ -206,63 +230,27 @@ export function TripSavedPlacesTab({
               onClick={onSaveAPlace}
             >
               <PlusIcon size={16} />
-              <span>Save a place</span>
+              <span>Save place</span>
             </button>
           </div>
         )}
       </div>
 
-      {savedPlaces.length > 0 && (
-        <div className="saved-places-toolbar">
-          <div className="saved-filter-pills" role="group" aria-label="Filter saved places">
-            <button
-              type="button"
-              className={`saved-filter-pill ${filter === "all" ? "saved-filter-pill--active" : ""}`}
-              aria-pressed={filter === "all"}
-              onClick={() => onFilterChange("all")}
-            >
-              All ({counts.all})
-            </button>
-            <button
-              type="button"
-              className={`saved-filter-pill ${filter === "unplanned" ? "saved-filter-pill--active" : ""}`}
-              aria-pressed={filter === "unplanned"}
-              onClick={() => onFilterChange("unplanned")}
-            >
-              Unplanned ({counts.unplanned})
-            </button>
-            <button
-              type="button"
-              className={`saved-filter-pill ${filter === "planned" ? "saved-filter-pill--active" : ""}`}
-              aria-pressed={filter === "planned"}
-              onClick={() => onFilterChange("planned")}
-            >
-              In itinerary ({counts.planned})
-            </button>
-          </div>
-
-          <div className="saved-search-box">
-            <SearchIcon size={16} className="saved-search-icon" />
-            <input
-              type="search"
-              className="saved-search-input"
-              aria-label="Search saved places"
-              placeholder="Search saved places"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                className="saved-search-clear"
-                aria-label="Clear saved places search"
-                onClick={() => setSearch("")}
-              >
-                <CloseIcon size={14} />
-              </button>
-            )}
-          </div>
-        </div>
+      {(savedPlaces.length > 0 || collections.length > 0) && (
+        <SavedFilterControls
+          filter={filter}
+          onFilterChange={onFilterChange}
+          search={search}
+          onSearchChange={setSearch}
+          counts={counts}
+          collections={collections}
+          canEdit={canEdit}
+          online={online}
+          busy={busy}
+          onCreateCollection={() => setCollectionModal({ mode: "create" })}
+          onRenameCollection={(collection) => setCollectionModal({ mode: "rename", collection })}
+          onDeleteCollection={(collection) => setDeletingCollection(collection)}
+        />
       )}
 
       {savedPlaces.length === 0 ? (
@@ -271,13 +259,13 @@ export function TripSavedPlacesTab({
           <h3 className="empty-journal-title">No saved places yet</h3>
           <p className="empty-journal-copy">
             {canEdit
-              ? "Save restaurants, museums, parks, or viewpoints as you explore the map, then add them to a day when you are ready."
+              ? "Save restaurants, museums, parks, or viewpoints as you explore, organize them in collections, and add them to any day."
               : "No saved places have been added to this trip yet."}
           </p>
           {canEdit && savedPlacesEnabled && (
             <button type="button" className="btn btn-primary" onClick={onSaveAPlace}>
               <PlusIcon size={18} />
-              <span>Save a place</span>
+              <span>Save place</span>
             </button>
           )}
         </div>
@@ -286,9 +274,13 @@ export function TripSavedPlacesTab({
           <p className="muted-copy">
             {search.trim()
               ? `No saved places match "${search.trim()}".`
-              : filter === "unplanned"
-                ? "All saved places are already in your itinerary."
-                : "No saved places have been added to the itinerary yet."}
+              : activeCollection
+                ? `No places in "${activeCollection.name}" yet.`
+                : filter === "unfiled"
+                  ? "Every saved place belongs to at least one collection."
+                  : filter === "unplanned"
+                    ? "All saved places are already in your itinerary."
+                    : "No saved places match this filter."}
           </p>
           <div className="saved-empty-filter-actions">
             {search.trim() && (
@@ -313,9 +305,10 @@ export function TripSavedPlacesTab({
         </div>
       ) : (
         <ul className="saved-places-list">
-          {filteredEntries.map(({ place, plannedMatches }) => {
-            const plannedBadge = formatPlannedDayBadge(plannedMatches);
+          {filteredEntries.map(({ place, plannedMatches, suggestedMatches, collections: placeCollections }) => {
             const subtitle = formatPlaceSubtitle(place.location);
+            const visual = resolvePoiVisual(place.location.metadata?.category);
+            const directionsUrl = buildDirectionsUrl(place.location);
             return (
               <li key={place.id} className="saved-place-row">
                 <button
@@ -323,51 +316,85 @@ export function TripSavedPlacesTab({
                   className="saved-place-main"
                   onClick={() => onShowMap(place)}
                 >
-                  <img
-                    alt=""
-                    loading="lazy"
-                    className="saved-place-photo"
-                    src={placePhoto(place)}
-                  />
+                  <span className="saved-place-icon-badge" aria-hidden="true">
+                    <PoiSymbolIcon symbol={visual.symbol} size={20} />
+                  </span>
                   <span className="saved-place-copy">
                     <strong className="saved-place-title">{place.location.name}</strong>
                     <span className="saved-place-meta">{subtitle}</span>
                     {place.notes && <span className="saved-place-notes">{place.notes}</span>}
+                    {!activeCollection && placeCollections.length > 0 && (
+                      <span className="saved-place-collection-tags">
+                        {placeCollections.map((col) => (
+                          <span key={col.id} className="saved-collection-tag">
+                            <FolderIcon size={11} />
+                            <span>{col.name}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
                   </span>
                 </button>
 
                 <div className="saved-place-controls">
-                  {plannedBadge ? (
-                    <button
-                      type="button"
-                      className="saved-place-planned-pill tabular"
-                      title={`View on ${plannedBadge}`}
-                      onClick={() => handleViewPlanned(plannedMatches)}
-                    >
-                      <CheckIcon size={15} />
-                      <span>{plannedBadge}</span>
-                    </button>
-                  ) : canEdit ? (
-                    <SavedPlaceDayPicker
-                      place={place}
-                      days={days}
-                      plannedMatches={plannedMatches}
-                      busy={busy}
-                      online={online}
-                      onAddToDay={handleAddToDay}
-                      onRequestCustomDay={openCustomDayModal}
-                    />
-                  ) : null}
+                  <div className="saved-place-visit-chips">
+                    {plannedMatches.map((match) => (
+                      <button
+                        key={match.stop.id}
+                        type="button"
+                        className="saved-place-planned-pill tabular"
+                        title={`View "${match.stop.title}" in itinerary`}
+                        onClick={() => onViewStop(match.stop)}
+                      >
+                        <CheckIcon size={14} />
+                        <span>{formatPlannedVisitChip(match)}</span>
+                      </button>
+                    ))}
+
+                    {canEdit &&
+                      plannedMatches.length === 0 &&
+                      suggestedMatches.slice(0, 1).map((match) => (
+                        <button
+                          key={match.stop.id}
+                          type="button"
+                          className="saved-place-suggest-pill"
+                          disabled={busy || !online}
+                          onClick={() => handleLinkSuggestedStop(place, match)}
+                        >
+                          <LinkIcon size={13} />
+                          <span>Link to {formatPlannedVisitChip(match)}</span>
+                        </button>
+                      ))}
+
+                    {canEdit && (
+                      <SavedPlaceDayPicker
+                        place={place}
+                        days={days}
+                        plannedMatches={plannedMatches}
+                        busy={busy}
+                        online={online}
+                        buttonLabel={plannedMatches.length > 0 ? "Visit again" : "Add to day"}
+                        onAddToDay={(target, dayDate) => handleAddToDay(target, dayDate, false)}
+                        onRequestCustomDay={openCustomDayModal}
+                      />
+                    )}
+                  </div>
 
                   <SavedPlaceActionsMenu
                     place={place}
                     plannedMatches={plannedMatches}
+                    activeCollection={activeCollection}
+                    directionsUrl={directionsUrl}
                     canEdit={canEdit}
                     busy={busy}
                     online={online}
                     onShowOnMap={(target) => onShowMap(target)}
-                    onViewInItinerary={() => handleViewPlanned(plannedMatches)}
+                    onViewInItinerary={() => {
+                      if (plannedMatches[0]) onViewStop(plannedMatches[0].stop);
+                    }}
                     onAddToDayModal={openCustomDayModal}
+                    onManageCollections={(target) => setCollectionsForPlace(target)}
+                    onRemoveFromCollection={handleRemoveFromCollection}
                     onEdit={(target) => {
                       setEditorMessage("");
                       setEditing({ place: target, revision: snapshot.trip.revision });
@@ -420,6 +447,32 @@ export function TripSavedPlacesTab({
         />
       )}
 
+      {collectionsForPlace && (
+        <PlaceCollectionsModal
+          api={api}
+          snapshot={snapshot}
+          place={collectionsForPlace}
+          online={online}
+          busy={busy}
+          feedback={modalFeedback}
+          write={write}
+          onClose={() => setCollectionsForPlace(null)}
+        />
+      )}
+
+      {collectionModal && (
+        <CollectionEditorModal
+          api={api}
+          snapshot={snapshot}
+          collection={collectionModal.mode === "rename" ? collectionModal.collection : undefined}
+          online={online}
+          busy={busy}
+          feedback={modalFeedback}
+          write={write}
+          onClose={() => setCollectionModal(null)}
+        />
+      )}
+
       {addingCustomDay && (
         <Modal
           title={`Add ${addingCustomDay.location.name} to a day`}
@@ -434,6 +487,7 @@ export function TripSavedPlacesTab({
               if (busy || !online || !targetDay) return;
               const target = addingCustomDay;
               const chosenDate = targetDay;
+              const shouldCopy = copyNoteOnAdd;
               const slot = days.find((item) => item.date === chosenDate);
               const label = slot?.dayNumber
                 ? `Day ${slot.dayNumber}`
@@ -444,6 +498,7 @@ export function TripSavedPlacesTab({
                     await api.addSavedPlaceToItinerary(snapshot.trip.id, target.id, {
                       expectedRevision: snapshot.trip.revision,
                       dayDate: chosenDate,
+                      copyNotes: shouldCopy,
                     })
                   ).snapshot,
                 `Added "${target.location.name}" to ${label}.`,
@@ -481,6 +536,16 @@ export function TripSavedPlacesTab({
                 </>
               )}
             </div>
+            {addingCustomDay.notes && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={copyNoteOnAdd}
+                  onChange={(event) => setCopyNoteOnAdd(event.target.checked)}
+                />
+                <span>Copy saved research note into this visit</span>
+              </label>
+            )}
             <button
               className="btn btn-primary"
               type="submit"
@@ -494,9 +559,9 @@ export function TripSavedPlacesTab({
 
       {deleting && (
         <ConfirmDialog
-          title="Remove saved place?"
-          message={`Remove "${deleting.place.location.name}" from this trip's saved places?`}
-          confirmLabel="Remove"
+          title="Unsave place from trip?"
+          message={`Remove "${deleting.place.location.name}" from Saved and its collections? Any scheduled visits on your itinerary will stay intact.`}
+          confirmLabel="Unsave"
           destructive
           busy={busy || !online}
           onCancel={() => setDeleting(null)}
@@ -504,9 +569,32 @@ export function TripSavedPlacesTab({
             const target = deleting;
             void write(
               () => api.deleteSavedPlace(snapshot.trip.id, target.place.id, target.revision),
-              `Removed "${target.place.location.name}".`,
+              `Unsaved "${target.place.location.name}".`,
             ).then(() => {
               setDeleting(null);
+            });
+          }}
+        />
+      )}
+
+      {deletingCollection && (
+        <ConfirmDialog
+          title="Delete collection?"
+          message={`Delete "${deletingCollection.name}"? All saved places and scheduled visits stay intact.`}
+          confirmLabel="Delete collection"
+          destructive
+          busy={busy || !online}
+          onCancel={() => setDeletingCollection(null)}
+          onConfirm={() => {
+            const target = deletingCollection;
+            void write(
+              () => api.deleteCollection(snapshot.trip.id, target.id, snapshot.trip.revision),
+              `Deleted collection "${target.name}".`,
+            ).then((ok) => {
+              if (ok && filter === `collection:${target.id}`) {
+                onFilterChange("all");
+              }
+              setDeletingCollection(null);
             });
           }}
         />

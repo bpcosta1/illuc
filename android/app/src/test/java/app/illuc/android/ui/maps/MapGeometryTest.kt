@@ -14,17 +14,20 @@ import java.io.IOException
 
 class MapGeometryTest {
     @Test
-    fun `itinerary connectors never bridge missing points or different days`() {
+    fun `whole day previews never bridge missing points, journeys or different days`() {
         val first = ItineraryStop(
             "1", "trip", "2027-05-15", 0, StopCategory.ACTIVITY, "Station",
             location = PlaceLocation("Station", latitude = 41.1456, longitude = -8.6109),
             createdAt = "2027-05-01T10:00:00Z", updatedAt = "2027-05-01T10:00:00Z",
         )
         val second = first.copy(id = "2", location = PlaceLocation("Cathedral", latitude = 41.1428, longitude = -8.611))
-        assertEquals(listOf(listOf(listOf(-8.6109, 41.1456), listOf(-8.611, 41.1428))),
-            listOf(first, second).directConnections())
-        assertTrue(listOf(first, second.copy(dayDate = "2027-05-16")).directConnections().isEmpty())
-        assertTrue(listOf(first, first.copy(id = "3", location = null), second).directConnections().isEmpty())
+        assertEquals(listOf("1", "2"), listOf(first, second).routeWaypoints().map { it.stopId })
+        assertTrue(listOf(first, second.copy(dayDate = "2027-05-16")).routeWaypoints().isEmpty())
+        assertTrue(listOf(first, first.copy(id = "3", location = null), second).routeWaypoints().isEmpty())
+        assertTrue(listOf(first.copy(category = StopCategory.FLIGHT), second).routeWaypoints().isEmpty())
+        assertTrue(listOf(first.copy(category = StopCategory.TRANSIT), second).routeWaypoints().isEmpty())
+        assertTrue(listOf(first.copy(arrivalLocation = second.location), second).routeWaypoints().isEmpty())
+        assertTrue(listOf(first, second.copy(start = LocalMoment("2027-05-16", "10:00"))).routeWaypoints().isEmpty())
     }
 
     @Test
@@ -83,19 +86,13 @@ class MapGeometryTest {
     }
 
     @Test
-    fun `explore splits crossing viewports and fallback line uses the short crossing`() {
+    fun `explore splits crossing viewports along the date line`() {
         val bounds = MapBounds(40.0, -179.0, 39.0, 178.0)
         val queries = bounds.exploreParameters()
         assertEquals(2, queries.size)
         assertEquals("180.0", queries[0]["east"])
         assertEquals("-180.0", queries[1]["west"])
         assertTrue(MapBounds(50.0, 30.0, 12.0, -50.0).exploreParameters().isEmpty())
-        val a = MapPoint(39.0, 179.0)
-        val b = MapPoint(39.0, -179.0)
-        val line = straightLine(a, b)
-        assertEquals(listOf(180.0, 39.0), line[0].last())
-        assertEquals(listOf(-180.0, 39.0), line[1].first())
-        assertTrue(straightDistanceMeters(a, b) < 180_000)
     }
 
     @Test

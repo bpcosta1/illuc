@@ -7,6 +7,17 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Keep stock POI images available to the design mockups without bundling them in the app.
+val tripCovers = layout.buildDirectory.dir("generated/tripCovers")
+val syncTripCovers = tasks.register<Sync>("syncTripCovers") {
+    from(rootProject.file("../assets/photos"))
+    include(listOf("beach", "hills", "trail", "porto", "kyoto", "dolomites").map {
+        "drawable-nodpi/travel_$it.webp"
+    })
+    into(tripCovers)
+}
+tasks.named("preBuild") { dependsOn(syncTripCovers) }
+
 android {
     namespace = "app.illuc.android"
     compileSdk = 37
@@ -15,7 +26,7 @@ android {
     // Use the same offline artwork, cartography and type as the web client.
     sourceSets.getByName("main").assets.directories.add(rootProject.file("../assets/ui").absolutePath)
 
-    sourceSets.getByName("main").res.directories.add(rootProject.file("../assets/photos").absolutePath)
+    sourceSets.getByName("main").res.directories.add(tripCovers.get().asFile.absolutePath)
 
     defaultConfig {
         applicationId = providers.gradleProperty("illuc.applicationId").orElse("app.illuc.android").get()

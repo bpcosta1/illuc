@@ -87,6 +87,7 @@ data class StopEntity(
     val notes: String?,
     val createdAt: String,
     val updatedAt: String,
+    val savedPlaceId: String? = null,
 )
 
 @Entity(
@@ -139,3 +140,123 @@ data class MapItemEntity(
 
 @Entity(tableName = "maps_config", primaryKeys = ["namespaceKey"])
 data class MapsConfigEntity(val namespaceKey: String, val payload: String)
+
+@Entity(
+    tableName = "trip_days",
+    primaryKeys = ["namespaceKey", "tripId", "date"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["namespaceKey", "id"],
+            childColumns = ["namespaceKey", "tripId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class TripDayEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val date: String,
+    val title: String?,
+    val notes: String?,
+)
+
+@Entity(
+    tableName = "place_collections",
+    primaryKeys = ["namespaceKey", "tripId", "id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["namespaceKey", "id"],
+            childColumns = ["namespaceKey", "tripId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["namespaceKey", "tripId", "sortOrder"]),
+    ],
+)
+data class PlaceCollectionEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val id: String,
+    val sortOrder: Int,
+    val name: String,
+    val placeIdsJson: String,
+)
+
+@Entity(
+    tableName = "trip_bookings",
+    primaryKeys = ["namespaceKey", "tripId", "id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["namespaceKey", "id"],
+            childColumns = ["namespaceKey", "tripId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["namespaceKey", "tripId", "sortOrder"]),
+    ],
+)
+data class TripBookingEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val id: String,
+    val sortOrder: Int,
+    val title: String,
+    val category: String,
+    val stopIdsJson: String,
+    val provider: String?,
+    val referenceCode: String?,
+    val url: String?,
+    val notes: String?,
+    val startDate: String?,
+    val startTime: String?,
+    val startTimeZone: String?,
+    val endDate: String?,
+    val endTime: String?,
+    val endTimeZone: String?,
+)
+
+// Intentionally not cascade-linked to trips: snapshot replacement uses INSERT OR REPLACE on trips,
+// while private tickets are fetched separately per user and purged explicitly on trip/session loss.
+@Entity(
+    tableName = "private_tickets",
+    primaryKeys = ["namespaceKey", "tripId", "id"],
+    indices = [
+        Index(value = ["namespaceKey", "tripId", "bookingId"]),
+    ],
+)
+data class PrivateTicketEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val id: String,
+    val bookingId: String,
+    val uploaderId: String,
+    val label: String,
+    val holderIdsJson: String,
+    val recipientIdsJson: String,
+    val url: String?,
+    val mediaType: String?,
+    val sizeBytes: Long?,
+    val localFileName: String? = null,
+    val localVerifiedBytes: Long? = null,
+    val localVerifiedMediaType: String? = null,
+)
+
+// Cached separately from TripSnapshot so holder and access names remain readable offline.
+@Entity(
+    tableName = "trip_members",
+    primaryKeys = ["namespaceKey", "tripId", "userId"],
+)
+data class TripMemberCacheEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val role: String,
+    val joinedAt: String,
+)

@@ -47,13 +47,37 @@ object ItineraryValidator {
         val time = Validation.parseLocalTime(moment.time, "$fieldPrefix.time", errors)
         val zone = Validation.validateTimeZone(moment.timeZone, "$fieldPrefix.timeZone", errors)
         if (date == null || time == null) return null
-        return ValidatedMoment(date = date, time = time, timeZone = zone)
+        val validated = ValidatedMoment(date = date, time = time, timeZone = zone)
+        validateDstGap(validated, fieldPrefix, errors)
+        return validated
+    }
+
+    fun shiftMoment(moment: ValidatedMoment?, deltaDays: Long): ValidatedMoment? =
+        moment?.let { it.copy(date = it.date.plusDays(deltaDays)) }
+
+    fun validateDstGap(
+        moment: ValidatedMoment?,
+        fieldPrefix: String,
+        errors: MutableList<FieldError>,
+    ) {
+        if (moment == null) return
+        val zone = moment.timeZone ?: return
+        val transition = ZoneId.of(zone).rules.getTransition(LocalDateTime.of(moment.date, moment.time))
+        if (transition != null && transition.isGap) {
+            errors.add(
+                FieldError(
+                    "$fieldPrefix.time",
+                    "Local time ${moment.time} does not exist on ${moment.date} in $zone due to a daylight-saving transition.",
+                ),
+            )
+        }
     }
 
     fun validateMomentOrder(
         start: ValidatedMoment?,
         end: ValidatedMoment?,
         errors: MutableList<FieldError>,
+        endFieldName: String = "end",
     ) {
         if (start == null || end == null) return
 
@@ -63,15 +87,33 @@ object ItineraryValidator {
             val startInstant = ZonedDateTime.of(start.date, start.time, ZoneId.of(startZone)).toInstant()
             val endInstant = ZonedDateTime.of(end.date, end.time, ZoneId.of(endZone)).toInstant()
             if (endInstant.isBefore(startInstant)) {
-                errors.add(FieldError("end", "End moment must not be earlier than start moment."))
+                errors.add(FieldError(endFieldName, "End moment must not be earlier than start moment."))
             }
         } else if (startZone == null && endZone == null) {
             val startLdt = LocalDateTime.of(start.date, start.time)
             val endLdt = LocalDateTime.of(end.date, end.time)
             if (endLdt.isBefore(startLdt)) {
-                errors.add(FieldError("end", "End moment must not be earlier than start moment."))
+                errors.add(FieldError(endFieldName, "End moment must not be earlier than start moment."))
             }
         }
+    }
+
+    fun isSameVenue(updated: ValidatedLocation, previous: ValidatedLocation?): Boolean {
+        if (previous == null) return false
+        val updatedSource = updated.metadata?.source
+        val updatedSourceId = updated.metadata?.sourceId
+        val previousSource = previous.metadata?.source
+        val previousSourceId = previous.metadata?.sourceId
+        if (updatedSource != null && updatedSourceId != null && previousSource != null && previousSourceId != null) {
+            return updatedSource == previousSource && updatedSourceId == previousSourceId
+        }
+        if (updated.latitude != null && updated.longitude != null && previous.latitude != null && previous.longitude != null) {
+            return updated.latitude == previous.latitude && updated.longitude == previous.longitude
+        }
+        if (updated.latitude == null && updated.longitude == null && previous.latitude == null && previous.longitude == null) {
+            return updated.name == previous.name && updated.address == previous.address
+        }
+        return false
     }
 
     fun validateLocation(

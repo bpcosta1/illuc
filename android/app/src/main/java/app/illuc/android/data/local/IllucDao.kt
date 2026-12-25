@@ -87,6 +87,105 @@ interface IllucDao {
     @Query("SELECT * FROM map_items WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY kind, id")
     fun observeMapItems(namespaceKey: String, tripId: String): Flow<List<MapItemEntity>>
 
+    @Query("SELECT * FROM trip_days WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY date ASC")
+    fun observeTripDays(namespaceKey: String, tripId: String): Flow<List<TripDayEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTripDays(days: List<TripDayEntity>)
+
+    @Query("SELECT * FROM place_collections WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY sortOrder ASC")
+    fun observePlaceCollections(namespaceKey: String, tripId: String): Flow<List<PlaceCollectionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaceCollections(collections: List<PlaceCollectionEntity>)
+
+    @Query("SELECT * FROM trip_bookings WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY sortOrder ASC")
+    fun observeTripBookings(namespaceKey: String, tripId: String): Flow<List<TripBookingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTripBookings(bookings: List<TripBookingEntity>)
+
+    @Query("SELECT * FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY bookingId ASC, id ASC")
+    fun observePrivateTickets(namespaceKey: String, tripId: String): Flow<List<PrivateTicketEntity>>
+
+    @Query("SELECT * FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    suspend fun getPrivateTickets(namespaceKey: String, tripId: String): List<PrivateTicketEntity>
+
+    @Query("SELECT * FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId AND id = :ticketId")
+    suspend fun getPrivateTicket(namespaceKey: String, tripId: String, ticketId: String): PrivateTicketEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrivateTickets(tickets: List<PrivateTicketEntity>)
+
+    @Query(
+        """
+        UPDATE private_tickets
+        SET localFileName = :localFileName,
+            localVerifiedBytes = :localVerifiedBytes,
+            localVerifiedMediaType = :localVerifiedMediaType
+        WHERE namespaceKey = :namespaceKey AND tripId = :tripId AND id = :ticketId
+        """,
+    )
+    suspend fun updatePrivateTicketFileState(
+        namespaceKey: String,
+        tripId: String,
+        ticketId: String,
+        localFileName: String?,
+        localVerifiedBytes: Long?,
+        localVerifiedMediaType: String?,
+    )
+
+    @Query("DELETE FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId AND id = :ticketId")
+    suspend fun deletePrivateTicket(namespaceKey: String, tripId: String, ticketId: String)
+
+    @Query("DELETE FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    suspend fun deletePrivateTicketsForTrip(namespaceKey: String, tripId: String)
+
+    @Query("DELETE FROM private_tickets WHERE namespaceKey = :namespaceKey")
+    suspend fun deletePrivateTicketsForNamespace(namespaceKey: String)
+
+    @Query("DELETE FROM private_tickets")
+    suspend fun deleteAllPrivateTickets()
+
+    @Query("SELECT * FROM trip_members WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY displayName ASC")
+    fun observeTripMembersCache(namespaceKey: String, tripId: String): Flow<List<TripMemberCacheEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTripMembersCache(members: List<TripMemberCacheEntity>)
+
+    @Query("DELETE FROM trip_members WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    suspend fun deleteTripMembersForTrip(namespaceKey: String, tripId: String)
+
+    @Query("DELETE FROM trip_members WHERE namespaceKey = :namespaceKey")
+    suspend fun deleteTripMembersForNamespace(namespaceKey: String)
+
+    @Query("DELETE FROM trip_members")
+    suspend fun deleteAllTripMembers()
+
+    @Transaction
+    suspend fun replacePrivateTicketsForTrip(
+        namespaceKey: String,
+        tripId: String,
+        tickets: List<PrivateTicketEntity>,
+    ) {
+        deletePrivateTicketsForTrip(namespaceKey, tripId)
+        if (tickets.isNotEmpty()) {
+            upsertPrivateTickets(tickets)
+        }
+    }
+
+    @Transaction
+    suspend fun replaceTripMembersCache(
+        namespaceKey: String,
+        tripId: String,
+        members: List<TripMemberCacheEntity>,
+    ) {
+        deleteTripMembersForTrip(namespaceKey, tripId)
+        if (members.isNotEmpty()) {
+            upsertTripMembersCache(members)
+        }
+    }
+
     @Query("SELECT * FROM maps_config WHERE namespaceKey = :namespaceKey")
     fun observeMapsConfig(namespaceKey: String): Flow<MapsConfigEntity?>
 
@@ -131,6 +230,13 @@ interface IllucDao {
     suspend fun deleteAllSyncMetadata()
 
     @Transaction
+    suspend fun deleteTripAndPrivateData(namespaceKey: String, tripId: String) {
+        deleteTrip(namespaceKey, tripId)
+        deletePrivateTicketsForTrip(namespaceKey, tripId)
+        deleteTripMembersForTrip(namespaceKey, tripId)
+    }
+
+    @Transaction
     suspend fun replaceNamespaceSnapshots(
         namespaceKey: String,
         trips: List<TripEntity>,
@@ -138,21 +244,36 @@ interface IllucDao {
         bookings: List<BookingEntity>,
         refreshedAtEpochMillis: Long,
         mapItems: List<MapItemEntity> = emptyList(),
-    ) {
+        tripDays: List<TripDayEntity> = emptyList(),
+        placeCollections: List<PlaceCollectionEntity> = emptyList(),
+        tripBookings: List<TripBookingEntity> = emptyList(),
+    ): List<String> {
         val knownTrips = getTrips(namespaceKey).associateBy { it.id }
         val serverIds = trips.mapTo(mutableSetOf()) { it.id }
+        val removedTripIds = mutableListOf<String>()
         for (cached in knownTrips.values) {
             if (cached.id !in serverIds && cached.lastRefreshedAtEpochMillis <= refreshedAtEpochMillis) {
-                deleteTrip(namespaceKey, cached.id)
+                deleteTripAndPrivateData(namespaceKey, cached.id)
+                removedTripIds += cached.id
             }
         }
         val stopsByTrip = stops.groupBy { it.tripId }
         val bookingsByTrip = bookings.groupBy { it.tripId }
         val mapItemsByTrip = mapItems.groupBy { it.tripId }
+        val daysByTrip = tripDays.groupBy { it.tripId }
+        val collectionsByTrip = placeCollections.groupBy { it.tripId }
+        val tripBookingsByTrip = tripBookings.groupBy { it.tripId }
         for (trip in trips) {
             replaceTripSnapshot(
-                namespaceKey, trip, stopsByTrip[trip.id].orEmpty(), bookingsByTrip[trip.id].orEmpty(),
-                refreshedAtEpochMillis, mapItemsByTrip[trip.id].orEmpty(),
+                namespaceKey = namespaceKey,
+                trip = trip,
+                stops = stopsByTrip[trip.id].orEmpty(),
+                bookings = bookingsByTrip[trip.id].orEmpty(),
+                refreshedAtEpochMillis = refreshedAtEpochMillis,
+                mapItems = mapItemsByTrip[trip.id].orEmpty(),
+                tripDays = daysByTrip[trip.id].orEmpty(),
+                placeCollections = collectionsByTrip[trip.id].orEmpty(),
+                tripBookings = tripBookingsByTrip[trip.id].orEmpty(),
             )
         }
         upsertSyncMetadata(
@@ -161,6 +282,7 @@ interface IllucDao {
                 lastRefreshedAtEpochMillis = refreshedAtEpochMillis,
             ),
         )
+        return removedTripIds
     }
 
     @Transaction
@@ -171,12 +293,15 @@ interface IllucDao {
         bookings: List<BookingEntity>,
         refreshedAtEpochMillis: Long,
         mapItems: List<MapItemEntity> = emptyList(),
+        tripDays: List<TripDayEntity> = emptyList(),
+        placeCollections: List<PlaceCollectionEntity> = emptyList(),
+        tripBookings: List<TripBookingEntity> = emptyList(),
     ) {
         val cached = getTrip(namespaceKey, trip.id)
         if (cached != null && (cached.revision > trip.revision ||
                 cached.revision == trip.revision && cached.mapsSynced && cached.lastRefreshedAtEpochMillis > refreshedAtEpochMillis)
         ) return
-        // Replacing the trip atomically cascades its prior stops, bookings and map items.
+        // Replacing the trip atomically cascades its prior stops, bookings, days, collections, trip bookings, and map items.
         upsertTrips(listOf(trip))
         if (stops.isNotEmpty()) {
             upsertStops(stops)
@@ -185,6 +310,9 @@ interface IllucDao {
             upsertBookings(bookings)
         }
         if (mapItems.isNotEmpty()) upsertMapItems(mapItems)
+        if (tripDays.isNotEmpty()) upsertTripDays(tripDays)
+        if (placeCollections.isNotEmpty()) upsertPlaceCollections(placeCollections)
+        if (tripBookings.isNotEmpty()) upsertTripBookings(tripBookings)
         upsertSyncMetadata(
             SyncMetadataEntity(
                 namespaceKey = namespaceKey,
@@ -198,6 +326,8 @@ interface IllucDao {
         deleteTripsForNamespace(namespaceKey)
         deleteSyncMetadata(namespaceKey)
         deleteMapsConfig(namespaceKey)
+        deletePrivateTicketsForNamespace(namespaceKey)
+        deleteTripMembersForNamespace(namespaceKey)
     }
 
     @Transaction
@@ -205,5 +335,7 @@ interface IllucDao {
         deleteAllTrips()
         deleteAllSyncMetadata()
         deleteAllMapsConfig()
+        deleteAllPrivateTickets()
+        deleteAllTripMembers()
     }
 }

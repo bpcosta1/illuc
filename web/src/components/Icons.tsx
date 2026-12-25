@@ -506,6 +506,50 @@ export function KeyIcon(props: IconProps) {
   );
 }
 
+export function WalkIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="13" cy="5" r="2" />
+      <path d="m10 21 1.5-5.5L9 13l1.5-4.5 3.5 1.5 2.5 2M15 21l-1.5-5-2-2" />
+    </BaseIcon>
+  );
+}
+
+export function BikeIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="6" cy="17" r="3" />
+      <circle cx="18" cy="17" r="3" />
+      <path d="M6 17 10 9h4l4 8M10 9l2 8h-1M14 6h3" />
+    </BaseIcon>
+  );
+}
+
+export function CarIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5 11 7 6h10l2 5M4 11h16v6H4v-6ZM6 17v2M18 17v2M7.5 14h.01M16.5 14h.01" />
+    </BaseIcon>
+  );
+}
+
+export function DirectionsIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3 21 12l-9 9-9-9 9-9Z" />
+      <path d="M9.5 14v-2a1.5 1.5 0 0 1 1.5-1.5h4.5M13.5 8.5l2 2-2 2" />
+    </BaseIcon>
+  );
+}
+
+export function FolderIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+    </BaseIcon>
+  );
+}
+
 export function CategoryIcon({
   category,
   size = 18,

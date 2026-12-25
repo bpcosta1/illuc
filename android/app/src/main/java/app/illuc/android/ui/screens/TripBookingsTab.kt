@@ -1,0 +1,689 @@
+package app.illuc.android.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TicketOfflineStatus
+import app.illuc.android.data.model.TicketWithOfflineState
+import app.illuc.android.data.model.TripBooking
+import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.FeaturedTicketItem
+import app.illuc.android.util.TripPlanningLogic
+import java.time.LocalDate
+
+enum class BookingsFilter(val label: String) {
+    ALL("All"),
+    MINE("Mine"),
+    TRANSPORT("Transport"),
+    STAYS("Stays"),
+    ACTIVITIES("Activities"),
+}
+
+@Composable
+internal fun TripBookingsTab(
+    snapshot: TripSnapshot,
+    tickets: List<TicketWithOfflineState>,
+    members: List<TripMember>,
+    currentUserId: String,
+    currentUserDisplayName: String,
+    activeFilter: BookingsFilter,
+    canEdit: Boolean,
+    isOnline: Boolean,
+    ticketsError: String?,
+    listState: LazyListState,
+    bottomInset: Dp,
+    onSelectFilter: (BookingsFilter) -> Unit,
+    onAddBooking: () -> Unit,
+    onAddQuickTicket: () -> Unit,
+    onOpenBookingDetail: (TripBooking) -> Unit,
+    onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
+    onDownloadTicket: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalIllucColors.current
+    val context = LocalContext.current
+    val today = remember { LocalDate.now() }
+    val allBookings = remember(snapshot) { TripPlanningLogic.effectiveBookingsForTrip(snapshot) }
+    val stopsById = remember(snapshot) { snapshot.allStops.associateBy { it.id } }
+    val ticketsByBookingId = remember(tickets) { tickets.groupBy { it.ticket.bookingId } }
+    val membersById = remember(members) { members.associateBy { it.user.id } }
+    var pastExpanded by rememberSaveable { mutableStateOf(false) }
+    var addMenuOpen by remember { mutableStateOf(false) }
+
+    val filteredBookings = remember(allBookings, ticketsByBookingId, activeFilter, currentUserId) {
+        allBookings.filter { booking ->
+            when (activeFilter) {
+                BookingsFilter.ALL -> true
+                BookingsFilter.MINE -> ticketsByBookingId[booking.id].orEmpty().any {
+                    currentUserId.isNotBlank() && (currentUserId in it.ticket.holderIds || currentUserId in it.ticket.recipientIds || it.ticket.uploaderId == currentUserId)
+                }
+                BookingsFilter.TRANSPORT -> booking.category == StopCategory.FLIGHT || booking.category == StopCategory.TRANSIT
+                BookingsFilter.STAYS -> booking.category == StopCategory.LODGING
+                BookingsFilter.ACTIVITIES -> booking.category == StopCategory.ACTIVITY || booking.category == StopCategory.FOOD || booking.category == StopCategory.OTHER
+            }
+        }
+    }
+
+    val (pastBookings, upcomingBookings) = remember(filteredBookings, stopsById, today) {
+        val (past, upcoming) = filteredBookings.partition { TripPlanningLogic.isBookingPast(it, stopsById, today) }
+        val sortedUpcoming = upcoming.sortedWith(
+            compareBy(
+                { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "9999-99-99" },
+                { TripPlanningLogic.bookingEffectiveTime(it, stopsById) ?: "99:99" },
+                { it.title.lowercase() },
+            ),
+        )
+        val sortedPast = past.sortedByDescending { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "" }
+        sortedPast to sortedUpcoming
+    }
+
+    val featuredTicket = remember(snapshot, tickets, currentUserId, activeFilter, today) {
+        val candidate = TripPlanningLogic.selectNextRelevantTicket(snapshot, tickets, currentUserId, today)
+        candidate?.takeIf { item ->
+            when (activeFilter) {
+                BookingsFilter.ALL, BookingsFilter.MINE -> true
+                BookingsFilter.TRANSPORT -> item.booking.category == StopCategory.FLIGHT || item.booking.category == StopCategory.TRANSIT
+                BookingsFilter.STAYS -> item.booking.category == StopCategory.LODGING
+                BookingsFilter.ACTIVITIES -> item.booking.category == StopCategory.ACTIVITY || item.booking.category == StopCategory.FOOD || item.booking.category == StopCategory.OTHER
+            }
+        }
+    }
+
+    fun holderSummary(ids: List<String>): String {
+        val names = ids.mapNotNull { id ->
+            membersById[id]?.user?.displayName
+                ?: if (id == currentUserId && currentUserDisplayName.isNotBlank()) currentUserDisplayName else null
+        }
+        return if (names.isNotEmpty()) {
+            names.joinToString(", ")
+        } else {
+            currentUserDisplayName.ifBlank { "My pass" }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset + 24.dp),
+    ) {
+        // Section header: Bookings & tickets   [+ Add]
+        item(key = "bookings_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Bookings & tickets",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp),
+                    color = colors.primaryText,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (canEdit) {
+                    Box {
+                        Surface(
+                            onClick = { addMenuOpen = true },
+                            shape = CircleShape,
+                            color = colors.action,
+                            contentColor = colors.onAction,
+                            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                                Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Add ticket or pass (creates booking)") },
+                                onClick = { addMenuOpen = false; onAddQuickTicket() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add booking / reservation") },
+                                onClick = { addMenuOpen = false; onAddBooking() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Filter pills: All, Mine, Transport, Stays, Activities
+        item(key = "booking_filters") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(BookingsFilter.entries, key = { it.name }) { filter ->
+                    val active = activeFilter == filter
+                    Surface(
+                        onClick = { onSelectFilter(filter) },
+                        shape = CircleShape,
+                        color = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (active) colors.onAction else colors.primaryText,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 38.dp)
+                            .semantics { selected = active },
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!ticketsError.isNullOrBlank()) {
+            item(key = "tickets_error") {
+                Text(
+                    text = ticketsError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        // Featured dark notched ticket card matching android-bookings.png
+        if (featuredTicket != null) {
+            item(key = "featured_ticket_${featuredTicket.ticketState.ticket.id}") {
+                MyNextTicketCard(
+                    item = featuredTicket,
+                    holderName = holderSummary(featuredTicket.ticketState.ticket.holderIds),
+                    today = today,
+                    isOnline = isOnline,
+                    onOpenBooking = { onOpenBookingDetail(featuredTicket.booking) },
+                    onPrimaryAction = {
+                        val st = featuredTicket.ticketState
+                        when {
+                            st.ticket.isIssuerOnly -> st.ticket.url?.let { openExternalWebUrl(context, it) }
+                            st.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE -> onOpenTicket(featuredTicket.booking, st)
+                            else -> onDownloadTicket(st.ticket.id)
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        // All bookings heading + count
+        item(key = "all_bookings_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (activeFilter == BookingsFilter.ALL) "All bookings" else activeFilter.label,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                val count = upcomingBookings.size
+                Text(
+                    text = if (count == 1) "1 booking" else "$count bookings",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.secondaryText,
+                )
+            }
+        }
+
+        if (upcomingBookings.isEmpty() && pastBookings.isEmpty()) {
+            item(key = "bookings_empty") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("No bookings yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "File hotel confirmations, train references, museum tickets, and boarding passes here - even before assigning them to a day.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.secondaryText,
+                        )
+                        if (canEdit) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = onAddQuickTicket) { Text("+ Add ticket") }
+                                TextButton(onClick = onAddBooking) { Text("+ Add booking") }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            items(upcomingBookings, key = { it.id }) { booking ->
+                val bookingTickets = ticketsByBookingId[booking.id].orEmpty()
+                val linkedStops = booking.stopIds.mapNotNull { stopsById[it] }
+                val hasDiscrepancy = linkedStops.any { TripPlanningLogic.bookingTimeDiscrepancy(booking, it) != null }
+                BookingListRow(
+                    booking = booking,
+                    subtitle = formatBookingRowSubtitle(booking, linkedStops, today),
+                    ticketCount = bookingTickets.size,
+                    offlineReadyCount = bookingTickets.count { it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE },
+                    hasDiscrepancy = hasDiscrepancy,
+                    onClick = { onOpenBookingDetail(booking) },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+        }
+
+        if (pastBookings.isNotEmpty()) {
+            item(key = "past_bookings_toggle") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { pastExpanded = !pastExpanded }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Past bookings (${pastBookings.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.secondaryText,
+                    )
+                    Icon(
+                        imageVector = if (pastExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (pastExpanded) "Collapse past bookings" else "Expand past bookings",
+                        tint = colors.secondaryText,
+                    )
+                }
+            }
+            if (pastExpanded) {
+                items(pastBookings, key = { "past_${it.id}" }) { booking ->
+                    val bookingTickets = ticketsByBookingId[booking.id].orEmpty()
+                    val linkedStops = booking.stopIds.mapNotNull { stopsById[it] }
+                    BookingListRow(
+                        booking = booking,
+                        subtitle = formatBookingRowSubtitle(booking, linkedStops, today),
+                        ticketCount = bookingTickets.size,
+                        offlineReadyCount = bookingTickets.count { it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE },
+                        hasDiscrepancy = false,
+                        onClick = { onOpenBookingDetail(booking) },
+                    )
+                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyNextTicketCard(
+    item: FeaturedTicketItem,
+    holderName: String,
+    today: LocalDate,
+    isOnline: Boolean,
+    onOpenBooking: () -> Unit,
+    onPrimaryAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalIllucColors.current
+    val canvasColor = colors.canvas
+    val cardBg = if (colors.isDark) Color(0xFF202022) else Color(0xFF141414)
+    val ticket = item.ticketState.ticket
+    val status = item.ticketState.offlineStatus
+
+    val dateLine = remember(item, today) {
+        val parsedDate = DateTimeFormatting.parseLocalDate(item.relevantDate)
+        val dateText = when {
+            parsedDate == null -> null
+            parsedDate == today -> "Today"
+            else -> DateTimeFormatting.formatMapDayPill(item.relevantDate!!)
+        }
+        val whenPart = listOfNotNull(dateText, item.relevantTime?.takeIf { it.isNotBlank() }).joinToString(", ")
+        listOfNotNull(
+            whenPart.takeIf { it.isNotBlank() },
+            ticket.label.takeIf { it.isNotBlank() && it != item.booking.title },
+        ).joinToString(" · ")
+    }
+
+    val statusText = when (status) {
+        TicketOfflineStatus.AVAILABLE_OFFLINE -> "Available offline"
+        TicketOfflineStatus.NOT_DOWNLOADED -> "Not downloaded"
+        TicketOfflineStatus.OUTDATED -> "Update available"
+        TicketOfflineStatus.ISSUER_ONLY -> "Issuer app only"
+        TicketOfflineStatus.DOWNLOADING -> "Downloading..."
+        TicketOfflineStatus.ERROR -> "Retry download"
+    }
+
+    val buttonLabel = when {
+        ticket.isIssuerOnly -> "Open in issuer app"
+        status == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Open my ticket"
+        status == TicketOfflineStatus.DOWNLOADING -> "Downloading..."
+        else -> "Download ticket"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = cardBg,
+        contentColor = Color.White,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ConfirmationNumber,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "My next ticket",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                        )
+                    }
+                    IconButton(onClick = onOpenBooking) {
+                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "Open booking details", tint = Color.White)
+                    }
+                }
+
+                Text(
+                    text = item.booking.title,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (dateLine.isNotBlank()) {
+                    Text(
+                        text = dateLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.74f),
+                    )
+                }
+            }
+
+            // Ticket perforation with circular edge notches matching android-bookings.png
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+            ) {
+                val centerY = size.height / 2f
+                val notchRadius = 10.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.28f),
+                    start = Offset(notchRadius + 10.dp.toPx(), centerY),
+                    end = Offset(size.width - notchRadius - 10.dp.toPx(), centerY),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())),
+                )
+                drawCircle(color = canvasColor, radius = notchRadius, center = Offset(0f, centerY))
+                drawCircle(color = canvasColor, radius = notchRadius, center = Offset(size.width, centerY))
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = holderName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (status == TicketOfflineStatus.AVAILABLE_OFFLINE) {
+                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.88f),
+                        )
+                    }
+                }
+
+                val buttonEnabled = ticket.isIssuerOnly ||
+                    status == TicketOfflineStatus.AVAILABLE_OFFLINE ||
+                    (isOnline && status != TicketOfflineStatus.DOWNLOADING)
+
+                Surface(
+                    onClick = { if (buttonEnabled) onPrimaryAction() },
+                    shape = CircleShape,
+                    color = Color.White,
+                    contentColor = Color(0xFF111111),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 50.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                ticket.isIssuerOnly -> Icons.AutoMirrored.Rounded.OpenInNew
+                                status == TicketOfflineStatus.AVAILABLE_OFFLINE -> Icons.Outlined.ConfirmationNumber
+                                else -> Icons.Rounded.CloudDownload
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = buttonLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookingListRow(
+    booking: TripBooking,
+    subtitle: String,
+    ticketCount: Int,
+    offlineReadyCount: Int,
+    hasDiscrepancy: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = bookingCategoryIcon(booking.category, booking.title),
+                    contentDescription = null,
+                    tint = colors.primaryText,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = booking.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                color = colors.primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val secondaryMeta = listOfNotNull(
+                booking.referenceCode?.takeIf { it.isNotBlank() }?.let { "Ref $it" },
+                when {
+                    ticketCount > 0 && offlineReadyCount == ticketCount -> "$ticketCount offline ${if (ticketCount == 1) "ticket" else "tickets"}"
+                    ticketCount > 0 -> "$ticketCount ${if (ticketCount == 1) "ticket" else "tickets"}"
+                    else -> null
+                },
+            ).joinToString(" · ")
+            if (secondaryMeta.isNotBlank() || hasDiscrepancy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (hasDiscrepancy) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = "Time mismatch", modifier = Modifier.size(14.dp), tint = colors.primaryText)
+                    }
+                    Text(
+                        text = if (hasDiscrepancy && secondaryMeta.isBlank()) "Schedule mismatch with plan" else secondaryMeta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.secondaryText,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+private fun formatBookingRowSubtitle(
+    booking: TripBooking,
+    linkedStops: List<app.illuc.android.data.model.ItineraryStop>,
+    today: LocalDate,
+): String {
+    DateTimeFormatting.formatBookingDateRange(booking.start, booking.end, today)?.let { return it }
+    val firstStop = linkedStops.minByOrNull { it.dayDate }
+    if (firstStop != null) {
+        val dateLabel = DateTimeFormatting.formatMapDayPill(firstStop.dayDate)
+        val time = firstStop.start?.time?.takeIf { it.isNotBlank() }
+        return if (time != null) "$dateLabel · $time" else dateLabel
+    }
+    return booking.provider?.takeIf { it.isNotBlank() } ?: "Unscheduled"
+}

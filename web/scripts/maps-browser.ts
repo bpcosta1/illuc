@@ -237,6 +237,7 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
         user: { id: "u-fixture", username: "admin", displayName: "Admin", role: "admin", status: "active", createdAt: timestamp },
       });
     }
+    if (p === "/api/v1/trips/weekend/tickets" && method === "GET") return json({ tickets: [] });
     if (p === "/api/v1/trips/weekend/members") {
       return json({ tripId: "weekend", members: ["Mia Costa", "Jo Silva", "Ana Lopes"].map((displayName, i) => ({
         user: { displayName, username: "member" + i, id: "member" + i }, role: i ? "editor" : "owner", joinedAt: timestamp,
@@ -310,11 +311,23 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     }
     const body = request.postDataJSON() ?? {};
     const allStops = snapshot.days.flatMap((day) => day.stops);
-    const resolveWaypoints = (payload: RouteRequest) => payload.waypoints.map((point) => allStops.find((stop) => stop.id === point.stopId)!);
+    const resolveWaypoints = (payload: RouteRequest) => payload.waypoints.map((point) => {
+      const match = allStops.find((stop) => point.stopId
+        ? stop.id === point.stopId
+        : stop.location?.longitude === point.longitude && stop.location?.latitude === point.latitude);
+      assert(match, "Unknown route endpoint");
+      return match;
+    });
     if (p === "/api/v1/routes") {
-      routeRequests.push(body);
       assert(providerEnabled);
-      assert.equal(body.expectedRevision, snapshot.trip.revision);
+      if (body.tripId) {
+        routeRequests.push(body);
+        assert.equal(body.expectedRevision, snapshot.trip.revision);
+      } else {
+        const automatic: RouteRequest = body;
+        assert(automatic.waypoints.every(w => w.latitude != null && w.longitude != null && !w.stopId));
+        assert.equal(automatic.optimize, false);
+      }
       const stops = resolveWaypoints(body);
       const duration = { walking: 1260, cycling: 720, driving: 480 }[body.mode as RouteRequest["mode"]];
       const result = plannedRoute(stops, stops.map((_, index) => index), duration);
@@ -377,16 +390,31 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
       const loc = place?.location ?? body.location;
       const stop: ItineraryStop = {
         id: "new-stop", tripId: "weekend", dayDate: day.date, position: day.stops.length, title: place?.location.name ?? body.title,
-        location: loc, category: "other", bookings: [], notes: place?.notes, createdAt: timestamp, updatedAt: timestamp,
+        location: loc, category: "other", bookings: [], notes: body.copyNotes ? place?.notes : body.notes, savedPlaceId: place?.id ?? body.savedPlaceId, createdAt: timestamp, updatedAt: timestamp,
       };
       day.stops.push(stop);
       return json({ stop, snapshot }, 201);
+    }
+    if (p.endsWith("/move") && method === "POST") {
+      const stop = allStops.find(item => p.endsWith("/" + item.id + "/move"))!;
+      const destination = snapshot.days.find(day => day.date === body.targetDayDate)!;
+      for (const day of snapshot.days) day.stops = day.stops.filter(item => item !== stop);
+      if (body.clearTimes) {
+        stop.start = null;
+        stop.end = null;
+      } else if (stop.start) stop.start.date = destination.date;
+      stop.dayDate = destination.date;
+      destination.stops.splice(body.targetPosition ?? destination.stops.length, 0, stop);
+      for (const day of snapshot.days) day.stops.forEach((item, index) => { item.position = index; });
+      return json(snapshot);
     }
     if (p.includes("/stops/") && method === "PATCH" && body.position !== undefined) {
       const stop = allStops.find(item => p.endsWith("/" + item.id))!;
       const destination = snapshot.days.find(day => day.date === body.dayDate)!;
       for (const day of snapshot.days) day.stops = day.stops.filter(item => item !== stop);
-      Object.assign(stop, { dayDate: body.dayDate, start: body.start, end: body.end });
+      Object.assign(stop, { dayDate: body.dayDate ?? stop.dayDate });
+      if ("start" in body) stop.start = body.start;
+      if ("end" in body) stop.end = body.end;
       destination.stops.splice(body.position, 0, stop);
       for (const day of snapshot.days) day.stops.forEach((item, index) => { item.position = index; });
       return json({ stop, snapshot });
@@ -421,7 +449,7 @@ try {
   const planner = dragging.page;
   const rows = planner.locator(".plan-stop-row");
   const gate = planner.locator("#itinerary-stop-gate .plan-stop-main");
-  await planner.locator(".member-stack").getByText("AL").waitFor();
+  await planner.locator(".member-stack").getByText("AL").waitFor({ state: "attached" });
   assert.deepEqual(await planner.locator(".member-stack span").allTextContents(), ["MC", "JS", "AL"]);
   await gate.hover();
   await screenshot(planner, "stop-hover");
@@ -442,8 +470,8 @@ try {
   await planner.mouse.up();
   await planner.locator('[data-revision="2"]').waitFor();
   assert.deepEqual(dragging.snapshot().days[0]!.stops.map(stop => stop.id), ["museum", "gate", "cafe", "hotel"]);
-  assert.equal(dragging.snapshot().days[0]!.stops[1]!.start, null);
-  assert.equal(dragging.snapshot().days[0]!.stops[1]!.end, null);
+  assert.equal(dragging.snapshot().days[0]!.stops[1]!.start?.time, "09:00");
+  assert.equal(dragging.snapshot().days[0]!.stops[1]!.end ?? null, null);
 
   await gate.hover();
   await planner.mouse.down();
@@ -454,6 +482,7 @@ try {
   await planner.locator("[data-drop-before]").waitFor();
   await screenshot(planner, "stop-drag");
   await planner.mouse.up();
+  await planner.getByRole("button", { name: "Move stop", exact: true }).click();
   await planner.locator('[data-revision="3"]').waitFor();
   assert.deepEqual(dragging.snapshot().days[1]!.stops.map(stop => stop.id), ["gate", "garden"]);
   assert.equal(await dayTwo.getAttribute("aria-current"), "page");
@@ -464,6 +493,7 @@ try {
   await planner.getByRole("heading", { name: "City Museum" }).waitFor();
   await planner.getByRole("heading", { name: "Old Town Café" }).hover();
   await planner.mouse.up();
+  await planner.getByRole("button", { name: "Move stop", exact: true }).click();
   await planner.locator('[data-revision="4"]').waitFor();
   assert.deepEqual(dragging.snapshot().days[0]!.stops.map(stop => stop.id), ["museum", "gate", "cafe", "hotel"]);
   assert.deepEqual(dragging.errors, []);
@@ -555,14 +585,17 @@ try {
   await map.getByRole("button", { name: "Expand Days panel" }).waitFor();
   await map.getByRole("button", { name: "Expand Days panel" }).click();
 
-  // Workspace tabs: Bookings, Transports, Details, Itinerary, back to Plan
+  // Bookings, transport filtering, trip details and returning to the map.
   await page.getByRole("tab", { name: /Bookings/ }).click();
   await page.getByText("RIVER25", { exact: true }).waitFor();
-  await page.getByRole("tab", { name: /Transports/ }).click();
-  await page.getByText("No flights or transit stops yet").waitFor();
-  await page.getByRole("tab", { name: "Details", exact: true }).click();
-  await page.getByRole("button", { name: "Delete trip", exact: true }).waitFor();
   await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
+  const transport = leftPanel.getByRole("button", { name: "Transport", exact: true });
+  await transport.click();
+  await leftPanel.getByText("No flights or transit legs on this day.").first().waitFor();
+  await transport.click();
+  await page.getByRole("button", { name: "Edit trip", exact: true }).click();
+  await page.getByRole("button", { name: "Delete trip", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   await map.getByRole("button", { name: "Hide map" }).click();
   await page.getByRole("button", { name: "Show City Museum on map" }).click();
 
@@ -603,7 +636,7 @@ try {
   assert(keyless.latestRevisionRead() > 1);
   await poiInspector.getByRole("button", { name: "Edit details" }).click();
   await page.getByRole("dialog").getByLabel("Place name").fill("Riverside coffee");
-  await page.getByRole("dialog").getByLabel("Notes").fill("Outdoor tables");
+  await page.getByRole("dialog").getByLabel("Research note").fill("Outdoor tables");
   await page.getByRole("dialog").getByRole("button", { name: "Save changes" }).click();
   await openSavedPlace(page, "Riverside coffee");
   await poiInspector.getByRole("button", { name: "Add to day" }).click();
@@ -640,29 +673,28 @@ try {
   await providerPage.getByRole("listbox", { name: "Hour" }).getByRole("option", { name: "14" }).click();
   await providerPage.getByRole("listbox", { name: "Minute" }).getByRole("option", { name: "30" }).click();
   await providerPage.getByRole("button", { name: "Set 14:30" }).click();
-  const placeInput = dialog.getByRole("combobox", { name: "Place", exact: true });
+  const placeInput = dialog.getByRole("combobox", { name: "Search place", exact: true });
   await placeInput.fill("Bakery");
   await dialog.getByRole("option", { name: /Old Town Bakery/ }).waitFor();
   await placeInput.press("ArrowDown");
   await screenshot(providerPage, "add-stop-search");
   await dialog.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
-  await dialog.getByRole("button", { name: "More details" }).click();
   assert.equal(await dialog.getByLabel(/Stop title/).inputValue(), discovered.name);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await providerLeft.getByLabel("More actions for City Museum").click();
   await providerLeft.getByRole("button", { name: "Edit", exact: true }).click();
   dialog = providerPage.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "Place", exact: true }).fill("Bakery");
+  await dialog.getByRole("combobox", { name: "Search place", exact: true }).fill("Bakery");
   await dialog.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
   assert.equal(await dialog.getByLabel("Place name", { exact: true }).inputValue(), discovered.name);
   assert.equal(await dialog.getByLabel(/Stop title/).inputValue(), "City Museum");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
-  await providerPage.getByRole("tab", { name: "Details", exact: true }).click();
+  await providerPage.getByRole("button", { name: "Edit trip", exact: true }).click();
   await providerPage.getByRole("combobox", { name: "Destination", exact: true }).fill("Bakery");
   await providerPage.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
   assert.equal(await providerPage.getByLabel(/Trip name/).inputValue(), "A weekend in Warsaw");
   await providerPage.getByRole("button", { name: "Cancel", exact: true }).click();
-  await providerPage.getByRole("tab", { name: "Itinerary", exact: true }).click();
+  await providerPage.getByRole("button", { name: "Close dialog" }).click();
   const search = providerMap.getByRole("combobox", { name: "Search places" });
   await providerPage.keyboard.press("Control+k");
   assert(await search.evaluate(element => element === document.activeElement));
@@ -692,6 +724,7 @@ try {
     url.searchParams.has("latitude") && url.searchParams.has("longitude")));
   await droppedPin.getByRole("button", { name: "Close details" }).click();
 
+  await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 7 min/ }).waitFor();
   await providerLeft.getByRole("heading", { name: "Day route" }).waitFor();
   await providerLeft.getByRole("button", { name: "Calculate route" }).click();
   await providerLeft.getByText("2.7 km · 21 min").waitFor();
@@ -707,7 +740,7 @@ try {
   await dialog.getByRole("button", { name: "Save named route" }).click();
   await providerLeft.getByText("Saved route · Old Town walk").waitFor();
   await providerLeft.getByRole("button", { name: "Cycling", exact: true }).click();
-  await providerMap.getByText("Direct connections", { exact: true }).waitFor();
+  assert.equal(await providerMap.getByText("Direct connections", { exact: true }).count(), 0);
   const releaseRoute = withProvider.delayRoute();
   try {
     const cyclingRequest = providerPage.waitForRequest((request) => request.url().endsWith("/api/v1/routes"));
@@ -718,6 +751,7 @@ try {
     await providerLeft.getByRole("button", { name: /Day 1/ }).click();
     await providerLeft.getByRole("button", { name: "Calculate route" }).click();
     await providerLeft.getByText("2.7 km · 12 min", { exact: true }).waitFor();
+    await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).waitFor();
   } finally {
     releaseRoute();
   }
@@ -732,7 +766,7 @@ try {
   assert.equal(withProvider.snapshot().days[0]?.stops[1]?.id, "museum");
   await providerLeft.getByRole("button", { name: "Use suggested order" }).click();
   await providerPage.getByRole("dialog").getByRole("button", { name: "Apply order" }).click();
-  await providerMap.getByText("Direct connections", { exact: true }).waitFor();
+  assert.equal(await providerMap.getByText("Direct connections", { exact: true }).count(), 0);
   assert.deepEqual(withProvider.snapshot().days[0]?.stops.map((stop) => stop.id), ["gate", "cafe", "museum", "hotel"]);
 
   await providerLeft.getByRole("button", { name: "View saved route" }).click();
@@ -803,7 +837,7 @@ try {
     return center && Math.abs(Number(center.split(",")[0]) - initialLongitude) > 0.001;
   }, initialCenter[1]!);
 
-  const detailsTab = emptyPage.getByRole("tab", { name: "Details", exact: true });
+  const detailsTab = emptyPage.getByRole("button", { name: "Edit trip", exact: true });
   const destination = emptyPage.getByRole("group", { name: "Destination", exact: true });
   await detailsTab.click();
   await destination.getByText(discovered.name, { exact: true }).waitFor();
@@ -819,11 +853,13 @@ try {
     return request.postDataJSON() as UpdateTripRequest;
   };
   assert.equal(Object.hasOwn(await saveEdit(), "destination"), false);
+  await detailsTab.click();
   await destination.getByRole("button", { name: "Clear destination", exact: true }).click();
   await emptyPage.getByRole("combobox", { name: "Destination", exact: true }).fill("Royal");
   await emptyPage.getByRole("option", { name: "Royal Łazienki Warsaw", exact: true }).click();
   assert.equal(await emptyPage.getByLabel(/Trip name/).inputValue(), "Warsaw food weekend");
   assert.deepEqual((await saveEdit()).destination, replacementDestination);
+  await detailsTab.click();
   await destination.getByText(replacementDestination.name, { exact: true }).waitFor();
   await destination.getByRole("button", { name: "Clear destination", exact: true }).click();
   assert.equal((await saveEdit()).destination, null);
@@ -867,6 +903,9 @@ try {
 
   for (const basemap of ["disabled", "broken", "webgl"] as const) {
     const fallback = await setup({ basemap });
+    if (basemap === "disabled") {
+      await fallback.page.getByRole("button", { name: "Show map", exact: true }).click();
+    }
     await fallback.page.getByText(basemap === "disabled" ? /Basemap disabled/ : /map could not load/i).waitFor();
     await fallback.page.getByRole("button", { name: "Enter coordinates" }).click();
     await fallback.page.getByRole("dialog").getByLabel("Place name").fill("Manual fallback");

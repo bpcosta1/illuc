@@ -1,6 +1,7 @@
 package app.illuc.android.data.api
 
 import app.illuc.android.BuildConfig
+import app.illuc.android.data.local.TicketFileValidator
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.HealthInfo
 import app.illuc.android.data.model.MapsConfig
@@ -10,6 +11,7 @@ import app.illuc.android.data.model.RouteResponse
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
+import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripSnapshot
@@ -92,6 +94,19 @@ data class StopMutationResult(
     val stop: ItineraryStop,
     val snapshot: TripSnapshot,
 )
+
+data class DownloadedTicketFile(
+    val bytes: ByteArray,
+    val mediaType: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DownloadedTicketFile) return false
+        return mediaType == other.mediaType && bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int = 31 * bytes.contentHashCode() + mediaType.hashCode()
+}
 
 class IllucApiClient(
     private val httpClient: OkHttpClient = defaultOkHttpClient(),
@@ -611,6 +626,362 @@ class IllucApiClient(
         }
     }
 
+    suspend fun updateDay(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        date: String,
+        requestDto: WriteDayRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteDayRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "days", date))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun createCollection(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        requestDto: WriteCollectionRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteCollectionRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "collections"))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200 || code == 201) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun updateCollection(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        collectionId: String,
+        requestDto: WriteCollectionRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteCollectionRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "collections", collectionId))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun deleteCollection(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        collectionId: String,
+        expectedRevision: Long,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> = execute(
+        request = authorizedRequest(
+            serverUrl,
+            token,
+            "${savedPath(tripId, "collections", collectionId)}?expectedRevision=$expectedRevision",
+        )
+            .header("If-Match", "\"rev-$expectedRevision\"")
+            .delete()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+            ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun createBooking(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        requestDto: WriteBookingRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteBookingRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "bookings"))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200 || code == 201) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun updateBooking(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        bookingId: String,
+        requestDto: WriteBookingRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteBookingRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "bookings", bookingId))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun deleteBooking(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        bookingId: String,
+        expectedRevision: Long,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> = execute(
+        request = authorizedRequest(
+            serverUrl,
+            token,
+            "${savedPath(tripId, "bookings", bookingId)}?expectedRevision=$expectedRevision",
+        )
+            .header("If-Match", "\"rev-$expectedRevision\"")
+            .delete()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+            ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun listTickets(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+    ): ApiResult<List<Ticket>> = execute(
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "tickets"))
+            .header("Cache-Control", "no-store")
+            .get()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TicketListResponseDto.serializer(), body)
+            ApiResult.Success(dto.tickets.map { it.toDomain() }, etag = etag)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun createTicket(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        bookingId: String,
+        requestDto: WriteTicketRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteTicketRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, "${savedPath(tripId, "bookings", bookingId)}/tickets")
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200 || code == 201) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun updateTicket(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        ticketId: String,
+        requestDto: WriteTicketRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteTicketRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "tickets", ticketId))
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun deleteTicket(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        ticketId: String,
+        expectedRevision: Long,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> = execute(
+        request = authorizedRequest(
+            serverUrl,
+            token,
+            "${savedPath(tripId, "tickets", ticketId)}?expectedRevision=$expectedRevision",
+        )
+            .header("If-Match", "\"rev-$expectedRevision\"")
+            .delete()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+            ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun downloadTicketFile(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        ticketId: String,
+    ): ApiResult<DownloadedTicketFile> = withContext(ioDispatcher) {
+        val path = "${savedPath(tripId, "tickets", ticketId)}/file"
+        val request = Request.Builder()
+            .url("${serverUrl.trimEnd('/')}$path")
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/pdf, image/jpeg, image/png")
+            .header("Cache-Control", "no-store")
+            .get()
+            .build()
+        val scheme = request.url.scheme.lowercase()
+        if (scheme != "https" && !(scheme == "http" && ServerUrlNormalizer.isCleartextPermitted(request.url.host, allowDebugLocalHttp))) {
+            val message = if (allowDebugLocalHttp) {
+                "Refused insecure HTTP request to ${request.url.host}. Use https:// (debug builds allow http:// only for localhost, 127.0.0.1, [::1], or 10.0.2.2)."
+            } else {
+                "Server URL must use https:// so credentials are not sent in plaintext."
+            }
+            return@withContext ApiResult.Failure(ApiError.ConnectionFailed(message))
+        }
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val code = response.code
+                if (code != 200) {
+                    val errorBody = try {
+                        response.body.string()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    return@withContext parseError(code, errorBody)
+                }
+                val declaredType = response.header("Content-Type")
+                val normalizedType = TicketFileValidator.normalizeMediaType(declaredType)
+                    ?: return@withContext ApiResult.Failure(
+                        ApiError.ServerError(
+                            statusCode = code,
+                            code = "unsupported_ticket_media_type",
+                            userMessage = "Ticket file has an unsupported format. Only PDF, JPEG, and PNG files are allowed.",
+                        ),
+                    )
+                val contentLength = response.body.contentLength()
+                if (contentLength > TicketFileValidator.MAX_TICKET_FILE_BYTES) {
+                    return@withContext ApiResult.Failure(
+                        ApiError.ServerError(
+                            statusCode = code,
+                            code = "ticket_too_large",
+                            userMessage = "Ticket file exceeds the 8 MiB safety limit.",
+                        ),
+                    )
+                }
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                response.body.byteStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > TicketFileValidator.MAX_TICKET_FILE_BYTES) {
+                            return@withContext ApiResult.Failure(
+                                ApiError.ServerError(
+                                    statusCode = code,
+                                    code = "ticket_too_large",
+                                    userMessage = "Ticket file exceeds the 8 MiB safety limit.",
+                                ),
+                            )
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+                val bytes = output.toByteArray()
+                val verifiedType = TicketFileValidator.validateBytes(bytes, normalizedType)
+                    ?: return@withContext ApiResult.Failure(
+                        ApiError.ServerError(
+                            statusCode = code,
+                            code = "invalid_ticket_file",
+                            userMessage = "Downloaded ticket file failed format verification.",
+                        ),
+                    )
+                ApiResult.Success(DownloadedTicketFile(bytes = bytes, mediaType = verifiedType))
+            }
+        } catch (e: UnknownHostException) {
+            ApiResult.Failure(ApiError.ConnectionFailed("Could not reach server. Check the URL and your network connection.", e))
+        } catch (e: ConnectException) {
+            ApiResult.Failure(ApiError.ConnectionFailed("Connection refused by server. Verify the server is running and reachable.", e))
+        } catch (e: SocketTimeoutException) {
+            ApiResult.Failure(ApiError.ConnectionFailed("Server timed out while downloading ticket.", e))
+        } catch (e: SSLException) {
+            ApiResult.Failure(ApiError.ConnectionFailed("Secure HTTPS connection failed while downloading ticket.", e))
+        } catch (e: IOException) {
+            ApiResult.Failure(ApiError.ConnectionFailed("Network error while downloading ticket.", e))
+        }
+    }
+
     suspend fun getMapsConfig(session: ActiveSession): ApiResult<MapsConfig> =
         mapsRequest(session, "/api/v1/maps/config")
 
@@ -882,8 +1253,8 @@ class IllucApiClient(
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
             .build()
 
         fun defaultJson(): Json = Json {
@@ -912,7 +1283,13 @@ private data class MapSnapshotMutation(val snapshot: TripSnapshotDto)
 data class WriteSavedPlace(val expectedRevision: Long, val location: PlaceLocation, val notes: String? = null)
 
 @Serializable
-data class AddSavedPlace(val expectedRevision: Long, val dayDate: String, val category: String? = null)
+data class AddSavedPlace(
+    val expectedRevision: Long,
+    val dayDate: String,
+    val category: String? = null,
+    val copyNotes: Boolean = false,
+    val position: Int? = null,
+)
 
 @Serializable
 data class SaveRoute(val name: String, val expectedRevision: Long, val route: RouteRequest)

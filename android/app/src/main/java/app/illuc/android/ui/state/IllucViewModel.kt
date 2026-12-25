@@ -13,19 +13,35 @@ import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MoveStopRequestDto
 import app.illuc.android.data.api.ReorderDayStopsRequestDto
 import app.illuc.android.data.api.TripFetchResult
+import app.illuc.android.data.api.WriteBookingRequestDto
+import app.illuc.android.data.api.WriteCollectionRequestDto
+import app.illuc.android.data.api.WriteDayRequestDto
+import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.RouteRequest
+import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.ThemePreference
+import app.illuc.android.data.model.Ticket
+import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
 import app.illuc.android.data.model.UserSummary
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
+import app.illuc.android.ui.maps.DayConnectionKey
+import app.illuc.android.ui.maps.DayRouteState
+import app.illuc.android.ui.maps.DayRoutingEngine
+import app.illuc.android.ui.maps.LegCacheKey
+import app.illuc.android.ui.maps.ResolvedConnectionLeg
 import app.illuc.android.ui.maps.point
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NetworkStatusMonitor
 import app.illuc.android.util.TimeZoneCatalog
+import app.illuc.android.util.TripPlanningLogic
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -35,6 +51,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
@@ -49,12 +66,18 @@ class IllucViewModel(
 
     private var mapsConfigRefresh: Job? = null
     private val selectedTripIdFlow = MutableStateFlow<String?>(null)
+    private var dayRouteJob: Job? = null
+    private val legRouteCache = mutableMapOf<LegCacheKey, ResolvedConnectionLeg>()
+    private val connectionModeOverrides = mutableMapOf<String, MutableMap<DayConnectionKey, RouteMode>>()
+    private val skippedConnectionsByDay = mutableMapOf<String, MutableSet<DayConnectionKey>>()
+    private var dayRouteGeneration = 0L
 
     private val _uiState = MutableStateFlow(
         IllucUiState(
             activeSession = repository.activeSession.value,
             themePreference = repository.themePreference.value,
             reduceTransparency = repository.reduceTransparency.value,
+            autoRoutingEnabled = repository.autoRoutingEnabled.value,
             signIn = SignInUiState(
                 serverUrl = repository.lastServerUrl.value,
                 deviceName = defaultDeviceName,
@@ -69,6 +92,7 @@ class IllucViewModel(
                 _uiState.update { state ->
                     if (session?.namespaceKey != state.activeSession?.namespaceKey) {
                         mapsConfigRefresh?.cancel()
+                        clearRouteState()
                         selectedTripIdFlow.value = null
                         state.copy(
                             activeSession = session,
@@ -76,13 +100,27 @@ class IllucViewModel(
                             selectedTripId = null,
                             selectedTripSnapshot = null,
                             selectedDayFilter = null,
+                            activeWorkspaceTab = TripWorkspaceTab.ITINERARY,
+                            mapModeActive = false,
                             tripMapOpen = false,
                             mapSelectedStopId = null,
                             mapsConfig = null,
                             mapsConfigError = null,
+                            tripTickets = emptyList(),
+                            isLoadingTickets = false,
+                            ticketsError = null,
+                            downloadingTicketIds = emptySet(),
+                            ticketDownloadErrors = emptyMap(),
+                            tripMembersCache = emptyList(),
+                            dayRouteStates = emptyMap(),
                             tripEditor = null,
                             stopEditor = null,
                             moveStopDialog = null,
+                            dayEditor = null,
+                            collectionEditor = null,
+                            bookingEditor = null,
+                            ticketEditor = null,
+                            ticketViewer = null,
                             accountSheet = AccountSheetUiState(),
                             tripMembersSheet = null,
                             tripsError = null,
@@ -113,6 +151,12 @@ class IllucViewModel(
         viewModelScope.launch {
             repository.reduceTransparency.collect { reduced ->
                 _uiState.update { it.copy(reduceTransparency = reduced) }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.autoRoutingEnabled.collect { enabled ->
+                _uiState.update { it.copy(autoRoutingEnabled = enabled) }
             }
         }
 
@@ -161,6 +205,58 @@ class IllucViewModel(
                     }
                 }
         }
+
+        viewModelScope.launch {
+            selectedTripIdFlow
+                .flatMapLatest { tripId ->
+                    if (tripId == null) flowOf(emptyList()) else repository.observeTripTickets(tripId)
+                }
+                .collect { tickets ->
+                    _uiState.update { state ->
+                        val merged = tickets.map { item ->
+                            val id = item.ticket.id
+                            when {
+                                id in state.downloadingTicketIds -> item.copy(offlineStatus = TicketOfflineStatus.DOWNLOADING)
+                                state.ticketDownloadErrors[id] != null && item.offlineStatus != TicketOfflineStatus.AVAILABLE_OFFLINE ->
+                                    item.copy(
+                                        offlineStatus = TicketOfflineStatus.ERROR,
+                                        errorMessage = state.ticketDownloadErrors[id],
+                                    )
+                                else -> item
+                            }
+                        }
+                        state.copy(
+                            tripTickets = merged,
+                            ticketViewer = state.ticketViewer?.takeIf { viewer ->
+                                merged.any { it.ticket.id == viewer.ticket.id }
+                            },
+                        )
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            selectedTripIdFlow
+                .flatMapLatest { tripId ->
+                    if (tripId == null) flowOf(emptyList()) else repository.observeTripMembersCache(tripId)
+                }
+                .collect { members ->
+                    _uiState.update { it.copy(tripMembersCache = members) }
+                }
+        }
+    }
+
+    fun cancelDayRoutes() {
+        dayRouteGeneration++
+        dayRouteJob?.cancel()
+        dayRouteJob = null
+    }
+
+    private fun clearRouteState() {
+        cancelDayRoutes()
+        legRouteCache.clear()
+        connectionModeOverrides.clear()
+        skippedConnectionsByDay.clear()
     }
 
     // --- Sign in & Server Configuration ---
@@ -323,17 +419,29 @@ class IllucViewModel(
     // --- Navigation & Sync ---
 
     fun selectTrip(tripId: String?) {
+        if (selectedTripIdFlow.value != tripId) {
+            clearRouteState()
+        }
         selectedTripIdFlow.value = tripId
         _uiState.update {
             it.copy(
                 selectedTripId = tripId,
                 selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
                 selectedDayFilter = null,
-                // Plan is the first section of the trip workspace.
+                activeWorkspaceTab = TripWorkspaceTab.ITINERARY,
+                mapModeActive = false,
                 tripMapOpen = tripId != null,
                 mapSelectedStopId = null,
+                dayRouteStates = emptyMap(),
+                tripTickets = if (tripId == it.selectedTripId) it.tripTickets else emptyList(),
+                ticketsError = null,
                 tripDetailError = null,
                 tripMembersSheet = null,
+                dayEditor = null,
+                collectionEditor = null,
+                bookingEditor = null,
+                ticketEditor = null,
+                ticketViewer = null,
             )
         }
         if (tripId != null && _uiState.value.isOnline) {
@@ -341,13 +449,44 @@ class IllucViewModel(
         }
     }
 
+    fun selectWorkspaceTab(tab: TripWorkspaceTab) {
+        _uiState.update {
+            it.copy(
+                activeWorkspaceTab = tab,
+                mapModeActive = if (tab == TripWorkspaceTab.BOOKINGS) false else it.mapModeActive,
+            )
+        }
+    }
+
+    fun setMapModeActive(active: Boolean) {
+        _uiState.update { it.copy(mapModeActive = active) }
+    }
+
     fun openTripMap(stopId: String? = null) {
         if (_uiState.value.selectedTripSnapshot == null) return
-        _uiState.update { it.copy(tripMapOpen = true, mapSelectedStopId = stopId) }
+        _uiState.update {
+            it.copy(
+                tripMapOpen = true,
+                mapModeActive = true,
+                mapSelectedStopId = stopId,
+            )
+        }
     }
 
     fun closeTripMap() {
         selectTrip(null)
+    }
+
+    fun setAutoRoutingEnabled(enabled: Boolean) {
+        repository.setAutoRoutingEnabled(enabled)
+        if (!enabled) {
+            cancelDayRoutes()
+            _uiState.update { it.copy(dayRouteStates = emptyMap()) }
+        } else {
+            val day = _uiState.value.selectedDayFilter
+                ?: _uiState.value.selectedTripSnapshot?.let { DateTimeFormatting.buildDisplayDays(it).firstOrNull()?.date }
+            if (day != null) ensureDayRoutes(day)
+        }
     }
 
     fun refreshMapsConfig() {
@@ -386,7 +525,7 @@ class IllucViewModel(
     private suspend fun <T> completeMapWrite(action: suspend () -> ApiResult<T>): ApiResult<T> =
         viewModelScope.async { action() }.await()
 
-    fun openStopFromMap(dayDate: String, location: PlaceLocation) {
+    fun openStopFromMap(dayDate: String, location: PlaceLocation, savedPlaceId: String? = null) {
         openNewStopEditor(dayDate)
         updateStopDraft {
             it.copy(
@@ -396,7 +535,27 @@ class IllucViewModel(
                 locationLatitude = location.latitude?.toString().orEmpty(),
                 locationLongitude = location.longitude?.toString().orEmpty(),
                 locationMetadata = location.metadata,
+                savedPlaceId = savedPlaceId,
             )
+        }
+    }
+
+    fun linkStopToSavedPlace(stop: ItineraryStop, savedPlaceId: String) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            val payload = app.illuc.android.data.api.UpdateStopPayload(
+                expectedRevision = snapshot.trip.revision,
+                savedPlaceId = app.illuc.android.data.api.PatchValue.Set(savedPlaceId),
+            )
+            when (val res = repository.updateStop(snapshot.trip.id, stop.id, payload)) {
+                is ApiResult.Success -> _uiState.update {
+                    it.copy(isMutatingTrip = false, toastMessage = "Linked \"${stop.title}\" to saved place.")
+                }
+                is ApiResult.Failure -> _uiState.update {
+                    it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage)
+                }
+            }
         }
     }
 
@@ -709,10 +868,13 @@ class IllucViewModel(
 
     fun openEditStopEditor(stop: ItineraryStop) {
         val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val linkedIds = snapshot.bookings
+            .filter { stop.id in it.stopIds }
+            .mapTo(mutableSetOf()) { it.id }
         _uiState.update {
             it.copy(
                 stopEditor = StopEditorUiState(
-                    draft = StopDraft.fromStop(stop, snapshot.trip.revision),
+                    draft = StopDraft.fromStop(stop, snapshot.trip.revision, linkedIds),
                 ),
             )
         }
@@ -978,13 +1140,20 @@ class IllucViewModel(
         }
     }
 
-    fun updateMoveStopTarget(dayDate: String, position: Int?) {
+    fun updateMoveStopTarget(
+        dayDate: String,
+        position: Int?,
+        clearTimes: Boolean? = null,
+        bookingReviewed: Boolean? = null,
+    ) {
         _uiState.update { state ->
             val dialog = state.moveStopDialog ?: return@update state
             state.copy(
                 moveStopDialog = dialog.copy(
                     targetDayDate = dayDate,
                     targetPosition = position,
+                    clearTimes = clearTimes ?: dialog.clearTimes,
+                    bookingReviewed = bookingReviewed ?: dialog.bookingReviewed,
                     errorMessage = null,
                 ),
             )
@@ -1009,6 +1178,24 @@ class IllucViewModel(
             }
             return
         }
+        val linkedBookings = TripPlanningLogic.bookingsForStop(snapshot, dialog.stop.id)
+        val preview = TripPlanningLogic.previewMoveStop(dialog.stop, targetDate, dialog.clearTimes, linkedBookings)
+        if (preview.elapsedTimeError != null) {
+            _uiState.update {
+                it.copy(moveStopDialog = dialog.copy(errorMessage = preview.elapsedTimeError))
+            }
+            return
+        }
+        if (preview.requiresBookingReview && targetDate != dialog.stop.dayDate && !dialog.bookingReviewed) {
+            _uiState.update {
+                it.copy(
+                    moveStopDialog = dialog.copy(
+                        errorMessage = "Confirm that moving this itinerary item does not change your reservation.",
+                    ),
+                )
+            }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update {
@@ -1021,6 +1208,7 @@ class IllucViewModel(
                     expectedRevision = snapshot.trip.revision,
                     targetDayDate = targetDate,
                     targetPosition = dialog.targetPosition,
+                    clearTimes = dialog.clearTimes,
                 ),
             )
             when (result) {
@@ -1057,6 +1245,944 @@ class IllucViewModel(
                 }
             }
         }
+    }
+
+    // --- Day Metadata (Title & Notes) ---
+
+    fun openDayEditor(day: ItineraryDay) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        _uiState.update {
+            it.copy(dayEditor = DayEditorUiState.fromDay(snapshot.trip.id, day, snapshot.trip.revision))
+        }
+    }
+
+    fun updateDayEditor(transform: (DayEditorUiState) -> DayEditorUiState) {
+        _uiState.update { state ->
+            val cur = state.dayEditor ?: return@update state
+            state.copy(dayEditor = transform(cur).copy(errorMessage = null))
+        }
+    }
+
+    fun closeDayEditor() {
+        _uiState.update { it.copy(dayEditor = null) }
+    }
+
+    fun saveDayDetails() {
+        val editor = _uiState.value.dayEditor ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(dayEditor = editor.copy(isSaving = true, errorMessage = null, conflict = null))
+            }
+            when (val result = repository.updateDay(editor.tripId, editor.date, editor.toRequest())) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            dayEditor = null,
+                            toastMessage = "Day details saved.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.dayEditor ?: return@update state
+                        when (val err = result.error) {
+                            is ApiError.StaleRevision -> state.copy(
+                                dayEditor = cur.copy(
+                                    isSaving = false,
+                                    conflict = ConflictNotice(err.userMessage, err.expectedRevision, err.currentRevision),
+                                ),
+                            )
+                            else -> state.copy(
+                                dayEditor = cur.copy(isSaving = false, errorMessage = err.userMessage),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun reloadDayConflict(keepDraft: Boolean) {
+        val editor = _uiState.value.dayEditor ?: return
+        viewModelScope.launch {
+            when (val refreshed = repository.refreshTrip(editor.tripId)) {
+                is ApiResult.Success -> {
+                    val snap = when (val data = refreshed.data) {
+                        is TripFetchResult.Updated -> data.snapshot
+                        is TripFetchResult.NotModified -> _uiState.value.selectedTripSnapshot
+                    } ?: return@launch
+                    val latestDay = snap.days.firstOrNull { it.date == editor.date }
+                        ?: ItineraryDay(editor.date, emptyList())
+                    _uiState.update { state ->
+                        val cur = state.dayEditor ?: return@update state
+                        state.copy(
+                            dayEditor = if (keepDraft) {
+                                cur.copy(baseRevision = snap.trip.revision, conflict = null, errorMessage = null)
+                            } else {
+                                DayEditorUiState.fromDay(editor.tripId, latestDay, snap.trip.revision)
+                            },
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.dayEditor ?: return@update state
+                        state.copy(dayEditor = cur.copy(errorMessage = refreshed.error.userMessage))
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Saved Place Collections ---
+
+    fun openCollectionEditor(collection: PlaceCollection? = null, initialPlaceIds: Set<String> = emptySet()) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val editor = if (collection != null) {
+            CollectionEditorUiState.fromCollection(snapshot.trip.id, collection, snapshot.trip.revision)
+        } else {
+            CollectionEditorUiState(
+                tripId = snapshot.trip.id,
+                baseRevision = snapshot.trip.revision,
+                placeIds = initialPlaceIds,
+            )
+        }
+        _uiState.update { it.copy(collectionEditor = editor) }
+    }
+
+    fun updateCollectionEditor(transform: (CollectionEditorUiState) -> CollectionEditorUiState) {
+        _uiState.update { state ->
+            val cur = state.collectionEditor ?: return@update state
+            state.copy(collectionEditor = transform(cur).copy(errorMessage = null))
+        }
+    }
+
+    fun closeCollectionEditor() {
+        _uiState.update { it.copy(collectionEditor = null) }
+    }
+
+    fun saveCollection() {
+        val editor = _uiState.value.collectionEditor ?: return
+        if (editor.name.trim().isEmpty()) {
+            _uiState.update {
+                it.copy(collectionEditor = editor.copy(errorMessage = "Enter a collection name."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(collectionEditor = editor.copy(isSaving = true, errorMessage = null, conflict = null))
+            }
+            val result = if (editor.isEditing) {
+                repository.updateCollection(editor.tripId, editor.collectionId!!, editor.toRequest())
+            } else {
+                repository.createCollection(editor.tripId, editor.toRequest())
+            }
+            when (result) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            collectionEditor = null,
+                            toastMessage = if (editor.isEditing) "Collection updated." else "Collection created.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.collectionEditor ?: return@update state
+                        when (val err = result.error) {
+                            is ApiError.StaleRevision -> state.copy(
+                                collectionEditor = cur.copy(
+                                    isSaving = false,
+                                    conflict = ConflictNotice(err.userMessage, err.expectedRevision, err.currentRevision),
+                                ),
+                            )
+                            else -> state.copy(
+                                collectionEditor = cur.copy(isSaving = false, errorMessage = err.userMessage),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun reloadCollectionConflict() {
+        val editor = _uiState.value.collectionEditor ?: return
+        viewModelScope.launch {
+            when (val refreshed = repository.refreshTrip(editor.tripId)) {
+                is ApiResult.Success -> {
+                    val snap = when (val data = refreshed.data) {
+                        is TripFetchResult.Updated -> data.snapshot
+                        is TripFetchResult.NotModified -> _uiState.value.selectedTripSnapshot
+                    } ?: return@launch
+                    _uiState.update { state ->
+                        val cur = state.collectionEditor ?: return@update state
+                        state.copy(
+                            collectionEditor = cur.copy(
+                                baseRevision = snap.trip.revision,
+                                conflict = null,
+                                errorMessage = null,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _uiState.update { state ->
+                    state.copy(collectionEditor = state.collectionEditor?.copy(errorMessage = refreshed.error.userMessage))
+                }
+            }
+        }
+    }
+
+    fun reloadBookingConflict() {
+        val editor = _uiState.value.bookingEditor ?: return
+        viewModelScope.launch {
+            when (val refreshed = repository.refreshTrip(editor.tripId)) {
+                is ApiResult.Success -> {
+                    val snap = when (val data = refreshed.data) {
+                        is TripFetchResult.Updated -> data.snapshot
+                        is TripFetchResult.NotModified -> _uiState.value.selectedTripSnapshot
+                    } ?: return@launch
+                    _uiState.update { state ->
+                        val cur = state.bookingEditor ?: return@update state
+                        state.copy(
+                            bookingEditor = cur.copy(
+                                baseRevision = snap.trip.revision,
+                                conflict = null,
+                                errorMessage = null,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _uiState.update { state ->
+                    state.copy(bookingEditor = state.bookingEditor?.copy(errorMessage = refreshed.error.userMessage))
+                }
+            }
+        }
+    }
+
+    fun reloadTicketConflict() {
+        val editor = _uiState.value.ticketEditor ?: return
+        viewModelScope.launch {
+            when (val refreshed = repository.refreshTrip(editor.tripId)) {
+                is ApiResult.Success -> {
+                    val snap = when (val data = refreshed.data) {
+                        is TripFetchResult.Updated -> data.snapshot
+                        is TripFetchResult.NotModified -> _uiState.value.selectedTripSnapshot
+                    } ?: return@launch
+                    _uiState.update { state ->
+                        val cur = state.ticketEditor ?: return@update state
+                        state.copy(
+                            ticketEditor = cur.copy(
+                                baseRevision = snap.trip.revision,
+                                conflict = null,
+                                errorMessage = null,
+                            ),
+                        )
+                    }
+                }
+                is ApiResult.Failure -> _uiState.update { state ->
+                    state.copy(ticketEditor = state.ticketEditor?.copy(errorMessage = refreshed.error.userMessage))
+                }
+            }
+        }
+    }
+
+    fun deleteCollection(collection: PlaceCollection) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            when (val res = repository.deleteCollection(snapshot.trip.id, collection.id, snapshot.trip.revision)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutatingTrip = false,
+                            toastMessage = "Removed collection \"${collection.name}\". Saved places were kept.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage) }
+                }
+            }
+        }
+    }
+
+    fun setPlaceCollections(placeId: String, desiredCollectionIds: Set<String>) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            var currentSnapshot = snapshot
+            for (collection in snapshot.collections) {
+                val latest = currentSnapshot.collections.firstOrNull { it.id == collection.id } ?: continue
+                val currentlyMember = placeId in latest.placeIds
+                val shouldBeMember = latest.id in desiredCollectionIds
+                if (currentlyMember == shouldBeMember) continue
+                val nextIds = if (shouldBeMember) {
+                    (latest.placeIds + placeId).distinct()
+                } else {
+                    latest.placeIds.filterNot { it == placeId }
+                }
+                when (
+                    val res = repository.updateCollection(
+                        tripId = currentSnapshot.trip.id,
+                        collectionId = latest.id,
+                        request = WriteCollectionRequestDto(
+                            expectedRevision = currentSnapshot.trip.revision,
+                            name = latest.name,
+                            placeIds = nextIds,
+                        ),
+                    )
+                ) {
+                    is ApiResult.Success -> currentSnapshot = res.data
+                    is ApiResult.Failure -> {
+                        _uiState.update {
+                            it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage)
+                        }
+                        return@launch
+                    }
+                }
+            }
+            _uiState.update { it.copy(isMutatingTrip = false, toastMessage = "Collections updated.") }
+        }
+    }
+
+    fun removePlaceFromCollection(collection: PlaceCollection, placeId: String) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val nextIds = collection.placeIds.filterNot { it == placeId }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            when (
+                val res = repository.updateCollection(
+                    tripId = snapshot.trip.id,
+                    collectionId = collection.id,
+                    request = WriteCollectionRequestDto(
+                        expectedRevision = snapshot.trip.revision,
+                        name = collection.name,
+                        placeIds = nextIds,
+                    ),
+                )
+            ) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutatingTrip = false,
+                            toastMessage = "Removed from ${collection.name}. Place remains saved.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage) }
+                }
+            }
+        }
+    }
+
+    // --- Trip Bookings CRUD ---
+
+    fun openBookingEditor(
+        booking: TripBooking? = null,
+        prelinkedStopId: String? = null,
+        defaultCategory: StopCategory = StopCategory.ACTIVITY,
+    ) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val editor = if (booking != null) {
+            BookingEditorUiState.fromBooking(snapshot.trip.id, booking, snapshot.trip.revision)
+        } else {
+            BookingEditorUiState(
+                tripId = snapshot.trip.id,
+                baseRevision = snapshot.trip.revision,
+                category = defaultCategory,
+                stopIds = setOfNotNull(prelinkedStopId),
+                startTimeZone = snapshot.trip.homeTimeZone.orEmpty(),
+                endTimeZone = snapshot.trip.homeTimeZone.orEmpty(),
+            )
+        }
+        _uiState.update { it.copy(bookingEditor = editor) }
+    }
+
+    fun updateBookingEditor(transform: (BookingEditorUiState) -> BookingEditorUiState) {
+        _uiState.update { state ->
+            val cur = state.bookingEditor ?: return@update state
+            state.copy(bookingEditor = transform(cur).copy(errorMessage = null))
+        }
+    }
+
+    fun closeBookingEditor() {
+        _uiState.update { it.copy(bookingEditor = null) }
+    }
+
+    fun saveBooking() {
+        val editor = _uiState.value.bookingEditor ?: return
+        if (editor.title.trim().isEmpty()) {
+            _uiState.update { it.copy(bookingEditor = editor.copy(errorMessage = "Enter a booking title.")) }
+            return
+        }
+        val url = editor.url.trim()
+        if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+            _uiState.update {
+                it.copy(bookingEditor = editor.copy(errorMessage = "Booking link must start with http:// or https://."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(bookingEditor = editor.copy(isSaving = true, errorMessage = null, conflict = null))
+            }
+            val previousBookingIds = _uiState.value.selectedTripSnapshot?.bookings.orEmpty().mapTo(mutableSetOf()) { it.id }
+            val result = if (editor.isEditing) {
+                repository.updateBooking(editor.tripId, editor.bookingId!!, editor.toRequest())
+            } else {
+                repository.createBooking(editor.tripId, editor.toRequest())
+            }
+            when (result) {
+                is ApiResult.Success -> {
+                    val createdBookingId = if (!editor.isEditing) {
+                        result.data.bookings.firstOrNull { it.id !in previousBookingIds }?.id
+                    } else {
+                        null
+                    }
+                    _uiState.update { state ->
+                        val updatedStopEditor = state.stopEditor?.let { se ->
+                            val nextRevision = result.data.trip.revision
+                            if (createdBookingId != null) {
+                                se.copy(
+                                    draft = se.draft.copy(
+                                        baseRevision = nextRevision,
+                                        linkedBookingIds = se.draft.linkedBookingIds + createdBookingId,
+                                    ),
+                                )
+                            } else {
+                                se.copy(draft = se.draft.copy(baseRevision = nextRevision))
+                            }
+                        }
+                        state.copy(
+                            bookingEditor = null,
+                            stopEditor = updatedStopEditor,
+                            toastMessage = if (editor.isEditing) "Booking updated." else "Booking added.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.bookingEditor ?: return@update state
+                        when (val err = result.error) {
+                            is ApiError.StaleRevision -> state.copy(
+                                bookingEditor = cur.copy(
+                                    isSaving = false,
+                                    conflict = ConflictNotice(err.userMessage, err.expectedRevision, err.currentRevision),
+                                ),
+                            )
+                            else -> state.copy(
+                                bookingEditor = cur.copy(isSaving = false, errorMessage = err.userMessage),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteBooking(booking: TripBooking) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val hasTickets = _uiState.value.tripTickets.any { it.ticket.bookingId == booking.id }
+        if (hasTickets) {
+            _uiState.update {
+                it.copy(tripDetailError = "Remove attached tickets from \"${booking.title}\" before deleting the booking.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            when (val res = repository.deleteBooking(snapshot.trip.id, booking.id, snapshot.trip.revision)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(isMutatingTrip = false, toastMessage = "Deleted booking \"${booking.title}\".")
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage) }
+                }
+            }
+        }
+    }
+
+    // --- Private Tickets (Permission-aware downloads, CRUD, offline viewer) ---
+
+    fun refreshSelectedTripTickets(autoDownloadPermitted: Boolean = true) {
+        val tripId = _uiState.value.selectedTripId ?: return
+        if (_uiState.value.activeSession == null || !_uiState.value.isOnline) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTickets = true, ticketsError = null) }
+            when (val result = repository.refreshTripTickets(tripId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { it.copy(isLoadingTickets = false, ticketsError = null) }
+                    if (autoDownloadPermitted) {
+                        ensurePermittedTicketsDownloaded(tripId)
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingTickets = false,
+                            ticketsError = if (result.error is ApiError.NotFound) null else result.error.userMessage,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshTripMembersCache() {
+        val tripId = _uiState.value.selectedTripId ?: return
+        if (_uiState.value.activeSession == null || !_uiState.value.isOnline) return
+        viewModelScope.launch {
+            repository.listTripMembers(tripId)
+        }
+    }
+
+    fun ensurePermittedTicketsDownloaded(tripId: String? = _uiState.value.selectedTripId) {
+        val id = tripId ?: return
+        if (!_uiState.value.isOnline) return
+        viewModelScope.launch {
+            val latestTickets = repository.observeTripTickets(id).first()
+            val pending = latestTickets.filter { state ->
+                state.ticket.hasFile &&
+                    (state.offlineStatus == TicketOfflineStatus.NOT_DOWNLOADED ||
+                        state.offlineStatus == TicketOfflineStatus.OUTDATED) &&
+                    state.ticket.id !in _uiState.value.downloadingTicketIds
+            }
+            pending.forEach { item ->
+                downloadTicketFile(id, item.ticket.id, silent = true)
+            }
+        }
+    }
+
+    fun downloadTicketFile(tripId: String, ticketId: String, silent: Boolean = false) {
+        if (!_uiState.value.isOnline) {
+            if (!silent) showNotice("Connect to the internet to download this ticket.")
+            return
+        }
+        if (ticketId in _uiState.value.downloadingTicketIds) return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val nextDownloading = state.downloadingTicketIds + ticketId
+                val nextErrors = state.ticketDownloadErrors - ticketId
+                state.copy(
+                    downloadingTicketIds = nextDownloading,
+                    ticketDownloadErrors = nextErrors,
+                    tripTickets = state.tripTickets.map {
+                        if (it.ticket.id == ticketId) it.copy(offlineStatus = TicketOfflineStatus.DOWNLOADING, errorMessage = null) else it
+                    },
+                )
+            }
+            when (val res = repository.downloadTicketFile(tripId, ticketId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        state.copy(
+                            downloadingTicketIds = state.downloadingTicketIds - ticketId,
+                            ticketDownloadErrors = state.ticketDownloadErrors - ticketId,
+                            tripTickets = state.tripTickets.map {
+                                if (it.ticket.id == ticketId) it.copy(
+                                    offlineStatus = TicketOfflineStatus.AVAILABLE_OFFLINE,
+                                    localFilePath = res.data.absolutePath,
+                                    errorMessage = null,
+                                ) else it
+                            },
+                            toastMessage = if (silent) state.toastMessage else "Ticket saved for offline viewing.",
+                        )
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val nextErrors = state.ticketDownloadErrors + (ticketId to res.error.userMessage)
+                        state.copy(
+                            downloadingTicketIds = state.downloadingTicketIds - ticketId,
+                            ticketDownloadErrors = nextErrors,
+                            tripTickets = state.tripTickets.map {
+                                if (it.ticket.id == ticketId) {
+                                    it.copy(offlineStatus = TicketOfflineStatus.ERROR, errorMessage = res.error.userMessage)
+                                } else {
+                                    it
+                                }
+                            },
+                            toastMessage = if (silent) state.toastMessage else res.error.userMessage,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeLocalTicketFile(tripId: String, ticketId: String) {
+        viewModelScope.launch {
+            repository.removeLocalTicketFile(tripId, ticketId)
+            showNotice("Removed local offline copy.")
+        }
+    }
+
+    fun openTicketViewer(ticket: Ticket, booking: TripBooking) {
+        val tripId = _uiState.value.selectedTripId ?: return
+        val membersById = _uiState.value.tripMembersCache.associateBy { it.user.id }
+        val currentUser = _uiState.value.activeSession
+        val holderNames = ticket.holderIds.map { id ->
+            membersById[id]?.user?.displayName
+                ?: if (currentUser != null && id == currentUser.userId) {
+                    currentUser.displayName.ifBlank { currentUser.username }
+                } else {
+                    "Traveler"
+                }
+        }
+        viewModelScope.launch {
+            val verifiedFile = repository.verifyLocalTicketFile(tripId, ticket.id)
+            if (verifiedFile != null) {
+                _uiState.update {
+                    it.copy(
+                        ticketViewer = TicketViewerState(
+                            ticket = ticket,
+                            bookingTitle = booking.title,
+                            referenceCode = booking.referenceCode,
+                            holderNames = holderNames,
+                            localFilePath = verifiedFile.absolutePath,
+                        ),
+                    )
+                }
+            } else if (_uiState.value.isOnline && ticket.hasFile) {
+                // Download and verify on demand, then open.
+                when (val downloaded = repository.downloadTicketFile(tripId, ticket.id)) {
+                    is ApiResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                ticketViewer = TicketViewerState(
+                                    ticket = ticket,
+                                    bookingTitle = booking.title,
+                                    referenceCode = booking.referenceCode,
+                                    holderNames = holderNames,
+                                    localFilePath = downloaded.data.absolutePath,
+                                ),
+                            )
+                        }
+                    }
+                    is ApiResult.Failure -> showNotice(downloaded.error.userMessage)
+                }
+            } else {
+                showNotice("Ticket is not downloaded for offline viewing yet.")
+            }
+        }
+    }
+
+    fun closeTicketViewer() {
+        _uiState.update { it.copy(ticketViewer = null) }
+    }
+
+    fun openTicketEditor(
+        booking: TripBooking? = null,
+        existingTicket: Ticket? = null,
+        prelinkedStopId: String? = null,
+    ) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        val currentUserId = _uiState.value.activeSession?.userId.orEmpty()
+        val editor = if (existingTicket != null) {
+            TicketEditorUiState.fromTicket(snapshot.trip.id, existingTicket, snapshot.trip.revision)
+        } else {
+            val defaultUsers = if (currentUserId.isNotBlank()) setOf(currentUserId) else emptySet()
+            TicketEditorUiState(
+                tripId = snapshot.trip.id,
+                bookingId = booking?.id,
+                baseRevision = snapshot.trip.revision,
+                bookingTitle = booking?.title.orEmpty(),
+                bookingCategory = booking?.category ?: StopCategory.ACTIVITY,
+                bookingStopIds = setOfNotNull(prelinkedStopId),
+                holderIds = defaultUsers,
+                recipientIds = defaultUsers,
+            )
+        }
+        _uiState.update { it.copy(ticketEditor = editor) }
+        if (_uiState.value.tripMembersCache.isEmpty() && _uiState.value.isOnline) {
+            refreshTripMembersCache()
+        }
+    }
+
+    fun updateTicketEditor(transform: (TicketEditorUiState) -> TicketEditorUiState) {
+        _uiState.update { state ->
+            val cur = state.ticketEditor ?: return@update state
+            state.copy(ticketEditor = transform(cur).copy(errorMessage = null))
+        }
+    }
+
+    fun closeTicketEditor() {
+        _uiState.update { it.copy(ticketEditor = null) }
+    }
+
+    fun saveTicket() {
+        val editor = _uiState.value.ticketEditor ?: return
+        if (editor.createsBooking && editor.bookingTitle.trim().isEmpty()) {
+            _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Enter a title for this booking and ticket.")) }
+            return
+        }
+        val effectiveLabel = editor.label.trim().ifEmpty { editor.bookingTitle.trim() }
+        if (effectiveLabel.isEmpty()) {
+            _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Enter a ticket label.")) }
+            return
+        }
+        val url = editor.url.trim()
+        if (editor.useIssuerLink) {
+            if (!editor.isEditing && url.isEmpty()) {
+                _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Enter an issuer link starting with https://.")) }
+                return
+            }
+            if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Issuer link must start with http:// or https://.")) }
+                return
+            }
+        } else if (!editor.isEditing && editor.selectedFileBytes == null) {
+            _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Choose a PDF, JPEG, or PNG ticket file, or switch to issuer link.")) }
+            return
+        }
+
+        val normalizedEditor = editor.copy(label = effectiveLabel)
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(ticketEditor = normalizedEditor.copy(isSaving = true, errorMessage = null, conflict = null))
+            }
+            var targetBookingId = normalizedEditor.bookingId
+            var revision = normalizedEditor.baseRevision
+            if (targetBookingId == null) {
+                val previousIds = _uiState.value.selectedTripSnapshot?.bookings.orEmpty().mapTo(mutableSetOf()) { it.id }
+                val bookingResult = repository.createBooking(
+                    tripId = normalizedEditor.tripId,
+                    request = WriteBookingRequestDto(
+                        expectedRevision = revision,
+                        title = normalizedEditor.bookingTitle.trim(),
+                        category = normalizedEditor.bookingCategory.apiValue,
+                        stopIds = normalizedEditor.bookingStopIds.toList(),
+                    ),
+                )
+                when (bookingResult) {
+                    is ApiResult.Success -> {
+                        val created = bookingResult.data.bookings.firstOrNull { it.id !in previousIds }
+                            ?: bookingResult.data.bookings.lastOrNull { it.title == normalizedEditor.bookingTitle.trim() }
+                        if (created == null) {
+                            _uiState.update { state ->
+                                state.copy(
+                                    ticketEditor = state.ticketEditor?.copy(
+                                        isSaving = false,
+                                        errorMessage = "Booking was created, but its ID could not be resolved.",
+                                    ),
+                                )
+                            }
+                            return@launch
+                        }
+                        targetBookingId = created.id
+                        revision = bookingResult.data.trip.revision
+                    }
+                    is ApiResult.Failure -> {
+                        handleTicketEditorError(bookingResult.error)
+                        return@launch
+                    }
+                }
+            }
+
+            val result = if (normalizedEditor.isEditing) {
+                repository.updateTicket(
+                    tripId = normalizedEditor.tripId,
+                    ticketId = normalizedEditor.ticketId!!,
+                    request = normalizedEditor.toRequest(revision),
+                )
+            } else {
+                repository.createTicket(
+                    tripId = normalizedEditor.tripId,
+                    bookingId = targetBookingId,
+                    request = normalizedEditor.toRequest(revision),
+                )
+            }
+            when (result) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            ticketEditor = null,
+                            toastMessage = if (normalizedEditor.isEditing) "Ticket updated." else "Ticket saved.",
+                        )
+                    }
+                    ensurePermittedTicketsDownloaded(normalizedEditor.tripId)
+                }
+                is ApiResult.Failure -> handleTicketEditorError(result.error)
+            }
+        }
+    }
+
+    private fun handleTicketEditorError(err: ApiError) {
+        _uiState.update { state ->
+            val cur = state.ticketEditor ?: return@update state
+            when (err) {
+                is ApiError.StaleRevision -> state.copy(
+                    ticketEditor = cur.copy(
+                        isSaving = false,
+                        conflict = ConflictNotice(err.userMessage, err.expectedRevision, err.currentRevision),
+                    ),
+                )
+                else -> state.copy(
+                    ticketEditor = cur.copy(isSaving = false, errorMessage = err.userMessage),
+                )
+            }
+        }
+    }
+
+    fun deleteTicket(ticket: Ticket) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
+            when (val res = repository.deleteTicket(snapshot.trip.id, ticket.id, snapshot.trip.revision)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(isMutatingTrip = false, toastMessage = "Removed ticket \"${ticket.label}\".")
+                    }
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { it.copy(isMutatingTrip = false, tripDetailError = res.error.userMessage) }
+                }
+            }
+        }
+    }
+
+    // --- Automatic Day Routing (shared by Itinerary rows & Map view) ---
+
+    fun ensureDayRoutes(dayDate: String) {
+        val state = _uiState.value
+        val snapshot = state.selectedTripSnapshot ?: return
+        val day = snapshot.days.firstOrNull { it.date == dayDate }
+        val dayStops = day?.stops.orEmpty()
+        val extras = TripPlanningLogic.buildDayExtras(snapshot, dayDate)
+        val overrides = connectionModeOverrides[dayDate].orEmpty()
+        val skipped = skippedConnectionsByDay[dayDate].orEmpty()
+        val plan = DayRoutingEngine.buildDayRoutePlan(
+            dayDate = dayDate,
+            dayStops = dayStops,
+            arrivalsOnDay = extras.arrivals,
+            modeOverrides = overrides,
+            skippedKeys = skipped,
+        )
+
+        val savedLegCache = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
+        val resolvedNow = linkedMapOf<DayConnectionKey, ResolvedConnectionLeg>()
+        val missingConnections = mutableListOf<app.illuc.android.ui.maps.DayConnectionSpec>()
+
+        for (spec in plan.connections) {
+            val cacheKey = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
+            val cached = legRouteCache[cacheKey] ?: savedLegCache[cacheKey]
+            if (cached != null) {
+                resolvedNow[spec.key] = cached.copy(key = spec.key)
+            } else {
+                missingConnections += spec
+            }
+        }
+
+        val canFetchOnline = state.isOnline &&
+            state.autoRoutingEnabled &&
+            state.mapsConfig?.capabilities?.routing == true
+
+        val initialAttribution = resolvedNow.values.flatMap { it.attribution }.distinct()
+        val missingBatches = if (canFetchOnline) DayRoutingEngine.batchConnections(missingConnections) else emptyList()
+        val loadingKeys = missingBatches.flatMapTo(mutableSetOf()) { b -> b.connections.map { it.key } }
+
+        _uiState.update { cur ->
+            cur.copy(
+                dayRouteStates = cur.dayRouteStates + (
+                    dayDate to DayRouteState(
+                        dayDate = dayDate,
+                        legsByKey = resolvedNow,
+                        loadingKeys = loadingKeys,
+                        failedKeys = emptySet(),
+                        skippedKeys = skipped.toSet(),
+                        modeOverrides = overrides.toMap(),
+                        attribution = initialAttribution,
+                    )
+                    ),
+            )
+        }
+
+        cancelDayRoutes()
+        if (missingBatches.isEmpty()) return
+
+        val tripId = snapshot.trip.id
+        val generation = dayRouteGeneration
+        dayRouteJob = viewModelScope.launch {
+            val accumulatedLegs = resolvedNow.toMutableMap()
+            val failedKeys = mutableSetOf<DayConnectionKey>()
+
+            for (batch in missingBatches) {
+                val res = repository.calculateRoute(batch.toRouteRequest())
+                if (_uiState.value.selectedTripId != tripId || dayRouteGeneration != generation) return@launch
+
+                when (res) {
+                    is ApiResult.Success -> {
+                        val extracted = DayRoutingEngine.extractResolvedLegs(batch, res.data.route)
+                        extracted.forEach { leg ->
+                            accumulatedLegs[leg.key] = leg
+                            val spec = batch.connections.firstOrNull { it.key == leg.key }
+                            if (spec != null) {
+                                legRouteCache[LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)] = leg
+                            }
+                        }
+                    }
+                    is ApiResult.Failure -> {
+                        // Isolate unreachable legs, but never multiply a throttled or unavailable request.
+                        if (batch.connections.size > 1 && (res.error as? ApiError.ServerError)?.statusCode == 422) {
+                            for (single in batch.connections) {
+                                val singleBatch = app.illuc.android.ui.maps.RouteBatch(
+                                    mode = single.mode,
+                                    points = listOf(single.fromPoint, single.toPoint),
+                                    connections = listOf(single),
+                                )
+                                val singleRes = repository.calculateRoute(singleBatch.toRouteRequest())
+                                if (dayRouteGeneration != generation) return@launch
+                                when (singleRes) {
+                                    is ApiResult.Success -> {
+                                        DayRoutingEngine.extractResolvedLegs(singleBatch, singleRes.data.route).forEach { leg ->
+                                            accumulatedLegs[leg.key] = leg
+                                            legRouteCache[LegCacheKey.of(single.mode, single.fromPoint, single.toPoint)] = leg
+                                        }
+                                    }
+                                    is ApiResult.Failure -> failedKeys += single.key
+                                }
+                            }
+                        } else {
+                            batch.connections.forEach { failedKeys += it.key }
+                        }
+                    }
+                }
+            }
+
+            if (_uiState.value.selectedTripId != tripId || dayRouteGeneration != generation) return@launch
+            val finalAttribution = accumulatedLegs.values.flatMap { it.attribution }.distinct()
+            _uiState.update { cur ->
+                cur.copy(
+                    dayRouteStates = cur.dayRouteStates + (
+                        dayDate to DayRouteState(
+                            dayDate = dayDate,
+                            legsByKey = accumulatedLegs.toMap(),
+                            loadingKeys = emptySet(),
+                            failedKeys = failedKeys.toSet(),
+                            skippedKeys = skippedConnectionsByDay[dayDate].orEmpty().toSet(),
+                            modeOverrides = connectionModeOverrides[dayDate].orEmpty().toMap(),
+                            attribution = finalAttribution,
+                        )
+                        ),
+                )
+            }
+        }
+    }
+
+    fun setConnectionMode(dayDate: String, key: DayConnectionKey, mode: RouteMode) {
+        skippedConnectionsByDay[dayDate]?.remove(key)
+        connectionModeOverrides.getOrPut(dayDate) { mutableMapOf() }[key] = mode
+        ensureDayRoutes(dayDate)
+    }
+
+    fun toggleConnectionSkipped(dayDate: String, key: DayConnectionKey, skip: Boolean) {
+        val set = skippedConnectionsByDay.getOrPut(dayDate) { mutableSetOf() }
+        if (skip) set.add(key) else set.remove(key)
+        ensureDayRoutes(dayDate)
     }
 
     // --- Account, Sessions & Settings ---

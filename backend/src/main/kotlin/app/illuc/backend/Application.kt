@@ -16,6 +16,8 @@ import app.illuc.backend.http.spaRoutes
 import app.illuc.backend.maps.MapService
 import app.illuc.backend.maps.SavedMapsService
 import app.illuc.backend.maps.mapRoutes
+import app.illuc.backend.tickets.TicketService
+import app.illuc.backend.tickets.ticketRoutes
 import app.illuc.backend.trips.TripService
 import app.illuc.backend.trips.tripRoutes
 import app.illuc.backend.updates.GitHubReleaseFeedClient
@@ -250,6 +252,7 @@ fun Application.illucModule(
                     accountAndAdminRoutes(authService)
                     updateRoutes(updateService)
                     tripRoutes(tripService)
+                    ticketRoutes(TicketService(database, clock))
                     mapRoutes(mapService, savedMapsService, tripService)
                 }
             }

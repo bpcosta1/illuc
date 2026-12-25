@@ -4,9 +4,12 @@ import app.illuc.backend.AppJson
 import app.illuc.backend.auth.TripCollaboratorRole
 import app.illuc.backend.auth.TripRole
 import app.illuc.backend.auth.UserSummary
+import app.illuc.backend.http.ConflictException
+import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.ForbiddenException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
+import app.illuc.backend.http.ValidationException
 import app.illuc.backend.itinerary.BookingReference
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
@@ -23,6 +26,7 @@ import app.illuc.backend.maps.SavedRoute
 import java.sql.Connection
 import java.sql.Date
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.sql.Time
 import java.sql.Timestamp
 import java.sql.Types
@@ -80,6 +84,43 @@ data class StopRecord(
     val notes: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val savedPlaceId: UUID? = null,
+)
+
+data class TripDayRecord(
+    val tripId: UUID,
+    val dayDate: LocalDate,
+    val title: String?,
+    val notes: String?,
+)
+
+data class TripBookingRecord(
+    val id: UUID,
+    val tripId: UUID,
+    val title: String,
+    val category: StopCategory,
+    val provider: String?,
+    val referenceCode: String?,
+    val url: String?,
+    val notes: String?,
+    val start: ValidatedMoment?,
+    val end: ValidatedMoment?,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+data class StopShiftUpdate(
+    val stopId: UUID,
+    val dayDate: LocalDate,
+    val position: Int,
+    val start: ValidatedMoment?,
+    val end: ValidatedMoment?,
+)
+
+private data class LoadedTripBookings(
+    val bookingsByTrip: Map<UUID, List<TripBooking>>,
+    val projectedStopBookings: Map<UUID, List<BookingReference>>,
+    val bookedStopIdsByTrip: Map<UUID, Set<UUID>>,
 )
 
 class TripRepository {
@@ -541,7 +582,302 @@ class TripRepository {
         }
     }
 
-    // --- Stops & bookings ---
+    // --- Days ---
+
+    fun upsertTripDay(
+        conn: Connection,
+        tripId: UUID,
+        dayDate: LocalDate,
+        title: String?,
+        notes: String?,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            """
+            INSERT INTO trip_days (trip_id, day_date, title, notes, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (trip_id, day_date)
+            DO UPDATE SET title = EXCLUDED.title, notes = EXCLUDED.notes, updated_at = EXCLUDED.updated_at
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setDate(2, Date.valueOf(dayDate))
+            stmt.setString(3, title)
+            stmt.setString(4, notes)
+            stmt.setTimestamp(5, Timestamp.from(now))
+            stmt.executeUpdate()
+        }
+    }
+
+    fun deleteTripDay(conn: Connection, tripId: UUID, dayDate: LocalDate) {
+        conn.prepareStatement("DELETE FROM trip_days WHERE trip_id = ? AND day_date = ?").use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setDate(2, Date.valueOf(dayDate))
+            stmt.executeUpdate()
+        }
+    }
+
+    fun loadTripDaysForTrips(conn: Connection, tripIds: List<UUID>): Map<UUID, List<TripDayRecord>> {
+        if (tripIds.isEmpty()) return emptyMap()
+        val placeholders = tripIds.joinToString(",") { "?" }
+        return conn.prepareStatement(
+            """
+            SELECT trip_id, day_date, title, notes
+            FROM trip_days
+            WHERE trip_id IN ($placeholders)
+            ORDER BY day_date ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            tripIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                val result = mutableMapOf<UUID, MutableList<TripDayRecord>>()
+                while (rs.next()) {
+                    val record = TripDayRecord(
+                        tripId = rs.getObject("trip_id", UUID::class.java),
+                        dayDate = rs.getDate("day_date").toLocalDate(),
+                        title = rs.getString("title"),
+                        notes = rs.getString("notes"),
+                    )
+                    result.computeIfAbsent(record.tripId) { mutableListOf() }.add(record)
+                }
+                result
+            }
+        }
+    }
+
+    fun replaceShiftedTripDays(
+        conn: Connection,
+        tripId: UUID,
+        datesToDelete: List<LocalDate>,
+        rowsToInsert: List<TripDayRecord>,
+        now: Instant,
+    ) {
+        if (datesToDelete.isNotEmpty()) {
+            val placeholders = datesToDelete.joinToString(",") { "?" }
+            conn.prepareStatement(
+                "DELETE FROM trip_days WHERE trip_id = ? AND day_date IN ($placeholders)",
+            ).use { stmt ->
+                stmt.setObject(1, tripId)
+                datesToDelete.forEachIndexed { idx, date -> stmt.setDate(idx + 2, Date.valueOf(date)) }
+                stmt.executeUpdate()
+            }
+        }
+        if (rowsToInsert.isNotEmpty()) {
+            conn.prepareStatement(
+                """
+                INSERT INTO trip_days (trip_id, day_date, title, notes, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use { stmt ->
+                rowsToInsert.forEach { row ->
+                    stmt.setObject(1, tripId)
+                    stmt.setDate(2, Date.valueOf(row.dayDate))
+                    stmt.setString(3, row.title)
+                    stmt.setString(4, row.notes)
+                    stmt.setTimestamp(5, Timestamp.from(now))
+                    stmt.addBatch()
+                }
+                stmt.executeBatch()
+            }
+        }
+    }
+
+    // --- Saved places & collections ---
+
+    fun findExistingSavedPlaceIds(conn: Connection, tripId: UUID, placeIds: Collection<UUID>): Set<UUID> {
+        if (placeIds.isEmpty()) return emptySet()
+        val unique = placeIds.distinct()
+        val placeholders = unique.joinToString(",") { "?" }
+        return conn.prepareStatement(
+            "SELECT id FROM saved_places WHERE trip_id = ? AND id IN ($placeholders)",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            unique.forEachIndexed { idx, id -> stmt.setObject(idx + 2, id) }
+            stmt.executeQuery().use { rs ->
+                buildSet {
+                    while (rs.next()) {
+                        add(rs.getObject("id", UUID::class.java))
+                    }
+                }
+            }
+        }
+    }
+
+    fun findExistingStopIds(conn: Connection, tripId: UUID, stopIds: Collection<UUID>): Set<UUID> {
+        if (stopIds.isEmpty()) return emptySet()
+        val unique = stopIds.distinct()
+        val placeholders = unique.joinToString(",") { "?" }
+        return conn.prepareStatement(
+            "SELECT id FROM itinerary_stops WHERE trip_id = ? AND id IN ($placeholders)",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            unique.forEachIndexed { idx, id -> stmt.setObject(idx + 2, id) }
+            stmt.executeQuery().use { rs ->
+                buildSet {
+                    while (rs.next()) {
+                        add(rs.getObject("id", UUID::class.java))
+                    }
+                }
+            }
+        }
+    }
+
+    fun collectionExists(conn: Connection, tripId: UUID, collectionId: UUID): Boolean =
+        conn.prepareStatement(
+            "SELECT EXISTS (SELECT 1 FROM place_collections WHERE trip_id = ? AND id = ?)",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, collectionId)
+            stmt.executeQuery().use { rs -> rs.next() && rs.getBoolean(1) }
+        }
+
+    fun insertCollection(
+        conn: Connection,
+        id: UUID,
+        tripId: UUID,
+        name: String,
+        placeIds: List<UUID>,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            """
+            INSERT INTO place_collections (id, trip_id, name, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, id)
+            stmt.setObject(2, tripId)
+            stmt.setString(3, name)
+            stmt.setTimestamp(4, Timestamp.from(now))
+            stmt.setTimestamp(5, Timestamp.from(now))
+            stmt.executeUpdate()
+        }
+        replaceCollectionItems(conn, id, placeIds)
+    }
+
+    fun updateCollection(
+        conn: Connection,
+        tripId: UUID,
+        collectionId: UUID,
+        name: String,
+        placeIds: List<UUID>,
+        now: Instant,
+    ): Boolean {
+        val updated = conn.prepareStatement(
+            """
+            UPDATE place_collections
+            SET name = ?, updated_at = ?
+            WHERE trip_id = ? AND id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setString(1, name)
+            stmt.setTimestamp(2, Timestamp.from(now))
+            stmt.setObject(3, tripId)
+            stmt.setObject(4, collectionId)
+            stmt.executeUpdate() > 0
+        }
+        if (!updated) return false
+        replaceCollectionItems(conn, collectionId, placeIds)
+        return true
+    }
+
+    fun deleteCollection(conn: Connection, tripId: UUID, collectionId: UUID): Boolean =
+        conn.prepareStatement(
+            "DELETE FROM place_collections WHERE trip_id = ? AND id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, collectionId)
+            stmt.executeUpdate() > 0
+        }
+
+    private fun replaceCollectionItems(conn: Connection, collectionId: UUID, placeIds: List<UUID>) {
+        conn.prepareStatement("DELETE FROM place_collection_items WHERE collection_id = ?").use { stmt ->
+            stmt.setObject(1, collectionId)
+            stmt.executeUpdate()
+        }
+        if (placeIds.isEmpty()) return
+        conn.prepareStatement(
+            """
+            INSERT INTO place_collection_items (collection_id, place_id, position)
+            VALUES (?, ?, ?)
+            """.trimIndent(),
+        ).use { stmt ->
+            placeIds.forEachIndexed { index, placeId ->
+                stmt.setObject(1, collectionId)
+                stmt.setObject(2, placeId)
+                stmt.setInt(3, index)
+                stmt.addBatch()
+            }
+            stmt.executeBatch()
+        }
+    }
+
+    fun loadCollectionsForTrips(conn: Connection, tripIds: List<UUID>): Map<UUID, List<PlaceCollection>> {
+        if (tripIds.isEmpty()) return emptyMap()
+        val placeholders = tripIds.joinToString(",") { "?" }
+
+        data class RawCollection(val id: UUID, val tripId: UUID, val name: String)
+
+        val rawCollections = conn.prepareStatement(
+            """
+            SELECT id, trip_id, name
+            FROM place_collections
+            WHERE trip_id IN ($placeholders)
+            ORDER BY created_at ASC, id ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            tripIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(
+                            RawCollection(
+                                id = rs.getObject("id", UUID::class.java),
+                                tripId = rs.getObject("trip_id", UUID::class.java),
+                                name = rs.getString("name"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (rawCollections.isEmpty()) return emptyMap()
+
+        val collectionIds = rawCollections.map { it.id }
+        val itemPlaceholders = collectionIds.joinToString(",") { "?" }
+        val placeIdsByCollection = mutableMapOf<UUID, MutableList<String>>()
+        conn.prepareStatement(
+            """
+            SELECT collection_id, place_id
+            FROM place_collection_items
+            WHERE collection_id IN ($itemPlaceholders)
+            ORDER BY position ASC, place_id ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            collectionIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) {
+                    val colId = rs.getObject("collection_id", UUID::class.java)
+                    val placeId = rs.getObject("place_id", UUID::class.java).toString()
+                    placeIdsByCollection.computeIfAbsent(colId) { mutableListOf() }.add(placeId)
+                }
+            }
+        }
+
+        val result = mutableMapOf<UUID, MutableList<PlaceCollection>>()
+        rawCollections.forEach { raw ->
+            result.computeIfAbsent(raw.tripId) { mutableListOf() }.add(
+                PlaceCollection(
+                    id = raw.id.toString(),
+                    name = raw.name,
+                    placeIds = placeIdsByCollection[raw.id].orEmpty(),
+                ),
+            )
+        }
+        return result
+    }
+
+    // --- Stops ---
 
     fun findStop(conn: Connection, tripId: UUID, stopId: UUID): StopRecord? =
         conn.prepareStatement(
@@ -552,7 +888,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
             FROM itinerary_stops
             WHERE trip_id = ? AND id = ?
             """.trimIndent(),
@@ -561,6 +897,31 @@ class TripRepository {
             stmt.setObject(2, stopId)
             stmt.executeQuery().use { rs ->
                 if (!rs.next()) null else readStopRecord(rs)
+            }
+        }
+
+    fun listStopRecordsForTrip(conn: Connection, tripId: UUID): List<StopRecord> =
+        conn.prepareStatement(
+            """
+            SELECT
+                id, trip_id, day_date, position, category, title,
+                start_date, start_time, start_time_zone,
+                end_date, end_time, end_time_zone,
+                location_name, location_address, location_latitude, location_longitude,
+                arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+            FROM itinerary_stops
+            WHERE trip_id = ?
+            ORDER BY day_date ASC, position ASC, id ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(readStopRecord(rs))
+                    }
+                }
             }
         }
 
@@ -597,6 +958,7 @@ class TripRepository {
         location: ValidatedLocation?,
         arrivalLocation: ValidatedLocation?,
         notes: String?,
+        savedPlaceId: UUID?,
         now: Instant,
     ) {
         conn.prepareStatement(
@@ -607,8 +969,8 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
             """.trimIndent(),
         ).use { stmt ->
             stmt.setObject(1, id)
@@ -636,6 +998,7 @@ class TripRepository {
             stmt.setTimestamp(23, Timestamp.from(now))
             stmt.setString(24, location?.metadata?.let(AppJson::encodeToString))
             stmt.setString(25, arrivalLocation?.metadata?.let(AppJson::encodeToString))
+            setNullableUuid(stmt, 26, savedPlaceId)
             stmt.executeUpdate()
         }
     }
@@ -651,6 +1014,7 @@ class TripRepository {
         location: ValidatedLocation?,
         arrivalLocation: ValidatedLocation?,
         notes: String?,
+        savedPlaceId: UUID?,
         now: Instant,
     ) {
         conn.prepareStatement(
@@ -675,7 +1039,8 @@ class TripRepository {
                 notes = ?,
                 updated_at = ?,
                 location_metadata = ?::jsonb,
-                arrival_location_metadata = ?::jsonb
+                arrival_location_metadata = ?::jsonb,
+                saved_place_id = ?
             WHERE id = ? AND trip_id = ?
             """.trimIndent(),
         ).use { stmt ->
@@ -699,9 +1064,84 @@ class TripRepository {
             stmt.setTimestamp(18, Timestamp.from(now))
             stmt.setString(19, location?.metadata?.let(AppJson::encodeToString))
             stmt.setString(20, arrivalLocation?.metadata?.let(AppJson::encodeToString))
-            stmt.setObject(21, stopId)
-            stmt.setObject(22, tripId)
+            setNullableUuid(stmt, 21, savedPlaceId)
+            stmt.setObject(22, stopId)
+            stmt.setObject(23, tripId)
             stmt.executeUpdate()
+        }
+    }
+
+    fun updateStopSchedule(
+        conn: Connection,
+        stopId: UUID,
+        tripId: UUID,
+        start: ValidatedMoment?,
+        end: ValidatedMoment?,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            """
+            UPDATE itinerary_stops
+            SET start_date = ?,
+                start_time = ?,
+                start_time_zone = ?,
+                end_date = ?,
+                end_time = ?,
+                end_time_zone = ?,
+                updated_at = ?
+            WHERE id = ? AND trip_id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            setNullableDate(stmt, 1, start?.date)
+            setNullableTime(stmt, 2, start?.time)
+            stmt.setString(3, start?.timeZone)
+            setNullableDate(stmt, 4, end?.date)
+            setNullableTime(stmt, 5, end?.time)
+            stmt.setString(6, end?.timeZone)
+            stmt.setTimestamp(7, Timestamp.from(now))
+            stmt.setObject(8, stopId)
+            stmt.setObject(9, tripId)
+            stmt.executeUpdate()
+        }
+    }
+
+    fun batchUpdateStopSchedulesAndPositions(
+        conn: Connection,
+        tripId: UUID,
+        updates: List<StopShiftUpdate>,
+        now: Instant,
+    ) {
+        if (updates.isEmpty()) return
+        conn.prepareStatement(
+            """
+            UPDATE itinerary_stops
+            SET day_date = ?,
+                position = ?,
+                start_date = ?,
+                start_time = ?,
+                start_time_zone = ?,
+                end_date = ?,
+                end_time = ?,
+                end_time_zone = ?,
+                updated_at = ?
+            WHERE id = ? AND trip_id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            updates.forEach { item ->
+                stmt.setDate(1, Date.valueOf(item.dayDate))
+                stmt.setInt(2, item.position)
+                setNullableDate(stmt, 3, item.start?.date)
+                setNullableTime(stmt, 4, item.start?.time)
+                stmt.setString(5, item.start?.timeZone)
+                setNullableDate(stmt, 6, item.end?.date)
+                setNullableTime(stmt, 7, item.end?.time)
+                stmt.setString(8, item.end?.timeZone)
+                stmt.setTimestamp(9, Timestamp.from(now))
+                stmt.setObject(10, item.stopId)
+                stmt.setObject(11, tripId)
+                stmt.addBatch()
+            }
+            stmt.executeBatch()
         }
     }
 
@@ -740,47 +1180,493 @@ class TripRepository {
         }
     }
 
-    fun replaceStopBookings(
-        conn: Connection,
-        stopId: UUID,
-        bookings: List<ValidatedBooking>,
-        now: Instant,
-    ) {
-        conn.prepareStatement("DELETE FROM stop_bookings WHERE stop_id = ?").use { stmt ->
-            stmt.setObject(1, stopId)
-            stmt.executeUpdate()
-        }
-        if (bookings.isEmpty()) return
+    // --- Independent bookings & legacy stop-booking compatibility ---
+
+    fun findBooking(conn: Connection, tripId: UUID, bookingId: UUID): TripBookingRecord? =
         conn.prepareStatement(
             """
-            INSERT INTO stop_bookings (id, stop_id, position, provider, reference_code, url, notes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            SELECT
+                id, trip_id, title, category, provider, reference_code, url, notes,
+                start_date, start_time, start_time_zone,
+                end_date, end_time, end_time_zone,
+                created_at, updated_at
+            FROM trip_bookings
+            WHERE trip_id = ? AND id = ?
             """.trimIndent(),
         ).use { stmt ->
-            bookings.forEachIndexed { index, booking ->
-                stmt.setObject(1, booking.id)
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, bookingId)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) null else readTripBookingRecord(rs)
+            }
+        }
+
+    fun listBookedStopIds(conn: Connection, tripId: UUID): Set<UUID> =
+        conn.prepareStatement(
+            """
+            SELECT DISTINCT tbs.stop_id
+            FROM trip_booking_stops tbs
+            JOIN trip_bookings tb ON tb.id = tbs.booking_id
+            WHERE tb.trip_id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.executeQuery().use { rs ->
+                buildSet {
+                    while (rs.next()) {
+                        add(rs.getObject("stop_id", UUID::class.java))
+                    }
+                }
+            }
+        }
+
+    fun insertBooking(
+        conn: Connection,
+        id: UUID,
+        tripId: UUID,
+        title: String,
+        category: StopCategory,
+        stopIds: List<UUID>,
+        provider: String?,
+        referenceCode: String?,
+        url: String?,
+        notes: String?,
+        start: ValidatedMoment?,
+        end: ValidatedMoment?,
+        now: Instant,
+    ) {
+        conn.prepareStatement(
+            """
+            INSERT INTO trip_bookings (
+                id, trip_id, title, category, provider, reference_code, url, notes,
+                start_date, start_time, start_time_zone,
+                end_date, end_time, end_time_zone,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setObject(1, id)
+            stmt.setObject(2, tripId)
+            stmt.setString(3, title)
+            stmt.setString(4, category.dbValue)
+            stmt.setString(5, provider)
+            stmt.setString(6, referenceCode)
+            stmt.setString(7, url)
+            stmt.setString(8, notes)
+            setNullableDate(stmt, 9, start?.date)
+            setNullableTime(stmt, 10, start?.time)
+            stmt.setString(11, start?.timeZone)
+            setNullableDate(stmt, 12, end?.date)
+            setNullableTime(stmt, 13, end?.time)
+            stmt.setString(14, end?.timeZone)
+            stmt.setTimestamp(15, Timestamp.from(now))
+            stmt.setTimestamp(16, Timestamp.from(now))
+            stmt.executeUpdate()
+        }
+        replaceBookingStopLinks(conn, id, stopIds)
+    }
+
+    fun updateBooking(
+        conn: Connection,
+        tripId: UUID,
+        bookingId: UUID,
+        title: String,
+        category: StopCategory,
+        stopIds: List<UUID>,
+        provider: String?,
+        referenceCode: String?,
+        url: String?,
+        notes: String?,
+        start: ValidatedMoment?,
+        end: ValidatedMoment?,
+        now: Instant,
+    ): Boolean {
+        val updated = conn.prepareStatement(
+            """
+            UPDATE trip_bookings
+            SET title = ?,
+                category = ?,
+                provider = ?,
+                reference_code = ?,
+                url = ?,
+                notes = ?,
+                start_date = ?,
+                start_time = ?,
+                start_time_zone = ?,
+                end_date = ?,
+                end_time = ?,
+                end_time_zone = ?,
+                updated_at = ?
+            WHERE trip_id = ? AND id = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setString(1, title)
+            stmt.setString(2, category.dbValue)
+            stmt.setString(3, provider)
+            stmt.setString(4, referenceCode)
+            stmt.setString(5, url)
+            stmt.setString(6, notes)
+            setNullableDate(stmt, 7, start?.date)
+            setNullableTime(stmt, 8, start?.time)
+            stmt.setString(9, start?.timeZone)
+            setNullableDate(stmt, 10, end?.date)
+            setNullableTime(stmt, 11, end?.time)
+            stmt.setString(12, end?.timeZone)
+            stmt.setTimestamp(13, Timestamp.from(now))
+            stmt.setObject(14, tripId)
+            stmt.setObject(15, bookingId)
+            stmt.executeUpdate() > 0
+        }
+        if (!updated) return false
+        replaceBookingStopLinks(conn, bookingId, stopIds)
+        return true
+    }
+
+    fun deleteBooking(conn: Connection, tripId: UUID, bookingId: UUID): Boolean =
+        try {
+            conn.prepareStatement(
+                "DELETE FROM trip_bookings WHERE trip_id = ? AND id = ?",
+            ).use { stmt ->
+                stmt.setObject(1, tripId)
+                stmt.setObject(2, bookingId)
+                stmt.executeUpdate() > 0
+            }
+        } catch (ex: SQLException) {
+            if (ex.sqlState == "23503") {
+                throw ConflictException(
+                    code = "booking_has_tickets",
+                    message = "Cannot delete a booking while tickets are attached. Remove its tickets first.",
+                )
+            }
+            throw ex
+        }
+
+    // The caller holds the trip lock. Only change links for this stop, so a stale
+    // form can never overwrite confirmed times or remove another stop's link.
+    fun changeBookingLink(
+        conn: Connection, tripId: UUID, stopId: UUID, bookingId: UUID, link: Boolean, limit: Int,
+    ): Boolean {
+        if (findBooking(conn, tripId, bookingId) == null) return false
+        if (!link) {
+            conn.prepareStatement("DELETE FROM trip_booking_stops WHERE booking_id = ? AND stop_id = ?").use {
+                it.setObject(1, bookingId)
+                it.setObject(2, stopId)
+                it.executeUpdate()
+            }
+            return true
+        }
+        return conn.prepareStatement(
+            """
+            INSERT INTO trip_booking_stops (booking_id, stop_id, stop_position, booking_position)
+            SELECT ?, ?, COALESCE(MAX(stop_position) + 1, 0),
+                (SELECT COALESCE(MAX(booking_position) + 1, 0) FROM trip_booking_stops WHERE stop_id = ?)
+            FROM trip_booking_stops WHERE booking_id = ?
+            HAVING count(*) < ? OR bool_or(stop_id = ?)
+            ON CONFLICT DO NOTHING
+            """,
+        ).use {
+            it.setObject(1, bookingId)
+            it.setObject(2, stopId)
+            it.setObject(3, stopId)
+            it.setObject(4, bookingId)
+            it.setInt(5, limit)
+            it.setObject(6, stopId)
+            // A repeated link is a successful no-op.
+            it.executeUpdate() == 1 || conn.prepareStatement(
+                "SELECT 1 FROM trip_booking_stops WHERE booking_id = ? AND stop_id = ?",
+            ).use { check ->
+                check.setObject(1, bookingId)
+                check.setObject(2, stopId)
+                check.executeQuery().use { rs -> rs.next() }
+            }
+        }
+    }
+
+    private fun replaceBookingStopLinks(conn: Connection, bookingId: UUID, stopIds: List<UUID>) {
+        val existingBookingPositions = conn.prepareStatement(
+            "SELECT stop_id, booking_position FROM trip_booking_stops WHERE booking_id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, bookingId)
+            stmt.executeQuery().use { rs ->
+                buildMap {
+                    while (rs.next()) {
+                        put(rs.getObject("stop_id", UUID::class.java), rs.getInt("booking_position"))
+                    }
+                }
+            }
+        }
+
+        conn.prepareStatement("DELETE FROM trip_booking_stops WHERE booking_id = ?").use { stmt ->
+            stmt.setObject(1, bookingId)
+            stmt.executeUpdate()
+        }
+        if (stopIds.isEmpty()) return
+
+        val nextPositionByStop = findNextBookingPositionsForStops(conn, stopIds)
+        conn.prepareStatement(
+            """
+            INSERT INTO trip_booking_stops (booking_id, stop_id, stop_position, booking_position)
+            VALUES (?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { stmt ->
+            stopIds.forEachIndexed { stopIndex, stopId ->
+                val bookingPosition = existingBookingPositions[stopId] ?: nextPositionByStop[stopId] ?: 0
+                stmt.setObject(1, bookingId)
                 stmt.setObject(2, stopId)
-                stmt.setInt(3, index)
-                stmt.setString(4, booking.provider)
-                stmt.setString(5, booking.referenceCode)
-                stmt.setString(6, booking.url)
-                stmt.setString(7, booking.notes)
-                stmt.setTimestamp(8, Timestamp.from(now))
+                stmt.setInt(3, stopIndex)
+                stmt.setInt(4, bookingPosition)
                 stmt.addBatch()
             }
             stmt.executeBatch()
         }
     }
 
-    fun loadTripStops(conn: Connection, tripId: UUID): List<ItineraryStop> =
-        loadStopsForTrips(conn, listOf(tripId))[tripId].orEmpty()
+    private fun findNextBookingPositionsForStops(conn: Connection, stopIds: List<UUID>): Map<UUID, Int> {
+        if (stopIds.isEmpty()) return emptyMap()
+        val placeholders = stopIds.joinToString(",") { "?" }
+        return conn.prepareStatement(
+            """
+            SELECT stop_id, COALESCE(MAX(booking_position) + 1, 0) AS next_pos
+            FROM trip_booking_stops
+            WHERE stop_id IN ($placeholders)
+            GROUP BY stop_id
+            """.trimIndent(),
+        ).use { stmt ->
+            stopIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                buildMap {
+                    while (rs.next()) {
+                        put(rs.getObject("stop_id", UUID::class.java), rs.getInt("next_pos"))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Compatibility bridge for legacy stop writes that send `stop.bookings`.
+     * Creates/updates single-stop bookings and unlinks omitted coded references from this stop,
+     * while never deleting any `trip_bookings` row and never mutating shared multi-stop bookings.
+     */
+    fun syncLegacyStopBookings(
+        conn: Connection,
+        tripId: UUID,
+        stopId: UUID,
+        stopTitle: String,
+        stopCategory: StopCategory,
+        bookings: List<ValidatedBooking>,
+        now: Instant,
+    ) {
+        data class ExistingBookingSummary(
+            val id: UUID,
+            val tripId: UUID,
+            val provider: String?,
+            val referenceCode: String?,
+            val url: String?,
+            val notes: String?,
+        )
+
+        val existingById = if (bookings.isEmpty()) {
+            emptyMap()
+        } else {
+            val placeholders = bookings.joinToString(",") { "?" }
+            conn.prepareStatement(
+                """
+                SELECT id, trip_id, provider, reference_code, url, notes
+                FROM trip_bookings
+                WHERE id IN ($placeholders)
+                """.trimIndent(),
+            ).use { stmt ->
+                bookings.forEachIndexed { idx, b -> stmt.setObject(idx + 1, b.id) }
+                stmt.executeQuery().use { rs ->
+                    buildMap {
+                        while (rs.next()) {
+                            val id = rs.getObject("id", UUID::class.java)
+                            put(
+                                id,
+                                ExistingBookingSummary(
+                                    id = id,
+                                    tripId = rs.getObject("trip_id", UUID::class.java),
+                                    provider = rs.getString("provider"),
+                                    referenceCode = rs.getString("reference_code"),
+                                    url = rs.getString("url"),
+                                    notes = rs.getString("notes"),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val crossTripErrors = mutableListOf<FieldError>()
+        bookings.forEachIndexed { index, booking ->
+            val existing = existingById[booking.id]
+            if (existing != null && existing.tripId != tripId) {
+                crossTripErrors.add(
+                    FieldError("bookings[$index].id", "Booking id '${booking.id}' does not belong to this trip."),
+                )
+            }
+        }
+        if (crossTripErrors.isNotEmpty()) {
+            throw ValidationException(crossTripErrors)
+        }
+
+        val existingTripBookingIds = existingById.values.filter { it.tripId == tripId }.map { it.id }
+        val otherStopCounts = if (existingTripBookingIds.isEmpty()) {
+            emptyMap()
+        } else {
+            val placeholders = existingTripBookingIds.joinToString(",") { "?" }
+            conn.prepareStatement(
+                """
+                SELECT booking_id, COUNT(*) AS other_count
+                FROM trip_booking_stops
+                WHERE booking_id IN ($placeholders) AND stop_id <> ?
+                GROUP BY booking_id
+                """.trimIndent(),
+            ).use { stmt ->
+                existingTripBookingIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+                stmt.setObject(existingTripBookingIds.size + 1, stopId)
+                stmt.executeQuery().use { rs ->
+                    buildMap {
+                        while (rs.next()) {
+                            put(rs.getObject("booking_id", UUID::class.java), rs.getInt("other_count"))
+                        }
+                    }
+                }
+            }
+        }
+
+        bookings.forEachIndexed { index, booking ->
+            val existing = existingById[booking.id]
+            if (existing == null) {
+                conn.prepareStatement(
+                    """
+                    INSERT INTO trip_bookings (
+                        id, trip_id, title, category, provider, reference_code, url, notes,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                ).use { stmt ->
+                    stmt.setObject(1, booking.id)
+                    stmt.setObject(2, tripId)
+                    stmt.setString(3, stopTitle)
+                    stmt.setString(4, stopCategory.dbValue)
+                    stmt.setString(5, booking.provider)
+                    stmt.setString(6, booking.referenceCode)
+                    stmt.setString(7, booking.url)
+                    stmt.setString(8, booking.notes)
+                    stmt.setTimestamp(9, Timestamp.from(now))
+                    stmt.setTimestamp(10, Timestamp.from(now))
+                    stmt.executeUpdate()
+                }
+            } else {
+                val isShared = (otherStopCounts[booking.id] ?: 0) > 0
+                val fieldsChanged = existing.provider != booking.provider ||
+                    existing.referenceCode != booking.referenceCode ||
+                    existing.url != booking.url ||
+                    existing.notes != booking.notes
+                if (isShared && fieldsChanged) {
+                    throw ConflictException(
+                        code = "shared_booking_conflict",
+                        message = "Booking '${booking.id}' is linked to multiple stops and must be edited via the bookings endpoint.",
+                    )
+                }
+                if (!isShared && fieldsChanged) {
+                    conn.prepareStatement(
+                        """
+                        UPDATE trip_bookings
+                        SET provider = ?, reference_code = ?, url = ?, notes = ?, updated_at = ?
+                        WHERE trip_id = ? AND id = ?
+                        """.trimIndent(),
+                    ).use { stmt ->
+                        stmt.setString(1, booking.provider)
+                        stmt.setString(2, booking.referenceCode)
+                        stmt.setString(3, booking.url)
+                        stmt.setString(4, booking.notes)
+                        stmt.setTimestamp(5, Timestamp.from(now))
+                        stmt.setObject(6, tripId)
+                        stmt.setObject(7, booking.id)
+                        stmt.executeUpdate()
+                    }
+                }
+            }
+
+            conn.prepareStatement(
+                """
+                INSERT INTO trip_booking_stops (booking_id, stop_id, stop_position, booking_position)
+                VALUES (
+                    ?,
+                    ?,
+                    COALESCE((SELECT MAX(stop_position) + 1 FROM trip_booking_stops WHERE booking_id = ?), 0),
+                    ?
+                )
+                ON CONFLICT (booking_id, stop_id)
+                DO UPDATE SET booking_position = EXCLUDED.booking_position
+                """.trimIndent(),
+            ).use { stmt ->
+                stmt.setObject(1, booking.id)
+                stmt.setObject(2, stopId)
+                stmt.setObject(3, booking.id)
+                stmt.setInt(4, index)
+                stmt.executeUpdate()
+            }
+        }
+
+        // Unlink only coded bookings previously attached to this stop that were omitted from the legacy list.
+        // Trip booking rows themselves are never deleted by legacy stop writes, and uncoded bookings remain linked.
+        if (bookings.isEmpty()) {
+            conn.prepareStatement(
+                """
+                DELETE FROM trip_booking_stops tbs
+                USING trip_bookings tb
+                WHERE tbs.booking_id = tb.id
+                  AND tbs.stop_id = ?
+                  AND tb.trip_id = ?
+                  AND tb.reference_code IS NOT NULL
+                """.trimIndent(),
+            ).use { stmt ->
+                stmt.setObject(1, stopId)
+                stmt.setObject(2, tripId)
+                stmt.executeUpdate()
+            }
+        } else {
+            val placeholders = bookings.joinToString(",") { "?" }
+            conn.prepareStatement(
+                """
+                DELETE FROM trip_booking_stops tbs
+                USING trip_bookings tb
+                WHERE tbs.booking_id = tb.id
+                  AND tbs.stop_id = ?
+                  AND tb.trip_id = ?
+                  AND tb.reference_code IS NOT NULL
+                  AND tbs.booking_id NOT IN ($placeholders)
+                """.trimIndent(),
+            ).use { stmt ->
+                stmt.setObject(1, stopId)
+                stmt.setObject(2, tripId)
+                bookings.forEachIndexed { idx, b -> stmt.setObject(idx + 3, b.id) }
+                stmt.executeUpdate()
+            }
+        }
+    }
+
+    fun loadTripStops(conn: Connection, tripId: UUID): List<ItineraryStop> {
+        val loadedBookings = loadBookingsAndLinksForTrips(conn, listOf(tripId))
+        return loadStopsForTrips(conn, listOf(tripId), loadedBookings.projectedStopBookings)[tripId].orEmpty()
+    }
 
     fun loadTripSnapshot(conn: Connection, tripId: UUID, userId: UUID, generatedAt: Instant): TripSnapshot {
         val trip = requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
-        val stops = loadTripStops(conn, trip.id)
-        val places = SavedMapRepository.places.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
-        val routes = SavedMapRepository.routes.loadByTrip(conn, listOf(tripId))[tripId].orEmpty()
-        return buildSnapshot(trip, stops, generatedAt, places, routes)
+        val tripIds = listOf(trip.id)
+        val loadedBookings = loadBookingsAndLinksForTrips(conn, tripIds)
+        val stops = loadStopsForTrips(conn, tripIds, loadedBookings.projectedStopBookings)[trip.id].orEmpty()
+        val dayDetails = loadTripDaysForTrips(conn, tripIds)[trip.id].orEmpty()
+        val places = SavedMapRepository.places.loadByTrip(conn, tripIds)[trip.id].orEmpty()
+        val routes = SavedMapRepository.routes.loadByTrip(conn, tripIds)[trip.id].orEmpty()
+        val collections = loadCollectionsForTrips(conn, tripIds)[trip.id].orEmpty()
+        val bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty()
+        return buildSnapshot(trip, stops, dayDetails, generatedAt, places, routes, collections, bookings)
     }
 
     fun loadAllTripSnapshots(conn: Connection, userId: UUID, generatedAt: Instant): AllTripsSnapshotResponse {
@@ -825,19 +1711,25 @@ class TripRepository {
         }
 
         val tripIds = trips.map { it.id }
-        val stopsByTrip = loadStopsForTrips(conn, tripIds)
+        val loadedBookings = loadBookingsAndLinksForTrips(conn, tripIds)
+        val stopsByTrip = loadStopsForTrips(conn, tripIds, loadedBookings.projectedStopBookings)
+        val dayDetailsByTrip = loadTripDaysForTrips(conn, tripIds)
         val placesByTrip = SavedMapRepository.places.loadByTrip(conn, tripIds)
         val routesByTrip = SavedMapRepository.routes.loadByTrip(conn, tripIds)
+        val collectionsByTrip = loadCollectionsForTrips(conn, tripIds)
         return AllTripsSnapshotResponse(
             snapshotVersion = 1,
             generatedAt = generatedAt.toString(),
             trips = trips.map { trip ->
                 buildSnapshot(
-                    trip,
-                    stopsByTrip[trip.id].orEmpty(),
-                    generatedAt,
-                    placesByTrip[trip.id].orEmpty(),
-                    routesByTrip[trip.id].orEmpty(),
+                    trip = trip,
+                    stops = stopsByTrip[trip.id].orEmpty(),
+                    dayDetails = dayDetailsByTrip[trip.id].orEmpty(),
+                    generatedAt = generatedAt,
+                    places = placesByTrip[trip.id].orEmpty(),
+                    routes = routesByTrip[trip.id].orEmpty(),
+                    collections = collectionsByTrip[trip.id].orEmpty(),
+                    bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty(),
                 )
             },
         )
@@ -846,20 +1738,25 @@ class TripRepository {
     private fun buildSnapshot(
         trip: TripRecord,
         stops: List<ItineraryStop>,
+        dayDetails: List<TripDayRecord>,
         generatedAt: Instant,
         places: List<SavedPlace>,
         routes: List<SavedRoute>,
+        collections: List<PlaceCollection>,
+        bookings: List<TripBooking>,
     ): TripSnapshot {
-        val days = stops
-            .groupBy { it.dayDate }
-            .entries
-            .sortedBy { it.key }
-            .map { (dayDate, dayStops) ->
-                ItineraryDay(
-                    date = dayDate,
-                    stops = dayStops.sortedBy { it.position },
-                )
-            }
+        val stopsByDate = stops.groupBy { it.dayDate }
+        val dayDetailsByDate = dayDetails.associateBy { it.dayDate.toString() }
+        val allDates = (stopsByDate.keys + dayDetailsByDate.keys).sorted()
+        val days = allDates.map { dayDate ->
+            val details = dayDetailsByDate[dayDate]
+            ItineraryDay(
+                date = dayDate,
+                stops = stopsByDate[dayDate].orEmpty().sortedBy { it.position },
+                title = details?.title,
+                notes = details?.notes,
+            )
+        }
 
         return TripSnapshot(
             trip = trip.toDto(),
@@ -868,10 +1765,144 @@ class TripRepository {
             generatedAt = generatedAt.toString(),
             savedPlaces = places,
             savedRoutes = routes,
+            collections = collections,
+            bookings = bookings,
         )
     }
 
-    private fun loadStopsForTrips(conn: Connection, tripIds: List<UUID>): Map<UUID, List<ItineraryStop>> {
+    private fun loadBookingsAndLinksForTrips(conn: Connection, tripIds: List<UUID>): LoadedTripBookings {
+        if (tripIds.isEmpty()) {
+            return LoadedTripBookings(emptyMap(), emptyMap(), emptyMap())
+        }
+        val placeholders = tripIds.joinToString(",") { "?" }
+        val bookingRecords = conn.prepareStatement(
+            """
+            SELECT
+                id, trip_id, title, category, provider, reference_code, url, notes,
+                start_date, start_time, start_time_zone,
+                end_date, end_time, end_time_zone,
+                created_at, updated_at
+            FROM trip_bookings
+            WHERE trip_id IN ($placeholders)
+            ORDER BY created_at ASC, id ASC
+            """.trimIndent(),
+        ).use { stmt ->
+            tripIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(readTripBookingRecord(rs))
+                    }
+                }
+            }
+        }
+        if (bookingRecords.isEmpty()) {
+            return LoadedTripBookings(emptyMap(), emptyMap(), emptyMap())
+        }
+
+        data class BookingStopLink(
+            val bookingId: UUID,
+            val stopId: UUID,
+            val stopPosition: Int,
+            val bookingPosition: Int,
+        )
+
+        val bookingIds = bookingRecords.map { it.id }
+        val linkPlaceholders = bookingIds.joinToString(",") { "?" }
+        val links = conn.prepareStatement(
+            """
+            SELECT booking_id, stop_id, stop_position, booking_position
+            FROM trip_booking_stops
+            WHERE booking_id IN ($linkPlaceholders)
+            """.trimIndent(),
+        ).use { stmt ->
+            bookingIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
+            stmt.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(
+                            BookingStopLink(
+                                bookingId = rs.getObject("booking_id", UUID::class.java),
+                                stopId = rs.getObject("stop_id", UUID::class.java),
+                                stopPosition = rs.getInt("stop_position"),
+                                bookingPosition = rs.getInt("booking_position"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        val bookingById = bookingRecords.associateBy { it.id }
+        val stopIdsByBooking = links
+            .groupBy { it.bookingId }
+            .mapValues { (_, bookingLinks) ->
+                bookingLinks
+                    .sortedWith(compareBy<BookingStopLink> { it.stopPosition }.thenBy { it.stopId.toString() })
+                    .map { it.stopId.toString() }
+            }
+
+        val bookingsByTrip = mutableMapOf<UUID, MutableList<TripBooking>>()
+        bookingRecords.forEach { record ->
+            bookingsByTrip.computeIfAbsent(record.tripId) { mutableListOf() }.add(
+                TripBooking(
+                    id = record.id.toString(),
+                    title = record.title,
+                    category = record.category,
+                    stopIds = stopIdsByBooking[record.id].orEmpty(),
+                    provider = record.provider,
+                    referenceCode = record.referenceCode,
+                    url = record.url,
+                    notes = record.notes,
+                    start = record.start?.toDto(),
+                    end = record.end?.toDto(),
+                ),
+            )
+        }
+
+        val projectedStopBookings = links
+            .groupBy { it.stopId }
+            .mapValues { (_, stopLinks) ->
+                stopLinks
+                    .mapNotNull { link ->
+                        val booking = bookingById[link.bookingId] ?: return@mapNotNull null
+                        val code = booking.referenceCode ?: return@mapNotNull null
+                        Triple(link, booking, code)
+                    }
+                    .sortedWith(
+                        compareBy<Triple<BookingStopLink, TripBookingRecord, String>> { it.first.bookingPosition }
+                            .thenBy { it.second.createdAt }
+                            .thenBy { it.second.id.toString() },
+                    )
+                    .map { (_, booking, code) ->
+                        BookingReference(
+                            id = booking.id.toString(),
+                            provider = booking.provider,
+                            referenceCode = code,
+                            url = booking.url,
+                            notes = booking.notes,
+                        )
+                    }
+            }
+
+        val bookedStopIdsByTrip = mutableMapOf<UUID, MutableSet<UUID>>()
+        links.forEach { link ->
+            val booking = bookingById[link.bookingId] ?: return@forEach
+            bookedStopIdsByTrip.computeIfAbsent(booking.tripId) { mutableSetOf() }.add(link.stopId)
+        }
+
+        return LoadedTripBookings(
+            bookingsByTrip = bookingsByTrip,
+            projectedStopBookings = projectedStopBookings,
+            bookedStopIdsByTrip = bookedStopIdsByTrip,
+        )
+    }
+
+    private fun loadStopsForTrips(
+        conn: Connection,
+        tripIds: List<UUID>,
+        bookingsByStop: Map<UUID, List<BookingReference>>,
+    ): Map<UUID, List<ItineraryStop>> {
         if (tripIds.isEmpty()) return emptyMap()
         val placeholders = tripIds.joinToString(",") { "?" }
 
@@ -883,7 +1914,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
             FROM itinerary_stops
             WHERE trip_id IN ($placeholders)
             ORDER BY day_date ASC, position ASC, id ASC
@@ -901,34 +1932,6 @@ class TripRepository {
 
         if (stopRecords.isEmpty()) return emptyMap()
 
-        val stopIds = stopRecords.map { it.id }
-        val bookingPlaceholders = stopIds.joinToString(",") { "?" }
-        val bookingsByStop = mutableMapOf<UUID, MutableList<BookingReference>>()
-
-        conn.prepareStatement(
-            """
-            SELECT id, stop_id, provider, reference_code, url, notes
-            FROM stop_bookings
-            WHERE stop_id IN ($bookingPlaceholders)
-            ORDER BY position ASC, id ASC
-            """.trimIndent(),
-        ).use { stmt ->
-            stopIds.forEachIndexed { idx, id -> stmt.setObject(idx + 1, id) }
-            stmt.executeQuery().use { rs ->
-                while (rs.next()) {
-                    val stopId = rs.getObject("stop_id", UUID::class.java)
-                    val booking = BookingReference(
-                        id = rs.getObject("id", UUID::class.java).toString(),
-                        provider = rs.getString("provider"),
-                        referenceCode = rs.getString("reference_code"),
-                        url = rs.getString("url"),
-                        notes = rs.getString("notes"),
-                    )
-                    bookingsByStop.computeIfAbsent(stopId) { mutableListOf() }.add(booking)
-                }
-            }
-        }
-
         return stopRecords
             .map { record ->
                 ItineraryStop(
@@ -938,30 +1941,26 @@ class TripRepository {
                     position = record.position,
                     category = record.category,
                     title = record.title,
-                    start = record.start?.let {
-                        LocalMoment(
-                            date = it.date.toString(),
-                            time = it.time.format(timeFormatter),
-                            timeZone = it.timeZone,
-                        )
-                    },
-                    end = record.end?.let {
-                        LocalMoment(
-                            date = it.date.toString(),
-                            time = it.time.format(timeFormatter),
-                            timeZone = it.timeZone,
-                        )
-                    },
+                    start = record.start?.toDto(),
+                    end = record.end?.toDto(),
                     location = record.location?.toDto(),
                     arrivalLocation = record.arrivalLocation?.toDto(),
                     notes = record.notes,
                     bookings = bookingsByStop[record.id].orEmpty(),
                     createdAt = record.createdAt.toString(),
                     updatedAt = record.updatedAt.toString(),
+                    savedPlaceId = record.savedPlaceId?.toString(),
                 )
             }
             .groupBy { UUID.fromString(it.tripId) }
     }
+
+    private fun ValidatedMoment.toDto(): LocalMoment =
+        LocalMoment(
+            date = date.toString(),
+            time = time.format(timeFormatter),
+            timeZone = timeZone,
+        )
 
     private fun readTripRecord(rs: ResultSet): TripRecord {
         val ownerId = rs.getObject("owner_id", UUID::class.java)
@@ -1044,6 +2043,40 @@ class TripRepository {
             notes = rs.getString("notes"),
             createdAt = rs.getTimestamp("created_at").toInstant(),
             updatedAt = rs.getTimestamp("updated_at").toInstant(),
+            savedPlaceId = rs.getObject("saved_place_id", UUID::class.java),
+        )
+    }
+
+    private fun readTripBookingRecord(rs: ResultSet): TripBookingRecord {
+        val startDate = rs.getDate("start_date")?.toLocalDate()
+        val startTime = rs.getTime("start_time")?.toLocalTime()
+        val start = if (startDate != null && startTime != null) {
+            ValidatedMoment(startDate, startTime, rs.getString("start_time_zone"))
+        } else {
+            null
+        }
+
+        val endDate = rs.getDate("end_date")?.toLocalDate()
+        val endTime = rs.getTime("end_time")?.toLocalTime()
+        val end = if (endDate != null && endTime != null) {
+            ValidatedMoment(endDate, endTime, rs.getString("end_time_zone"))
+        } else {
+            null
+        }
+
+        return TripBookingRecord(
+            id = rs.getObject("id", UUID::class.java),
+            tripId = rs.getObject("trip_id", UUID::class.java),
+            title = rs.getString("title"),
+            category = StopCategory.fromDbValue(rs.getString("category")),
+            provider = rs.getString("provider"),
+            referenceCode = rs.getString("reference_code"),
+            url = rs.getString("url"),
+            notes = rs.getString("notes"),
+            start = start,
+            end = end,
+            createdAt = rs.getTimestamp("created_at").toInstant(),
+            updatedAt = rs.getTimestamp("updated_at").toInstant(),
         )
     }
 
@@ -1057,6 +2090,10 @@ class TripRepository {
 
     private fun setNullableDouble(stmt: java.sql.PreparedStatement, index: Int, value: Double?) {
         if (value == null) stmt.setNull(index, Types.DOUBLE) else stmt.setDouble(index, value)
+    }
+
+    private fun setNullableUuid(stmt: java.sql.PreparedStatement, index: Int, value: UUID?) {
+        if (value == null) stmt.setNull(index, Types.OTHER) else stmt.setObject(index, value)
     }
 
     private fun getNullableDouble(rs: ResultSet, column: String): Double? {

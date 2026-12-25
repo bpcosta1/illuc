@@ -31,6 +31,11 @@ import type {
   UserDirectoryResponse,
   UserProfile,
   WriteSavedPlaceRequest,
+  WriteDayRequest,
+  WriteBookingRequest,
+  WriteCollectionRequest,
+  WriteTicketRequest,
+  TicketListResponse,
   ApiErrorResponse,
   CreateStopRequest,
   CreateTripRequest,
@@ -582,6 +587,84 @@ export function createApiClient(config: ApiClientConfig) {
       );
     },
 
+    updateDay(tripId: string, date: string, payload: WriteDayRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/days/${encodeURIComponent(date)}`, {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    createCollection(tripId: string, payload: WriteCollectionRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/collections`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateCollection(tripId: string, collectionId: string, payload: WriteCollectionRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/collections/${encodeURIComponent(collectionId)}`, {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    deleteCollection(tripId: string, collectionId: string, expectedRevision: number): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/collections/${encodeURIComponent(collectionId)}?expectedRevision=${expectedRevision}`, {
+        method: "DELETE",
+      });
+    },
+
+    createBooking(tripId: string, payload: WriteBookingRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateBooking(tripId: string, bookingId: string, payload: WriteBookingRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}`, {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    deleteBooking(tripId: string, bookingId: string, expectedRevision: number): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}?expectedRevision=${expectedRevision}`, {
+        method: "DELETE",
+      });
+    },
+
+    listTickets(tripId: string): Promise<TicketListResponse> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets`);
+    },
+
+    createTicket(tripId: string, bookingId: string, payload: WriteTicketRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}/tickets`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateTicket(tripId: string, ticketId: string, payload: WriteTicketRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets/${encodeURIComponent(ticketId)}`, {
+        method: "PUT",
+        body: payload,
+      });
+    },
+
+    deleteTicket(tripId: string, ticketId: string, expectedRevision: number): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets/${encodeURIComponent(ticketId)}?expectedRevision=${expectedRevision}`, {
+        method: "DELETE",
+      });
+    },
+
+    async getTicketFile(tripId: string, ticketId: string): Promise<Blob> {
+      const response = await rawRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets/${encodeURIComponent(ticketId)}/file`, {
+        headers: { Accept: "application/pdf, image/jpeg, image/png" },
+      });
+      return response.blob();
+    },
+
     createStop(tripId: string, payload: CreateStopRequest): Promise<StopMutationResponse> {
       return requestJson<StopMutationResponse>(
         `/api/v1/trips/${encodeURIComponent(tripId)}/stops`,
@@ -642,3 +725,4 @@ export function createApiClient(config: ApiClientConfig) {
 }
 
 export type IllucApiClient = ReturnType<typeof createApiClient>;
+export type ApiClient = IllucApiClient;

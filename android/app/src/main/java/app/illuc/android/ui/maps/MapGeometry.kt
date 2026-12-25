@@ -4,17 +4,13 @@ import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteWaypoint
+import app.illuc.android.data.model.StopCategory
 import java.util.Locale
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 internal data class MapPoint(val latitude: Double, val longitude: Double) {
     val mercatorLatitude: Double get() = latitude.coerceIn(-85.051128, 85.051128)
 
     fun apiParameters() = mapOf("latitude" to latitude.toString(), "longitude" to longitude.toString())
-    fun geoJson() = listOf(longitude, latitude)
 }
 
 internal fun PlaceLocation?.point(): MapPoint? {
@@ -41,8 +37,17 @@ internal data class MapBounds(val north: Double, val east: Double, val south: Do
 
 internal fun ItineraryStop.isRouteAnchor(): Boolean = start != null || end != null || bookings.isNotEmpty()
 
-internal fun List<ItineraryStop>.routeWaypoints(): List<RouteWaypoint> =
-    filter { it.location.point() != null }.map { RouteWaypoint(stopId = it.id, fixed = it.isRouteAnchor()) }
+// A manual preview uses one departure pin per stop. Split journeys need the itinerary engine.
+internal fun List<ItineraryStop>.routeWaypoints(): List<RouteWaypoint> {
+    val day = firstOrNull()?.dayDate ?: return emptyList()
+    return map { stop ->
+        if (stop.dayDate != day || (stop.start != null && stop.start.date != day) ||
+            stop.location.point() == null || stop.arrivalLocation != null ||
+            stop.category == StopCategory.FLIGHT || stop.category == StopCategory.TRANSIT
+        ) return emptyList()
+        RouteWaypoint(stopId = stop.id, fixed = stop.isRouteAnchor())
+    }
+}
 
 internal fun List<ItineraryStop>.safePreviewOrder(order: List<Int>): List<String>? {
     // The full day must be represented before applying an optimization. That preserves stops
@@ -54,26 +59,6 @@ internal fun List<ItineraryStop>.safePreviewOrder(order: List<Int>): List<String
     if (anchors.any { order[it] != it }) return null
     if (anchors.zipWithNext().any { (a, b) -> (a + 1 until b).any { order[it] !in a + 1 until b } }) return null
     return order.map { this[it].id }
-}
-
-internal fun straightDistanceMeters(a: MapPoint, b: MapPoint): Double {
-    val first = Math.toRadians(a.latitude)
-    val second = Math.toRadians(b.latitude)
-    val deltaLongitude = Math.toRadians(b.longitude - a.longitude)
-    val h = sin((second - first) / 2).let { it * it } +
-        cos(first) * cos(second) * sin(deltaLongitude / 2).let { it * it }
-    val bounded = h.coerceIn(0.0, 1.0)
-    return 2 * 6_371_000 * atan2(sqrt(bounded), sqrt(1 - bounded))
-}
-
-internal fun straightLine(a: MapPoint, b: MapPoint): List<List<List<Double>>> {
-    val delta = b.longitude - a.longitude
-    if (kotlin.math.abs(delta) <= 180) return listOf(listOf(a.geoJson(), b.geoJson()))
-    val edge = if (delta > 0) -180.0 else 180.0
-    val adjusted = b.longitude + 2 * edge
-    val fraction = if (adjusted == a.longitude) 0.0 else (edge - a.longitude) / (adjusted - a.longitude)
-    val latitude = a.latitude + (b.latitude - a.latitude) * fraction
-    return listOf(listOf(a.geoJson(), listOf(edge, latitude)), listOf(listOf(-edge, latitude), b.geoJson()))
 }
 
 private const val POI_NAME_MAX_LENGTH = 200
@@ -136,11 +121,3 @@ private fun formatPoiCategory(raw: String?): String? {
     if (spaced.isEmpty()) return null
     return spaced.replaceFirstChar { it.titlecase(Locale.ROOT) }
 }
-
-// A missing point breaks the line. Never draw a shortcut across an unlocated stop or a new day.
-internal fun List<ItineraryStop>.directConnections(): List<List<List<Double>>> =
-    zipWithNext().flatMap { (first, next) ->
-        val from = first.location.point()
-        val to = next.location.point()
-        if (first.dayDate == next.dayDate && from != null && to != null) straightLine(from, to) else emptyList()
-    }

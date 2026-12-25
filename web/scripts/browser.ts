@@ -122,6 +122,7 @@ try {
   await page.getByRole("button", { name: /Add stop on .*Oct 10/ }).first().click();
   if (await dialog.getByText("Enter manually").isVisible()) await dialog.getByText("Enter manually").click();
   await dialog.getByLabel(/Stop title/).fill("Nishiki Market");
+  await dialog.getByRole("button", { name: "More time options" }).click();
   await dialog.getByLabel("Include start time").check();
   await dialog.getByLabel("Local time", { exact: true }).fill("10:30");
   const stopTz = dialog.getByRole("combobox", { name: "Time zone", exact: true });
@@ -133,19 +134,19 @@ try {
   await dialog.getByRole("button", { name: /Add booking/ }).click();
   await dialog.getByLabel(/Reference code/).fill("KYOTO123");
   await dialog.getByRole("button", { name: "Add to Sunday", exact: true }).click();
-  await page.getByText("KYOTO123", { exact: true }).waitFor();
+  await page.getByRole("button", {name: "View booking", exact: true}).waitFor();
   await page.reload();
-  await page.getByText("KYOTO123", { exact: true }).waitFor();
+  await page.getByRole("button", {name: "View booking", exact: true}).waitFor();
   await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
   await inspect("itinerary");
-  await page.getByRole("tab", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Edit trip", exact: true }).click();
   const detailsTimeZone = page.getByRole("combobox", { name: "Home time zone" });
   assert.equal(
     await detailsTimeZone.inputValue(),
     "Warsaw, Poland",
   );
   await page.getByText("Europe/Warsaw", { exact: true }).waitFor();
-  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
 
   const map = page.getByRole("region", { name: "Trip map planner" });
   const search = map.getByRole("combobox", { name: "Search places" });
@@ -188,18 +189,42 @@ try {
   await page.mouse.down();
   await page.locator('[data-preview-day="2027-10-12"]').hover();
   await page.getByText("Drop stop here").hover();
-  const moved = page.waitForResponse(response => response.request().method() === "PATCH" && response.url().includes("/stops/"));
   await page.mouse.up();
-  const { stop } = await (await moved).json();
+  await dialog.getByLabel(/I reviewed this booking/).check();
+  const moved = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/move"));
+  await dialog.getByRole("button", { name: "Move stop", exact: true }).click();
+  const snapshot = await (await moved).json();
+  const stop = snapshot.days.find((day: { date: string }) => day.date === "2027-10-12").stops[0];
   assert.equal(stop.dayDate, "2027-10-12");
   assert.equal(stop.position, 0);
-  assert.equal(stop.start ?? null, null);
+  assert.deepEqual(stop.start, { date: "2027-10-12", time: "10:30", timeZone: "Europe/Warsaw" });
   assert.equal(stop.bookings[0].referenceCode, "KYOTO123");
   await page.reload();
   await page.locator('[data-preview-day="2027-10-12"]').click();
   const market = page.locator(".plan-stop-main").filter({ hasText: "Nishiki Market" });
-  await market.getByText("KYOTO123").waitFor();
-  assert.equal(await market.locator(".plan-stop-meta.tabular").count(), 0);
+  await market.getByText("10:30", { exact: true }).waitFor();
+  await market.getByText(/Booking starts Oct 10 10:30/).waitFor();
+  // Verify a real private file round trip through the app and authenticated download.
+  await page.getByRole("tab", { name: /Bookings/ }).click();
+  const ticketSection = page.getByRole("region", { name: "Tickets", exact: true });
+  await ticketSection.getByRole("button", { name: "Add ticket" }).click();
+  await dialog.getByLabel("Ticket label").fill("Market admission");
+  await dialog.getByLabel(/Choose original file/).setInputFiles({
+    name: "sample.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+  });
+  await dialog.getByRole("button", { name: "Add ticket", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.reload();
+  await page.getByRole("tab", { name: /Bookings/ }).click();
+  await ticketSection.getByRole("button", { name: /Open Market admission/ }).click();
+  const image = dialog.getByRole("img", { name: /Market admission/ });
+  await image.waitFor();
+  await image.evaluate((img) => (img as HTMLImageElement).decode());
+  await inspect("ticket-viewer");
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await inspect("bookings");
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
 } finally {

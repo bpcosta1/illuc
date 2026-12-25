@@ -132,6 +132,7 @@ data class SessionInfo(
     val user: UserProfile? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class LocalMoment(
     val date: String,
     val time: String,
@@ -145,6 +146,60 @@ data class PlaceLocation(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val metadata: LocationMetadata? = null,
+)
+
+@kotlinx.serialization.Serializable
+data class PlaceCollection(
+    val id: String,
+    val name: String,
+    val placeIds: List<String> = emptyList(),
+)
+
+data class TripBooking(
+    val id: String,
+    val title: String,
+    val category: StopCategory,
+    val stopIds: List<String> = emptyList(),
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+    val start: LocalMoment? = null,
+    val end: LocalMoment? = null,
+)
+
+data class Ticket(
+    val id: String,
+    val bookingId: String,
+    val uploaderId: String,
+    val label: String,
+    val holderIds: List<String> = emptyList(),
+    val recipientIds: List<String> = emptyList(),
+    val url: String? = null,
+    val mediaType: String? = null,
+    val sizeBytes: Long? = null,
+) {
+    val hasFile: Boolean
+        get() = !mediaType.isNullOrBlank()
+
+    val isIssuerOnly: Boolean
+        get() = !hasFile && !url.isNullOrBlank()
+}
+
+enum class TicketOfflineStatus {
+    AVAILABLE_OFFLINE,
+    NOT_DOWNLOADED,
+    OUTDATED,
+    ISSUER_ONLY,
+    DOWNLOADING,
+    ERROR,
+}
+
+data class TicketWithOfflineState(
+    val ticket: Ticket,
+    val offlineStatus: TicketOfflineStatus,
+    val localFilePath: String? = null,
+    val errorMessage: String? = null,
 )
 
 data class BookingReference(
@@ -178,11 +233,14 @@ data class ItineraryStop(
     val bookings: List<BookingReference> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
+    val savedPlaceId: String? = null,
 )
 
 data class ItineraryDay(
     val date: String,
     val stops: List<ItineraryStop>,
+    val title: String? = null,
+    val notes: String? = null,
 )
 
 data class Trip(
@@ -227,6 +285,8 @@ data class TripSnapshot(
     val lastRefreshedAt: Instant? = null,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val savedRoutes: List<SavedRoute> = emptyList(),
+    val collections: List<PlaceCollection> = emptyList(),
+    val bookings: List<TripBooking> = emptyList(),
 ) {
     val allStops: List<ItineraryStop>
         get() = days.flatMap { it.stops }

@@ -303,7 +303,7 @@ try {
         location: (body?.location as MockStop["location"]) ?? null,
         arrivalLocation: (body?.arrivalLocation as MockStop["arrivalLocation"]) ?? null,
         notes: (body?.notes as string | null) ?? null,
-        bookings: ((body?.bookings as MockStop["bookings"]) ?? []).map((b) => ({
+        bookings: ((body?.bookingChanges as {create?: MockStop["bookings"]})?.create ?? []).map((b) => ({
           ...b,
           id: b.id || `20000000-0000-4000-8000-${String(idSeq++).padStart(12, "0")}`,
         })),
@@ -453,10 +453,9 @@ try {
   await dialog.getByLabel(/Provider/).fill("LOT Polish Airlines");
   await dialog.getByRole("button", { name: /^Add to / }).click();
 
-  await page.getByText("LO 79 Warsaw to Narita", { exact: true }).waitFor();
-  await page.getByText("WAW79K").waitFor();
+  await page.locator(".plan-stop-title").filter({ hasText: "LO 79 Warsaw to Narita" }).waitFor();
   await inspectLayout(page, "05-plan-detail-dark");
-  await page.getByRole("button", { name: "Full list" }).click();
+  await page.getByRole("button", { name: "Hide map" }).click();
   await inspectLayout(page, "06-trip-detail-dark");
 
   // Copy booking code works
@@ -464,7 +463,7 @@ try {
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(copied, "WAW79K");
 
-  await page.locator(".trip-header .user-menu strong").click();
+  await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Settings" }).click();
   await inspectLayout(page, "settings-account");
   await page.getByRole("tab", { name: "Devices" }).click();
@@ -484,7 +483,6 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
   await inspectLayout(page, "10-trip-detail-mobile-light");
 
-  await page.getByRole("tab", { name: /^Details$/i }).click();
   await page.getByRole("button", { name: "Edit trip" }).click();
   await dialog.waitFor();
   const mobileHomeTz = dialog.getByRole("combobox", { name: "Home time zone" });
@@ -516,7 +514,7 @@ try {
       return left >= 0 && right <= window.innerWidth;
     }),
   );
-  assert(tabsFit, "All five trip sections should be visible at 320px");
+  assert(tabsFit, "All three trip sections should be visible at 320px");
 
   assert.deepEqual(pageErrors, []);
   console.log("Playwright UX & timezone combobox QA passed.");

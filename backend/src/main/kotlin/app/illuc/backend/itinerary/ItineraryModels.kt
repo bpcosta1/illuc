@@ -82,12 +82,37 @@ data class ItineraryStop(
     val bookings: List<BookingReference> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
+    val savedPlaceId: String? = null,
 )
 
 @Serializable
 data class ItineraryDay(
     val date: String,
     val stops: List<ItineraryStop>,
+    val title: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class WriteDayRequest(
+    val expectedRevision: Long,
+    val title: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class InlineBooking(
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class StopBookingChanges(
+    val link: List<String> = emptyList(),
+    val unlink: List<String> = emptyList(),
+    val create: List<InlineBooking> = emptyList(),
 )
 
 @Serializable
@@ -103,6 +128,8 @@ data class CreateStopRequest(
     val arrivalLocation: Location? = null,
     val notes: String? = null,
     val bookings: List<BookingReferenceInput> = emptyList(),
+    val savedPlaceId: String? = null,
+    val bookingChanges: StopBookingChanges? = null,
 )
 
 @Serializable
@@ -118,6 +145,8 @@ data class UpdateStopRequest(
     val arrivalLocation: PatchValue<Location> = PatchValue.Unset,
     val notes: PatchValue<String> = PatchValue.Unset,
     val bookings: PatchValue<List<BookingReferenceInput>> = PatchValue.Unset,
+    val savedPlaceId: PatchValue<String> = PatchValue.Unset,
+    val bookingChanges: StopBookingChanges? = null,
 )
 
 @Serializable
@@ -125,6 +154,7 @@ data class MoveStopRequest(
     val expectedRevision: Long,
     val targetDayDate: String,
     val targetPosition: Int? = null,
+    val clearTimes: Boolean = false,
 )
 
 @Serializable

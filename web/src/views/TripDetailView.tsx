@@ -17,9 +17,12 @@ import {
   formatDateRange,
   formatLocalDateLong,
   getTodayIsoDate,
+  sortStopsChronologically,
+  type TripDaySlot,
 } from "../lib/dates";
 import { coordinates, mapError, useMapsConfig, type Coordinates } from "../lib/maps";
 import { formatTimeZoneFriendly } from "../lib/timezones";
+import { useDayTravel } from "../lib/useDayTravel";
 import { useOnlineStatus } from "../lib/useOnline";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
@@ -28,26 +31,27 @@ import {
   BookmarkIcon,
   CalendarIcon,
   ChevronLeftIcon,
+  EditIcon,
   GlobeIcon,
   InfoIcon,
   ListIcon,
   MapIcon,
   MapPinIcon,
-  PlaneIcon,
   RefreshIcon,
   TicketIcon,
   WifiOffIcon,
 } from "../components/Icons";
+import { Modal } from "../components/Modal";
 import { MoveStopModal } from "../components/MoveStopModal";
 import { StopFormModal } from "../components/StopFormModal";
 import { TripShareModal } from "../components/TripShareModal";
+import { DayDetailsModal } from "../components/trip/DayDetailsEditor";
 import type { SavedPlacesFilter } from "../components/trip/SavedPlaceControls";
 import { TripBookingsTab } from "../components/trip/TripBookingsTab";
 import { TripDetailsTab } from "../components/trip/TripDetailsTab";
 import { TripItineraryTab } from "../components/trip/TripItineraryTab";
 import { TripPlanWorkspace } from "../components/trip/TripPlanWorkspace";
 import { TripSavedPlacesTab } from "../components/trip/TripSavedPlacesTab";
-import { TripTransportsTab } from "../components/trip/TripTransportsTab";
 
 interface TripDetailViewProps {
   onSettings: () => void;
@@ -55,7 +59,7 @@ interface TripDetailViewProps {
   onBack: () => void;
 }
 
-type WorkspaceTab = "itinerary" | "saved" | "transports" | "bookings" | "details";
+type WorkspaceTab = "itinerary" | "saved" | "bookings";
 
 type StopEditorState =
   | {
@@ -63,6 +67,7 @@ type StopEditorState =
       defaultDayDate: string;
       defaultCategory?: StopCategory;
       initialLocation?: PinnedLocation;
+      initialSavedPlaceId?: string | null;
     }
   | {
       mode: "edit";
@@ -71,20 +76,30 @@ type StopEditorState =
       showCoordinates?: boolean;
     };
 
+interface MoveStopState {
+  stop: ItineraryStop;
+  initialTargetDay?: string;
+  initialTargetPosition?: number;
+}
+
 export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewProps) {
   const { api } = useAuth();
   const online = useOnlineStatus();
   const maps = useMapsConfig(api);
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("itinerary");
+  const [selectedBookingId, setSelectedBookingId] = useState<string>();
+  const [transportOnly, setTransportOnly] = useState(false);
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 960px)").matches);
-  const [mapOpen, setMapOpen] = useState(() => {
+  const [mapPreference, setMapOpen] = useState<boolean | null>(() => {
     try {
-      return localStorage.getItem("illuc.plan.mapOpen") !== "false";
+      const stored = localStorage.getItem("illuc.plan.mapOpen");
+      return stored === null ? null : stored === "true";
     } catch {
-      return true;
+      return null;
     }
   });
+  const mapOpen = mapPreference ?? (maps.config?.style.mode !== "disabled" && !maps.error);
   const [basemap, setBasemap] = useState(() => {
     try {
       return localStorage.getItem("illuc.basemap") !== "hidden";
@@ -94,12 +109,13 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   });
 
   useEffect(() => {
+    if (mapPreference === null) return;
     try {
-      localStorage.setItem("illuc.plan.mapOpen", String(mapOpen));
+      localStorage.setItem("illuc.plan.mapOpen", String(mapPreference));
     } catch {
       // Storage may be disabled.
     }
-  }, [mapOpen]);
+  }, [mapPreference]);
 
   const [selection, setSelection] = useState<{ stopId: string; point: Coordinates }>();
   const [locatingStop, setLocatingStop] = useState<ItineraryStop>();
@@ -132,13 +148,16 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const [savedSearch, setSavedSearch] = useState("");
   const [savedFocusSearchToken, setSavedFocusSearchToken] = useState(0);
   const [savedInitialPlaceId, setSavedInitialPlaceId] = useState<string>();
+
+  const [showDetails, setShowDetails] = useState(false);
   const [detailsDirty, setDetailsDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
 
+  const [editingDay, setEditingDay] = useState<TripDaySlot | null>(null);
   const [showDeleteTrip, setShowDeleteTrip] = useState(false);
   const [deleteTripError, setDeleteTripError] = useState<string | null>(null);
   const [stopEditor, setStopEditor] = useState<StopEditorState | null>(null);
-  const [movingStop, setMovingStop] = useState<ItineraryStop | null>(null);
+  const [movingStop, setMovingStop] = useState<MoveStopState | null>(null);
   const [deletingStop, setDeletingStop] = useState<ItineraryStop | null>(null);
   const [deleteStopError, setDeleteStopError] = useState<string | null>(null);
   const [showShare, setShowShare] = useState(false);
@@ -237,55 +256,46 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
     return buildTripDaySlots(snapshot.trip, snapshot.days);
   }, [snapshot]);
 
-
-  const defaultDay = daySlots.find(slot => slot.date === getTodayIsoDate())
-    ?? daySlots.find(slot => slot.stops.length);
-  const activeSelectedDay = selectedDay === "all" || daySlots.some(slot => slot.date === selectedDay)
-    ? selectedDay ?? "all"
-    : defaultDay?.date ?? "all";
+  const defaultDay =
+    daySlots.find((slot) => slot.date === getTodayIsoDate()) ??
+    daySlots.find((slot) => slot.stops.length);
+  const activeSelectedDay =
+    selectedDay === "all" || daySlots.some((slot) => slot.date === selectedDay)
+      ? selectedDay ?? "all"
+      : defaultDay?.date ?? "all";
 
   const visibleSlots = useMemo(() => {
     if (activeSelectedDay === "all") return daySlots;
     return daySlots.filter((slot) => slot.date === activeSelectedDay);
   }, [daySlots, activeSelectedDay]);
 
+  // Share live day travel legs across both split map and full list itinerary layouts.
+  const travel = useDayTravel(api, snapshot, workspaceTab === "itinerary" && !transportOnly ? visibleSlots : [], maps.config, online);
+
   const totalStops = useMemo(
     () => daySlots.reduce((sum, slot) => sum + slot.stops.length, 0),
     [daySlots],
   );
 
-  const transportCount = useMemo(
-    () =>
-      daySlots.reduce(
-        (sum, slot) =>
-          sum +
-          slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
-            .length,
-        0,
-      ),
-    [daySlots],
-  );
-
   const savedPlaceCount = snapshot?.savedPlaces?.length ?? 0;
 
-  const bookingCount = useMemo(
-    () =>
-      daySlots.reduce(
-        (sum, slot) => sum + slot.stops.reduce((acc, stop) => acc + stop.bookings.length, 0),
-        0,
-      ),
-    [daySlots],
-  );
+  const bookingCount = useMemo(() => {
+    if (snapshot?.bookings) return snapshot.bookings.length;
+    return daySlots.reduce(
+      (sum, slot) => sum + slot.stops.reduce((acc, stop) => acc + stop.bookings.length, 0),
+      0,
+    );
+  }, [snapshot?.bookings, daySlots]);
 
   const navigateWithUnsavedGuard = useCallback(
     (action: () => void) => {
-      if (workspaceTab === "details" && detailsDirty) {
+      if (showDetails && detailsDirty) {
         setPendingNavigation(() => action);
         return;
       }
       action();
     },
-    [workspaceTab, detailsDirty],
+    [showDetails, detailsDirty],
   );
 
   const switchWorkspaceTab = useCallback(
@@ -296,10 +306,23 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           setSelection(undefined);
           setSavedInitialPlaceId(undefined);
         }
+        if (nextTab !== "bookings") {
+          setSelectedBookingId(undefined);
+        }
         setWorkspaceTab(nextTab);
       });
     },
     [workspaceTab, navigateWithUnsavedGuard],
+  );
+
+  const openBooking = useCallback(
+    (bookingId: string) => {
+      navigateWithUnsavedGuard(() => {
+        setSelectedBookingId(bookingId);
+        setWorkspaceTab("bookings");
+      });
+    },
+    [navigateWithUnsavedGuard],
   );
 
   const defaultAddDayDate = useMemo(() => {
@@ -322,22 +345,50 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
 
   const handleReorderTo = async (stop: ItineraryStop, position: number, dayDate = stop.dayDate) => {
     if (!snapshot || mutating) return;
-    const target = daySlots.find(slot => slot.date === dayDate);
+    const target = daySlots.find((slot) => slot.date === dayDate);
     const sameDay = dayDate === stop.dayDate;
     if (!target || position < 0 || position > target.stops.length - Number(sameDay)) return;
     if (sameDay && target.stops[position]?.id === stop.id) return;
+
+    // Cross-day drag of a timed or booked stop opens the move preview dialog so the user reviews shifted times / bookings.
+    const hasLinkedBookings =
+      stop.bookings.length > 0 ||
+      Boolean(snapshot.bookings?.some((booking) => booking.stopIds.includes(stop.id)));
+    if (!sameDay && (stop.start || stop.end || hasLinkedBookings)) {
+      setMovingStop({
+        stop,
+        initialTargetDay: dayDate,
+        initialTargetPosition: position,
+      });
+      return;
+    }
 
     setMutating(true);
     setActionError(null);
     setConflictNotice(null);
     try {
-      const updated = await api.updateStop(snapshot.trip.id, stop.id, {
-        expectedRevision: snapshot.trip.revision,
-        dayDate, position, start: null, end: null,
-      });
-      applySnapshot(updated.snapshot);
+      let updated: TripSnapshot;
+      if (sameDay) {
+        const stopIds = target.stops
+          .filter((item) => item.id !== stop.id)
+          .map((item) => item.id);
+        stopIds.splice(position, 0, stop.id);
+        updated = await api.reorderDayStops(snapshot.trip.id, {
+          expectedRevision: snapshot.trip.revision,
+          dayDate,
+          stopIds,
+        });
+      } else {
+        updated = await api.moveStop(snapshot.trip.id, stop.id, {
+          expectedRevision: snapshot.trip.revision,
+          targetDayDate: dayDate,
+          targetPosition: position,
+          clearTimes: false,
+        });
+      }
+      applySnapshot(updated);
       if (!sameDay && activeSelectedDay !== "all") selectDay(dayDate);
-      flashStatus(`Moved "${stop.title}".${stop.start || stop.end ? " Time cleared." : ""}`);
+      flashStatus(`Moved "${stop.title}".`);
     } catch (err) {
       if (isStaleRevisionError(err)) {
         setConflictNotice(
@@ -345,6 +396,36 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
         );
       } else {
         setActionError(isApiError(err) ? err.message : "Could not reorder stops.");
+      }
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleSortDayByTime = async (slot: TripDaySlot) => {
+    if (!snapshot || mutating) return;
+    const nextIds = sortStopsChronologically(slot.stops);
+    const currentIds = slot.stops.map((s) => s.id);
+    if (nextIds.every((id, index) => id === currentIds[index])) return;
+
+    setMutating(true);
+    setActionError(null);
+    setConflictNotice(null);
+    try {
+      const updated = await api.reorderDayStops(snapshot.trip.id, {
+        expectedRevision: snapshot.trip.revision,
+        dayDate: slot.date,
+        stopIds: nextIds,
+      });
+      applySnapshot(updated);
+      flashStatus("Sorted stops by time.");
+    } catch (err) {
+      if (isStaleRevisionError(err)) {
+        setConflictNotice(
+          `This itinerary changed elsewhere (rev ${err.currentRevision ?? "newer"}). Reload the latest version before sorting.`,
+        );
+      } else {
+        setActionError(isApiError(err) ? err.message : "Could not sort stops by time.");
       }
     } finally {
       setMutating(false);
@@ -397,6 +478,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
     try {
       await api.deleteTrip(snapshot.trip.id, snapshot.trip.revision);
       setShowDeleteTrip(false);
+      setShowDetails(false);
       onBack();
     } catch (err) {
       if (isStaleRevisionError(err)) {
@@ -495,14 +577,22 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const canEdit = snapshot ? snapshot.trip.role !== "viewer" : false;
   const isOwner = snapshot ? snapshot.trip.role === "owner" : false;
 
-  const hasFeedback = Boolean(!online || conflictNotice || actionError || mapWriteError || statusMessage);
+  const hasFeedback = Boolean(
+    !online || conflictNotice || actionError || mapWriteError || statusMessage,
+  );
+
+  const deletingStopHasBookings = Boolean(
+    deletingStop &&
+      (deletingStop.bookings.length > 0 ||
+        snapshot?.bookings?.some((booking) => booking.stopIds.includes(deletingStop.id))),
+  );
 
   return (
     <div
       className={`trip-workspace-shell ${isPlanMode ? "trip-workspace-shell--plan" : ""}`}
       data-revision={snapshot?.trip.revision}
     >
-      {/* Compact trip workspace header */}
+      {/* Persistent Trip Navigation Sidebar (Desktop) / Compact Header (Mobile) */}
       <header className="trip-header">
         <div className="trip-header-top">
           <div className="trip-header-left">
@@ -511,13 +601,25 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               className="index-brand"
               aria-label="Illuc home"
               onClick={(event) => {
-                if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                if (
+                  event.button === 0 &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
                   event.preventDefault();
                   navigateWithUnsavedGuard(onBack);
                 }
               }}
             >
-              <img src={iconUrl} alt="" className="trip-header-brand-icon" width={34} height={34} />
+              <img
+                src={iconUrl}
+                alt=""
+                className="trip-header-brand-icon"
+                width={34}
+                height={34}
+              />
               <span>Illuc</span>
             </a>
             <button
@@ -570,7 +672,38 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
             )}
           </div>
 
-          {snapshot && <TripShareButton key={tripId} trip={snapshot.trip} onClick={() => setShowShare(true)} />}
+          {snapshot && (
+            <div className="trip-header-actions-row">
+              {!wide && !mapOpen && workspaceTab !== "bookings" && (
+                <button
+                  type="button"
+                  className="trip-header-btn"
+                  aria-label="Show map"
+                  onClick={() => {
+                    setSavedInitialPlaceId(undefined);
+                    setMapOpen(true);
+                  }}
+                >
+                  <MapIcon size={17} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="trip-header-btn trip-header-details-btn"
+                onClick={() => setShowDetails(true)}
+                aria-label={canEdit ? "Edit trip" : "Trip details"}
+              >
+                {canEdit ? <EditIcon size={15} /> : <InfoIcon size={15} />}
+                <span className="hide-on-phone">{canEdit ? "Edit trip" : "Details"}</span>
+              </button>
+              <TripShareButton
+                key={tripId}
+                trip={snapshot.trip}
+                onClick={() => setShowShare(true)}
+              />
+            </div>
+          )}
+
           <div className="trip-header-right" role="toolbar" aria-label="Trip controls">
             {!online && (
               <span className="trip-offline-badge" role="status">
@@ -590,11 +723,14 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               aria-label="Trip sections"
               onKeyDown={(event) => {
                 if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]"));
+                const tabs = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]"),
+                );
                 const activeIndex = tabs.indexOf(document.activeElement as HTMLButtonElement);
                 if (activeIndex < 0) return;
                 event.preventDefault();
-                const nextIndex = (activeIndex + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+                const nextIndex =
+                  (activeIndex + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
                 tabs[nextIndex]?.focus();
                 tabs[nextIndex]?.click();
               }}
@@ -617,19 +753,10 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 onClick={() => switchWorkspaceTab("saved")}
               >
                 <BookmarkIcon size={15} />
-                <span>Saved places</span>
-                {savedPlaceCount > 0 && <span className="trip-tab-count tabular">{savedPlaceCount}</span>}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceTab === "transports"}
-                className={`trip-tab-btn ${workspaceTab === "transports" ? "trip-tab-btn--active" : ""}`}
-                onClick={() => switchWorkspaceTab("transports")}
-              >
-                <PlaneIcon size={15} />
-                <span>Transports</span>
-                {transportCount > 0 && <span className="trip-tab-count tabular">{transportCount}</span>}
+                <span>Saved</span>
+                {savedPlaceCount > 0 && (
+                  <span className="trip-tab-count tabular">{savedPlaceCount}</span>
+                )}
               </button>
               <button
                 type="button"
@@ -639,18 +766,10 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 onClick={() => switchWorkspaceTab("bookings")}
               >
                 <TicketIcon size={15} />
-                <span>Bookings</span>
-                {bookingCount > 0 && <span className="trip-tab-count tabular">{bookingCount}</span>}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceTab === "details"}
-                className={`trip-tab-btn ${workspaceTab === "details" ? "trip-tab-btn--active" : ""}`}
-                onClick={() => switchWorkspaceTab("details")}
-              >
-                <InfoIcon size={15} />
-                <span>Details</span>
+                <span>Bookings &amp; tickets</span>
+                {bookingCount > 0 && (
+                  <span className="trip-tab-count tabular">{bookingCount}</span>
+                )}
               </button>
             </div>
           </div>
@@ -801,6 +920,16 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 wide={wide}
                 basemap={basemap}
                 onToggleBasemap={handleToggleBasemap}
+                onApplyDayRoute={travel.applyDayRoute}
+                travelLegs={travel.legs}
+                autoTravelEnabled={travel.enabled}
+                onSetTravelMode={travel.setMode}
+                onToggleAutoTravel={travel.toggle}
+                transportOnly={transportOnly}
+                onTransportOnlyChange={setTransportOnly}
+                onEditDay={(slot) => setEditingDay(slot)}
+                onSortDayByTime={(slot) => void handleSortDayByTime(slot)}
+                onOpenBooking={openBooking}
                 feedback={mapWriteError}
                 reload={mapConflict ? reloadMapChanges : undefined}
                 write={writeMapChange}
@@ -820,7 +949,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 onMoveUpStop={(stop) => void handleReorder(stop, -1)}
                 onMoveDownStop={(stop) => void handleReorder(stop, 1)}
                 onReorderStop={handleReorderTo}
-                onMoveDayStop={(stop) => setMovingStop(stop)}
+                onMoveDayStop={(stop) => setMovingStop({ stop })}
                 onDeleteStop={(stop) => {
                   setDeleteStopError(null);
                   setDeletingStop(stop);
@@ -876,6 +1005,14 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               <TripItineraryTab
                 daySlots={daySlots}
                 revision={snapshot.trip.revision}
+                tripZone={snapshot.trip.homeTimeZone}
+                tripBookings={snapshot.bookings ?? []}
+                travelLegs={travel.legs}
+                autoTravelEnabled={travel.enabled}
+                onSetTravelMode={travel.setMode}
+                onToggleAutoTravel={travel.toggle}
+                transportOnly={transportOnly}
+                onTransportOnlyChange={setTransportOnly}
                 onReorder={handleReorderTo}
                 activeSelectedDay={activeSelectedDay}
                 totalStops={totalStops}
@@ -886,12 +1023,15 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 mapsConfig={maps.config}
                 onSelectDay={selectDay}
                 onAddStop={(dayDate) => setStopEditor({ mode: "create", defaultDayDate: dayDate })}
+                onEditDay={(slot) => setEditingDay(slot)}
+                onSortDayByTime={(slot) => void handleSortDayByTime(slot)}
+                onOpenBooking={openBooking}
                 onShowOnMap={showOnMap}
                 onLocate={locateStop}
                 onEdit={(stop) => setStopEditor({ mode: "edit", stop })}
                 onMoveUp={(stop) => void handleReorder(stop, -1)}
                 onMoveDown={(stop) => void handleReorder(stop, 1)}
-                onMoveDay={(stop) => setMovingStop(stop)}
+                onMoveDay={(stop) => setMovingStop({ stop })}
                 onDelete={(stop) => {
                   setDeleteStopError(null);
                   setDeletingStop(stop);
@@ -899,7 +1039,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               />
             )}
 
-            {!mapOpen && (workspaceTab === "itinerary" || workspaceTab === "saved") && (
+            {wide && !mapOpen && (workspaceTab === "itinerary" || workspaceTab === "saved") && (
               <button
                 type="button"
                 className="plan-map-edge-toggle plan-map-edge-toggle--show"
@@ -916,11 +1056,15 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               </button>
             )}
 
-            {workspaceTab === "transports" && (
-              <TripTransportsTab
+            {workspaceTab === "bookings" && (
+              <TripBookingsTab
+                api={api}
+                snapshot={snapshot}
+                onSnapshot={applySnapshot}
+                online={online}
                 daySlots={daySlots}
-                defaultAddDayDate={defaultAddDayDate}
                 canEdit={canEdit}
+                selectedBookingId={selectedBookingId}
                 onAddTransport={(dayDate) =>
                   setStopEditor({
                     mode: "create",
@@ -930,48 +1074,74 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 }
                 onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
                 onShowOnMap={showOnMap}
-              />
-            )}
-
-            {workspaceTab === "bookings" && (
-              <TripBookingsTab
-                daySlots={daySlots}
-                canEdit={canEdit}
-                onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
-                onShowOnMap={showOnMap}
-              />
-            )}
-
-            {workspaceTab === "details" && (
-              <TripDetailsTab
-                key={snapshot.trip.id}
-                snapshot={snapshot}
-                mapsConfig={maps.config}
-                searchBias={daySlots
-                  .flatMap((day) => day.stops)
-                  .map((stop) => coordinates(stop.location))
-                  .find(Boolean)}
-                basemap={basemap}
-                canEdit={canEdit}
-                isOwner={isOwner}
-                online={online}
-                onToggleBasemap={handleToggleBasemap}
-                onSaved={(updated) => {
-                  applySnapshot(updated);
-                  flashStatus("Trip details saved.");
+                onViewStop={(stop) => {
+                  setSelectedDay(stop.dayDate);
+                  const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
+                  if (point) setSelection({ stopId: stop.id, point });
+                  focusStopInDom(stop, false);
                 }}
                 onReloadLatest={() => fetchSnapshot({ force: true })}
-                onDeleteTrip={() => {
-                  setDeleteTripError(null);
-                  setShowDeleteTrip(true);
-                }}
-                onOpenShare={() => setShowShare(true)}
-                onDirtyChange={setDetailsDirty}
               />
             )}
           </>
         ) : null}
       </main>
+
+      {showDetails && snapshot && (
+        <Modal
+          title={canEdit ? "Edit trip" : "Trip details"}
+          subtitle={snapshot.trip.title}
+          size="medium"
+          onClose={() => navigateWithUnsavedGuard(() => setShowDetails(false))}
+        >
+          <TripDetailsTab
+            key={snapshot.trip.id}
+            embedded
+            snapshot={snapshot}
+            mapsConfig={maps.config}
+            searchBias={daySlots
+              .flatMap((day) => day.stops)
+              .map((stop) => coordinates(stop.location))
+              .find(Boolean)}
+            basemap={basemap}
+            autoTravelEnabled={travel.enabled}
+            onToggleAutoTravel={travel.toggle}
+            canEdit={canEdit}
+            isOwner={isOwner}
+            online={online}
+            onToggleBasemap={handleToggleBasemap}
+            onSaved={(updated) => {
+              applySnapshot(updated);
+              setDetailsDirty(false);
+              flashStatus("Trip details saved.");
+              setShowDetails(false);
+            }}
+            onReloadLatest={() => fetchSnapshot({ force: true })}
+            onDeleteTrip={() => {
+              setDeleteTripError(null);
+              setShowDeleteTrip(true);
+            }}
+            onOpenShare={() => setShowShare(true)}
+            onDirtyChange={setDetailsDirty}
+          />
+        </Modal>
+      )}
+
+      {editingDay && snapshot && (
+        <DayDetailsModal
+          api={api}
+          snapshot={snapshot}
+          slot={editingDay}
+          online={online}
+          onClose={() => setEditingDay(null)}
+          onSaved={(updated) => {
+            applySnapshot(updated);
+            setEditingDay(null);
+            flashStatus("Day details saved.");
+          }}
+          onReloadLatest={() => fetchSnapshot({ force: true })}
+        />
+      )}
 
       {pendingNavigation && (
         <ConfirmDialog
@@ -993,6 +1163,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
       {stopEditor && snapshot && (
         <StopFormModal
           savedPlaces={snapshot.savedPlaces ?? []}
+          tripBookings={snapshot.bookings ?? []}
           mode={stopEditor.mode}
           trip={snapshot.trip}
           defaultDayDate={
@@ -1001,6 +1172,9 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           defaultCategory={stopEditor.mode === "create" ? stopEditor.defaultCategory : undefined}
           initialStop={stopEditor.mode === "edit" ? stopEditor.stop : undefined}
           initialLocation={stopEditor.initialLocation}
+          initialSavedPlaceId={
+            stopEditor.mode === "create" ? stopEditor.initialSavedPlaceId : undefined
+          }
           revealCoordinates={stopEditor.mode === "edit" && stopEditor.showCoordinates}
           mapsConfig={maps.config}
           searchBias={
@@ -1010,11 +1184,13 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
               .find(Boolean) ?? coordinates(snapshot.trip.destination)
           }
           onClose={() => setStopEditor(null)}
+          onOpenBooking={openBooking}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);
             applySnapshot(updated);
             if (stopEditor.initialLocation || selection?.stopId === savedStop.id) {
-              const point = coordinates(savedStop.location) ?? coordinates(savedStop.arrivalLocation);
+              const point =
+                coordinates(savedStop.location) ?? coordinates(savedStop.arrivalLocation);
               setSelection(point ? { stopId: savedStop.id, point } : undefined);
             }
             if (activeSelectedDay !== "all" && selectedDay !== savedStop.dayDate) {
@@ -1034,10 +1210,12 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
         <MoveStopModal
           snapshot={snapshot}
           daySlots={daySlots}
-          stop={movingStop}
+          stop={movingStop.stop}
+          initialTargetDay={movingStop.initialTargetDay}
+          initialTargetPosition={movingStop.initialTargetPosition}
           onClose={() => setMovingStop(null)}
           onMoved={(updated, targetDayDate) => {
-            const movedTitle = movingStop.title;
+            const movedTitle = movingStop.stop.title;
             setMovingStop(null);
             applySnapshot(updated);
             if (activeSelectedDay !== "all") {
@@ -1052,7 +1230,11 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
       {deletingStop && (
         <ConfirmDialog
           title="Delete stop?"
-          message={`Remove "${deletingStop.title}" and its booking references from this itinerary? This cannot be undone.`}
+          message={
+            deletingStopHasBookings
+              ? `Remove "${deletingStop.title}" from this itinerary? Any linked bookings and tickets will stay available in Bookings & tickets.`
+              : `Remove "${deletingStop.title}" from this itinerary? This cannot be undone.`
+          }
           confirmLabel="Delete stop"
           destructive
           busy={mutating}
@@ -1067,7 +1249,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           title="Delete trip?"
           message={`Delete "${snapshot.trip.title}" along with all ${totalStops} ${
             totalStops === 1 ? "stop" : "stops"
-          } and booking references? This cannot be undone.`}
+          } and bookings? This cannot be undone.`}
           confirmLabel="Delete trip"
           destructive
           busy={mutating}
@@ -1089,7 +1271,6 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           }}
         />
       )}
-
     </div>
   );
 }

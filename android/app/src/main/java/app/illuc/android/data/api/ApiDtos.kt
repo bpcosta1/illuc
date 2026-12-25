@@ -6,6 +6,7 @@ import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.SavedRoute
 import app.illuc.android.data.model.LocalMoment
@@ -13,7 +14,9 @@ import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripRole
@@ -291,6 +294,7 @@ data class ItineraryStopDto(
     val bookings: List<BookingReferenceDto> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
+    val savedPlaceId: String? = null,
 ) {
     fun toDomain() = ItineraryStop(
         id = id,
@@ -307,19 +311,94 @@ data class ItineraryStopDto(
         bookings = bookings.map { it.toDomain() },
         createdAt = createdAt,
         updatedAt = updatedAt,
+        savedPlaceId = savedPlaceId,
     )
 }
 
 @Serializable
 data class ItineraryDayDto(
     val date: String,
-    val stops: List<ItineraryStopDto>,
+    val stops: List<ItineraryStopDto> = emptyList(),
+    val title: String? = null,
+    val notes: String? = null,
 ) {
     fun toDomain() = ItineraryDay(
         date = date,
         stops = stops.sortedBy { it.position }.map { it.toDomain() },
+        title = title,
+        notes = notes,
     )
 }
+
+@Serializable
+data class PlaceCollectionDto(
+    val id: String,
+    val name: String,
+    val placeIds: List<String> = emptyList(),
+) {
+    fun toDomain() = PlaceCollection(
+        id = id,
+        name = name,
+        placeIds = placeIds,
+    )
+}
+
+@Serializable
+data class TripBookingDto(
+    val id: String,
+    val title: String,
+    val category: String,
+    val stopIds: List<String> = emptyList(),
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+    val start: LocalMomentDto? = null,
+    val end: LocalMomentDto? = null,
+) {
+    fun toDomain() = TripBooking(
+        id = id,
+        title = title,
+        category = StopCategory.fromApi(category),
+        stopIds = stopIds,
+        provider = provider,
+        referenceCode = referenceCode,
+        url = url,
+        notes = notes,
+        start = start?.toDomain(),
+        end = end?.toDomain(),
+    )
+}
+
+@Serializable
+data class TicketDto(
+    val id: String,
+    val bookingId: String,
+    val uploaderId: String,
+    val label: String,
+    val holderIds: List<String> = emptyList(),
+    val recipientIds: List<String> = emptyList(),
+    val url: String? = null,
+    val mediaType: String? = null,
+    val sizeBytes: Long? = null,
+) {
+    fun toDomain() = Ticket(
+        id = id,
+        bookingId = bookingId,
+        uploaderId = uploaderId,
+        label = label,
+        holderIds = holderIds,
+        recipientIds = recipientIds,
+        url = url,
+        mediaType = mediaType,
+        sizeBytes = sizeBytes,
+    )
+}
+
+@Serializable
+data class TicketListResponseDto(
+    val tickets: List<TicketDto> = emptyList(),
+)
 
 @Serializable
 data class TripDto(
@@ -403,6 +482,8 @@ data class TripSnapshotDto(
     val generatedAt: String,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val savedRoutes: List<SavedRoute> = emptyList(),
+    val collections: List<PlaceCollectionDto> = emptyList(),
+    val bookings: List<TripBookingDto> = emptyList(),
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSnapshot(
         trip = trip.toDomain(),
@@ -412,6 +493,8 @@ data class TripSnapshotDto(
         lastRefreshedAt = lastRefreshedAt,
         savedPlaces = savedPlaces,
         savedRoutes = savedRoutes,
+        collections = collections.map { it.toDomain() },
+        bookings = bookings.map { it.toDomain() },
     )
 }
 
@@ -440,6 +523,7 @@ data class UpdateTripPayload(
     val endDate: PatchValue<String> = PatchValue.Unchanged,
     val homeTimeZone: PatchValue<String> = PatchValue.Unchanged,
     val destination: PatchValue<PlaceLocation> = PatchValue.Unchanged,
+    val shiftFlexibleDays: Boolean = false,
 ) {
     fun toJsonObject(json: Json): JsonObject = buildJsonObject {
         put("expectedRevision", JsonPrimitive(expectedRevision))
@@ -449,8 +533,17 @@ data class UpdateTripPayload(
         putStringPatch("endDate", endDate)
         putStringPatch("homeTimeZone", homeTimeZone)
         putObjectPatch("destination", destination) { json.encodeToJsonElement(it) }
+        if (shiftFlexibleDays) {
+            put("shiftFlexibleDays", JsonPrimitive(true))
+        }
     }
 }
+
+@Serializable
+data class StopBookingChangesDto(
+    val link: List<String> = emptyList(),
+    val unlink: List<String> = emptyList(),
+)
 
 @Serializable
 data class CreateStopRequestDto(
@@ -465,6 +558,8 @@ data class CreateStopRequestDto(
     val arrivalLocation: LocationDto? = null,
     val notes: String? = null,
     val bookings: List<BookingReferenceInputDto> = emptyList(),
+    val savedPlaceId: String? = null,
+    val bookingChanges: StopBookingChangesDto? = null,
 )
 
 data class UpdateStopPayload(
@@ -479,6 +574,8 @@ data class UpdateStopPayload(
     val arrivalLocation: PatchValue<PlaceLocation> = PatchValue.Unchanged,
     val notes: PatchValue<String> = PatchValue.Unchanged,
     val bookings: PatchValue<List<BookingReferenceInputDto>> = PatchValue.Unchanged,
+    val savedPlaceId: PatchValue<String> = PatchValue.Unchanged,
+    val bookingChanges: StopBookingChangesDto? = null,
 ) {
     fun toJsonObject(json: Json): JsonObject = buildJsonObject {
         put("expectedRevision", JsonPrimitive(expectedRevision))
@@ -501,6 +598,8 @@ data class UpdateStopPayload(
             json.encodeToJsonElement(LocationDto.fromDomain(it))
         }
         putStringPatch("notes", notes)
+        putStringPatch("savedPlaceId", savedPlaceId)
+        bookingChanges?.let { put("bookingChanges", json.encodeToJsonElement(it)) }
         when (val b = bookings) {
             PatchValue.Unchanged -> Unit
             PatchValue.Clear -> put("bookings", JsonArray(emptyList()))
@@ -517,6 +616,7 @@ data class MoveStopRequestDto(
     val expectedRevision: Long,
     val targetDayDate: String,
     val targetPosition: Int? = null,
+    val clearTimes: Boolean = false,
 )
 
 @Serializable
@@ -524,6 +624,45 @@ data class ReorderDayStopsRequestDto(
     val expectedRevision: Long,
     val dayDate: String,
     val stopIds: List<String>,
+)
+
+@Serializable
+data class WriteDayRequestDto(
+    val expectedRevision: Long,
+    val title: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class WriteCollectionRequestDto(
+    val expectedRevision: Long,
+    val name: String,
+    val placeIds: List<String>,
+)
+
+@Serializable
+data class WriteBookingRequestDto(
+    val expectedRevision: Long,
+    val title: String,
+    val category: String,
+    val stopIds: List<String>,
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+    val start: LocalMomentDto? = null,
+    val end: LocalMomentDto? = null,
+)
+
+@Serializable
+data class WriteTicketRequestDto(
+    val expectedRevision: Long,
+    val label: String,
+    val holderIds: List<String>,
+    val recipientIds: List<String>,
+    val url: String? = null,
+    val mediaType: String? = null,
+    val contentBase64: String? = null,
 )
 
 @Serializable

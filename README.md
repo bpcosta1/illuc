@@ -4,6 +4,8 @@
 
 A self-hosted travel planner for web and native Android. Plan itineraries in a browser and carry a saved offline copy on your phone. Illuc uses individual user accounts with invite-only registration, private trips by default, and per-trip collaboration roles (`owner`, `editor`, and `viewer`).
 
+Name days, collect saved places and schedule repeat visits with independent notes. Keep reservations linked to one or more stops and share tickets with individual trip members. Read the [storage and upgrade notes](docs/deployment.md#ticket-storage-and-upgrades) before updating an existing installation.
+
 Maps use a keyless OpenFreeMap basemap and keyless public OpenStreetMap lookup (`osm`: Photon for search/autocomplete/reverse and Overpass for Explore POIs) by default, so you can search addresses, explore nearby places, enter coordinates, save places, and add them to an itinerary without a provider account. Set `ILLUC_GEOAPIFY_API_KEY` to upgrade search and POIs to Geoapify and enable routing, or connect your own regional data. The [map setup guide](docs/deployment.md#maps-and-place-providers) covers configuration, attribution, and what providers receive.
 
 [Self-Hosting Wiki](https://github.com/bpcosta1/illuc/wiki/Self-Hosting) · [Self-hosting guide](docs/deployment.md) · [Architecture](docs/architecture.md) · [Design system](docs/design.md)

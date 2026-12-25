@@ -57,25 +57,21 @@ internal fun RoutesPanel(
     var saveName by remember { mutableStateOf<String?>(null) }
     var delete by remember { mutableStateOf<SavedRoute?>(null) }
     val saved = snapshot.savedRoutes.firstOrNull { it.id == savedId }
-    val points = pinned.mapNotNull { it.location.point() }
-    val fallback = remember(points) { points.zipWithNext().flatMap { (a, b) -> straightLine(a, b) } }
     val preview = calculated?.optimizationPreview
     val previewOrder = preview?.let { stops.safePreviewOrder(it.order) }
         ?.takeIf { calculated?.tripRevision == revision }
     val current = saved?.route ?: if (showPreview && previewOrder != null) preview else calculated?.route
-    val canPreview = canRoute && capabilities.optimizationPreview && stops.size >= 4 && pinned.size == stops.size
+    val canPreview = canRoute && capabilities.optimizationPreview && stops.size >= 4
 
-    LaunchedEffect(current, saved, fallback, revision) {
+    LaunchedEffect(current, saved, revision) {
         onOverlay(
-            if (current != null) {
+            current?.let { route ->
                 RouteOverlay(
-                    current.geometry.coordinates,
+                    route.geometry.coordinates,
                     dashed = false,
                     revision = if (saved == null) revision else null,
-                    attribution = current.attribution,
+                    attribution = route.attribution,
                 )
-            } else {
-                fallback.takeIf { it.isNotEmpty() }?.let { RouteOverlay(it, true, revision) }
             },
         )
     }
@@ -122,13 +118,12 @@ internal fun RoutesPanel(
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
-                points.size < 2 -> Text("Add at least two stops with coordinates to this day.")
-                points.size > 12 -> Text("Routing supports up to 12 stops per day.")
+                pinned.size < 2 -> Text("Add at least two stops with coordinates to this day.")
+                pinned.size < stops.size -> Text("Add coordinates to every stop to preview a whole day.")
+                waypoints.isEmpty() -> Text("Use the itinerary to see separate routes before and after a journey.")
+                waypoints.size > 12 -> Text("Whole-day previews support up to 12 stops. The itinerary calculates longer days in sections.")
                 !online -> Text("Connect to calculate new routes.")
                 !capabilities.routing -> Text("Routed directions are unavailable on this server.")
-            }
-            if (pinned.size < stops.size && points.size >= 2) {
-                Text("Stops without departure coordinates are skipped. Add their coordinates to preview a different order.")
             }
             MapActionError(error, viewModel::refreshSelectedTrip)
             notice?.let { Text(it) }
@@ -149,13 +144,6 @@ internal fun RoutesPanel(
             Credits(current.attribution)
             if (canEdit && saved == null && !showPreview && capabilities.savedRoutes && canRoute) {
                 TextButton(enabled = !busy, onClick = { saveName = "${mode.label} route" }) { Text("Save route for offline") }
-            }
-        }
-        if (current == null && fallback.isNotEmpty()) item {
-            Text("Dashed line · straight-line distance", style = MaterialTheme.typography.titleSmall)
-            points.zipWithNext().forEachIndexed { index, (a, b) ->
-                Text("${pinned[index].title} → ${pinned[index + 1].title} · ${formatDistance(straightDistanceMeters(a, b), locale)}",
-                    style = MaterialTheme.typography.bodySmall)
             }
         }
         if (snapshot.savedRoutes.isNotEmpty()) {

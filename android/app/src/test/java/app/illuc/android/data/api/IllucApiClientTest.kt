@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -384,5 +385,86 @@ class IllucApiClientTest {
         ) as ApiResult.Failure
         assertTrue(conflict.error is ApiError.ServerError)
         assertEquals("already_member", (conflict.error as ApiError.ServerError).code)
+    }
+
+    @Test
+    fun `planning endpoints serialize day, collection, booking, ticket, shiftFlexibleDays, clearTimes, and download validation`() = runTest {
+        val minimalSnapshot = """
+            {
+              "trip": {
+                "id": "trip-1",
+                "title": "Porto",
+                "revision": 2,
+                "createdAt": "2026-05-01T10:00:00Z",
+                "updatedAt": "2026-05-02T10:00:00Z"
+              },
+              "days": [{ "date": "2026-05-15", "title": "Old town", "notes": "Wear comfy shoes", "stops": [] }],
+              "collections": [{ "id": "c1", "name": "Rainy day", "placeIds": ["p1"] }],
+              "bookings": [{ "id": "b1", "title": "Bolsa", "category": "activity", "stopIds": ["s1"], "referenceCode": "B123" }],
+              "snapshotVersion": 1,
+              "generatedAt": "2026-05-02T10:00:00Z"
+            }
+        """.trimIndent()
+
+        // 1. PUT day metadata
+        server.enqueue(MockResponse.Builder().code(200).body(minimalSnapshot).build())
+        val dayRes = client.updateDay(baseUrl, "tok", "trip-1", "2026-05-15", WriteDayRequestDto(1, "Old town", "Wear comfy shoes"))
+        assertTrue(dayRes is ApiResult.Success)
+        val dayReq = server.takeRequest()
+        assertEquals("PUT", dayReq.method)
+        assertEquals("/api/v1/trips/trip-1/days/2026-05-15", dayReq.target)
+        assertEquals("\"rev-1\"", dayReq.headers["If-Match"])
+        assertEquals("Old town", (dayRes as ApiResult.Success).data.days.single().title)
+
+        // 2. POST collection & DELETE booking
+        server.enqueue(MockResponse.Builder().code(201).body(minimalSnapshot).build())
+        val colRes = client.createCollection(baseUrl, "tok", "trip-1", WriteCollectionRequestDto(2, "Rainy day", listOf("p1")))
+        assertTrue(colRes is ApiResult.Success)
+        val colReq = server.takeRequest()
+        assertEquals("POST", colReq.method)
+        assertEquals("/api/v1/trips/trip-1/collections", colReq.target)
+
+        server.enqueue(MockResponse.Builder().code(200).body(minimalSnapshot).build())
+        val bkRes = client.createBooking(baseUrl, "tok", "trip-1", WriteBookingRequestDto(2, "Bolsa", "activity", listOf("s1"), referenceCode = "B123"))
+        assertTrue(bkRes is ApiResult.Success)
+        val bkReq = server.takeRequest()
+        assertEquals("POST", bkReq.method)
+        assertEquals("/api/v1/trips/trip-1/bookings", bkReq.target)
+
+        // 3. PATCH trip with shiftFlexibleDays = true vs omitted when false
+        server.enqueue(MockResponse.Builder().code(200).body(minimalSnapshot).build())
+        client.updateTrip(baseUrl, "tok", "trip-1", UpdateTripPayload(2, startDate = PatchValue.Set("2026-05-16"), shiftFlexibleDays = true))
+        val shiftJson = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("true", shiftJson["shiftFlexibleDays"]!!.jsonPrimitive.content)
+
+        // 4. Move stop with clearTimes = true
+        server.enqueue(MockResponse.Builder().code(200).body(minimalSnapshot).build())
+        client.moveStop(baseUrl, "tok", "trip-1", "s1", MoveStopRequestDto(2, "2026-05-16", clearTimes = true))
+        val moveJson = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("true", moveJson["clearTimes"]!!.jsonPrimitive.content)
+
+        // 5. GET tickets sends Cache-Control: no-store
+        server.enqueue(MockResponse.Builder().code(200).body("""{"tickets":[{"id":"t1","bookingId":"b1","uploaderId":"u1","label":"Pass","holderIds":["u1"],"recipientIds":["u1"],"mediaType":"application/pdf","sizeBytes":20}]}""").build())
+        val ticketsRes = client.listTickets(baseUrl, "tok", "trip-1") as ApiResult.Success
+        assertEquals(1, ticketsRes.data.size)
+        val listReq = server.takeRequest()
+        assertEquals("/api/v1/trips/trip-1/tickets", listReq.target)
+        assertEquals("no-store", listReq.headers["Cache-Control"])
+
+        // 6. Download valid PNG succeeds, spoofed content rejected
+        val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01)
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "image/png").body(Buffer().write(pngBytes)).build())
+        val okDownload = client.downloadTicketFile(baseUrl, "tok", "trip-1", "t1")
+        assertTrue(okDownload is ApiResult.Success)
+        assertEquals("image/png", (okDownload as ApiResult.Success).data.mediaType)
+        val dlReq = server.takeRequest()
+        assertEquals("/api/v1/trips/trip-1/tickets/t1/file", dlReq.target)
+        assertEquals("no-store", dlReq.headers["Cache-Control"])
+
+        // Spoofed HTML claiming to be application/pdf is rejected
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("<html>not a pdf</html>").build())
+        val badDownload = client.downloadTicketFile(baseUrl, "tok", "trip-1", "t1")
+        assertTrue(badDownload is ApiResult.Failure)
+        server.takeRequest()
     }
 }

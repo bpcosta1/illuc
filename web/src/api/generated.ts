@@ -751,10 +751,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trips/{tripId}/days/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateDay"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/collections/{collectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateCollection"];
+        post?: never;
+        delete: operations["deleteCollection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/bookings/{bookingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateBooking"];
+        post?: never;
+        delete: operations["deleteBooking"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/bookings/{bookingId}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/tickets/{ticketId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateTicket"];
+        post?: never;
+        delete: operations["deleteTicket"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/tickets/{ticketId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTicketFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WriteDayRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            title?: string | null;
+            notes?: string | null;
+        };
+        PlaceCollection: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            placeIds: string[];
+        };
+        TripBooking: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            category: components["schemas"]["StopCategory"];
+            stopIds: string[];
+            provider?: string | null;
+            referenceCode?: string | null;
+            url?: string | null;
+            notes?: string | null;
+            start?: components["schemas"]["LocalMoment"];
+            end?: components["schemas"]["LocalMoment"];
+        };
+        WriteCollectionRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            name: string;
+            placeIds: string[];
+        };
+        WriteBookingRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            title: string;
+            category: components["schemas"]["StopCategory"];
+            stopIds: string[];
+            provider?: string | null;
+            referenceCode?: string | null;
+            url?: string | null;
+            notes?: string | null;
+            start?: components["schemas"]["LocalMoment"];
+            end?: components["schemas"]["LocalMoment"];
+        };
+        Ticket: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            bookingId: string;
+            /** Format: uuid */
+            uploaderId: string;
+            label: string;
+            holderIds: string[];
+            recipientIds: string[];
+            url?: string | null;
+            /** @enum {string} */
+            mediaType?: "application/pdf" | "image/jpeg" | "image/png";
+            sizeBytes?: number;
+        };
+        TicketListResponse: {
+            tickets: components["schemas"]["Ticket"][];
+        };
+        WriteTicketRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            label: string;
+            holderIds: string[];
+            recipientIds: string[];
+            url?: string | null;
+            /** @enum {string} */
+            mediaType?: "application/pdf" | "image/jpeg" | "image/png";
+            /**
+             * Format: byte
+             * @description Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original.
+             */
+            contentBase64?: string;
+        };
         /** @enum {string} */
         MapPlaceCategory: "food" | "lodging" | "sights" | "shopping" | "transport" | "outdoors";
         /** @enum {string} */
@@ -864,6 +1085,8 @@ export interface components {
             notes?: string;
         };
         AddSavedPlaceToItineraryRequest: {
+            /** @description Defaults to false. */
+            copyNotes?: boolean;
             /** Format: int64 */
             expectedRevision: number;
             /** Format: date */
@@ -1247,6 +1470,8 @@ export interface components {
         };
         /** @description Omitted fields remain unchanged; nullable fields set to null are cleared. */
         UpdateTripRequest: {
+            /** @description Defaults to false. */
+            shiftFlexibleDays?: boolean;
             /** Format: int64 */
             expectedRevision: number;
             title?: string;
@@ -1301,6 +1526,8 @@ export interface components {
         };
         ItineraryStop: {
             /** Format: uuid */
+            savedPlaceId?: string | null;
+            /** Format: uuid */
             id: string;
             /** Format: uuid */
             tripId: string;
@@ -1321,11 +1548,15 @@ export interface components {
             updatedAt: string;
         };
         ItineraryDay: {
+            title?: string | null;
+            notes?: string | null;
             /** Format: date */
             date: string;
             stops: components["schemas"]["ItineraryStop"][];
         };
         TripSnapshot: {
+            collections?: components["schemas"]["PlaceCollection"][];
+            bookings?: components["schemas"]["TripBooking"][];
             trip: components["schemas"]["Trip"];
             days: components["schemas"]["ItineraryDay"][];
             savedPlaces?: components["schemas"]["SavedPlace"][];
@@ -1342,7 +1573,21 @@ export interface components {
             generatedAt: string;
             trips: components["schemas"]["TripSnapshot"][];
         };
+        /** @description Atomic edits to this stop's links. New bookings inherit its title, category and schedule. Omit the legacy bookings list when using this field. */
+        StopBookingChanges: {
+            link?: string[];
+            unlink?: string[];
+            create?: {
+                provider?: string;
+                referenceCode?: string;
+                url?: string;
+                notes?: string;
+            }[];
+        };
         CreateStopRequest: {
+            bookingChanges?: components["schemas"]["StopBookingChanges"];
+            /** Format: uuid */
+            savedPlaceId?: string | null;
             /** Format: int64 */
             expectedRevision: number;
             /** Format: date */
@@ -1359,8 +1604,11 @@ export interface components {
             notes?: string | null;
             bookings?: components["schemas"]["BookingReferenceInput"][];
         };
-        /** @description Omitted fields remain unchanged; nullable fields set to null are cleared. */
+        /** @description Omitted fields remain unchanged except when dayDate changes. In that case omitted start and end dates shift by the same number of calendar days. Null clears a nullable field. */
         UpdateStopRequest: {
+            bookingChanges?: components["schemas"]["StopBookingChanges"];
+            /** Format: uuid */
+            savedPlaceId?: string | null;
             /** Format: int64 */
             expectedRevision: number;
             /** Format: date */
@@ -1376,6 +1624,8 @@ export interface components {
             bookings?: components["schemas"]["BookingReferenceInput"][];
         };
         MoveStopRequest: {
+            /** @description Defaults to false. */
+            clearTimes?: boolean;
             /** Format: int64 */
             expectedRevision: number;
             /** Format: date */
@@ -3136,6 +3386,405 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteDayRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    createCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    deleteCollection: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    createBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    deleteBooking: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    listTickets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            /** @description The upload limit for concurrent requests has been reached. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            /** @description The upload limit for concurrent requests has been reached. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteTicket: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    getTicketFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

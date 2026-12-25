@@ -1,6 +1,7 @@
 package app.illuc.android.ui.state
 
 import app.illuc.android.data.api.BookingReferenceInputDto
+import app.illuc.android.data.api.StopBookingChangesDto
 import app.illuc.android.data.api.CreateStopRequestDto
 import app.illuc.android.data.api.CreateTripRequestDto
 import app.illuc.android.data.api.LocalMomentDto
@@ -8,25 +9,42 @@ import app.illuc.android.data.api.LocationDto
 import app.illuc.android.data.api.PatchValue
 import app.illuc.android.data.api.UpdateStopPayload
 import app.illuc.android.data.api.UpdateTripPayload
+import app.illuc.android.data.api.WriteBookingRequestDto
+import app.illuc.android.data.api.WriteCollectionRequestDto
+import app.illuc.android.data.api.WriteDayRequestDto
+import app.illuc.android.data.api.WriteTicketRequestDto
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReferenceDraft
+import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.MapsConfig
+import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.ThemePreference
+import app.illuc.android.data.model.Ticket
+import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
 import app.illuc.android.data.model.UserSummary
+import app.illuc.android.ui.maps.DayRouteState
 import java.time.Instant
+import java.util.Base64
+
+enum class TripWorkspaceTab {
+    ITINERARY,
+    SAVED,
+    BOOKINGS,
+}
 
 data class ConflictNotice(
     val message: String,
@@ -57,6 +75,7 @@ data class TripDraft(
     val endDate: String = "",
     val homeTimeZone: String = "",
     val destination: PlaceLocation? = null,
+    val shiftFlexibleDays: Boolean = false,
 ) {
     val isEditing: Boolean get() = tripId != null
 
@@ -84,6 +103,7 @@ data class TripDraft(
             endDate = diffNullableString(orig?.endDate, endDate.trim().ifEmpty { null }),
             homeTimeZone = diffNullableString(orig?.homeTimeZone, homeTimeZone.trim().ifEmpty { null }),
             destination = diffNullableObject(orig?.destination, destination),
+            shiftFlexibleDays = shiftFlexibleDays,
         )
     }
 
@@ -98,6 +118,7 @@ data class TripDraft(
             endDate = trip.endDate.orEmpty(),
             homeTimeZone = trip.homeTimeZone.orEmpty(),
             destination = trip.destination,
+            shiftFlexibleDays = false,
         )
     }
 }
@@ -137,6 +158,9 @@ data class StopDraft(
     val arrivalLocationMetadata: LocationMetadata? = null,
     val notes: String = "",
     val bookings: List<BookingReferenceDraft> = emptyList(),
+    val savedPlaceId: String? = null,
+    val linkedBookingIds: Set<String> = emptySet(),
+    val originalLinkedBookingIds: Set<String> = emptySet(),
 ) {
     val isEditing: Boolean get() = stopId != null
 
@@ -208,7 +232,11 @@ data class StopDraft(
         location = buildLocation()?.let { LocationDto.fromDomain(it) },
         arrivalLocation = buildArrivalLocation()?.let { LocationDto.fromDomain(it) },
         notes = notes.trim().ifEmpty { null },
-        bookings = buildBookingInputs(),
+        bookings = if (linkedBookingIds.isEmpty()) buildBookingInputs() else emptyList(),
+        bookingChanges = linkedBookingIds.takeIf { it.isNotEmpty() }?.let {
+            StopBookingChangesDto(link = it.toList())
+        },
+        savedPlaceId = savedPlaceId,
     )
 
     fun toUpdatePayload(): UpdateStopPayload {
@@ -216,7 +244,6 @@ data class StopDraft(
         val endMoment = buildEndMoment()
         val loc = buildLocation()
         val arrLoc = buildArrivalLocation()
-        val bookingInputs = buildBookingInputs()
         val orig = original
 
         return UpdateStopPayload(
@@ -241,7 +268,13 @@ data class StopDraft(
             location = diffNullableObject(orig?.location, loc),
             arrivalLocation = diffNullableObject(orig?.arrivalLocation, arrLoc),
             notes = diffNullableString(orig?.notes, notes.trim().ifEmpty { null }),
-            bookings = PatchValue.Set(bookingInputs),
+            // Never overwrite trip bookings through legacy stop PATCH writes.
+            bookings = PatchValue.Unchanged,
+            bookingChanges = if (linkedBookingIds == originalLinkedBookingIds) null else StopBookingChangesDto(
+                link = (linkedBookingIds - originalLinkedBookingIds).toList(),
+                unlink = (originalLinkedBookingIds - linkedBookingIds).toList(),
+            ),
+            savedPlaceId = diffNullableString(orig?.savedPlaceId, savedPlaceId),
         )
     }
 
@@ -257,7 +290,11 @@ data class StopDraft(
                 endTimeZone = defaultTimeZone.orEmpty(),
             )
 
-        fun fromStop(stop: ItineraryStop, revision: Long): StopDraft = StopDraft(
+        fun fromStop(
+            stop: ItineraryStop,
+            revision: Long,
+            linkedBookingIds: Set<String> = emptySet(),
+        ): StopDraft = StopDraft(
             stopId = stop.id,
             tripId = stop.tripId,
             baseRevision = revision,
@@ -291,6 +328,9 @@ data class StopDraft(
                     notes = b.notes.orEmpty(),
                 )
             },
+            savedPlaceId = stop.savedPlaceId,
+            linkedBookingIds = linkedBookingIds,
+            originalLinkedBookingIds = linkedBookingIds,
         )
     }
 }
@@ -308,9 +348,260 @@ data class MoveStopDialogState(
     val stop: ItineraryStop,
     val targetDayDate: String,
     val targetPosition: Int?,
+    val clearTimes: Boolean = false,
+    val bookingReviewed: Boolean = false,
     val isMoving: Boolean = false,
     val errorMessage: String? = null,
     val conflict: ConflictNotice? = null,
+)
+
+data class DayEditorUiState(
+    val tripId: String,
+    val date: String,
+    val baseRevision: Long,
+    val title: String = "",
+    val notes: String = "",
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+    val conflict: ConflictNotice? = null,
+) {
+    fun toRequest(): WriteDayRequestDto = WriteDayRequestDto(
+        expectedRevision = baseRevision,
+        title = title.trim().ifEmpty { null },
+        notes = notes.trim().ifEmpty { null },
+    )
+
+    companion object {
+        fun fromDay(tripId: String, day: ItineraryDay, revision: Long): DayEditorUiState =
+            DayEditorUiState(
+                tripId = tripId,
+                date = day.date,
+                baseRevision = revision,
+                title = day.title.orEmpty(),
+                notes = day.notes.orEmpty(),
+            )
+    }
+}
+
+data class CollectionEditorUiState(
+    val tripId: String,
+    val collectionId: String? = null,
+    val baseRevision: Long,
+    val name: String = "",
+    val placeIds: Set<String> = emptySet(),
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+    val conflict: ConflictNotice? = null,
+) {
+    val isEditing: Boolean get() = collectionId != null
+
+    fun toRequest(): WriteCollectionRequestDto = WriteCollectionRequestDto(
+        expectedRevision = baseRevision,
+        name = name.trim(),
+        placeIds = placeIds.toList(),
+    )
+
+    companion object {
+        fun fromCollection(tripId: String, collection: PlaceCollection, revision: Long): CollectionEditorUiState =
+            CollectionEditorUiState(
+                tripId = tripId,
+                collectionId = collection.id,
+                baseRevision = revision,
+                name = collection.name,
+                placeIds = collection.placeIds.toSet(),
+            )
+    }
+}
+
+data class BookingEditorUiState(
+    val tripId: String,
+    val bookingId: String? = null,
+    val baseRevision: Long,
+    val title: String = "",
+    val category: StopCategory = StopCategory.ACTIVITY,
+    val stopIds: Set<String> = emptySet(),
+    val provider: String = "",
+    val referenceCode: String = "",
+    val url: String = "",
+    val notes: String = "",
+    val startDate: String = "",
+    val startTime: String = "",
+    val startTimeZone: String = "",
+    val endDate: String = "",
+    val endTime: String = "",
+    val endTimeZone: String = "",
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+    val conflict: ConflictNotice? = null,
+) {
+    val isEditing: Boolean get() = bookingId != null
+
+    fun toRequest(): WriteBookingRequestDto {
+        val startMoment = startDate.trim().takeIf { it.isNotEmpty() }?.let { d ->
+            startTime.trim().takeIf { it.isNotEmpty() }?.let { t ->
+                LocalMomentDto(d, t, startTimeZone.trim().ifEmpty { null })
+            }
+        }
+        val endMoment = endDate.trim().takeIf { it.isNotEmpty() }?.let { d ->
+            endTime.trim().takeIf { it.isNotEmpty() }?.let { t ->
+                LocalMomentDto(d, t, endTimeZone.trim().ifEmpty { null })
+            }
+        }
+        return WriteBookingRequestDto(
+            expectedRevision = baseRevision,
+            title = title.trim(),
+            category = category.apiValue,
+            stopIds = stopIds.toList(),
+            provider = provider.trim().ifEmpty { null },
+            referenceCode = referenceCode.trim().ifEmpty { null },
+            url = url.trim().ifEmpty { null },
+            notes = notes.trim().ifEmpty { null },
+            start = startMoment,
+            end = endMoment,
+        )
+    }
+
+    companion object {
+        fun fromBooking(tripId: String, booking: TripBooking, revision: Long): BookingEditorUiState =
+            BookingEditorUiState(
+                tripId = tripId,
+                bookingId = booking.id,
+                baseRevision = revision,
+                title = booking.title,
+                category = booking.category,
+                stopIds = booking.stopIds.toSet(),
+                provider = booking.provider.orEmpty(),
+                referenceCode = booking.referenceCode.orEmpty(),
+                url = booking.url.orEmpty(),
+                notes = booking.notes.orEmpty(),
+                startDate = booking.start?.date.orEmpty(),
+                startTime = booking.start?.time.orEmpty(),
+                startTimeZone = booking.start?.timeZone.orEmpty(),
+                endDate = booking.end?.date.orEmpty(),
+                endTime = booking.end?.time.orEmpty(),
+                endTimeZone = booking.end?.timeZone.orEmpty(),
+            )
+    }
+}
+
+data class TicketEditorUiState(
+    val tripId: String,
+    val bookingId: String? = null,
+    val ticketId: String? = null,
+    val baseRevision: Long,
+    val bookingTitle: String = "",
+    val bookingCategory: StopCategory = StopCategory.ACTIVITY,
+    val bookingStopIds: Set<String> = emptySet(),
+    val label: String = "",
+    val holderIds: Set<String> = emptySet(),
+    val recipientIds: Set<String> = emptySet(),
+    val useIssuerLink: Boolean = false,
+    val url: String = "",
+    val selectedFileName: String? = null,
+    val selectedMediaType: String? = null,
+    val selectedFileBytes: ByteArray? = null,
+    val hasExistingFile: Boolean = false,
+    val existingUrl: String? = null,
+    val isSaving: Boolean = false,
+    val errorMessage: String? = null,
+    val conflict: ConflictNotice? = null,
+) {
+    val isEditing: Boolean get() = ticketId != null
+    val createsBooking: Boolean get() = bookingId == null && ticketId == null
+
+    fun toRequest(revision: Long = baseRevision): WriteTicketRequestDto {
+        val bytes = selectedFileBytes
+        val trimmedUrl = url.trim().ifEmpty { null }
+        return if (!useIssuerLink && bytes != null && selectedMediaType != null) {
+            WriteTicketRequestDto(
+                expectedRevision = revision,
+                label = label.trim(),
+                holderIds = holderIds.toList(),
+                recipientIds = recipientIds.toList(),
+                mediaType = selectedMediaType,
+                contentBase64 = Base64.getEncoder().encodeToString(bytes),
+            )
+        } else if (useIssuerLink && trimmedUrl != null) {
+            WriteTicketRequestDto(
+                expectedRevision = revision,
+                label = label.trim(),
+                holderIds = holderIds.toList(),
+                recipientIds = recipientIds.toList(),
+                url = trimmedUrl,
+            )
+        } else {
+            // Omit url/mediaType/contentBase64 on update to retain existing file or link while updating grants.
+            WriteTicketRequestDto(
+                expectedRevision = revision,
+                label = label.trim(),
+                holderIds = holderIds.toList(),
+                recipientIds = recipientIds.toList(),
+            )
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TicketEditorUiState) return false
+        return tripId == other.tripId &&
+            bookingId == other.bookingId &&
+            ticketId == other.ticketId &&
+            baseRevision == other.baseRevision &&
+            bookingTitle == other.bookingTitle &&
+            bookingCategory == other.bookingCategory &&
+            bookingStopIds == other.bookingStopIds &&
+            label == other.label &&
+            holderIds == other.holderIds &&
+            recipientIds == other.recipientIds &&
+            useIssuerLink == other.useIssuerLink &&
+            url == other.url &&
+            selectedFileName == other.selectedFileName &&
+            selectedMediaType == other.selectedMediaType &&
+            (selectedFileBytes contentEquals other.selectedFileBytes) &&
+            hasExistingFile == other.hasExistingFile &&
+            existingUrl == other.existingUrl &&
+            isSaving == other.isSaving &&
+            errorMessage == other.errorMessage &&
+            conflict == other.conflict
+    }
+
+    override fun hashCode(): Int {
+        var result = tripId.hashCode()
+        result = 31 * result + (bookingId?.hashCode() ?: 0)
+        result = 31 * result + (ticketId?.hashCode() ?: 0)
+        result = 31 * result + baseRevision.hashCode()
+        result = 31 * result + label.hashCode()
+        result = 31 * result + holderIds.hashCode()
+        result = 31 * result + recipientIds.hashCode()
+        result = 31 * result + (selectedFileBytes?.contentHashCode() ?: 0)
+        result = 31 * result + isSaving.hashCode()
+        return result
+    }
+
+    companion object {
+        fun fromTicket(tripId: String, ticket: Ticket, revision: Long): TicketEditorUiState =
+            TicketEditorUiState(
+                tripId = tripId,
+                bookingId = ticket.bookingId,
+                ticketId = ticket.id,
+                baseRevision = revision,
+                label = ticket.label,
+                holderIds = ticket.holderIds.toSet(),
+                recipientIds = ticket.recipientIds.toSet(),
+                useIssuerLink = ticket.isIssuerOnly,
+                url = ticket.url.orEmpty(),
+                hasExistingFile = ticket.hasFile,
+                existingUrl = ticket.url,
+            )
+    }
+}
+
+data class TicketViewerState(
+    val ticket: Ticket,
+    val bookingTitle: String,
+    val referenceCode: String? = null,
+    val holderNames: List<String> = emptyList(),
+    val localFilePath: String,
 )
 
 data class AccountSheetUiState(
@@ -341,6 +632,7 @@ data class IllucUiState(
     val isOnline: Boolean = true,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val reduceTransparency: Boolean = false,
+    val autoRoutingEnabled: Boolean = true,
     val sessionExpiredNotice: String? = null,
     val signIn: SignInUiState = SignInUiState(),
     val trips: List<TripSummary> = emptyList(),
@@ -350,6 +642,8 @@ data class IllucUiState(
     val selectedTripId: String? = null,
     val selectedTripSnapshot: TripSnapshot? = null,
     val selectedDayFilter: String? = null,
+    val activeWorkspaceTab: TripWorkspaceTab = TripWorkspaceTab.ITINERARY,
+    val mapModeActive: Boolean = false,
     val tripMapOpen: Boolean = false,
     val mapSelectedStopId: String? = null,
     val mapsConfig: MapsConfig? = null,
@@ -357,10 +651,22 @@ data class IllucUiState(
     val isRefreshingSelectedTrip: Boolean = false,
     val tripDetailError: String? = null,
     val isMutatingTrip: Boolean = false,
+    val tripTickets: List<TicketWithOfflineState> = emptyList(),
+    val isLoadingTickets: Boolean = false,
+    val ticketsError: String? = null,
+    val downloadingTicketIds: Set<String> = emptySet(),
+    val ticketDownloadErrors: Map<String, String> = emptyMap(),
+    val tripMembersCache: List<TripMember> = emptyList(),
+    val dayRouteStates: Map<String, DayRouteState> = emptyMap(),
     val toastMessage: String? = null,
     val tripEditor: TripEditorUiState? = null,
     val stopEditor: StopEditorUiState? = null,
     val moveStopDialog: MoveStopDialogState? = null,
+    val dayEditor: DayEditorUiState? = null,
+    val collectionEditor: CollectionEditorUiState? = null,
+    val bookingEditor: BookingEditorUiState? = null,
+    val ticketEditor: TicketEditorUiState? = null,
+    val ticketViewer: TicketViewerState? = null,
     val accountSheet: AccountSheetUiState = AccountSheetUiState(),
     val tripMembersSheet: TripMembersSheetUiState? = null,
 )

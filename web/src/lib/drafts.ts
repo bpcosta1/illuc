@@ -51,6 +51,7 @@ export interface StopDraft {
   dayDate: string;
   category: StopCategory;
   title: string;
+  savedPlaceId: string | null;
   start: MomentDraft;
   end: MomentDraft;
   location: LocationDraft;
@@ -133,6 +134,7 @@ export function draftToCreateTripRequest(draft: TripDraft): CreateTripRequest {
 export function draftToUpdateTripRequest(
   draft: TripDraft,
   expectedRevision: number,
+  options?: { shiftFlexibleDays?: boolean },
 ): UpdateTripRequest {
   return {
     expectedRevision,
@@ -142,6 +144,7 @@ export function draftToUpdateTripRequest(
     endDate: draft.endDate.trim() ? draft.endDate.trim() : null,
     homeTimeZone: draft.homeTimeZone.trim() ? draft.homeTimeZone.trim() : null,
     ...(draft.destination !== undefined && { destination: draft.destination }),
+    ...(options?.shiftFlexibleDays !== undefined && { shiftFlexibleDays: options.shiftFlexibleDays }),
   };
 }
 
@@ -170,6 +173,7 @@ export function createEmptyStopDraft(dayDate: string, defaultTimeZone = ""): Sto
     dayDate,
     category: "activity",
     title: "",
+    savedPlaceId: null,
     start: {
       enabled: false,
       date: dayDate,
@@ -194,6 +198,7 @@ export function stopToDraft(stop: ItineraryStop, defaultTimeZone = ""): StopDraf
     dayDate: stop.dayDate,
     category: stop.category,
     title: stop.title,
+    savedPlaceId: stop.savedPlaceId ?? null,
     start: stop.start
       ? {
           enabled: true,
@@ -434,6 +439,7 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
       dayDate,
       category: draft.category,
       title,
+      savedPlaceId: draft.savedPlaceId ?? null,
       start,
       end,
       location,
@@ -446,6 +452,7 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
       dayDate,
       category: draft.category,
       title,
+      savedPlaceId: draft.savedPlaceId ?? null,
       start,
       end,
       location,

@@ -131,4 +131,24 @@ describe("draft validation and serialization", () => {
     expect(payload.bookings).toHaveLength(1);
     expect(payload.bookings?.[0]?.id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   });
+
+  it("preserves savedPlaceId on stop payloads and serializes shiftFlexibleDays on trip updates", () => {
+    const draft = createEmptyStopDraft("2026-10-10", "Europe/Lisbon");
+    draft.title = "LX Factory";
+    draft.savedPlaceId = "sp-lx-1";
+    const parsed = parseStopDraft(draft);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.createPayload(2).savedPlaceId).toBe("sp-lx-1");
+    expect(parsed.updatePayload(2).savedPlaceId).toBe("sp-lx-1");
+
+    const tripDraft = createEmptyTripDraft("Europe/Lisbon");
+    tripDraft.title = "Lisbon";
+    tripDraft.startDate = "2026-10-12";
+    tripDraft.endDate = "2026-10-15";
+    expect(draftToUpdateTripRequest(tripDraft, 3)).not.toHaveProperty("shiftFlexibleDays");
+    expect(draftToUpdateTripRequest(tripDraft, 3, { shiftFlexibleDays: true })).toMatchObject({
+      expectedRevision: 3,
+      shiftFlexibleDays: true,
+    });
+  });
 });

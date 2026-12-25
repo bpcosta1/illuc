@@ -7,7 +7,9 @@ import app.illuc.backend.auth.UserSummary
 import app.illuc.backend.http.PatchValue
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
+import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.maps.SavedPlace
 import app.illuc.backend.maps.SavedRoute
 import kotlinx.serialization.Serializable
@@ -53,6 +55,48 @@ data class TripListResponse(
 )
 
 @Serializable
+data class PlaceCollection(
+    val id: String,
+    val name: String,
+    val placeIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class WriteCollectionRequest(
+    val expectedRevision: Long,
+    val name: String,
+    val placeIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class TripBooking(
+    val id: String,
+    val title: String,
+    val category: StopCategory,
+    val stopIds: List<String> = emptyList(),
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+    val start: LocalMoment? = null,
+    val end: LocalMoment? = null,
+)
+
+@Serializable
+data class WriteBookingRequest(
+    val expectedRevision: Long,
+    val title: String,
+    val category: StopCategory,
+    val stopIds: List<String> = emptyList(),
+    val provider: String? = null,
+    val referenceCode: String? = null,
+    val url: String? = null,
+    val notes: String? = null,
+    val start: LocalMoment? = null,
+    val end: LocalMoment? = null,
+)
+
+@Serializable
 data class TripSnapshot(
     val trip: Trip,
     val days: List<ItineraryDay>,
@@ -60,6 +104,8 @@ data class TripSnapshot(
     val generatedAt: String,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val savedRoutes: List<SavedRoute> = emptyList(),
+    val collections: List<PlaceCollection> = emptyList(),
+    val bookings: List<TripBooking> = emptyList(),
 )
 
 @Serializable
@@ -94,6 +140,7 @@ data class UpdateTripRequest(
     val endDate: PatchValue<String> = PatchValue.Unset,
     val homeTimeZone: PatchValue<String> = PatchValue.Unset,
     val destination: PatchValue<Location> = PatchValue.Unset,
+    val shiftFlexibleDays: Boolean = false,
 )
 
 @Serializable

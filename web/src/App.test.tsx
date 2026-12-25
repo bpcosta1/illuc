@@ -10,15 +10,31 @@ import type {
   ItineraryStop,
   MoveStopRequest,
   PinnedLocation,
+  PlaceCollection,
   ReorderDayStopsRequest,
   SavedPlace,
   Trip,
+  TripBooking,
   TripMember,
   TripSnapshot,
   UpdateStopRequest,
   UpdateTripRequest,
   UserProfile,
+  WriteBookingRequest,
+  WriteCollectionRequest,
+  WriteDayRequest,
 } from "./api/types";
+import { addDaysToIsoDate, diffIsoDays, isFixedScheduleStop } from "./lib/dates";
+
+interface MockTripEntry {
+  trip: Trip;
+  stops: ItineraryStop[];
+  dayMeta?: Map<string, { title?: string | null; notes?: string | null }>;
+  savedPlaces?: SavedPlace[];
+  collections?: PlaceCollection[];
+  bookings?: TripBooking[];
+  members?: TripMember[];
+}
 
 interface MockBackendState {
   needsSetup: boolean;
@@ -28,7 +44,7 @@ interface MockBackendState {
   currentUser: UserProfile;
   validToken: string;
   networkDown: boolean;
-  trips: Map<string, { trip: Trip; stops: ItineraryStop[]; savedPlaces?: SavedPlace[]; members?: TripMember[] }>;
+  trips: Map<string, MockTripEntry>;
   adminUsers?: AdminUserInfo[];
   invitations?: InvitationInfo[];
   invitePreview?: {
@@ -50,30 +66,43 @@ function jsonResponse(body: unknown, status = 200, headers?: Record<string, stri
   });
 }
 
-function buildSnapshot(entry: { trip: Trip; stops: ItineraryStop[]; savedPlaces?: SavedPlace[] }): TripSnapshot {
+function buildSnapshot(entry: MockTripEntry): TripSnapshot {
   const byDay = new Map<string, ItineraryStop[]>();
   for (const stop of entry.stops) {
     const list = byDay.get(stop.dayDate) ?? [];
     list.push(stop);
     byDay.set(stop.dayDate, list);
   }
-  const days = [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, stops]) => ({
-      date,
-      stops: [...stops].sort((a, b) => a.position - b.position),
-    }));
+  const allDates = new Set<string>([
+    ...byDay.keys(),
+    ...(entry.dayMeta ? entry.dayMeta.keys() : []),
+  ]);
+  const days = [...allDates]
+    .sort((a, b) => a.localeCompare(b))
+    .map((date) => {
+      const meta = entry.dayMeta?.get(date);
+      return {
+        date,
+        title: meta?.title ?? null,
+        notes: meta?.notes ?? null,
+        stops: [...(byDay.get(date) ?? [])].sort((a, b) => a.position - b.position),
+      };
+    });
 
   return {
     trip: { ...entry.trip },
     days,
     savedPlaces: [...(entry.savedPlaces ?? [])],
+    collections: [...(entry.collections ?? [])],
+    ...(entry.bookings !== undefined ? { bookings: [...entry.bookings] } : {}),
     snapshotVersion: 1,
     generatedAt: "2026-10-01T12:00:00Z",
   };
 }
 
 function installMockApi(initial?: Partial<MockBackendState>) {
+  // Exercise the map workspace without loading external tiles.
+  window.localStorage.setItem("illuc.plan.mapOpen", "true");
   let idSeq = 1;
   const nextUuid = () => {
     const n = String(idSeq++).padStart(12, "0");
@@ -381,9 +410,12 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         },
         memberCount: 1,
       };
-      const entry = {
+      const entry: MockTripEntry = {
         trip,
         stops: [] as ItineraryStop[],
+        dayMeta: new Map(),
+        collections: [],
+        bookings: [],
         members: [
           {
             user: {
@@ -472,11 +504,39 @@ function installMockApi(initial?: Partial<MockBackendState>) {
             409,
           );
         }
+        const prevStartDate = entry.trip.startDate;
+        const nextStartDate = req.startDate !== undefined ? req.startDate : entry.trip.startDate;
+        const delta =
+          req.shiftFlexibleDays && prevStartDate && nextStartDate
+            ? diffIsoDays(prevStartDate, nextStartDate)
+            : null;
+        if (delta && delta !== 0) {
+          const linkedBookingStopIds = new Set<string>();
+          for (const bk of entry.bookings ?? []) {
+            for (const sid of bk.stopIds) linkedBookingStopIds.add(sid);
+          }
+          for (const stop of entry.stops) {
+            if (isFixedScheduleStop(stop, linkedBookingStopIds)) continue;
+            stop.dayDate = addDaysToIsoDate(stop.dayDate, delta) ?? stop.dayDate;
+            if (stop.start) {
+              stop.start = {
+                ...stop.start,
+                date: addDaysToIsoDate(stop.start.date, delta) ?? stop.start.date,
+              };
+            }
+            if (stop.end) {
+              stop.end = {
+                ...stop.end,
+                date: addDaysToIsoDate(stop.end.date, delta) ?? stop.end.date,
+              };
+            }
+          }
+        }
         entry.trip = {
           ...entry.trip,
           title: req.title ?? entry.trip.title,
           description: req.description !== undefined ? req.description : entry.trip.description,
-          startDate: req.startDate !== undefined ? req.startDate : entry.trip.startDate,
+          startDate: nextStartDate,
           endDate: req.endDate !== undefined ? req.endDate : entry.trip.endDate,
           homeTimeZone:
             req.homeTimeZone !== undefined ? req.homeTimeZone : entry.trip.homeTimeZone,
@@ -530,6 +590,7 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         position: req.position ?? sameDay.length,
         category: req.category,
         title: req.title,
+        savedPlaceId: req.savedPlaceId ?? null,
         start: req.start ?? null,
         end: req.end ?? null,
         location: req.location ?? null,
@@ -545,6 +606,14 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         createdAt: "2026-10-01T12:00:00Z",
         updatedAt: "2026-10-01T12:00:00Z",
       };
+      for (const draft of req.bookingChanges?.create ?? []) {
+        const id = nextUuid();
+        entry.bookings = [...(entry.bookings ?? []), {
+          ...draft, id, title: stop.title, category: stop.category, stopIds: [stop.id],
+          start: stop.start ?? undefined, end: stop.end ?? undefined,
+        }];
+        if (draft.referenceCode) stop.bookings.push({ ...draft, id, referenceCode: draft.referenceCode });
+      }
       entry.stops.push(stop);
       entry.trip.revision += 1;
       return jsonResponse({ stop, snapshot: buildSnapshot(entry) }, 201, {
@@ -595,7 +664,25 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         );
       }
       const sourceDay = stop.dayDate;
+      const deltaDays = diffIsoDays(sourceDay, req.targetDayDate) ?? 0;
       stop.dayDate = req.targetDayDate;
+      if (req.clearTimes) {
+        stop.start = null;
+        stop.end = null;
+      } else if (deltaDays !== 0) {
+        if (stop.start) {
+          stop.start = {
+            ...stop.start,
+            date: addDaysToIsoDate(stop.start.date, deltaDays) ?? stop.start.date,
+          };
+        }
+        if (stop.end) {
+          stop.end = {
+            ...stop.end,
+            date: addDaysToIsoDate(stop.end.date, deltaDays) ?? stop.end.date,
+          };
+        }
+      }
       const targetOthers = entry.stops
         .filter((s) => s.dayDate === req.targetDayDate && s.id !== stop.id)
         .sort((a, b) => a.position - b.position);
@@ -719,8 +806,9 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         position: sameDay.length,
         category: "activity",
         title: place.location.name,
+        savedPlaceId: place.id,
         location: place.location,
-        notes: place.notes ?? null,
+        notes: body?.copyNotes ? (place.notes ?? null) : null,
         bookings: [],
         createdAt: "2026-10-01T12:00:00Z",
         updatedAt: "2026-10-01T12:00:00Z",
@@ -760,6 +848,132 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         entry.trip.revision += 1;
         return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
       }
+    }
+
+    const dayMetaMatch = /^\/api\/v1\/trips\/([^/]+)\/days\/([^/]+)$/.exec(url.pathname);
+    if (dayMetaMatch && method === "PUT") {
+      const entry = state.trips.get(dayMetaMatch[1]!);
+      if (!entry) return jsonResponse({ code: "not_found", message: "Trip not found." }, 404);
+      const req = body as unknown as WriteDayRequest;
+      if (req.expectedRevision !== entry.trip.revision) {
+        return jsonResponse(
+          {
+            code: "stale_revision",
+            message: "Stale revision.",
+            expectedRevision: req.expectedRevision,
+            currentRevision: entry.trip.revision,
+          },
+          409,
+        );
+      }
+      if (!entry.dayMeta) entry.dayMeta = new Map();
+      const date = decodeURIComponent(dayMetaMatch[2]!);
+      if (!req.title && !req.notes) {
+        entry.dayMeta.delete(date);
+      } else {
+        entry.dayMeta.set(date, { title: req.title ?? null, notes: req.notes ?? null });
+      }
+      entry.trip.revision += 1;
+      return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
+    }
+
+    const collectionMatch = /^\/api\/v1\/trips\/([^/]+)\/collections(?:\/([^/]+))?$/.exec(url.pathname);
+    if (collectionMatch) {
+      const entry = state.trips.get(collectionMatch[1]!);
+      if (!entry) return jsonResponse({ code: "not_found", message: "Trip not found." }, 404);
+      const colId = collectionMatch[2];
+      if (method === "POST" && !colId) {
+        const req = body as unknown as WriteCollectionRequest;
+        if (req.expectedRevision !== entry.trip.revision) {
+          return jsonResponse({ code: "stale_revision", message: "Stale revision.", currentRevision: entry.trip.revision }, 409);
+        }
+        const created: PlaceCollection = {
+          id: nextUuid(),
+          name: req.name,
+          placeIds: [...(req.placeIds ?? [])],
+        };
+        entry.collections = [...(entry.collections ?? []), created];
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 201, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+      if (method === "PUT" && colId) {
+        const req = body as unknown as WriteCollectionRequest;
+        if (req.expectedRevision !== entry.trip.revision) {
+          return jsonResponse({ code: "stale_revision", message: "Stale revision.", currentRevision: entry.trip.revision }, 409);
+        }
+        entry.collections = (entry.collections ?? []).map((col) =>
+          col.id === colId ? { ...col, name: req.name, placeIds: [...(req.placeIds ?? col.placeIds)] } : col,
+        );
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+      if (method === "DELETE" && colId) {
+        entry.collections = (entry.collections ?? []).filter((col) => col.id !== colId);
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+    }
+
+    const bookingMatch = /^\/api\/v1\/trips\/([^/]+)\/bookings(?:\/([^/]+))?$/.exec(url.pathname);
+    if (bookingMatch) {
+      const entry = state.trips.get(bookingMatch[1]!);
+      if (!entry) return jsonResponse({ code: "not_found", message: "Trip not found." }, 404);
+      const bookingId = bookingMatch[2];
+      if (method === "POST" && !bookingId) {
+        const req = body as unknown as WriteBookingRequest;
+        if (req.expectedRevision !== entry.trip.revision) {
+          return jsonResponse({ code: "stale_revision", message: "Stale revision.", currentRevision: entry.trip.revision }, 409);
+        }
+        const created: TripBooking = {
+          id: nextUuid(),
+          title: req.title,
+          category: req.category,
+          stopIds: [...(req.stopIds ?? [])],
+          provider: req.provider ?? null,
+          referenceCode: req.referenceCode ?? null,
+          url: req.url ?? null,
+          notes: req.notes ?? null,
+          start: req.start,
+          end: req.end,
+        };
+        entry.bookings = [...(entry.bookings ?? []), created];
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 201, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+      if (method === "PUT" && bookingId) {
+        const req = body as unknown as WriteBookingRequest;
+        if (req.expectedRevision !== entry.trip.revision) {
+          return jsonResponse({ code: "stale_revision", message: "Stale revision.", currentRevision: entry.trip.revision }, 409);
+        }
+        entry.bookings = (entry.bookings ?? []).map((item) =>
+          item.id === bookingId
+            ? {
+                ...item,
+                title: req.title,
+                category: req.category,
+                stopIds: [...(req.stopIds ?? [])],
+                provider: req.provider ?? null,
+                referenceCode: req.referenceCode ?? null,
+                url: req.url ?? null,
+                notes: req.notes ?? null,
+                start: req.start,
+                end: req.end,
+              }
+            : item,
+        );
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+      if (method === "DELETE" && bookingId) {
+        entry.bookings = (entry.bookings ?? []).filter((item) => item.id !== bookingId);
+        entry.trip.revision += 1;
+        return jsonResponse(buildSnapshot(entry), 200, { ETag: `"rev-${entry.trip.revision}"` });
+      }
+    }
+
+    const ticketsMatch = /^\/api\/v1\/trips\/([^/]+)\/tickets$/.exec(url.pathname);
+    if (ticketsMatch && method === "GET") {
+      return jsonResponse({ tickets: [] });
     }
 
     return jsonResponse({ code: "not_found", message: `Unhandled ${method} ${url.pathname}` }, 404);
@@ -857,7 +1071,6 @@ describe("Illuc web client integration flows", () => {
     await user.type(within(stopDialog).getByLabelText(/Departure place name/i), "Lisbon Airport");
     await user.type(within(stopDialog).getByLabelText(/^Address$/i), "Terminal 1, Lisbon");
     await user.type(within(stopDialog).getByLabelText(/Arrival place name/i), "Haneda Airport");
-    await user.click(within(stopDialog).getByText("Add a note"));
     await user.type(within(stopDialog).getByLabelText(/^Notes$/i), "Board at Gate 42");
 
     await user.click(within(stopDialog).getByRole("button", { name: /Add booking/i }));
@@ -866,7 +1079,7 @@ describe("Illuc web client integration flows", () => {
 
     await user.click(within(stopDialog).getByRole("button", { name: /^Add to (Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)$/i }));
 
-    // Verify rendered flight schedule, +1 day badge, duration, locations, notes, and booking code
+    // Verify rendered flight schedule, +1 day badge, duration, locations, notes, and booking shortcut
     await screen.findByText("TP 1042 to Haneda");
     expect(screen.getByText("22:15 GMT+1")).toBeInTheDocument();
     expect(screen.getByText("17:40 GMT+9")).toBeInTheDocument();
@@ -876,6 +1089,10 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByText("Haneda Airport")).toBeInTheDocument();
     expect(screen.getByText("Board at Gate 42")).toBeInTheDocument();
     expect(screen.getByText("ZX94KP")).toBeInTheDocument();
+    // Arrival continuation appears on Day 2 for the overnight flight without duplicating the stop.
+    await user.click(screen.getByRole("button", { name: /All days/i }));
+    expect(screen.getByText(/Arrives 17:40/i)).toBeInTheDocument();
+    expect(screen.getByText(/From Day 1/i)).toBeInTheDocument();
 
     // Add a second stop on Day 1 so we can test non-gesture reordering
     await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
@@ -1061,7 +1278,7 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("edits trip details inline on Details tab with dirty actions, unsaved guard, 409 recovery, and delete", { timeout: 15_000 }, async () => {
+  it("edits trip details from the trip header with dirty actions, unsaved guard, 409 recovery, and delete", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     const tripId = "44444444-4444-4444-8444-444444444444";
     const { state } = installMockApi({
@@ -1094,15 +1311,14 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Azores Coastal Escape" });
 
-    // Edit trip button is removed from the sidebar/header
-    expect(screen.queryByRole("button", { name: /Edit trip/i })).not.toBeInTheDocument();
+    // Edit trip button opens the Trip details modal from the header
+    expect(screen.queryByRole("tab", { name: /^Details$/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    const detailsModal = await screen.findByRole("dialog", { name: /Edit trip/i });
+    expect(within(detailsModal).queryByRole("button", { name: /Save changes/i })).not.toBeInTheDocument();
+    expect(within(detailsModal).queryByRole("button", { name: /^Cancel$/i })).not.toBeInTheDocument();
 
-    // Open Details tab - Save changes and Cancel are hidden until something changes
-    await user.click(screen.getByRole("tab", { name: /^Details$/i }));
-    expect(screen.queryByRole("button", { name: /Save changes/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Cancel$/i })).not.toBeInTheDocument();
-
-    const titleInput = screen.getByLabelText(/Trip name/i);
+    const titleInput = within(detailsModal).getByLabelText(/Trip name/i);
     await user.clear(titleInput);
     await user.type(
       titleInput,
@@ -1110,14 +1326,14 @@ describe("Illuc web client integration flows", () => {
     );
 
     // Save changes & Cancel appear once dirty
-    expect(screen.getByRole("button", { name: /Save changes/i })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Cancel$/i })).toBeVisible();
+    expect(within(detailsModal).getByRole("button", { name: /Save changes/i })).toBeVisible();
+    expect(within(detailsModal).getByRole("button", { name: /^Cancel$/i })).toBeVisible();
 
-    // Leaving Details with unsaved changes prompts confirmation; Keep editing keeps draft intact
-    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
+    // Closing modal with unsaved changes prompts confirmation; Keep editing keeps draft intact
+    await user.click(within(detailsModal).getByRole("button", { name: /Close dialog/i }));
     const leaveDialog = await screen.findByRole("dialog", { name: /Discard unsaved changes\?/i });
     await user.click(within(leaveDialog).getByRole("button", { name: /Keep editing/i }));
-    expect(screen.getByLabelText(/Trip name/i)).toHaveValue(
+    expect(within(detailsModal).getByLabelText(/Trip name/i)).toHaveValue(
       "Azores Coastal Escape with Extremely Long Destination Subtitle Across Multiple Islands",
     );
 
@@ -1125,24 +1341,25 @@ describe("Illuc web client integration flows", () => {
     state.trips.get(tripId)!.trip.revision = 2;
     state.trips.get(tripId)!.trip.title = "Azores Server Title";
 
-    await user.click(screen.getByRole("button", { name: /Save changes/i }));
-    await screen.findByText(/Trip updated on another device/i);
-    expect(screen.getByLabelText(/Trip name/i)).toHaveValue(
+    await user.click(within(detailsModal).getByRole("button", { name: /Save changes/i }));
+    await within(detailsModal).findByText(/Trip updated on another device/i);
+    expect(within(detailsModal).getByLabelText(/Trip name/i)).toHaveValue(
       "Azores Coastal Escape with Extremely Long Destination Subtitle Across Multiple Islands",
     );
 
-    await user.click(screen.getByRole("button", { name: /Reload latest & keep my draft/i }));
-    await within(screen.getByRole("alert")).findByText(/Azores Server Title/i);
-    await user.click(screen.getByRole("button", { name: /Save my draft to rev 2/i }));
+    await user.click(within(detailsModal).getByRole("button", { name: /Reload latest & keep my draft/i }));
+    await within(within(detailsModal).getByRole("alert")).findByText(/Azores Server Title/i);
+    await user.click(within(detailsModal).getByRole("button", { name: /Save my draft to rev 2/i }));
 
     await screen.findByRole("heading", {
       name: "Azores Coastal Escape with Extremely Long Destination Subtitle Across Multiple Islands",
     });
-    expect(screen.queryByRole("button", { name: /Save changes/i })).not.toBeInTheDocument();
 
-    // Delete trip with confirmation dialog from Details bottom section -> returns to empty journal
-    await user.click(screen.getByRole("button", { name: /^Delete trip$/i }));
-    const confirmDialog = await screen.findByRole("dialog");
+    // Re-open Edit trip modal and delete trip -> returns to empty journal
+    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    const reopenedModal = await screen.findByRole("dialog", { name: /Edit trip/i });
+    await user.click(within(reopenedModal).getByRole("button", { name: /^Delete trip$/i }));
+    const confirmDialog = await screen.findByRole("dialog", { name: /Delete trip\?/i });
     await user.click(within(confirmDialog).getByRole("button", { name: /Delete trip/i }));
 
     await screen.findByRole("heading", { name: /Where to next\?/i });
@@ -1185,6 +1402,7 @@ describe("Illuc web client integration flows", () => {
                 position: 0,
                 category: "activity",
                 title: "Old Town Market Square",
+                savedPlaceId: "sp-old-town",
                 location: {
                   name: "Old Town Market Square",
                   address: "Old Town",
@@ -1236,20 +1454,20 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Varsóvia 2026" });
 
-    // Saved places tab sits directly after Itinerary
+    // Navigation shell has 3 tabs: Itinerary, Saved, Bookings & tickets
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, "").trim());
-    expect(tabs).toEqual(["Itinerary", "Saved places", "Transports", "Bookings", "Details"]);
+    expect(tabs).toEqual(["Itinerary", "Saved", "Bookings & tickets"]);
 
-    await user.click(screen.getByRole("tab", { name: /Saved places/i }));
-    expect(screen.getByRole("heading", { name: "Saved places" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Saved/i }));
+    expect(screen.getByRole("heading", { name: "Saved" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Hide map" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "All (2)" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Unplanned (1)" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "In itinerary (1)" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Unplanned 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Planned 1" })).toBeVisible();
     expect(screen.getByRole("button", { name: /Day 1 · Dec 3/i })).toBeVisible();
 
     // Filter to Unplanned -> hides Old Town Market Square
-    await user.click(screen.getByRole("button", { name: "Unplanned (1)" }));
+    await user.click(screen.getByRole("button", { name: "Unplanned 1" }));
     expect(screen.getByText("Łazienki Park")).toBeVisible();
     expect(screen.queryByText("Old Town Market Square")).not.toBeInTheDocument();
 
@@ -1259,11 +1477,11 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(dayMenu).getByRole("menuitem", { name: /Day 2/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Unplanned (0)" })).toBeVisible();
-      expect(screen.getByRole("button", { name: "In itinerary (2)" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Unplanned 0" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Planned 2" })).toBeVisible();
     });
 
-    // Hiding the map collapses it across both Saved places and Itinerary
+    // Hiding the map collapses it across both Saved and Itinerary
     await user.click(screen.getByRole("button", { name: "Hide map" }));
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
@@ -1272,9 +1490,9 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
 
-    // Returning to Saved places and clicking Save a place re-opens the map with search focused
-    await user.click(screen.getByRole("tab", { name: /Saved places/i }));
-    await user.click(screen.getByRole("button", { name: "Save a place" }));
+    // Returning to Saved and clicking Save place re-opens the map with search focused
+    await user.click(screen.getByRole("tab", { name: /^Saved/i }));
+    await user.click(screen.getByRole("button", { name: "Save place" }));
     const mapSearch = await screen.findByRole("combobox", { name: "Search places" });
     await waitFor(() => expect(mapSearch).toHaveFocus());
     expect(screen.getByRole("button", { name: "Hide map" })).toBeVisible();
@@ -1316,7 +1534,6 @@ describe("Illuc web client integration flows", () => {
     await user.click(screen.getAllByRole("button", { name: /Add stop/i })[0]!);
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Stop title/i), "Quinta da Regaleira");
-    await user.click(within(dialog).getByText("Add a note"));
     await user.type(within(dialog).getByLabelText(/^Notes$/i), "Bring rain jacket");
 
     // Simulate offline/network error during save
@@ -1465,6 +1682,20 @@ describe("Illuc web client integration flows", () => {
               role: "owner",
               memberCount: 1,
             },
+            bookings: [
+              {
+                id: "bk-1",
+                title: "JL 44 to Kansai",
+                category: "flight",
+                stopIds: ["stop-flight"],
+                provider: "Japan Airlines",
+                referenceCode: "JAL889",
+                url: "https://example.com/jal889",
+                notes: "Seat 12A",
+                start: { date: "2026-11-10", time: "08:30", timeZone: "Asia/Tokyo" },
+                end: { date: "2026-11-10", time: "10:15", timeZone: "Asia/Tokyo" },
+              },
+            ],
             stops: [
               {
                 id: "stop-flight",
@@ -1477,15 +1708,7 @@ describe("Illuc web client integration flows", () => {
                 end: { date: "2026-11-10", time: "10:15", timeZone: "Asia/Tokyo" },
                 location: { name: "Haneda Airport", latitude: 35.5494, longitude: 139.7798 },
                 arrivalLocation: { name: "Kansai Airport", latitude: 34.4347, longitude: 135.244 },
-                bookings: [
-                  {
-                    id: "bk-1",
-                    provider: "Japan Airlines",
-                    referenceCode: "JAL889",
-                    url: "https://example.com/jal889",
-                    notes: "Seat 12A",
-                  },
-                ],
+                bookings: [],
                 createdAt: "2026-10-01T10:00:00Z",
                 updatedAt: "2026-10-01T10:00:00Z",
               },
@@ -1522,32 +1745,26 @@ describe("Illuc web client integration flows", () => {
     expect(screen.queryByRole("complementary", { name: "Places and explore" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Routes|Explore|Expand Places panel|Refresh itinerary/})).not.toBeInTheDocument();
 
-    // Transports tab filters to flights and transit stops only
-    await user.click(screen.getByRole("tab", { name: /Transports/i }));
+    // Transport filter in Itinerary narrows to flights and transit stops only
+    await user.click(screen.getByRole("button", { name: /^Transport\b/i }));
     expect(screen.getByText("JL 44 to Kansai")).toBeInTheDocument();
     expect(screen.queryByText("Ramen Alley Dinner")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Transport\b/i }));
+    expect(screen.getByText("Ramen Alley Dinner")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Add transport/i }));
-    const transportDialog = await screen.findByRole("dialog");
-    expect(within(transportDialog).getByRole("radio", { name: /Flight/i })).toBeChecked();
-    await user.click(within(transportDialog).getByRole("button", { name: /Close dialog/i }));
-
-    // Bookings tab aggregates booking references with 1-click Copy and Open URL
-    await user.click(screen.getByRole("tab", { name: /Bookings/i }));
-    expect(screen.getByText("JAL889")).toBeInTheDocument();
-    expect(screen.getByText("Japan Airlines")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open booking link for Japan Airlines/i })).toHaveAttribute(
-      "href",
-      "https://example.com/jal889",
-    );
+    // Direct View booking shortcut on the stop opens Bookings & tickets with that booking selected
+    await user.click(screen.getAllByRole("button", { name: /View (booking|ticket)/i })[0]!);
+    expect(screen.getByRole("tab", { name: /Bookings & tickets/i })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("JAL889")).toBeInTheDocument();
+    expect(screen.getAllByText("Japan Airlines").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Copy booking reference JAL889" }));
     expect(writeText).toHaveBeenCalledWith("JAL889");
-    await screen.findByText("Copied");
 
-    // Details tab shows editable description and delete trip button
-    await user.click(screen.getByRole("tab", { name: /^Details$/i }));
-    expect(screen.getByLabelText(/Notes & description/i)).toHaveValue("Scenic autumn loop");
-    expect(screen.getByRole("button", { name: /^Delete trip$/i })).toBeInTheDocument();
+    // Header Edit trip button opens modal with editable description and delete trip button
+    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    const editModal = await screen.findByRole("dialog", { name: /Edit trip/i });
+    expect(within(editModal).getByLabelText(/Notes & description/i)).toHaveValue("Scenic autumn loop");
+    expect(within(editModal).getByRole("button", { name: /^Delete trip$/i })).toBeInTheDocument();
   });
 
   it("completes initial administrator setup when needsSetup is true", async () => {
@@ -1663,8 +1880,10 @@ describe("Illuc web client integration flows", () => {
     await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
     expect(screen.queryByRole("button", { name: /Add stop/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/More actions for Alfama Walk/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Details$/i }));
-    expect(screen.queryByRole("button", { name: /^Delete trip$/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Trip details$/i }));
+    const detailsDialog = await screen.findByRole("dialog", { name: /Trip details/i });
+    expect(within(detailsDialog).queryByRole("button", { name: /^Delete trip$/i })).not.toBeInTheDocument();
+    await user.click(within(detailsDialog).getByRole("button", { name: /Close dialog/i }));
 
     // Admin dialog from account menu
     await user.click(screen.getByRole("button", { name: /Account menu/i }));
@@ -1687,5 +1906,129 @@ describe("Illuc web client integration flows", () => {
     await user.click(screen.getByRole("link", { name: "Illuc home" }));
     await screen.findByRole("heading", { name: "My trips" });
     expect(window.location.pathname).toBe("/");
+  });
+
+  it("supports editing day titles and notes, preserves times on same-day reorder with conflict resolution, and previews cross-day moves", { timeout: 20_000 }, async () => {
+    const user = userEvent.setup();
+    const tripId = "aaaa1111-1111-4111-8111-111111111111";
+    const { state } = installMockApi({
+      trips: new Map([
+        [
+          tripId,
+          {
+            trip: {
+              id: tripId,
+              title: "Rome Heritage Walk",
+              description: null,
+              startDate: "2026-09-10",
+              endDate: "2026-09-12",
+              homeTimeZone: "Europe/Rome",
+              revision: 1,
+              createdAt: "2026-08-01T10:00:00Z",
+              updatedAt: "2026-08-01T10:00:00Z",
+              role: "owner",
+              memberCount: 1,
+            },
+            stops: [
+              {
+                id: "stop-morning",
+                tripId,
+                dayDate: "2026-09-10",
+                position: 0,
+                category: "activity",
+                title: "Colosseum Tour",
+                start: { date: "2026-09-10", time: "09:00", timeZone: "Europe/Rome" },
+                end: { date: "2026-09-10", time: "11:00", timeZone: "Europe/Rome" },
+                bookings: [],
+                createdAt: "2026-08-01T10:00:00Z",
+                updatedAt: "2026-08-01T10:00:00Z",
+              },
+              {
+                id: "stop-lunch",
+                tripId,
+                dayDate: "2026-09-10",
+                position: 1,
+                category: "food",
+                title: "Trastevere Lunch",
+                start: { date: "2026-09-10", time: "13:00", timeZone: "Europe/Rome" },
+                bookings: [],
+                createdAt: "2026-08-01T10:00:00Z",
+                updatedAt: "2026-08-01T10:00:00Z",
+              },
+            ],
+            bookings: [],
+          },
+        ],
+      ]),
+    });
+
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", `/trips/${tripId}`);
+    render(<App />);
+    await screen.findByRole("heading", { name: "Rome Heritage Walk" });
+    await user.click(screen.getByRole("button", { name: "Hide map" }));
+
+    // Show all days so Day 2 (an empty rest day) is visible, then edit its title & note
+    await user.click(screen.getByRole("button", { name: /All days/i }));
+    await user.click(screen.getByRole("button", { name: /Edit details for Fri, Sep 11, 2026/i }));
+    const dayModal = await screen.findByRole("dialog", { name: /Edit day details/i });
+    await user.type(within(dayModal).getByLabelText(/Day title/i), "Rest & gelato day");
+    await user.type(within(dayModal).getByLabelText(/Day note/i), "Keep afternoon open.");
+    await user.click(within(dayModal).getByRole("button", { name: /Save day/i }));
+    expect(await screen.findByText(/Rest & gelato day/i)).toBeVisible();
+    expect(screen.getByText("Keep afternoon open.")).toBeVisible();
+
+    // Move Trastevere Lunch up above Colosseum Tour -> preserves both times and flags conflict
+    const lunchActions = screen.getByLabelText("More actions for Trastevere Lunch");
+    await user.click(lunchActions);
+    await user.click(within(lunchActions.closest("details")!).getByRole("button", { name: "Move up" }));
+
+    expect(await screen.findByText(/09:00 follows 13:00/i)).toBeVisible();
+    // Both times are preserved after same-day reorder!
+    const storedStops = state.trips.get(tripId)!.stops;
+    expect(storedStops.find((s) => s.id === "stop-lunch")?.start?.time).toBe("13:00");
+    expect(storedStops.find((s) => s.id === "stop-morning")?.start?.time).toBe("09:00");
+
+    // Clicking "Sort by time" resolves the chronological conflict
+    await user.click(screen.getByRole("button", { name: /Sort by time/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/09:00 follows 13:00/i)).not.toBeInTheDocument();
+    });
+
+    // Cross-day move preview shows shifted dates and preserves times by default
+    const morningActions = screen.getByLabelText("More actions for Colosseum Tour");
+    await user.click(morningActions);
+    await user.click(within(morningActions.closest("details")!).getByRole("button", { name: "Move to another day" }));
+    const moveDialog = await screen.findByRole("dialog", { name: /Move stop/i });
+    await user.click(within(moveDialog).getByRole("button", { name: /Day 2 · Sep 11/i }));
+    expect(within(moveDialog).getByText(/Sep 11 · 09:00/i)).toBeVisible();
+    await user.click(within(moveDialog).getByRole("button", { name: /^Move stop$/i }));
+
+    await waitFor(() => {
+      const moved = state.trips.get(tripId)!.stops.find((s) => s.id === "stop-morning");
+      expect(moved?.dayDate).toBe("2026-09-11");
+      expect(moved?.start?.date).toBe("2026-09-11");
+      expect(moved?.start?.time).toBe("09:00");
+    });
+
+    // Trip date shift preview in Edit trip modal shifts flexible stops when opted in
+    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    const tripDialog = await screen.findByRole("dialog", { name: /Edit trip/i });
+    const startInput = within(tripDialog).getByLabelText(/Start date/i);
+    const endInput = within(tripDialog).getByLabelText(/End date/i);
+    await user.clear(startInput);
+    await user.type(startInput, "2026-09-12");
+    await user.clear(endInput);
+    await user.type(endInput, "2026-09-14");
+
+    expect(within(tripDialog).getByText(/Date change preview/i)).toBeVisible();
+    await user.click(within(tripDialog).getByLabelText(/Shift 2 flexible stops/i));
+    await user.click(within(tripDialog).getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => {
+      const shiftedLunch = state.trips.get(tripId)!.stops.find((s) => s.id === "stop-lunch");
+      expect(shiftedLunch?.dayDate).toBe("2026-09-12");
+      expect(shiftedLunch?.start?.date).toBe("2026-09-12");
+    });
   });
 });

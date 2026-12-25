@@ -114,6 +114,7 @@ internal fun MapPlaceDialog(
     var longitude by remember { mutableStateOf(location.longitude?.toString().orEmpty()) }
     var notes by remember { mutableStateOf(initial.saved?.notes.orEmpty()) }
     var day by remember { mutableStateOf(selectedDay ?: days.firstOrNull() ?: DateTimeFormatting.defaultStopDayDate(snapshot, null)) }
+    var copyNotesToStop by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<ApiError?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -240,24 +241,43 @@ internal fun MapPlaceDialog(
                     }) { Text("Load provider details") }
                 }
                 if (canEdit && (capabilities.savedPlaces || saved != null)) {
-                    OutlinedTextField(notes, { notes = it.take(10_000) }, label = { Text("Saved place notes") },
-                        minLines = 2, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                    OutlinedTextField(
+                        notes,
+                        { notes = it.take(10_000) },
+                        label = { Text("Saved place notes (shared with trip)") },
+                        supportingText = { Text("Separate from any itinerary visit notes.") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
                 } else if (notes.isNotBlank()) {
                     Text(notes, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (canEdit) {
                     Text("Itinerary day", style = MaterialTheme.typography.titleSmall)
                     DayPicker(days.ifEmpty { listOf(day) }, day, includeAll = false, onSelect = { day = it ?: day })
+                    if (saved != null && !saved.notes.isNullOrBlank()) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(checked = copyNotesToStop, onCheckedChange = { copyNotesToStop = it })
+                            Text("Copy saved note to this visit", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     TextButton(enabled = canWrite && !dirty && available && (saved == null || capabilities.savedPlaces), onClick = {
                         if (saved == null) {
                             onClose()
                             viewModel.openStopFromMap(day, current)
                         } else {
-                            mutate("Place added to itinerary.") { viewModel.addMapPlace(tripId, saved.id, AddSavedPlace(revision, day)) }
+                            mutate("Place added to itinerary.") {
+                                viewModel.addMapPlace(
+                                    tripId,
+                                    saved.id,
+                                    AddSavedPlace(revision, day, copyNotes = copyNotesToStop),
+                                )
+                            }
                         }
-                    }) { Text(if (saved == null) "Add to day…" else "Add to day") }
+                    }) { Text(if (saved == null) "Add to day..." else "Add to day") }
                     if (dirty) Text("Save your place edits before adding it to a day.", style = MaterialTheme.typography.bodySmall)
-                    if (saved != null && capabilities.savedPlaces) TextButton(enabled = online && !busy && available, onClick = { confirmDelete = true }) { Text("Delete saved place") }
+                    if (saved != null && capabilities.savedPlaces) TextButton(enabled = online && !busy && available, onClick = { confirmDelete = true }) { Text("Unsave from trip") }
                     if (!online) Text("Connect to the server to save changes.")
                 }
                 info?.let { Text(it) }

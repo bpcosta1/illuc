@@ -16,6 +16,8 @@ Searches return `{results: Location[]}`. The text limit is 160 characters (minim
 
 Route requests use `mode` (`walking`, `cycling`, `driving`) and 2–12 `waypoints`. A waypoint supplies coordinates or a `stopId`. For stop references supply `tripId` and `expectedRevision`. Coordinates and schedule protection come from the trip snapshot. Use `fixed: true` to anchor other waypoints. Each leg refers to the original zero-based waypoint indices. For an explicit `optimize: true`, the server may offer a faster routed order in `optimizationPreview`. Endpoints and fixed, timed, or booked stops stay at their original indices. Other waypoints stay between the same anchors. For itinerary stops, previews require same-day stops supplied in itinerary order and every timed or booked stop between the first and last referenced stops. The preview uses a nearest-neighbor candidate and offers it only when its routed duration improves. It can be absent if the candidate is unavailable and does not check schedule feasibility. The primary route always follows request order. Apply an accepted itinerary reorder through the existing revision-checked itinerary API.
 
+When routing is enabled, opening an itinerary can request travel estimates automatically. Compute each leg from the previous exit to the next entrance. Split requests at missing locations, changes of mode, transport journeys or day boundaries. Share the endpoint between consecutive batches of up to twelve points. Omit the path and estimate for any leg without a result.
+
 ## Durable trip data
 
 - `POST /trips` accepts optional `destination`. An object uses the same pinned location as search results, with `name`, WGS84 `latitude` and `longitude`, optional `address` and optional `metadata`. Missing or null means no destination.
@@ -25,7 +27,7 @@ Route requests use `mode` (`walking`, `cycling`, `driving`) and 2–12 `waypoint
 
 - `GET/POST /trips/{tripId}/saved-places` lists or creates saved places. A saved place has a UUID, a `location` with coordinates, and optional `notes`.
 - `GET/PUT/DELETE /trips/{tripId}/saved-places/{placeId}` reads, replaces, or deletes one. A replacement clears omitted optional fields.
-- `POST /trips/{tripId}/saved-places/{placeId}/add-to-itinerary` takes `dayDate`, optional `position` and stop `category`, creates a normal stop with the saved name, location and notes, and keeps the saved place.
+- `POST /trips/{tripId}/saved-places/{placeId}/add-to-itinerary` takes `dayDate`, optional `position` and stop `category`, creates a stop with the saved name, location and a savedPlaceId link, and keeps the saved place. Pass `copyNotes: true` to copy the saved note once. Visit notes are independent by default.
 - `GET/POST /trips/{tripId}/saved-routes` lists or calculates and saves a named route. Send `{name, expectedRevision, route: RouteRequest}` with preview disabled. The server persists the ordered geometry, resolved waypoint coordinates and original stop references at the time of saving. Recalculate with either a saved waypoint’s coordinates or its stop ID. The `savedRoutes` capability includes offline reads and deletion. Calculating or saving a new route requires `routing`.
 - `GET/DELETE /trips/{tripId}/saved-routes/{routeId}` reads or deletes one.
 

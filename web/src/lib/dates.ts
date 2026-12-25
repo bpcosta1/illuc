@@ -1,4 +1,4 @@
-import type { ItineraryDay, ItineraryStop, LocalMoment, Trip } from "../api/types";
+import type { ItineraryDay, ItineraryStop, LocalMoment, Trip, TripBooking } from "../api/types";
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_TIME_RE = /^(\d{2}):(\d{2})$/;
@@ -229,18 +229,32 @@ export function formatRelativeTimestamp(isoTimestamp: string): string {
 
 export interface TripDaySlot {
   date: string;
+  title?: string | null;
+  notes?: string | null;
   stops: ItineraryStop[];
   dayNumber: number | null;
   isOutsideTripRange: boolean;
 }
 
 export function buildTripDaySlots(trip: Trip, snapshotDays: ItineraryDay[]): TripDaySlot[] {
+  const dayMetaByDate = new Map<string, { title?: string | null; notes?: string | null }>();
   const stopsByDate = new Map<string, ItineraryStop[]>();
-  for (const day of snapshotDays) {
-    stopsByDate.set(day.date, [...day.stops].sort((a, b) => a.position - b.position));
-  }
+  const dateSet = new Set<string>();
 
-  const dateSet = new Set<string>(stopsByDate.keys());
+  for (const day of snapshotDays) {
+    const sorted = [...day.stops].sort((a, b) => a.position - b.position);
+    stopsByDate.set(day.date, sorted);
+    dayMetaByDate.set(day.date, { title: day.title ?? null, notes: day.notes ?? null });
+    dateSet.add(day.date);
+
+    // Ensure arrival and checkout dates appear on undated trips or beyond trip range.
+    for (const stop of sorted) {
+      const endDate = stop.end?.date;
+      if (endDate && parseIsoDateParts(endDate) && endDate > stop.dayDate) {
+        dateSet.add(endDate);
+      }
+    }
+  }
 
   if (trip.startDate && trip.endDate) {
     const span = diffIsoDays(trip.startDate, trip.endDate);
@@ -280,8 +294,11 @@ export function buildTripDaySlots(trip: Trip, snapshotDays: ItineraryDay[]): Tri
       isOutsideTripRange = true;
     }
 
+    const meta = dayMetaByDate.get(date);
     return {
       date,
+      title: meta?.title ?? null,
+      notes: meta?.notes ?? null,
       stops: stopsByDate.get(date) ?? [],
       dayNumber,
       isOutsideTripRange,
@@ -463,4 +480,402 @@ export function formatStopSchedule(
     durationText,
     crossesTimeZone,
   };
+}
+
+export interface DayContinuation {
+  kind: "arrival" | "checkout" | "staying";
+  stop: ItineraryStop;
+  sourceDayNumber: number | null;
+  date: string;
+  checkoutDate?: string;
+  nights?: number;
+}
+
+/**
+ * Computes arrival, overnight stay, and checkout continuations for each day
+ * from single-record stops without duplicating stops or adding route points.
+ */
+export function buildDayContinuations(daySlots: readonly TripDaySlot[]): Map<string, DayContinuation[]> {
+  const byDate = new Map<string, DayContinuation[]>();
+  const push = (date: string, item: DayContinuation) => {
+    const list = byDate.get(date) ?? [];
+    list.push(item);
+    byDate.set(date, list);
+  };
+
+  const slotDates = daySlots.map((slot) => slot.date);
+  const slotDateSet = new Set(slotDates);
+
+  for (const slot of daySlots) {
+    for (const stop of slot.stops) {
+      const endDate = stop.end?.date;
+      if (!endDate) continue;
+
+      if (stop.category === "lodging") {
+        const checkInDate = stop.start?.date || stop.dayDate;
+        if (endDate <= checkInDate) continue;
+        const nights = diffIsoDays(checkInDate, endDate) ?? undefined;
+        for (const date of slotDates) {
+          if (date > checkInDate && date < endDate) {
+            push(date, {
+              kind: "staying",
+              stop,
+              sourceDayNumber: slot.dayNumber,
+              date,
+              checkoutDate: endDate,
+              nights,
+            });
+          } else if (date === endDate) {
+            push(date, {
+              kind: "checkout",
+              stop,
+              sourceDayNumber: slot.dayNumber,
+              date,
+              checkoutDate: endDate,
+              nights,
+            });
+          }
+        }
+      } else if (endDate > stop.dayDate && slotDateSet.has(endDate)) {
+        push(endDate, {
+          kind: "arrival",
+          stop,
+          sourceDayNumber: slot.dayNumber,
+          date: endDate,
+        });
+      }
+    }
+  }
+
+  return byDate;
+}
+
+export interface StopScheduleConflict {
+  stopId: string;
+  kind: "out_of_order" | "overlap";
+  previousStopId: string;
+  previousTitle: string;
+  message: string;
+}
+
+/**
+ * Flags time ordering and same-day overlap conflicts while preserving manual order.
+ */
+export function findDayScheduleConflicts(
+  stops: readonly ItineraryStop[],
+): Map<string, StopScheduleConflict> {
+  const conflicts = new Map<string, StopScheduleConflict>();
+  let previousTimed: ItineraryStop | null = null;
+  let latestEndStop: ItineraryStop | null = null;
+
+  for (const stop of stops) {
+    if (!stop.start) continue;
+
+    if (previousTimed?.start) {
+      const diffFromPrevStart = compareLocalMoments(previousTimed.start, stop.start);
+      if (diffFromPrevStart !== null && diffFromPrevStart < 0) {
+        conflicts.set(stop.id, {
+          stopId: stop.id,
+          kind: "out_of_order",
+          previousStopId: previousTimed.id,
+          previousTitle: previousTimed.title,
+          message: `${stop.start.time} follows ${previousTimed.start.time} (${previousTimed.title})`,
+        });
+      } else if (latestEndStop?.end && latestEndStop.category !== "lodging") {
+        const diffFromEnd = compareLocalMoments(latestEndStop.end, stop.start);
+        if (diffFromEnd !== null && diffFromEnd < 0) {
+          conflicts.set(stop.id, {
+            stopId: stop.id,
+            kind: "overlap",
+            previousStopId: latestEndStop.id,
+            previousTitle: latestEndStop.title,
+            message: `Starts at ${stop.start.time}, before ${latestEndStop.title} ends at ${latestEndStop.end.time}`,
+          });
+        }
+      }
+    }
+
+    previousTimed = stop;
+    if (stop.end && stop.category !== "lodging") {
+      if (!latestEndStop?.end) {
+        latestEndStop = stop;
+      } else {
+        const delta = compareLocalMoments(latestEndStop.end, stop.end);
+        if (delta !== null && delta > 0) {
+          latestEndStop = stop;
+        }
+      }
+    }
+  }
+
+  return conflicts;
+}
+
+/**
+ * Sorts timed stops chronologically while keeping untimed stops in their existing positions.
+ */
+export function sortStopsChronologically(stops: readonly ItineraryStop[]): string[] {
+  const timedIndices: number[] = [];
+  const timedStops: ItineraryStop[] = [];
+  stops.forEach((stop, index) => {
+    if (stop.start) {
+      timedIndices.push(index);
+      timedStops.push(stop);
+    }
+  });
+
+  timedStops.sort((a, b) => {
+    if (!a.start || !b.start) return 0;
+    const diff = compareLocalMoments(a.start, b.start);
+    if (diff !== null && diff !== 0) return -diff;
+    const keyA = `${a.start.date}T${a.start.time}`;
+    const keyB = `${b.start.date}T${b.start.time}`;
+    if (keyA !== keyB) return keyA.localeCompare(keyB);
+    return a.position - b.position;
+  });
+
+  const nextIds = stops.map((stop) => stop.id);
+  timedIndices.forEach((slotIndex, i) => {
+    nextIds[slotIndex] = timedStops[i]!.id;
+  });
+  return nextIds;
+}
+
+function formatZonedWallClock(epochMs: number, timeZone: string): string | null {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(epochMs)).map(({ type, value }) => [type, value]),
+    );
+    const hour = parts.hour === "24" ? "00" : parts.hour;
+    return `${parts.year}-${parts.month}-${parts.day} ${hour}:${parts.minute}`;
+  } catch {
+    return null;
+  }
+}
+
+export interface MomentDstCheck {
+  status: "valid" | "nonexistent" | "ambiguous";
+  note?: string;
+}
+
+export function inspectLocalMomentDst(moment: LocalMoment): MomentDstCheck {
+  if (!moment.timeZone || !isValidIanaTimeZone(moment.timeZone)) {
+    return { status: "valid" };
+  }
+  const epoch = zonedWallClockToEpochMs(moment);
+  if (epoch === null) return { status: "valid" };
+
+  const expected = `${moment.date} ${moment.time}`;
+  const observed = formatZonedWallClock(epoch, moment.timeZone);
+  if (observed && observed !== expected) {
+    return {
+      status: "nonexistent",
+      note: `${moment.time} does not exist on ${formatLocalDateLong(moment.date)} in ${moment.timeZone} (daylight saving spring forward).`,
+    };
+  }
+
+  const minusHour = formatZonedWallClock(epoch - 3_600_000, moment.timeZone);
+  const plusHour = formatZonedWallClock(epoch + 3_600_000, moment.timeZone);
+  if (minusHour === expected || plusHour === expected) {
+    return {
+      status: "ambiguous",
+      note: `${moment.time} occurs twice on ${formatLocalDateLong(moment.date)} in ${moment.timeZone} (daylight saving fall back).`,
+    };
+  }
+
+  return { status: "valid" };
+}
+
+export interface MoveStopSchedulePreview {
+  deltaDays: number;
+  hasTimes: boolean;
+  nextStart: LocalMoment | null;
+  nextEnd: LocalMoment | null;
+  originalDurationMs: number | null;
+  nextDurationMs: number | null;
+  durationChanged: boolean;
+  invalidOrder: boolean;
+  warnings: string[];
+}
+
+export function previewMovedStopSchedule(
+  stop: ItineraryStop,
+  targetDayDate: string,
+): MoveStopSchedulePreview {
+  const deltaDays = diffIsoDays(stop.dayDate, targetDayDate) ?? 0;
+  const hasTimes = Boolean(stop.start || stop.end);
+  if (!hasTimes) {
+    return {
+      deltaDays,
+      hasTimes: false,
+      nextStart: null,
+      nextEnd: null,
+      originalDurationMs: null,
+      nextDurationMs: null,
+      durationChanged: false,
+      invalidOrder: false,
+      warnings: [],
+    };
+  }
+
+  const shiftMoment = (moment?: LocalMoment | null): LocalMoment | null => {
+    if (!moment) return null;
+    const shifted = addDaysToIsoDate(moment.date, deltaDays) ?? moment.date;
+    return { ...moment, date: shifted };
+  };
+
+  const nextStart = shiftMoment(stop.start);
+  const nextEnd = shiftMoment(stop.end);
+  const originalDurationMs =
+    stop.start && stop.end ? compareLocalMoments(stop.start, stop.end) : null;
+  const nextDurationMs =
+    nextStart && nextEnd ? compareLocalMoments(nextStart, nextEnd) : null;
+
+  const warnings: string[] = [];
+  if (nextStart) {
+    const check = inspectLocalMomentDst(nextStart);
+    if (check.note) warnings.push(check.note);
+  }
+  if (nextEnd) {
+    const check = inspectLocalMomentDst(nextEnd);
+    if (check.note) warnings.push(check.note);
+  }
+
+  const invalidOrder = nextDurationMs !== null && nextDurationMs < 0;
+  if (invalidOrder) {
+    warnings.push("End time would fall before start time after shifting dates.");
+  }
+
+  const durationChanged =
+    originalDurationMs !== null &&
+    nextDurationMs !== null &&
+    !invalidOrder &&
+    Math.abs(nextDurationMs - originalDurationMs) >= 60_000;
+  if (durationChanged) {
+    const before = formatDurationMs(originalDurationMs) ?? "0m";
+    const after = formatDurationMs(nextDurationMs) ?? "0m";
+    warnings.push(`Elapsed time changes from ${before} to ${after} across a daylight saving change.`);
+  }
+
+  return {
+    deltaDays,
+    hasTimes: true,
+    nextStart,
+    nextEnd,
+    originalDurationMs,
+    nextDurationMs,
+    durationChanged,
+    invalidOrder,
+    warnings,
+  };
+}
+
+export function isFixedScheduleStop(
+  stop: ItineraryStop,
+  linkedBookingStopIds?: ReadonlySet<string>,
+): boolean {
+  return (
+    stop.category === "flight" ||
+    stop.category === "transit" ||
+    stop.category === "lodging" ||
+    stop.bookings.length > 0 ||
+    Boolean(linkedBookingStopIds?.has(stop.id))
+  );
+}
+
+export interface TripDateChangeAnalysis {
+  startDeltaDays: number | null;
+  hasDateChange: boolean;
+  flexibleStops: ItineraryStop[];
+  fixedStops: ItineraryStop[];
+  outsideIfKept: ItineraryStop[];
+  outsideIfShifted: ItineraryStop[];
+}
+
+export function analyzeTripDateChange(
+  trip: Trip,
+  days: readonly ItineraryDay[],
+  bookings: readonly TripBooking[] | undefined,
+  nextStartDate: string,
+  nextEndDate: string,
+): TripDateChangeAnalysis {
+  const prevStart = trip.startDate ?? "";
+  const prevEnd = trip.endDate ?? "";
+  const cleanStart = nextStartDate.trim();
+  const cleanEnd = nextEndDate.trim();
+  const hasDateChange = cleanStart !== prevStart || cleanEnd !== prevEnd;
+  const startDeltaDays =
+    prevStart && cleanStart && parseIsoDateParts(prevStart) && parseIsoDateParts(cleanStart)
+      ? diffIsoDays(prevStart, cleanStart)
+      : null;
+
+  const linkedBookingStopIds = new Set<string>();
+  for (const booking of bookings ?? []) {
+    for (const stopId of booking.stopIds) linkedBookingStopIds.add(stopId);
+  }
+
+  const allStops = days.flatMap((day) => day.stops);
+  const fixedStops: ItineraryStop[] = [];
+  const flexibleStops: ItineraryStop[] = [];
+
+  for (const stop of allStops) {
+    if (isFixedScheduleStop(stop, linkedBookingStopIds)) {
+      fixedStops.push(stop);
+    } else {
+      flexibleStops.push(stop);
+    }
+  }
+
+  const isOutside = (date: string) => {
+    if (cleanStart && parseIsoDateParts(cleanStart) && date < cleanStart) return true;
+    if (cleanEnd && parseIsoDateParts(cleanEnd) && date > cleanEnd) return true;
+    return false;
+  };
+
+  const outsideIfKept = allStops.filter((stop) => isOutside(stop.dayDate));
+  const outsideIfShifted = [
+    ...fixedStops.filter((stop) => isOutside(stop.dayDate)),
+    ...flexibleStops.filter((stop) => {
+      const shifted =
+        startDeltaDays !== null ? (addDaysToIsoDate(stop.dayDate, startDeltaDays) ?? stop.dayDate) : stop.dayDate;
+      return isOutside(shifted);
+    }),
+  ];
+
+  return {
+    startDeltaDays,
+    hasDateChange,
+    flexibleStops,
+    fixedStops,
+    outsideIfKept,
+    outsideIfShifted,
+  };
+}
+
+function sameMoment(a?: LocalMoment | null, b?: LocalMoment | null): boolean {
+  if (!a || !b) return true;
+  return a.date === b.date && a.time === b.time && (a.timeZone ?? null) === (b.timeZone ?? null);
+}
+
+export function findBookingTimeDiscrepancy(
+  stop: ItineraryStop,
+  booking: TripBooking,
+): string | null {
+  const startDiffers = Boolean(booking.start && stop.start && !sameMoment(booking.start, stop.start));
+  const endDiffers = Boolean(booking.end && stop.end && !sameMoment(booking.end, stop.end));
+  if (!startDiffers && !endDiffers) return null;
+  if (startDiffers && endDiffers) return "Confirmed booking times differ from this stop.";
+  if (startDiffers) {
+    return `Booking starts ${formatMomentInline(booking.start!, booking.start!.date !== stop.dayDate)}.`;
+  }
+  return `Booking ends ${formatMomentInline(booking.end!, booking.end!.date !== stop.dayDate)}.`;
 }

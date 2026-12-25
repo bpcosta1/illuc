@@ -47,11 +47,18 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
 
-internal data class MapMarker(val id: String, val label: String, val point: MapPoint, val color: Int)
+internal data class MapMarker(
+    val id: String,
+    val label: String,
+    val point: MapPoint,
+    val color: Int,
+    val title: String? = null,
+)
 
 internal data class CameraRequest(val points: List<MapPoint>, val sequence: Int)
 
 private const val PINS = "illuc-pins"
+private const val PIN_LABELS = "illuc-pin-labels"
 private const val ROUTE = "illuc-route"
 
 @Composable
@@ -135,7 +142,7 @@ internal fun NativeTripMap(
                     allowManual
                 } else {
                     val screenPoint = map.projection.toScreenLocation(location)
-                    val pinId = map.queryRenderedFeatures(screenPoint, PINS)
+                    val pinId = map.queryRenderedFeatures(screenPoint, PINS, PIN_LABELS)
                         .firstOrNull()
                         ?.safeStringProperty("id")
                     if (pinId != null) {
@@ -183,9 +190,18 @@ internal fun NativeTripMap(
             map.setStyle(styleBuilder) { style ->
                 if (!disposed) {
                     style.addSource(GeoJsonSource(PINS))
+                    style.addSource(GeoJsonSource(PIN_LABELS))
                     style.addSource(GeoJsonSource(ROUTE))
                     style.addLayer(LineLayer(ROUTE, ROUTE).withProperties(
                         lineColor(if (styleAsset == "map-liberty-dark.json") android.graphics.Color.WHITE else android.graphics.Color.BLACK), lineWidth(4f), lineCap("round"), lineJoin("round"),
+                    ))
+                    style.addLayer(SymbolLayer(PIN_LABELS, PIN_LABELS).withProperties(
+                        iconImage(get("image")),
+                        iconAnchor("right"),
+                        iconOffset(arrayOf(-22f, 0f)),
+                        iconAllowOverlap(false),
+                        iconIgnorePlacement(false),
+                        symbolSortKey(get("priority")),
                     ))
                     style.addLayer(SymbolLayer(PINS, PINS).withProperties(
                         iconImage(get("image")), iconAllowOverlap(true), iconIgnorePlacement(true),
@@ -229,17 +245,33 @@ internal fun NativeTripMap(
     val registeredImages = remember(ready) { mutableSetOf<String>() }
     LaunchedEffect(ready, markers, selectedId) {
         val style = ready?.second ?: return@LaunchedEffect
-        val features = markers.map { marker ->
+        val isDarkMap = styleAsset == "map-liberty-dark.json"
+        val pinFeatures = mutableListOf<Feature>()
+        val labelFeatures = mutableListOf<Feature>()
+        for (marker in markers) {
             val selected = marker.id == selectedId
             val image = "illuc/${marker.color}/${marker.label}/$selected"
             if (registeredImages.add(image)) style.addImage(image, markerBitmap(marker.label, marker.color, selected, density.density))
-            Feature.fromGeometry(marker.point.geoPoint()).apply {
+            pinFeatures += Feature.fromGeometry(marker.point.geoPoint()).apply {
                 addStringProperty("id", marker.id)
                 addStringProperty("image", image)
-                addNumberProperty("priority", if (selected) 1 else 0)
+                addNumberProperty("priority", if (selected) 2 else 1)
+            }
+            val cleanTitle = marker.title?.trim()?.take(28)?.takeIf { it.isNotEmpty() }
+            if (cleanTitle != null) {
+                val labelImage = "illuc-lbl/$isDarkMap/$selected/${cleanTitle.hashCode()}/${cleanTitle.length}"
+                if (registeredImages.add(labelImage)) {
+                    style.addImage(labelImage, markerTitlePillBitmap(cleanTitle, isDarkMap, selected, density.density))
+                }
+                labelFeatures += Feature.fromGeometry(marker.point.geoPoint()).apply {
+                    addStringProperty("id", marker.id)
+                    addStringProperty("image", labelImage)
+                    addNumberProperty("priority", if (selected) 2 else 0)
+                }
             }
         }
-        style.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        style.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(pinFeatures))
+        style.getSourceAs<GeoJsonSource>(PIN_LABELS)?.setGeoJson(FeatureCollection.fromFeatures(labelFeatures))
     }
     LaunchedEffect(ready, route, dashed) {
         val style = ready?.second ?: return@LaunchedEffect
@@ -359,5 +391,37 @@ private fun markerBitmap(label: String, color: Int, selected: Boolean, scale: Fl
     paint.textAlign = Paint.Align.CENTER
     paint.textSize = if (label.length > 2) 12f else 16f
     canvas.drawText(label, center, center - (paint.ascent() + paint.descent()) / 2, paint)
+    return bitmap
+}
+
+private fun markerTitlePillBitmap(title: String, dark: Boolean, selected: Boolean, scale: Float): Bitmap {
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) android.graphics.Color.WHITE else android.graphics.Color.rgb(17, 17, 17)
+        typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.create(
+            android.graphics.Typeface.DEFAULT,
+            android.graphics.Typeface.BOLD,
+        )
+        textSize = 12.5f
+    }
+    val textWidth = textPaint.measureText(title)
+    val padH = 10f
+    val heightDp = 28f
+    val widthDp = (textWidth + padH * 2).coerceIn(48f, 188f)
+    val bitmap = createBitmap((widthDp * scale).toInt().coerceAtLeast(1), (heightDp * scale).toInt().coerceAtLeast(1))
+    val canvas = Canvas(bitmap).apply { scale(scale, scale) }
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) android.graphics.Color.argb(240, 28, 28, 30) else android.graphics.Color.argb(245, 255, 255, 255)
+    }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = if (selected) 1.5f else 1f
+        color = if (dark) android.graphics.Color.argb(120, 255, 255, 255) else android.graphics.Color.argb(45, 17, 17, 17)
+    }
+    val rect = RectF(1f, 1f, widthDp - 1f, heightDp - 1f)
+    val radius = heightDp / 2f
+    canvas.drawRoundRect(rect, radius, radius, bgPaint)
+    canvas.drawRoundRect(rect, radius, radius, borderPaint)
+    val centerY = heightDp / 2f - (textPaint.ascent() + textPaint.descent()) / 2f
+    canvas.drawText(title, padH, centerY, textPaint)
     return bitmap
 }

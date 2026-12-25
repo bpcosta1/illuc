@@ -9,7 +9,10 @@ import app.illuc.backend.itinerary.BookingReferenceInput
 import app.illuc.backend.itinerary.ItineraryValidator
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.UpdateStopRequest
+import app.illuc.backend.itinerary.ValidatedLocation
+import app.illuc.backend.maps.LocationMetadata
 import app.illuc.backend.trips.UpdateTripRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -268,5 +271,58 @@ class ConfigAndValidationTest {
         assertTrue("arrivalLocation.longitude" in fields)
         assertTrue("bookings[0].referenceCode" in fields)
         assertTrue("bookings[0].url" in fields)
+    }
+
+    @Test
+    fun `ItineraryValidator rejects DST spring-forward gaps, allows fall-back overlaps, and checks venue identity`() {
+        val gapErrors = mutableListOf<FieldError>()
+        ItineraryValidator.validateMoment(LocalMoment("2026-03-29", "01:30", "Europe/Lisbon"), "start", gapErrors)
+        assertEquals(listOf("start.time"), gapErrors.map { it.field })
+
+        val overlapErrors = mutableListOf<FieldError>()
+        val overlap = ItineraryValidator.validateMoment(LocalMoment("2026-10-25", "01:30", "Europe/Lisbon"), "start", overlapErrors)
+        assertTrue(overlapErrors.isEmpty(), "Fall-back ambiguous time should be allowed: $overlapErrors")
+        assertEquals(2026, overlap!!.date.year)
+
+        val shifted = ItineraryValidator.shiftMoment(overlap, 3)!!
+        assertEquals("2026-10-28", shifted.date.toString())
+        assertEquals("01:30", shifted.time.toString())
+        assertEquals("Europe/Lisbon", shifted.timeZone)
+
+        val cafe = ValidatedLocation(
+            name = "Cafe A",
+            address = "Rua 1",
+            latitude = 41.1496,
+            longitude = -8.6109,
+            metadata = LocationMetadata(source = "osm", sourceId = "osm:node:10"),
+        )
+        assertTrue(ItineraryValidator.isSameVenue(cafe.copy(name = "Cafe A (renamed)"), cafe))
+        assertFalse(
+            ItineraryValidator.isSameVenue(
+                cafe.copy(metadata = LocationMetadata(source = "osm", sourceId = "osm:node:20")),
+                cafe,
+            ),
+        )
+        assertFalse(
+            ItineraryValidator.isSameVenue(
+                ValidatedLocation("Other Place", "Rua 2", 41.1500, -8.6200),
+                cafe,
+            ),
+        )
+
+        val tripPatch = AppJson.decodeFromString<UpdateTripRequest>(
+            """{"expectedRevision": 2, "startDate": "2026-10-12", "shiftFlexibleDays": true}""",
+        )
+        assertTrue(tripPatch.shiftFlexibleDays)
+
+        val moveReq = AppJson.decodeFromString<MoveStopRequest>(
+            """{"expectedRevision": 2, "targetDayDate": "2026-10-12", "clearTimes": true}""",
+        )
+        assertTrue(moveReq.clearTimes)
+
+        val stopPatchWithLink = AppJson.decodeFromString<UpdateStopRequest>(
+            """{"expectedRevision": 3, "savedPlaceId": null}""",
+        )
+        assertEquals(PatchValue.Null, stopPatchWithLink.savedPlaceId)
     }
 }

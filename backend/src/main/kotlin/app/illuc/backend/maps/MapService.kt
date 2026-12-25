@@ -74,6 +74,7 @@ internal class MapService(
             throw StaleRevisionException(requireNotNull(request.expectedRevision), tripRevision)
         }
         val stops = context?.stops?.associateBy { it.id }.orEmpty()
+        val bookedStopIds = context?.bookedStopIds.orEmpty()
         val resolved = request.waypoints.mapIndexed { index, waypoint ->
             val stopId = stopIds[index] ?: return@mapIndexed waypoint
             val stop = stops[stopId.toString()] ?: throw NotFoundException("Route stop was not found in this trip.")
@@ -82,7 +83,7 @@ internal class MapService(
                 stopId = stop.id,
                 latitude = point.latitude,
                 longitude = point.longitude,
-                fixed = waypoint.fixed || stop.isRouteAnchor(),
+                fixed = waypoint.fixed || stop.isRouteAnchor(bookedStopIds),
             )
         }
         val points = resolved.map { Coordinates(requireNotNull(it.latitude), requireNotNull(it.longitude)) }
@@ -90,7 +91,7 @@ internal class MapService(
         checkBudget(sessionId)
         val route = provider.route(request.mode, points, order)
         val referencedStops = ids.map { stops.getValue(it.toString()) }
-        val preview = if (request.optimize && canOptimize(referencedStops, stops.values)) {
+        val preview = if (request.optimize && canOptimize(referencedStops, stops.values, bookedStopIds)) {
             val alternative = nearestNeighborOrder(points, resolved)
             if (alternative == order) null else try {
                 provider.route(request.mode, points, alternative).takeIf { it.durationSeconds < route.durationSeconds }
@@ -107,9 +108,14 @@ internal class MapService(
     override fun close() = http.close()
 }
 
-private fun ItineraryStop.isRouteAnchor() = start != null || end != null || bookings.isNotEmpty()
+private fun ItineraryStop.isRouteAnchor(bookedStopIds: Set<String> = emptySet()) =
+    start != null || end != null || bookings.isNotEmpty() || id in bookedStopIds
 
-private fun canOptimize(referenced: List<ItineraryStop>, allStops: Collection<ItineraryStop>): Boolean {
+private fun canOptimize(
+    referenced: List<ItineraryStop>,
+    allStops: Collection<ItineraryStop>,
+    bookedStopIds: Set<String> = emptySet(),
+): Boolean {
     if (referenced.isEmpty()) return true
     val first = referenced.first()
     val last = referenced.last()
@@ -118,7 +124,7 @@ private fun canOptimize(referenced: List<ItineraryStop>, allStops: Collection<It
     }
     val included = referenced.mapTo(hashSetOf()) { it.id }
     return allStops.none {
-        it.dayDate == first.dayDate && it.position in first.position..last.position && it.isRouteAnchor() && it.id !in included
+        it.dayDate == first.dayDate && it.position in first.position..last.position && it.isRouteAnchor(bookedStopIds) && it.id !in included
     }
 }
 

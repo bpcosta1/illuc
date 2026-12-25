@@ -102,3 +102,12 @@ export type AddSavedPlaceToItineraryRequest = components["schemas"]["AddSavedPla
 export type SaveRouteRequest = components["schemas"]["SaveRouteRequest"];
 export type SavedPlaceMutation = components["schemas"]["SavedPlaceMutation"];
 export type SavedRouteMutation = components["schemas"]["SavedRouteMutation"];
+
+export type WriteDayRequest = components["schemas"]["WriteDayRequest"];
+export type PlaceCollection = components["schemas"]["PlaceCollection"];
+export type TripBooking = components["schemas"]["TripBooking"];
+export type WriteCollectionRequest = components["schemas"]["WriteCollectionRequest"];
+export type WriteBookingRequest = components["schemas"]["WriteBookingRequest"];
+export type Ticket = components["schemas"]["Ticket"];
+export type TicketListResponse = components["schemas"]["TicketListResponse"];
+export type WriteTicketRequest = components["schemas"]["WriteTicketRequest"];

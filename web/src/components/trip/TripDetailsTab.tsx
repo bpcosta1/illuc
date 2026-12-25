@@ -3,6 +3,7 @@ import { isApiError, isStaleRevisionError } from "../../api/client";
 import type { FieldError, MapsConfig, PinnedLocation, Trip, TripSnapshot } from "../../api/types";
 import { useAuth } from "../../lib/auth";
 import {
+  analyzeTripDateChange,
   computeTripDayCount,
   formatDateRange,
   formatLocalDateLong,
@@ -38,6 +39,9 @@ interface TripDetailsTabProps {
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;
   basemap: boolean;
+  autoTravelEnabled?: boolean;
+  onToggleAutoTravel?: () => void;
+  embedded?: boolean;
   canEdit?: boolean;
   isOwner?: boolean;
   online?: boolean;
@@ -90,6 +94,9 @@ export function TripDetailsTab({
   mapsConfig,
   searchBias,
   basemap,
+  autoTravelEnabled,
+  onToggleAutoTravel,
+  embedded = false,
   canEdit = true,
   isOwner = true,
   online = true,
@@ -106,6 +113,7 @@ export function TripDetailsTab({
   const backupKey = `illuc.draft.trip.${trip.id}`;
 
   const [draft, setDraft] = useState<TripDraft>(() => tripToDraft(trip));
+  const [shiftFlexibleDays, setShiftFlexibleDays] = useState(false);
   const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -161,6 +169,26 @@ export function TripDetailsTab({
   const zone = destination?.metadata?.timeZone;
   const browserTimeZone = getBrowserTimeZone();
   const plannedDayCount = computeTripDayCount(draft.startDate, draft.endDate);
+  const dateChangeAnalysis = useMemo(
+    () =>
+      analyzeTripDateChange(
+        conflict?.reloadedTrip ?? trip,
+        snapshot.days,
+        snapshot.bookings,
+        draft.startDate,
+        draft.endDate,
+      ),
+    [conflict?.reloadedTrip, trip, snapshot.days, snapshot.bookings, draft.startDate, draft.endDate],
+  );
+  const canShiftFlexible = Boolean(
+    dateChangeAnalysis.hasDateChange &&
+      dateChangeAnalysis.startDeltaDays &&
+      dateChangeAnalysis.flexibleStops.length > 0,
+  );
+  const effectiveShiftFlexible = canShiftFlexible && shiftFlexibleDays;
+  const affectedOutsideStops = effectiveShiftFlexible
+    ? dateChangeAnalysis.outsideIfShifted
+    : dateChangeAnalysis.outsideIfKept;
   const searchEnabled = Boolean(
     online && (mapsConfig?.capabilities.autocomplete || mapsConfig?.capabilities.geocoding),
   );
@@ -173,6 +201,7 @@ export function TripDetailsTab({
     clearDraftBackup(backupKey);
     const baseline = conflict?.reloadedTrip ?? trip;
     setDraft(tripToDraft(baseline));
+    setShiftFlexibleDays(false);
     setBaseRevision(baseline.revision);
     setFieldErrors([]);
     setSubmitError(null);
@@ -196,11 +225,16 @@ export function TripDetailsTab({
     try {
       const updated = await api.updateTrip(
         trip.id,
-        draftToUpdateTripRequest(draft, baseRevision),
+        draftToUpdateTripRequest(
+          draft,
+          baseRevision,
+          effectiveShiftFlexible ? { shiftFlexibleDays: true } : undefined,
+        ),
       );
       clearDraftBackup(backupKey);
       syncedRef.current = { tripId: updated.trip.id, revision: updated.trip.revision };
       setDraft(tripToDraft(updated.trip));
+      setShiftFlexibleDays(false);
       setBaseRevision(updated.trip.revision);
       setConflict(null);
       setSubmitError(null);
@@ -282,10 +316,13 @@ export function TripDetailsTab({
   const showActions = canEdit && (isDirty || saving || Boolean(conflict));
 
   return (
-    <div className="container trip-tab-page trip-details-page" aria-label="Trip details view">
+    <div
+      className={embedded ? "trip-details-embedded" : "container trip-tab-page trip-details-page"}
+      aria-label="Trip details view"
+    >
       <div className="trip-tab-toolbar">
         <div className="trip-details-heading">
-          <h2 className="workspace-page-title">Trip details</h2>
+          {!embedded && <h2 className="workspace-page-title">Trip details</h2>}
           {!canEdit && <p className="meta-text">View only - you cannot edit this trip.</p>}
         </div>
         <div className="trip-details-actions">
@@ -535,6 +572,65 @@ export function TripDetailsTab({
           </p>
         )}
 
+        {canEdit &&
+          dateChangeAnalysis.hasDateChange &&
+          (canShiftFlexible || affectedOutsideStops.length > 0) && (
+            <div className="date-shift-preview" role="region" aria-label="Date change preview">
+              <strong>Date change preview</strong>
+              {canShiftFlexible && (
+                <div className="date-shift-options" role="radiogroup" aria-label="How to handle existing stops">
+                  <label className="checkbox-row">
+                    <input
+                      type="radio"
+                      name={`${formId}-shift-mode`}
+                      checked={!shiftFlexibleDays}
+                      onChange={() => setShiftFlexibleDays(false)}
+                    />
+                    <span>Keep existing calendar dates (default)</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input
+                      type="radio"
+                      name={`${formId}-shift-mode`}
+                      checked={shiftFlexibleDays}
+                      onChange={() => setShiftFlexibleDays(true)}
+                    />
+                    <span>
+                      Shift {dateChangeAnalysis.flexibleStops.length} flexible{" "}
+                      {dateChangeAnalysis.flexibleStops.length === 1 ? "stop" : "stops"} by{" "}
+                      {dateChangeAnalysis.startDeltaDays! > 0
+                        ? `+${dateChangeAnalysis.startDeltaDays}`
+                        : dateChangeAnalysis.startDeltaDays}{" "}
+                      {Math.abs(dateChangeAnalysis.startDeltaDays!) === 1 ? "day" : "days"}
+                    </span>
+                  </label>
+                  {dateChangeAnalysis.fixedStops.length > 0 && (
+                    <p className="field-hint">
+                      Flights, transit, stays, and booked stops ({dateChangeAnalysis.fixedStops.length})
+                      always stay on their current dates.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {affectedOutsideStops.length > 0 && (
+                <p className="field-hint">
+                  {affectedOutsideStops.length}{" "}
+                  {affectedOutsideStops.length === 1 ? "stop falls" : "stops fall"} outside the new
+                  trip dates:{" "}
+                  {affectedOutsideStops
+                    .slice(0, 3)
+                    .map((stop) => stop.title)
+                    .join(", ")}
+                  {affectedOutsideStops.length > 3
+                    ? ` and ${affectedOutsideStops.length - 3} more`
+                    : ""}
+                  . They stay visible on the itinerary marked as outside trip dates.
+                </p>
+              )}
+            </div>
+          )}
+
         <div className="field">
           <div className="field-label-row">
             <label htmlFor={`${formId}-tz`} className="field-label">
@@ -632,21 +728,38 @@ export function TripDetailsTab({
         )}
       </form>
 
-      {usableStyle && (
+      {(usableStyle || mapsConfig?.capabilities.routing) && (
         <details className="map-privacy details-map-privacy">
-          <summary>Map privacy &amp; basemap</summary>
+          <summary>Map privacy, routing &amp; basemap</summary>
           <p>
             Basemap requests share your IP address and visible map area with the tile host.
-            Searches share your query or area with the configured provider. Routing shares stop
-            coordinates.
+            Searches share your query or area with the configured provider. Automatic travel
+            estimates share only stop coordinates (never titles, notes, or bookings) with the
+            routing provider.
           </p>
-          <button
-            type="button"
-            className="btn btn-secondary btn-compact"
-            onClick={onToggleBasemap}
-          >
-            {basemap ? "Hide basemap" : "Show basemap"}
-          </button>
+          <div className="map-action-row">
+            {usableStyle && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={onToggleBasemap}
+              >
+                {basemap ? "Hide basemap" : "Show basemap"}
+              </button>
+            )}
+            {mapsConfig?.capabilities.routing && onToggleAutoTravel && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                aria-pressed={Boolean(autoTravelEnabled)}
+                onClick={onToggleAutoTravel}
+              >
+                {autoTravelEnabled
+                  ? "Disable automatic travel times"
+                  : "Enable automatic travel times"}
+              </button>
+            )}
+          </div>
         </details>
       )}
 

@@ -1440,6 +1440,291 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
+  /api/v1/trips/{tripId}/days/{date}:
+    put:
+      tags: [Trips]
+      operationId: updateDay
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: date, in: path, required: true, schema: { type: string, format: date } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteDayRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/collections:
+    post:
+      tags: [Trips]
+      operationId: createCollection
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteCollectionRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/collections/{collectionId}:
+    put:
+      tags: [Trips]
+      operationId: updateCollection
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: collectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteCollectionRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Trips]
+      operationId: deleteCollection
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: collectionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/bookings:
+    post:
+      tags: [Trips]
+      operationId: createBooking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteBookingRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/bookings/{bookingId}:
+    put:
+      tags: [Trips]
+      operationId: updateBooking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: bookingId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteBookingRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Trips]
+      operationId: deleteBooking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: bookingId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/tickets:
+    get:
+      tags: [Trips]
+      operationId: listTickets
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/trips/{tripId}/bookings/{bookingId}/tickets:
+    post:
+      tags: [Trips]
+      operationId: createTicket
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: bookingId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTicketRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: The upload limit for concurrent requests has been reached. Retry after the indicated delay.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/tickets/{ticketId}:
+    put:
+      tags: [Trips]
+      operationId: updateTicket
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTicketRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: The upload limit for concurrent requests has been reached. Retry after the indicated delay.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Trips]
+      operationId: deleteTicket
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/tickets/{ticketId}/file:
+    get:
+      tags: [Trips]
+      operationId: getTicketFile
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: ticketId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1612,6 +1897,92 @@ components:
             $ref: "#/components/schemas/ApiErrorResponse"
 
   schemas:
+    WriteDayRequest:
+      type: object
+      required: [expectedRevision]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+
+    PlaceCollection:
+      type: object
+      required: [id, name, placeIds]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        placeIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+
+    TripBooking:
+      type: object
+      required: [id, title, category, stopIds]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        category: { $ref: "#/components/schemas/StopCategory" }
+        stopIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        provider: { type: string, nullable: true }
+        referenceCode: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        start: { $ref: "#/components/schemas/LocalMoment" }
+        end: { $ref: "#/components/schemas/LocalMoment" }
+
+    WriteCollectionRequest:
+      type: object
+      required: [expectedRevision, name, placeIds]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        name: { type: string }
+        placeIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+
+    WriteBookingRequest:
+      type: object
+      required: [expectedRevision, title, category, stopIds]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        title: { type: string }
+        category: { $ref: "#/components/schemas/StopCategory" }
+        stopIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        provider: { type: string, nullable: true }
+        referenceCode: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        start: { $ref: "#/components/schemas/LocalMoment" }
+        end: { $ref: "#/components/schemas/LocalMoment" }
+
+    Ticket:
+      type: object
+      required: [id, bookingId, uploaderId, label, holderIds, recipientIds]
+      properties:
+        id: { type: string, format: uuid }
+        bookingId: { type: string, format: uuid }
+        uploaderId: { type: string, format: uuid }
+        label: { type: string }
+        holderIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        recipientIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        url: { type: string, nullable: true }
+        mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
+        sizeBytes: { type: integer }
+
+    TicketListResponse:
+      type: object
+      required: [tickets]
+      properties:
+        tickets: { type: array, items: { $ref: "#/components/schemas/Ticket" } }
+
+    WriteTicketRequest:
+      type: object
+      required: [expectedRevision, label, holderIds, recipientIds]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        label: { type: string }
+        holderIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        recipientIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        url: { type: string, nullable: true }
+        mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
+        contentBase64: { type: string, format: byte, description: "Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original." }
+
     MapPlaceCategory:
       type: string
       enum: [food, lodging, sights, shopping, transport, outdoors]
@@ -1760,6 +2131,7 @@ components:
       type: object
       required: [expectedRevision, dayDate]
       properties:
+        copyNotes: { type: boolean, description: "Defaults to false." }
         expectedRevision: { type: integer, format: int64, minimum: 1 }
         dayDate: { type: string, format: date }
         position: { type: integer, minimum: 0 }
@@ -2549,6 +2921,7 @@ components:
       required: [expectedRevision]
       description: Omitted fields remain unchanged; nullable fields set to null are cleared.
       properties:
+        shiftFlexibleDays: { type: boolean, description: "Defaults to false." }
         expectedRevision:
           type: integer
           format: int64
@@ -2678,6 +3051,7 @@ components:
       type: object
       required: [id, tripId, dayDate, position, category, title, bookings, createdAt, updatedAt]
       properties:
+        savedPlaceId: { type: string, format: uuid, nullable: true }
         id:
           type: string
           format: uuid
@@ -2728,6 +3102,8 @@ components:
       type: object
       required: [date, stops]
       properties:
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
         date:
           type: string
           format: date
@@ -2740,6 +3116,8 @@ components:
       type: object
       required: [trip, days, snapshotVersion, generatedAt]
       properties:
+        collections: { type: array, items: { $ref: "#/components/schemas/PlaceCollection" } }
+        bookings: { type: array, items: { $ref: "#/components/schemas/TripBooking" } }
         trip:
           $ref: "#/components/schemas/Trip"
         days:
@@ -2770,10 +3148,30 @@ components:
           items:
             $ref: "#/components/schemas/TripSnapshot"
 
+    StopBookingChanges:
+      type: object
+      description: Atomic edits to this stop's links. New bookings inherit its title, category and schedule. Omit the legacy bookings list when using this field.
+      properties:
+        link: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+        unlink: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+        create:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            properties:
+              provider: { type: string, maxLength: 200 }
+              referenceCode: { type: string, maxLength: 120 }
+              url: { type: string, maxLength: 2048 }
+              notes: { type: string, maxLength: 10000 }
+
     CreateStopRequest:
       type: object
       required: [expectedRevision, dayDate, title]
       properties:
+        bookingChanges:
+          $ref: "#/components/schemas/StopBookingChanges"
+        savedPlaceId: { type: string, format: uuid, nullable: true }
         expectedRevision:
           type: integer
           format: int64
@@ -2822,8 +3220,11 @@ components:
     UpdateStopRequest:
       type: object
       required: [expectedRevision]
-      description: Omitted fields remain unchanged; nullable fields set to null are cleared.
+      description: Omitted fields remain unchanged except when dayDate changes. In that case omitted start and end dates shift by the same number of calendar days. Null clears a nullable field.
       properties:
+        bookingChanges:
+          $ref: "#/components/schemas/StopBookingChanges"
+        savedPlaceId: { type: string, format: uuid, nullable: true }
         expectedRevision:
           type: integer
           format: int64
@@ -2870,6 +3271,7 @@ components:
       type: object
       required: [expectedRevision, targetDayDate]
       properties:
+        clearTimes: { type: boolean, description: "Defaults to false." }
         expectedRevision:
           type: integer
           format: int64

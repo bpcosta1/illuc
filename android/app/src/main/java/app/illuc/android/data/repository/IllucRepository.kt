@@ -20,15 +20,27 @@ import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.api.UpdateStopPayload
 import app.illuc.android.data.api.UpdateTripMemberRequestDto
 import app.illuc.android.data.api.UpdateTripPayload
+import app.illuc.android.data.api.WriteBookingRequestDto
+import app.illuc.android.data.api.WriteCollectionRequestDto
+import app.illuc.android.data.api.WriteDayRequestDto
+import app.illuc.android.data.api.WriteTicketRequestDto
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.auth.SessionStore
 import app.illuc.android.data.local.BookingEntity
 import app.illuc.android.data.local.IllucDao
+import app.illuc.android.data.local.LocalTicketCheckResult
+import app.illuc.android.data.local.PlaceCollectionEntity
+import app.illuc.android.data.local.PrivateTicketEntity
 import app.illuc.android.data.local.StopEntity
 import app.illuc.android.data.local.MapItemEntity
 import app.illuc.android.data.local.MapsConfigEntity
 import app.illuc.android.data.local.SyncMetadataEntity
+import app.illuc.android.data.local.TicketFileStore
+import app.illuc.android.data.local.TripBookingEntity
+import app.illuc.android.data.local.TripDayEntity
 import app.illuc.android.data.local.TripEntity
+import app.illuc.android.data.local.TripMemberCacheEntity
+import app.illuc.android.data.local.VerifiedTicketFile
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.ItineraryDay
@@ -36,6 +48,7 @@ import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.LocationMetadata
+import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.SavedRoute
@@ -45,7 +58,11 @@ import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.SyncMetadata
 import app.illuc.android.data.model.ThemePreference
+import app.illuc.android.data.model.Ticket
+import app.illuc.android.data.model.TicketOfflineStatus
+import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.Trip
+import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
@@ -53,6 +70,7 @@ import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
 import app.illuc.android.data.model.UserSummary
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +101,7 @@ class IllucRepository(
     private val sessionStore: SessionStore,
     private val clock: Clock = Clock.systemUTC(),
     private val allowDebugLocalHttp: Boolean = BuildConfig.DEBUG,
+    private val ticketFileStore: TicketFileStore? = null,
 ) {
     private val cacheJson = IllucApiClient.defaultJson()
     private val cacheMutex = Mutex()
@@ -91,6 +110,7 @@ class IllucRepository(
     val activeSession: StateFlow<ActiveSession?> = sessionStore.activeSession
     val themePreference: StateFlow<ThemePreference> = sessionStore.themePreference
     val reduceTransparency: StateFlow<Boolean> = sessionStore.reduceTransparency
+    val autoRoutingEnabled: StateFlow<Boolean> = sessionStore.autoRoutingEnabled
     val lastServerUrl: StateFlow<String> = sessionStore.lastServerUrl
 
     private val _sessionExpiredMessage = MutableStateFlow<String?>(null)
@@ -106,6 +126,10 @@ class IllucRepository(
 
     fun setReduceTransparency(enabled: Boolean) {
         sessionStore.setReduceTransparency(enabled)
+    }
+
+    fun setAutoRoutingEnabled(enabled: Boolean) {
+        sessionStore.setAutoRoutingEnabled(enabled)
     }
 
     fun observeTrips(): Flow<List<TripSummary>> = activeSession.flatMapLatest { session ->
@@ -153,20 +177,80 @@ class IllucRepository(
             if (session == null) {
                 flowOf(null)
             } else {
-                combine(
+                val baseFlow = combine(
                     dao.observeTrip(session.namespaceKey, tripId),
                     dao.observeStopsForTrip(session.namespaceKey, tripId),
                     dao.observeBookingsForTrip(session.namespaceKey, tripId),
                     dao.observeMapItems(session.namespaceKey, tripId),
                 ) { tripEntity, stopEntities, bookingEntities, mapItems ->
-                    if (tripEntity == null) {
-                        null
-                    } else {
-                        assembleSnapshot(tripEntity, stopEntities, bookingEntities, mapItems)
+                    SnapshotBaseRows(tripEntity, stopEntities, bookingEntities, mapItems)
+                }
+                val planningFlow = combine(
+                    dao.observeTripDays(session.namespaceKey, tripId),
+                    dao.observePlaceCollections(session.namespaceKey, tripId),
+                    dao.observeTripBookings(session.namespaceKey, tripId),
+                ) { dayEntities, collectionEntities, tripBookingEntities ->
+                    SnapshotPlanningRows(dayEntities, collectionEntities, tripBookingEntities)
+                }
+                combine(baseFlow, planningFlow) { base, planning ->
+                    val tripEntity = base.trip ?: return@combine null
+                    assembleSnapshot(
+                        tripEntity = tripEntity,
+                        stopEntities = base.stops,
+                        bookingEntities = base.legacyBookings,
+                        mapItems = base.mapItems,
+                        dayEntities = planning.days,
+                        collectionEntities = planning.collections,
+                        tripBookingEntities = planning.tripBookings,
+                    )
+                }
+            }
+        }
+
+    fun observeTripTickets(tripId: String): Flow<List<TicketWithOfflineState>> =
+        activeSession.flatMapLatest { session ->
+            if (session == null) {
+                flowOf(emptyList())
+            } else {
+                dao.observePrivateTickets(session.namespaceKey, tripId).map { entities ->
+                    entities.map { entity -> entity.toTicketWithOfflineState(session.namespaceKey) }
+                }
+            }
+        }
+
+    fun observeTripMembersCache(tripId: String): Flow<List<TripMember>> =
+        activeSession.flatMapLatest { session ->
+            if (session == null) {
+                flowOf(emptyList())
+            } else {
+                dao.observeTripMembersCache(session.namespaceKey, tripId).map { rows ->
+                    rows.map { row ->
+                        TripMember(
+                            user = UserSummary(
+                                id = row.userId,
+                                username = row.username,
+                                displayName = row.displayName,
+                            ),
+                            role = TripRole.fromApi(row.role),
+                            joinedAt = row.joinedAt,
+                        )
                     }
                 }
             }
         }
+
+    private data class SnapshotBaseRows(
+        val trip: TripEntity?,
+        val stops: List<StopEntity>,
+        val legacyBookings: List<BookingEntity>,
+        val mapItems: List<MapItemEntity>,
+    )
+
+    private data class SnapshotPlanningRows(
+        val days: List<TripDayEntity>,
+        val collections: List<PlaceCollectionEntity>,
+        val tripBookings: List<TripBookingEntity>,
+    )
 
     fun observeMapsConfig(): Flow<MapsConfig?> = activeSession.flatMapLatest { session ->
         if (session == null) flowOf(null)
@@ -353,6 +437,7 @@ class IllucRepository(
                 cacheMutex.withLock {
                     if (previous != null && previous.namespaceKey != namespaceKey) {
                         dao.clearNamespace(previous.namespaceKey)
+                        ticketFileStore?.clearNamespace(previous.namespaceKey)
                     }
                     sessionStore.saveSession(newSession)
                 }
@@ -377,6 +462,7 @@ class IllucRepository(
             if (activeSession.value != current) return@withLock
             sessionStore.clearSession()
             dao.clearAll()
+            ticketFileStore?.clearAll()
         }
     }
 
@@ -437,7 +523,8 @@ class IllucRepository(
                 if (result.error is ApiError.NotFound) {
                     cacheMutex.withLock {
                         if (activeSession.value == session) {
-                            dao.deleteTrip(session.namespaceKey, tripId)
+                            dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
+                            ticketFileStore?.clearTrip(session.namespaceKey, tripId)
                         }
                     }
                 }
@@ -481,7 +568,12 @@ class IllucRepository(
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.deleteTrip(session.serverUrl, session.token, tripId, expectedRevision)) {
             is ApiResult.Success -> {
-                dao.deleteTrip(session.namespaceKey, tripId)
+                cacheMutex.withLock {
+                    if (activeSession.value == session) {
+                        dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
+                        ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                    }
+                }
                 result
             }
             is ApiResult.Failure -> {
@@ -590,6 +682,373 @@ class IllucRepository(
         }
     }
 
+    suspend fun updateDay(
+        tripId: String,
+        date: String,
+        request: WriteDayRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (val result = apiClient.updateDay(session.serverUrl, session.token, tripId, date, request, now)) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun createCollection(
+        tripId: String,
+        request: WriteCollectionRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (val result = apiClient.createCollection(session.serverUrl, session.token, tripId, request, now)) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun updateCollection(
+        tripId: String,
+        collectionId: String,
+        request: WriteCollectionRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.updateCollection(session.serverUrl, session.token, tripId, collectionId, request, now)
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun deleteCollection(
+        tripId: String,
+        collectionId: String,
+        expectedRevision: Long,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.deleteCollection(
+                session.serverUrl,
+                session.token,
+                tripId,
+                collectionId,
+                expectedRevision,
+                now,
+            )
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun createBooking(
+        tripId: String,
+        request: WriteBookingRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (val result = apiClient.createBooking(session.serverUrl, session.token, tripId, request, now)) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun updateBooking(
+        tripId: String,
+        bookingId: String,
+        request: WriteBookingRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.updateBooking(session.serverUrl, session.token, tripId, bookingId, request, now)
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun deleteBooking(
+        tripId: String,
+        bookingId: String,
+        expectedRevision: Long,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.deleteBooking(
+                session.serverUrl,
+                session.token,
+                tripId,
+                bookingId,
+                expectedRevision,
+                now,
+            )
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun refreshTripTickets(tripId: String): ApiResult<List<Ticket>> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (val result = apiClient.listTickets(session.serverUrl, session.token, tripId)) {
+            is ApiResult.Success -> {
+                cacheMutex.withLock {
+                    if (activeSession.value != session) return@withLock
+                    val existing = dao.getPrivateTickets(session.namespaceKey, tripId).associateBy { it.id }
+                    val entities = result.data.map { ticket ->
+                        val prior = existing[ticket.id]
+                        PrivateTicketEntity(
+                            namespaceKey = session.namespaceKey,
+                            tripId = tripId,
+                            id = ticket.id,
+                            bookingId = ticket.bookingId,
+                            uploaderId = ticket.uploaderId,
+                            label = ticket.label,
+                            holderIdsJson = cacheJson.encodeToString(ticket.holderIds),
+                            recipientIdsJson = cacheJson.encodeToString(ticket.recipientIds),
+                            url = ticket.url,
+                            mediaType = ticket.mediaType,
+                            sizeBytes = ticket.sizeBytes,
+                            localFileName = prior?.localFileName,
+                            localVerifiedBytes = prior?.localVerifiedBytes,
+                            localVerifiedMediaType = prior?.localVerifiedMediaType,
+                        )
+                    }
+                    dao.replacePrivateTicketsForTrip(session.namespaceKey, tripId, entities)
+                    ticketFileStore?.reconcileTripFiles(
+                        namespaceKey = session.namespaceKey,
+                        tripId = tripId,
+                        validTicketIds = result.data.filter { it.hasFile }.mapTo(mutableSetOf()) { it.id },
+                    )
+                }
+                result
+            }
+            is ApiResult.Failure -> {
+                if (result.error is ApiError.Forbidden || result.error is ApiError.NotFound) {
+                    cacheMutex.withLock {
+                        if (activeSession.value == session) {
+                            dao.deletePrivateTicketsForTrip(session.namespaceKey, tripId)
+                            ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                        }
+                    }
+                }
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun createTicket(
+        tripId: String,
+        bookingId: String,
+        request: WriteTicketRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.createTicket(session.serverUrl, session.token, tripId, bookingId, request, now)
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                refreshTripTickets(tripId)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun updateTicket(
+        tripId: String,
+        ticketId: String,
+        request: WriteTicketRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.updateTicket(session.serverUrl, session.token, tripId, ticketId, request, now)
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                refreshTripTickets(tripId)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun deleteTicket(
+        tripId: String,
+        ticketId: String,
+        expectedRevision: Long,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.deleteTicket(
+                session.serverUrl,
+                session.token,
+                tripId,
+                ticketId,
+                expectedRevision,
+                now,
+            )
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                ticketFileStore?.deleteTicketFile(session.namespaceKey, tripId, ticketId)
+                refreshTripTickets(tripId)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun downloadTicketFile(
+        tripId: String,
+        ticketId: String,
+    ): ApiResult<VerifiedTicketFile> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val store = ticketFileStore ?: return ApiResult.Failure(
+            ApiError.ServerError(0, "ticket_storage_unavailable", "Private ticket storage is unavailable."),
+        )
+        return when (val result = apiClient.downloadTicketFile(session.serverUrl, session.token, tripId, ticketId)) {
+            is ApiResult.Success -> {
+                val saved = cacheMutex.withLock {
+                    if (activeSession.value != session) return@withLock null
+                    // A concurrent sync may have revoked or replaced the ticket during download.
+                    val ticket = dao.getPrivateTicket(session.namespaceKey, tripId, ticketId) ?: return@withLock null
+                    if (ticket.mediaType != result.data.mediaType ||
+                        (ticket.sizeBytes != null && ticket.sizeBytes != result.data.bytes.size.toLong())
+                    ) return@withLock null
+                    val verified = store.saveVerifiedFile(
+                        namespaceKey = session.namespaceKey,
+                        tripId = tripId,
+                        ticketId = ticketId,
+                        declaredMediaType = result.data.mediaType,
+                        bytes = result.data.bytes,
+                    ) ?: return@withLock null
+                    dao.updatePrivateTicketFileState(
+                        namespaceKey = session.namespaceKey,
+                        tripId = tripId,
+                        ticketId = ticketId,
+                        localFileName = verified.fileName,
+                        localVerifiedBytes = verified.sizeBytes,
+                        localVerifiedMediaType = verified.mediaType,
+                    )
+                    verified
+                }
+                if (saved == null) {
+                    ApiResult.Failure(
+                        ApiError.ServerError(
+                            statusCode = 0,
+                            code = "ticket_verification_failed",
+                            userMessage = "Ticket file could not be verified on this device.",
+                        ),
+                    )
+                } else {
+                    ApiResult.Success(saved)
+                }
+            }
+            is ApiResult.Failure -> {
+                if (result.error is ApiError.Forbidden || result.error is ApiError.NotFound) {
+                    cacheMutex.withLock {
+                        if (activeSession.value == session) {
+                            store.deleteTicketFile(session.namespaceKey, tripId, ticketId)
+                            dao.deletePrivateTicket(session.namespaceKey, tripId, ticketId)
+                        }
+                    }
+                }
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun verifyLocalTicketFile(tripId: String, ticketId: String): File? {
+        val session = requireSession() ?: return null
+        val store = ticketFileStore ?: return null
+        val row = dao.getPrivateTicket(session.namespaceKey, tripId, ticketId) ?: return null
+        val inspection = store.inspectStoredFile(
+            namespaceKey = session.namespaceKey,
+            tripId = tripId,
+            ticket = row.toDomainTicket(),
+            storedFileName = row.localFileName,
+        )
+        return if (inspection.result == LocalTicketCheckResult.VERIFIED) inspection.file else null
+    }
+
+    suspend fun removeLocalTicketFile(tripId: String, ticketId: String) {
+        val session = requireSession() ?: return
+        cacheMutex.withLock {
+            if (activeSession.value != session) return@withLock
+            ticketFileStore?.deleteTicketFile(session.namespaceKey, tripId, ticketId)
+            dao.updatePrivateTicketFileState(
+                namespaceKey = session.namespaceKey,
+                tripId = tripId,
+                ticketId = ticketId,
+                localFileName = null,
+                localVerifiedBytes = null,
+                localVerifiedMediaType = null,
+            )
+        }
+    }
+
     suspend fun listSessions(): ApiResult<List<SessionInfo>> {
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.listSessions(session.serverUrl, session.token)) {
@@ -610,6 +1069,7 @@ class IllucRepository(
                         if (activeSession.value != session) return@withLock
                         sessionStore.clearSession()
                         dao.clearAll()
+                        ticketFileStore?.clearAll()
                     }
                 }
                 result
@@ -635,12 +1095,34 @@ class IllucRepository(
     suspend fun listTripMembers(tripId: String): ApiResult<TripMembersInfo> {
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.listTripMembers(session.serverUrl, session.token, tripId)) {
-            is ApiResult.Success -> result
+            is ApiResult.Success -> {
+                cacheMutex.withLock {
+                    if (activeSession.value == session) {
+                        dao.replaceTripMembersCache(
+                            namespaceKey = session.namespaceKey,
+                            tripId = tripId,
+                            members = result.data.members.map { member ->
+                                TripMemberCacheEntity(
+                                    namespaceKey = session.namespaceKey,
+                                    tripId = tripId,
+                                    userId = member.user.id,
+                                    username = member.user.username,
+                                    displayName = member.user.displayName,
+                                    role = member.role.apiValue,
+                                    joinedAt = member.joinedAt,
+                                )
+                            },
+                        )
+                    }
+                }
+                result
+            }
             is ApiResult.Failure -> {
                 if (result.error is ApiError.NotFound) {
                     cacheMutex.withLock {
                         if (activeSession.value == session) {
-                            dao.deleteTrip(session.namespaceKey, tripId)
+                            dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
+                            ticketFileStore?.clearTrip(session.namespaceKey, tripId)
                         }
                     }
                 }
@@ -734,7 +1216,8 @@ class IllucRepository(
             is ApiResult.Success -> {
                 cacheMutex.withLock {
                     if (activeSession.value == session) {
-                        dao.deleteTrip(session.namespaceKey, tripId)
+                        dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
+                        ticketFileStore?.clearTrip(session.namespaceKey, tripId)
                     }
                 }
                 result
@@ -757,8 +1240,9 @@ class IllucRepository(
             if (activeSession.value != session) return@withLock
             sessionStore.clearSession()
             dao.clearAll()
+            ticketFileStore?.clearAll()
             _sessionExpiredMessage.value =
-                "Your session expired or was revoked. Local cached trips were cleared; sign in again to continue."
+                "Your session expired or was revoked. Local cached trips and private tickets were cleared; sign in again to continue."
         }
     }
 
@@ -771,6 +1255,9 @@ class IllucRepository(
         val tripEntities = mutableListOf<TripEntity>()
         val stopEntities = mutableListOf<StopEntity>()
         val bookingEntities = mutableListOf<BookingEntity>()
+        val tripDayEntities = mutableListOf<TripDayEntity>()
+        val collectionEntities = mutableListOf<PlaceCollectionEntity>()
+        val tripBookingEntities = mutableListOf<TripBookingEntity>()
 
         for (snapshot in snapshots) {
             mapItems += snapshot.toMapItems(namespaceKey)
@@ -778,18 +1265,27 @@ class IllucRepository(
             val (stops, bookings) = snapshot.toStopAndBookingEntities(namespaceKey)
             stopEntities += stops
             bookingEntities += bookings
+            tripDayEntities += snapshot.toTripDayEntities(namespaceKey)
+            collectionEntities += snapshot.toPlaceCollectionEntities(namespaceKey)
+            tripBookingEntities += snapshot.toTripBookingEntities(namespaceKey)
         }
 
         cacheMutex.withLock {
             if (activeSession.value?.namespaceKey != namespaceKey) return@withLock
-            dao.replaceNamespaceSnapshots(
+            val removedTripIds = dao.replaceNamespaceSnapshots(
                 namespaceKey = namespaceKey,
                 trips = tripEntities,
                 stops = stopEntities,
                 bookings = bookingEntities,
                 refreshedAtEpochMillis = refreshedAtMillis,
                 mapItems = mapItems,
+                tripDays = tripDayEntities,
+                placeCollections = collectionEntities,
+                tripBookings = tripBookingEntities,
             )
+            removedTripIds.forEach { removedId ->
+                ticketFileStore?.clearTrip(namespaceKey, removedId)
+            }
         }
     }
 
@@ -809,9 +1305,63 @@ class IllucRepository(
                 bookings = bookings,
                 refreshedAtEpochMillis = refreshedAtMillis,
                 mapItems = snapshot.toMapItems(namespaceKey),
+                tripDays = snapshot.toTripDayEntities(namespaceKey),
+                placeCollections = snapshot.toPlaceCollectionEntities(namespaceKey),
+                tripBookings = snapshot.toTripBookingEntities(namespaceKey),
             )
         }
     }
+
+    private fun TripSnapshot.toTripDayEntities(namespaceKey: String): List<TripDayEntity> =
+        days.mapNotNull { day ->
+            val hasMetadata = !day.title.isNullOrBlank() || !day.notes.isNullOrBlank()
+            if (hasMetadata || day.stops.isNotEmpty()) {
+                TripDayEntity(
+                    namespaceKey = namespaceKey,
+                    tripId = trip.id,
+                    date = day.date,
+                    title = day.title?.takeIf { it.isNotBlank() },
+                    notes = day.notes?.takeIf { it.isNotBlank() },
+                )
+            } else {
+                null
+            }
+        }
+
+    private fun TripSnapshot.toPlaceCollectionEntities(namespaceKey: String): List<PlaceCollectionEntity> =
+        collections.mapIndexed { index, collection ->
+            PlaceCollectionEntity(
+                namespaceKey = namespaceKey,
+                tripId = trip.id,
+                id = collection.id,
+                sortOrder = index,
+                name = collection.name,
+                placeIdsJson = cacheJson.encodeToString(collection.placeIds),
+            )
+        }
+
+    private fun TripSnapshot.toTripBookingEntities(namespaceKey: String): List<TripBookingEntity> =
+        bookings.mapIndexed { index, booking ->
+            TripBookingEntity(
+                namespaceKey = namespaceKey,
+                tripId = trip.id,
+                id = booking.id,
+                sortOrder = index,
+                title = booking.title,
+                category = booking.category.apiValue,
+                stopIdsJson = cacheJson.encodeToString(booking.stopIds),
+                provider = booking.provider,
+                referenceCode = booking.referenceCode,
+                url = booking.url,
+                notes = booking.notes,
+                startDate = booking.start?.date,
+                startTime = booking.start?.time,
+                startTimeZone = booking.start?.timeZone,
+                endDate = booking.end?.date,
+                endTime = booking.end?.time,
+                endTimeZone = booking.end?.timeZone,
+            )
+        }
 
     private fun TripSnapshot.toMapItems(namespaceKey: String): List<MapItemEntity> = buildList {
         savedPlaces.forEach {
@@ -880,6 +1430,7 @@ class IllucRepository(
                     notes = stop.notes,
                     createdAt = stop.createdAt,
                     updatedAt = stop.updatedAt,
+                    savedPlaceId = stop.savedPlaceId,
                 )
                 stop.bookings.forEachIndexed { index, booking ->
                     bookings += BookingEntity(
@@ -904,6 +1455,9 @@ class IllucRepository(
         stopEntities: List<StopEntity>,
         bookingEntities: List<BookingEntity>,
         mapItems: List<MapItemEntity>,
+        dayEntities: List<TripDayEntity>,
+        collectionEntities: List<PlaceCollectionEntity>,
+        tripBookingEntities: List<TripBookingEntity>,
     ): TripSnapshot {
         val bookingsByStop = bookingEntities.groupBy { it.stopId }
         val domainStops = stopEntities.map { s ->
@@ -962,17 +1516,65 @@ class IllucRepository(
                 bookings = stopBookings,
                 createdAt = s.createdAt,
                 updatedAt = s.updatedAt,
+                savedPlaceId = s.savedPlaceId,
             )
         }
 
-        val days = domainStops
-            .groupBy { it.dayDate }
-            .entries
-            .sortedBy { it.key }
-            .map { (date, stops) ->
-                ItineraryDay(
-                    date = date,
-                    stops = stops.sortedBy { it.position },
+        val stopsByDate = domainStops.groupBy { it.dayDate }
+        val dayMetaByDate = dayEntities.associateBy { it.date }
+        val allDates = (stopsByDate.keys + dayMetaByDate.keys).sorted()
+        val days = allDates.map { date ->
+            val meta = dayMetaByDate[date]
+            ItineraryDay(
+                date = date,
+                stops = stopsByDate[date].orEmpty().sortedBy { it.position },
+                title = meta?.title,
+                notes = meta?.notes,
+            )
+        }
+
+        val collections = collectionEntities
+            .sortedBy { it.sortOrder }
+            .map { entity ->
+                PlaceCollection(
+                    id = entity.id,
+                    name = entity.name,
+                    placeIds = try {
+                        cacheJson.decodeFromString<List<String>>(entity.placeIdsJson)
+                    } catch (_: Exception) {
+                        emptyList()
+                    },
+                )
+            }
+
+        val tripBookings = tripBookingEntities
+            .sortedBy { it.sortOrder }
+            .map { entity ->
+                val startMoment = if (entity.startDate != null && entity.startTime != null) {
+                    LocalMoment(date = entity.startDate, time = entity.startTime, timeZone = entity.startTimeZone)
+                } else {
+                    null
+                }
+                val endMoment = if (entity.endDate != null && entity.endTime != null) {
+                    LocalMoment(date = entity.endDate, time = entity.endTime, timeZone = entity.endTimeZone)
+                } else {
+                    null
+                }
+                TripBooking(
+                    id = entity.id,
+                    title = entity.title,
+                    category = StopCategory.fromApi(entity.category),
+                    stopIds = try {
+                        cacheJson.decodeFromString<List<String>>(entity.stopIdsJson)
+                    } catch (_: Exception) {
+                        emptyList()
+                    },
+                    provider = entity.provider,
+                    referenceCode = entity.referenceCode,
+                    url = entity.url,
+                    notes = entity.notes,
+                    start = startMoment,
+                    end = endMoment,
                 )
             }
 
@@ -1001,9 +1603,69 @@ class IllucRepository(
                 .filter { it.kind == "route" }
                 .map { cacheJson.decodeFromString<SavedRoute>(it.payload) }
                 .sortedWith(compareBy({ it.createdAt }, { it.id })),
+            collections = collections,
+            bookings = tripBookings,
             snapshotVersion = tripEntity.snapshotVersion,
             generatedAt = tripEntity.generatedAt,
             lastRefreshedAt = Instant.ofEpochMilli(tripEntity.lastRefreshedAtEpochMillis),
         )
+    }
+
+    private fun PrivateTicketEntity.toDomainTicket(): Ticket = Ticket(
+        id = id,
+        bookingId = bookingId,
+        uploaderId = uploaderId,
+        label = label,
+        holderIds = try {
+            cacheJson.decodeFromString<List<String>>(holderIdsJson)
+        } catch (_: Exception) {
+            emptyList()
+        },
+        recipientIds = try {
+            cacheJson.decodeFromString<List<String>>(recipientIdsJson)
+        } catch (_: Exception) {
+            emptyList()
+        },
+        url = url,
+        mediaType = mediaType,
+        sizeBytes = sizeBytes,
+    )
+
+    private fun PrivateTicketEntity.toTicketWithOfflineState(namespaceKey: String): TicketWithOfflineState {
+        val ticket = toDomainTicket()
+        if (!ticket.hasFile) {
+            return TicketWithOfflineState(
+                ticket = ticket,
+                offlineStatus = if (ticket.isIssuerOnly) {
+                    TicketOfflineStatus.ISSUER_ONLY
+                } else {
+                    TicketOfflineStatus.NOT_DOWNLOADED
+                },
+            )
+        }
+        val store = ticketFileStore
+            ?: return TicketWithOfflineState(ticket = ticket, offlineStatus = TicketOfflineStatus.NOT_DOWNLOADED)
+        val inspection = store.inspectStoredFile(
+            namespaceKey = namespaceKey,
+            tripId = tripId,
+            ticket = ticket,
+            storedFileName = localFileName,
+        )
+        return when (inspection.result) {
+            LocalTicketCheckResult.VERIFIED -> TicketWithOfflineState(
+                ticket = ticket,
+                offlineStatus = TicketOfflineStatus.AVAILABLE_OFFLINE,
+                localFilePath = inspection.file?.absolutePath,
+            )
+            LocalTicketCheckResult.OUTDATED -> TicketWithOfflineState(
+                ticket = ticket,
+                offlineStatus = TicketOfflineStatus.OUTDATED,
+                localFilePath = inspection.file?.absolutePath,
+            )
+            LocalTicketCheckResult.MISSING -> TicketWithOfflineState(
+                ticket = ticket,
+                offlineStatus = TicketOfflineStatus.NOT_DOWNLOADED,
+            )
+        }
     }
 }

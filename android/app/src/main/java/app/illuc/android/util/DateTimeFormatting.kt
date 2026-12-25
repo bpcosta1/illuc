@@ -24,6 +24,8 @@ object DateTimeFormatting {
     private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val fullDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val dayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    private val mapDayPillFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.US)
+    private val bookingShortDayFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.US)
     private val fullDayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
     private val dayChipWeekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
     private val dayChipDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
@@ -140,19 +142,57 @@ object DateTimeFormatting {
         return parsed.format(dayHeaderFormatter)
     }
 
+    fun formatMapDayPill(isoDate: String): String {
+        val parsed = parseLocalDate(isoDate) ?: return isoDate
+        return parsed.format(mapDayPillFormatter)
+    }
+
     fun formatDayChipParts(isoDate: String): Pair<String, String> {
         val parsed = parseLocalDate(isoDate) ?: return "" to isoDate
         return parsed.format(dayChipWeekdayFormatter) to parsed.format(dayChipDayFormatter)
     }
 
+    fun formatDayChipWeekdayAndNumber(isoDate: String): Pair<String, String> {
+        val parsed = parseLocalDate(isoDate) ?: return "" to isoDate
+        return parsed.format(dayChipWeekdayFormatter) to parsed.dayOfMonth.toString()
+    }
+
+    fun formatBookingDateRange(start: LocalMoment?, end: LocalMoment?, today: LocalDate = LocalDate.now()): String? {
+        val startDate = parseLocalDate(start?.date)
+        val endDate = parseLocalDate(end?.date)
+        return when {
+            startDate != null && endDate != null && endDate.isAfter(startDate) -> {
+                val nights = ChronoUnit.DAYS.between(startDate, endDate)
+                val range = if (startDate.month == endDate.month && startDate.year == endDate.year) {
+                    "${startDate.dayOfMonth}-${endDate.format(bookingShortDayFormatter)}"
+                } else {
+                    "${startDate.format(bookingShortDayFormatter)} - ${endDate.format(bookingShortDayFormatter)}"
+                }
+                val unit = if (nights == 1L) "night" else "nights"
+                "$range · $nights $unit"
+            }
+            startDate != null -> {
+                val dateLabel = if (startDate == today) "Today" else startDate.format(mapDayPillFormatter)
+                val time = start?.time?.takeIf { it.isNotBlank() }
+                if (time != null) "$dateLabel · $time" else dateLabel
+            }
+            endDate != null -> {
+                val dateLabel = if (endDate == today) "Today" else endDate.format(mapDayPillFormatter)
+                val time = end?.time?.takeIf { it.isNotBlank() }
+                if (time != null) "Until $dateLabel · $time" else "Until $dateLabel"
+            }
+            else -> null
+        }
+    }
+
     /**
      * Builds the ordered list of calendar days for a trip, including empty days between
-     * [Trip.startDate] and [Trip.endDate] plus any stop dates outside that range.
+     * [Trip.startDate] and [Trip.endDate] plus any stop or named/annotated day dates outside that range.
      */
     fun buildDisplayDays(snapshot: TripSnapshot): List<ItineraryDay> {
-        val byDate = linkedMapOf<String, List<ItineraryStop>>()
+        val byDate = linkedMapOf<String, ItineraryDay>()
         for (day in snapshot.days) {
-            byDate[day.date] = day.stops.sortedBy { it.position }
+            byDate[day.date] = day.copy(stops = day.stops.sortedBy { it.position })
         }
 
         val start = parseLocalDate(snapshot.trip.startDate)
@@ -164,21 +204,21 @@ object DateTimeFormatting {
                 while (!cursor.isAfter(end)) {
                     val key = cursor.toString()
                     if (key !in byDate) {
-                        byDate[key] = emptyList()
+                        byDate[key] = ItineraryDay(date = key, stops = emptyList())
                     }
                     cursor = cursor.plusDays(1)
                 }
             } else {
-                byDate.putIfAbsent(start.toString(), emptyList())
-                byDate.putIfAbsent(end.toString(), emptyList())
+                byDate.putIfAbsent(start.toString(), ItineraryDay(date = start.toString(), stops = emptyList()))
+                byDate.putIfAbsent(end.toString(), ItineraryDay(date = end.toString(), stops = emptyList()))
             }
         } else if (start != null && byDate.isEmpty()) {
-            byDate[start.toString()] = emptyList()
+            byDate[start.toString()] = ItineraryDay(date = start.toString(), stops = emptyList())
         }
 
         return byDate.entries
             .sortedBy { it.key }
-            .map { (date, stops) -> ItineraryDay(date = date, stops = stops) }
+            .map { it.value }
     }
 
     /**

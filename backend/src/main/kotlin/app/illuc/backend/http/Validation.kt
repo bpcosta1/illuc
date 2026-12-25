@@ -24,6 +24,53 @@ object Validation {
         }
     }
 
+    fun parseLocalDatePathParam(call: ApplicationCall, name: String): LocalDate {
+        val raw = call.parameters[name]?.trim().orEmpty()
+        return try {
+            LocalDate.parse(raw)
+        } catch (_: DateTimeParseException) {
+            throw BadRequestException(
+                code = "invalid_parameter",
+                message = "Path parameter '$name' must be an ISO calendar date (YYYY-MM-DD).",
+            )
+        }
+    }
+
+    fun parseOptionalUuid(
+        raw: String?,
+        field: String,
+        errors: MutableList<FieldError>,
+    ): UUID? {
+        if (raw == null) return null
+        return try {
+            UUID.fromString(raw.trim())
+        } catch (_: IllegalArgumentException) {
+            errors.add(FieldError(field, "Must be a valid UUID."))
+            null
+        }
+    }
+
+    fun parseUuidList(
+        rawIds: List<String>,
+        field: String,
+        maxSize: Int,
+        errors: MutableList<FieldError>,
+    ): List<UUID> {
+        if (rawIds.size > maxSize) {
+            errors.add(FieldError(field, "At most $maxSize items are allowed."))
+            return emptyList()
+        }
+        val parsed = LinkedHashSet<UUID>()
+        rawIds.forEachIndexed { index, raw ->
+            try {
+                parsed.add(UUID.fromString(raw.trim()))
+            } catch (_: IllegalArgumentException) {
+                errors.add(FieldError("$field[$index]", "Must be a valid UUID."))
+            }
+        }
+        return parsed.toList()
+    }
+
     fun parseExpectedRevisionFromDelete(call: ApplicationCall): Long {
         val queryParam = call.request.queryParameters["expectedRevision"]?.trim()
         if (!queryParam.isNullOrEmpty()) {

@@ -38,7 +38,11 @@ Two alternatives preserve the same API and Compose layout.
 
 Keep an OpenAPI contract in the repository alongside the server, web and Android projects. Generate TypeScript and Kotlin clients and test the server against the contract. Keep persistence models private to each platform. A phone may update months before its server, so keep changes additive within v1 and expose supported API versions at a discovery endpoint.
 
-Start with a trip snapshot containing ordered days, places, booking details and a revision. A single `GET /api/v1/trips/{id}` lets Android save a coherent itinerary for a flight. Use targeted writes for actions like moving a stop. Require the current revision for edits. If two people edit the same trip, reject the stale write, keep the user's draft and offer to reload the latest version. A trip-wide revision may cause unnecessary conflicts on busy trips. Move to finer revisions if that becomes common.
+The revisioned trip snapshot contains ordered stops, day titles and notes, saved places, collections, routes and shared bookings. Days with details survive the removal of their last stop. A visit can reference one saved place while keeping an independent location and note. A booking can link to several stops or none. Stop writes can include `bookingChanges` to create or link reservations in the same transaction. Deleting a stop removes links and preserves confirmations.
+
+Ticket metadata and originals use separate authenticated requests. Holders identify the travelers named on a ticket. The uploader and selected recipients can open it while they are trip members. Replacing a ticket rotates its ID so Android can discard a superseded copy during sync. Keep originals and issuer links out of the trip snapshot and route requests.
+
+A single `GET /api/v1/trips/{id}` lets Android save a coherent itinerary for a flight. Use targeted writes for actions like moving a stop. Require the current revision for edits. If two people edit the same trip, reject the stale write, keep the user's draft and offer to reload the latest version. A trip-wide revision may cause unnecessary conflicts on busy trips. Move to finer revisions if that becomes common.
 
 For Android, save a complete snapshot atomically and show the last successful refresh time. Retain the previous copy after a failed refresh. Require connectivity for edits initially. Queued offline edits would need retry, deletion and conflict handling across devices.
 

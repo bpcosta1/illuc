@@ -33,12 +33,15 @@ import app.illuc.backend.http.ApiErrorResponse
 import app.illuc.backend.http.HealthResponse
 import app.illuc.backend.http.ServerInfoResponse
 import app.illuc.backend.itinerary.BookingReferenceInput
+import app.illuc.backend.itinerary.InlineBooking
+import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.WriteDayRequest
 import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
 import app.illuc.backend.maps.LocationMetadata
 import app.illuc.backend.maps.MapConfig
@@ -56,6 +59,7 @@ import app.illuc.backend.maps.SavedRoute
 import app.illuc.backend.maps.SavedRouteMutation
 import app.illuc.backend.maps.SavedRoutes
 import app.illuc.backend.maps.WriteSavedPlaceRequest
+import app.illuc.backend.tickets.WriteTicketRequest
 import app.illuc.backend.trips.AddTripMemberRequest
 import app.illuc.backend.trips.AllTripsSnapshotResponse
 import app.illuc.backend.trips.CreateTripRequest
@@ -66,6 +70,9 @@ import app.illuc.backend.trips.TripMember
 import app.illuc.backend.trips.TripMembersResponse
 import app.illuc.backend.trips.TripSnapshot
 import app.illuc.backend.trips.UpdateTripMemberRequest
+import app.illuc.backend.trips.WriteBookingRequest
+import app.illuc.backend.trips.WriteCollectionRequest
+import org.flywaydb.core.Flyway
 import app.illuc.backend.updates.GitHubRelease
 import app.illuc.backend.updates.GitHubReleaseAsset
 import app.illuc.backend.updates.ReleaseFeedClient
@@ -178,7 +185,7 @@ class IllucApiIntegrationTest {
         database.inTransaction { conn ->
             conn.createStatement().use { stmt ->
                 stmt.execute(
-                    "TRUNCATE TABLE invitations, trip_members, saved_routes, saved_places, stop_bookings, itinerary_stops, trips, sessions, users CASCADE",
+                    "TRUNCATE TABLE invitations, trip_members, trip_booking_stops, trip_bookings, place_collection_items, place_collections, trip_days, saved_routes, saved_places, itinerary_stops, trips, sessions, users CASCADE",
                 )
             }
         }
@@ -710,6 +717,10 @@ class IllucApiIntegrationTest {
         assertEquals(listOf(flightStop.id), afterMove.days.first { it.date == "2026-10-10" }.stops.map { it.id })
         assertEquals(listOf(coffeeStop.id, hotelStop.id), afterMove.days.first { it.date == "2026-10-11" }.stops.map { it.id })
         assertEquals(listOf(0, 1), afterMove.days.first { it.date == "2026-10-11" }.stops.map { it.position })
+        assertEquals(
+            LocalMoment("2026-10-11", "19:00", "Europe/Lisbon"),
+            afterMove.days.first { it.date == "2026-10-11" }.stops.first { it.id == coffeeStop.id }.start,
+        )
 
         // Edit stop via PATCH: clear notes and keep location intact.
         val patchStopResp = client.patch("/api/v1/trips/${trip.id}/stops/${flightStop.id}") {
@@ -1078,7 +1089,8 @@ class IllucApiIntegrationTest {
             setBody(AddSavedPlaceToItineraryRequest(2, "2026-03-16", category = StopCategory.ACTIVITY))
         }.body<StopMutationResponse>()
         assertEquals(placeLocation, add.stop.location)
-        assertEquals("Sunset", add.stop.notes)
+        assertNull(add.stop.notes)
+        assertEquals(place.id, add.stop.savedPlaceId)
         assertEquals(listOf(place), add.snapshot.savedPlaces)
         assertEquals(3L, add.snapshot.trip.revision)
         assertNotEquals(place.id, add.stop.id)
@@ -1113,6 +1125,7 @@ class IllucApiIntegrationTest {
         assertEquals(5L, deleted.trip.revision)
         assertTrue(deleted.savedPlaces.isEmpty())
         assertEquals(placeLocation, deleted.days.single().stops.single().location)
+        assertNull(deleted.days.single().stops.single().savedPlaceId)
 
         val legacyEdit = client.patch("$base/stops/${add.stop.id}") {
             header(HttpHeaders.Authorization, bearer)
@@ -2012,6 +2025,1078 @@ class IllucApiIntegrationTest {
             val expiredPreview = client.get("/api/v1/invitations/${expiring.token}")
             assertEquals(HttpStatusCode.Gone, expiredPreview.status)
             assertEquals("invitation_expired", expiredPreview.body<ApiErrorResponse>().code)
+        }
+    }
+
+    @Test
+    fun `trip day details merge empty rest days, survive stop deletion, clear cleanly, and enforce permissions`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "admin")
+        createUser(client, admin.token, username = "viewer", password = "viewer-pass-123")
+        val viewer = login(client, username = "viewer", password = "viewer-pass-123")
+        val adminBearer = "Bearer ${admin.token}"
+        val viewerBearer = "Bearer ${viewer.token}"
+
+        val trip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Porto Weekend", startDate = "2026-05-01", endDate = "2026-05-03"))
+        }.body<TripSnapshot>()
+        val base = "/api/v1/trips/${trip.trip.id}"
+
+        // Add viewer so we can test 403 on day metadata writes.
+        client.post("$base/members") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+        }
+
+        // Viewer cannot edit day metadata (403).
+        val viewerPut = client.put("$base/days/2026-05-02") {
+            header(HttpHeaders.Authorization, viewerBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 2, title = "Blocked"))
+        }
+        assertEquals(HttpStatusCode.Forbidden, viewerPut.status)
+
+        // Invalid date path parameter returns 400.
+        val badDate = client.put("$base/days/2026-02-30") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 2, title = "Invalid"))
+        }
+        assertEquals(HttpStatusCode.BadRequest, badDate.status)
+        assertEquals("invalid_parameter", badDate.body<ApiErrorResponse>().code)
+
+        // Name an empty rest day with title and notes.
+        val namedDayResp = client.put("$base/days/2026-05-02") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 2, title = "Old town & riverside", notes = "Wear walking shoes"))
+        }
+        assertEquals(HttpStatusCode.OK, namedDayResp.status)
+        assertEquals("\"rev-3\"", namedDayResp.headers[HttpHeaders.ETag])
+        val namedDaySnap = namedDayResp.body<TripSnapshot>()
+        assertEquals(1, namedDaySnap.days.size)
+        val restDay = namedDaySnap.days.single()
+        assertEquals("2026-05-02", restDay.date)
+        assertEquals("Old town & riverside", restDay.title)
+        assertEquals("Wear walking shoes", restDay.notes)
+        assertTrue(restDay.stops.isEmpty())
+
+        // Stale revision returns 409.
+        val stalePut = client.put("$base/days/2026-05-02") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 2, title = "Stale"))
+        }
+        assertEquals(HttpStatusCode.Conflict, stalePut.status)
+        assertEquals("stale_revision", stalePut.body<ApiErrorResponse>().code)
+
+        // Add a stop on 2026-05-01 and a stop on 2026-05-02, verify chronological merge in both snapshot endpoints.
+        val stop1 = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 3, dayDate = "2026-05-01", title = "Arrive"))
+        }.body<StopMutationResponse>().stop
+
+        val stop2 = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 4, dayDate = "2026-05-02", title = "Walk Ribeira"))
+        }.body<StopMutationResponse>().stop
+
+        val allSnap = client.get("/api/v1/snapshot") {
+            header(HttpHeaders.Authorization, adminBearer)
+        }.body<AllTripsSnapshotResponse>().trips.single()
+        assertEquals(listOf("2026-05-01", "2026-05-02"), allSnap.days.map { it.date })
+        assertNull(allSnap.days[0].title)
+        assertEquals("Old town & riverside", allSnap.days[1].title)
+        assertEquals(listOf(stop2.id), allSnap.days[1].stops.map { it.id })
+
+        // Deleting the last stop on 2026-05-02 preserves the named rest day in snapshots.
+        val afterDeleteStop = client.delete("$base/stops/${stop2.id}?expectedRevision=5") {
+            header(HttpHeaders.Authorization, adminBearer)
+        }.body<TripSnapshot>()
+        assertEquals(listOf("2026-05-01", "2026-05-02"), afterDeleteStop.days.map { it.date })
+        assertEquals("Old town & riverside", afterDeleteStop.days[1].title)
+        assertTrue(afterDeleteStop.days[1].stops.isEmpty())
+
+        // Clearing both title and notes removes empty day 2026-05-02 from snapshot.days.
+        val clearedEmpty = client.put("$base/days/2026-05-02") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 6, title = "   ", notes = ""))
+        }.body<TripSnapshot>()
+        assertEquals(listOf("2026-05-01"), clearedEmpty.days.map { it.date })
+        assertEquals(listOf(stop1.id), clearedEmpty.days.single().stops.map { it.id })
+
+        // Naming and then clearing a day with stops keeps the day and stops intact.
+        val namedDay1 = client.put("$base/days/2026-05-01") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 7, title = "Arrival day"))
+        }.body<TripSnapshot>()
+        assertEquals("Arrival day", namedDay1.days.single().title)
+        val clearedDay1 = client.put("$base/days/2026-05-01") {
+            header(HttpHeaders.Authorization, adminBearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 8))
+        }.body<TripSnapshot>()
+        assertNull(clearedDay1.days.single().title)
+        assertEquals(listOf(stop1.id), clearedDay1.days.single().stops.map { it.id })
+    }
+
+    @Test
+    fun `safe moves shift overnight offsets, honor clearTimes, enforce DST rules, and shiftFlexibleDays protects fixed plans`() = withIllucApp { client ->
+        val bearer = "Bearer ${login(client).token}"
+
+        val trip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Spring Europe", startDate = "2026-03-27", endDate = "2026-03-31"))
+        }.body<TripSnapshot>()
+        val base = "/api/v1/trips/${trip.trip.id}"
+
+        // Create stops on 2026-03-27: untimed, overnight stay, early morning Lisbon stop, cross-zone stop.
+        val untimed = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 1, dayDate = "2026-03-27", title = "Wander Baixa"))
+        }.body<StopMutationResponse>().stop
+
+        val overnight = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 2,
+                    dayDate = "2026-03-27",
+                    category = StopCategory.LODGING,
+                    title = "Boutique Hotel",
+                    start = LocalMoment("2026-03-27", "15:00", "Europe/Lisbon"),
+                    end = LocalMoment("2026-03-29", "11:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val lateNight = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 3,
+                    dayDate = "2026-03-28",
+                    title = "Night bus check",
+                    start = LocalMoment("2026-03-28", "01:30", "Europe/Lisbon"),
+                    end = LocalMoment("2026-03-28", "02:30", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val crossZone = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 4,
+                    dayDate = "2026-03-28",
+                    title = "Cross-zone call",
+                    start = LocalMoment("2026-03-28", "02:30", "UTC"),
+                    end = LocalMoment("2026-03-28", "02:45", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val gapPatch = client.patch("$base/stops/${lateNight.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":5,"dayDate":"2026-03-29"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, gapPatch.status)
+
+        // Same-day reorder preserves times even if manually inverted.
+        val reordered = client.post("$base/stops/reorder") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(ReorderDayStopsRequest(expectedRevision = 5, dayDate = "2026-03-28", stopIds = listOf(crossZone.id, lateNight.id)))
+        }.body<TripSnapshot>()
+        val day28Stops = reordered.days.first { it.date == "2026-03-28" }.stops
+        assertEquals(listOf(crossZone.id, lateNight.id), day28Stops.map { it.id })
+        assertEquals(LocalMoment("2026-03-28", "02:30", "UTC"), day28Stops[0].start)
+        assertEquals(LocalMoment("2026-03-28", "01:30", "Europe/Lisbon"), day28Stops[1].start)
+
+        // Move untimed stop to another day: stays untimed.
+        val movedUntimed = client.post("$base/stops/${untimed.id}/move") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(MoveStopRequest(expectedRevision = 6, targetDayDate = "2026-03-30"))
+        }.body<TripSnapshot>()
+        val untimedAfter = movedUntimed.days.first { it.date == "2026-03-30" }.stops.single()
+        assertNull(untimedAfter.start)
+        assertNull(untimedAfter.end)
+
+        // Attach a booking with confirmed times to the overnight hotel stay, then move the stop +2 days:
+        // stop shifts both start & end by +2 days preserving 2-night offset, while booking stays untouched.
+        val bookingSnap = client.post("$base/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 7,
+                    title = "Boutique Hotel Confirmation",
+                    category = StopCategory.LODGING,
+                    stopIds = listOf(overnight.id),
+                    referenceCode = "HTL-202",
+                    start = LocalMoment("2026-03-27", "15:00", "Europe/Lisbon"),
+                    end = LocalMoment("2026-03-29", "11:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<TripSnapshot>()
+        assertEquals(1, bookingSnap.bookings.size)
+
+        val movedOvernight = client.post("$base/stops/${overnight.id}/move") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(MoveStopRequest(expectedRevision = 8, targetDayDate = "2026-03-29"))
+        }.body<TripSnapshot>()
+        val overnightAfter = movedOvernight.days.first { it.date == "2026-03-29" }.stops.single()
+        assertEquals(LocalMoment("2026-03-29", "15:00", "Europe/Lisbon"), overnightAfter.start)
+        assertEquals(LocalMoment("2026-03-31", "11:00", "Europe/Lisbon"), overnightAfter.end)
+        // Issued reservation times were NOT silently modified.
+        assertEquals(LocalMoment("2026-03-27", "15:00", "Europe/Lisbon"), movedOvernight.bookings.single().start)
+        assertEquals(LocalMoment("2026-03-29", "11:00", "Europe/Lisbon"), movedOvernight.bookings.single().end)
+
+        // Moving 01:30 Europe/Lisbon onto spring-forward Sunday 2026-03-29 fails DST gap validation (400).
+        val dstGapMove = client.post("$base/stops/${lateNight.id}/move") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(MoveStopRequest(expectedRevision = 9, targetDayDate = "2026-03-29"))
+        }
+        assertEquals(HttpStatusCode.BadRequest, dstGapMove.status)
+        assertEquals("validation_error", dstGapMove.body<ApiErrorResponse>().code)
+
+        // Retrying the same DST move with clearTimes = true succeeds and clears times.
+        val clearedMove = client.post("$base/stops/${lateNight.id}/move") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(MoveStopRequest(expectedRevision = 9, targetDayDate = "2026-03-29", clearTimes = true))
+        }.body<TripSnapshot>()
+        val lateNightAfter = clearedMove.days.first { it.date == "2026-03-29" }.stops.first { it.id == lateNight.id }
+        assertNull(lateNightAfter.start)
+        assertNull(lateNightAfter.end)
+
+        // Moving cross-zone stop onto 2026-03-29 flips endInstant (01:45 UTC) before startInstant (02:30 UTC) -> 400.
+        val dstOrderMove = client.post("$base/stops/${crossZone.id}/move") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(MoveStopRequest(expectedRevision = 10, targetDayDate = "2026-03-29"))
+        }
+        assertEquals(HttpStatusCode.BadRequest, dstOrderMove.status)
+        assertEquals("validation_error", dstOrderMove.body<ApiErrorResponse>().code)
+
+        // Test shiftFlexibleDays on a dedicated trip with fixed (flight, transit, lodging, booked activity) and flexible stops + named days.
+        val shiftTrip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Autumn Shift", startDate = "2026-10-10", endDate = "2026-10-13"))
+        }.body<TripSnapshot>()
+        val sBase = "/api/v1/trips/${shiftTrip.trip.id}"
+
+        val sFlight = client.post("$sBase/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 1,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.FLIGHT,
+                    title = "Inbound Flight",
+                    start = LocalMoment("2026-10-10", "08:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val sFlex1 = client.post("$sBase/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 2,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.FOOD,
+                    title = "Tapas Dinner",
+                    start = LocalMoment("2026-10-10", "19:30", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val sTransit = client.post("$sBase/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 3,
+                    dayDate = "2026-10-11",
+                    category = StopCategory.TRANSIT,
+                    title = "Morning Train",
+                    start = LocalMoment("2026-10-11", "09:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val sBookedActivity = client.post("$sBase/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 4,
+                    dayDate = "2026-10-11",
+                    category = StopCategory.ACTIVITY,
+                    title = "Timed Museum Tour",
+                    start = LocalMoment("2026-10-11", "11:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        val sFlex2 = client.post("$sBase/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 5,
+                    dayDate = "2026-10-11",
+                    category = StopCategory.ACTIVITY,
+                    title = "Park Stroll",
+                    start = LocalMoment("2026-10-11", "16:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+
+        // Link an uncoded booking to sBookedActivity so it is marked booked (fixed).
+        client.post("$sBase/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 6,
+                    title = "Museum Pass",
+                    category = StopCategory.ACTIVITY,
+                    stopIds = listOf(sBookedActivity.id),
+                    url = "https://tickets.example.com/museum",
+                ),
+            )
+        }
+
+        // Name a fixed day (2026-10-10) and a flexible empty rest day (2026-10-12).
+        client.put("$sBase/days/2026-10-10") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 7, title = "Arrival"))
+        }
+        client.put("$sBase/days/2026-10-12") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteDayRequest(expectedRevision = 8, title = "Flexible rest day"))
+        }
+
+        // Default shiftFlexibleDays = false keeps all stop dates unchanged.
+        val unshifted = client.patch(sBase) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":9,"startDate":"2026-10-11","endDate":"2026-10-14"}""")
+        }.body<TripSnapshot>()
+        assertEquals(
+            "2026-10-10",
+            unshifted.days.flatMap { it.stops }.first { it.id == sFlex1.id }.dayDate,
+        )
+
+        // Restore startDate back to 2026-10-10, then shift +1 day with shiftFlexibleDays = true.
+        client.patch(sBase) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":10,"startDate":"2026-10-10","endDate":"2026-10-13"}""")
+        }
+
+        val shifted = client.patch(sBase) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":11,"startDate":"2026-10-11","endDate":"2026-10-14","shiftFlexibleDays":true}""")
+        }.body<TripSnapshot>()
+
+        val stopsById = shifted.days.flatMap { it.stops }.associateBy { it.id }
+        // Fixed items never move.
+        assertEquals("2026-10-10", stopsById.getValue(sFlight.id).dayDate)
+        assertEquals("2026-10-10", stopsById.getValue(sFlight.id).start?.date)
+        assertEquals("2026-10-11", stopsById.getValue(sTransit.id).dayDate)
+        assertEquals("2026-10-11", stopsById.getValue(sBookedActivity.id).dayDate)
+        assertEquals("2026-10-11", stopsById.getValue(sBookedActivity.id).start?.date)
+
+        // Flexible items shift +1 day along with their start dates.
+        assertEquals("2026-10-11", stopsById.getValue(sFlex1.id).dayDate)
+        assertEquals(LocalMoment("2026-10-11", "19:30", "Europe/Lisbon"), stopsById.getValue(sFlex1.id).start)
+        assertEquals("2026-10-12", stopsById.getValue(sFlex2.id).dayDate)
+        assertEquals(LocalMoment("2026-10-12", "16:00", "Europe/Lisbon"), stopsById.getValue(sFlex2.id).start)
+
+        // Positions on every day remain contiguous 0..n-1.
+        shifted.days.forEach { day ->
+            assertEquals(day.stops.indices.toList(), day.stops.map { it.position })
+        }
+
+        // Fixed day's metadata stayed on 2026-10-10; flexible rest day shifted to 2026-10-13.
+        assertEquals("Arrival", shifted.days.first { it.date == "2026-10-10" }.title)
+        assertEquals("Flexible rest day", shifted.days.first { it.date == "2026-10-13" }.title)
+        assertNull(shifted.days.first { it.date == "2026-10-12" }.title)
+    }
+
+    @Test
+    fun `collections, saved-place links, copyNotes, venue replacement, and unsave follow planning rules`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "ana")
+        createUser(client, admin.token, username = "viewer", password = "viewer-pass-123")
+        val viewer = login(client, username = "viewer", password = "viewer-pass-123")
+        val bearer = "Bearer ${admin.token}"
+        val viewerBearer = "Bearer ${viewer.token}"
+
+        val porto = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Porto"))
+        }.body<TripSnapshot>()
+        val otherTrip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Lisbon"))
+        }.body<TripSnapshot>()
+        val base = "/api/v1/trips/${porto.trip.id}"
+
+        client.post("$base/members") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+        }
+
+        val cafeLoc = Location(
+            name = "Fabrica da Nata",
+            address = "Rua de Santa Catarina, Porto",
+            latitude = 41.1486,
+            longitude = -8.6063,
+            metadata = LocationMetadata(category = "food", source = "osm", sourceId = "osm:node:5001"),
+        )
+        val museumLoc = Location(
+            name = "Palacio da Bolsa",
+            address = "Rua de Ferreira Borges, Porto",
+            latitude = 41.1414,
+            longitude = -8.6156,
+            metadata = LocationMetadata(category = "sights", source = "osm", sourceId = "osm:node:5002"),
+        )
+
+        val cafe = client.post("$base/saved-places") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteSavedPlaceRequest(expectedRevision = 2, location = cafeLoc, notes = "Try the custard tart."))
+        }.body<SavedPlaceMutation>().savedPlace
+
+        val museum = client.post("$base/saved-places") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteSavedPlaceRequest(expectedRevision = 3, location = museumLoc, notes = "Book guided tour"))
+        }.body<SavedPlaceMutation>().savedPlace
+
+        val otherPlace = client.post("/api/v1/trips/${otherTrip.trip.id}/saved-places") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteSavedPlaceRequest(expectedRevision = 1, location = Location("Other", latitude = 38.7, longitude = -9.1)))
+        }.body<SavedPlaceMutation>().savedPlace
+
+        // Viewer cannot create collections (403); cross-trip placeId rejected (400).
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("$base/collections") {
+                header(HttpHeaders.Authorization, viewerBearer)
+                contentType(ContentType.Application.Json)
+                setBody(WriteCollectionRequest(expectedRevision = 4, name = "Viewer list", placeIds = listOf(cafe.id)))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("$base/collections") {
+                header(HttpHeaders.Authorization, bearer)
+                contentType(ContentType.Application.Json)
+                setBody(WriteCollectionRequest(expectedRevision = 4, name = "Bad", placeIds = listOf(otherPlace.id)))
+            }.status,
+        )
+
+        // Create two collections sharing the same cafe (many-to-many).
+        val afterCol1 = client.post("$base/collections") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteCollectionRequest(expectedRevision = 4, name = "Breakfast", placeIds = listOf(cafe.id)))
+        }.body<TripSnapshot>()
+        val breakfastId = afterCol1.collections.single().id
+
+        val afterCol2 = client.post("$base/collections") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteCollectionRequest(expectedRevision = 5, name = "Rainy day", placeIds = listOf(cafe.id, museum.id)))
+        }.body<TripSnapshot>()
+        val rainyDayId = afterCol2.collections.first { it.name == "Rainy day" }.id
+        assertEquals(listOf(cafe.id, museum.id), afterCol2.collections.first { it.id == rainyDayId }.placeIds)
+
+        // Add cafe to Tuesday with default copyNotes=false: linked, no note copied.
+        val tuesdayVisit1 = client.post("$base/saved-places/${cafe.id}/add-to-itinerary") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddSavedPlaceToItineraryRequest(expectedRevision = 6, dayDate = "2026-06-02", category = StopCategory.FOOD))
+        }.body<StopMutationResponse>().stop
+        assertEquals(cafe.id, tuesdayVisit1.savedPlaceId)
+        assertNull(tuesdayVisit1.notes)
+
+        // Add cafe a second time on the SAME day with copyNotes=true: linked and copies saved note on request.
+        val tuesdayVisit2 = client.post("$base/saved-places/${cafe.id}/add-to-itinerary") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddSavedPlaceToItineraryRequest(expectedRevision = 7, dayDate = "2026-06-02", category = StopCategory.FOOD, copyNotes = true))
+        }.body<StopMutationResponse>().stop
+        assertEquals(cafe.id, tuesdayVisit2.savedPlaceId)
+        assertEquals("Try the custard tart.", tuesdayVisit2.notes)
+
+        // Add Friday visit via POST /stops with explicit savedPlaceId; reject cross-trip savedPlaceId.
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("$base/stops") {
+                header(HttpHeaders.Authorization, bearer)
+                contentType(ContentType.Application.Json)
+                setBody(CreateStopRequest(expectedRevision = 8, dayDate = "2026-06-05", title = "Wrong", savedPlaceId = otherPlace.id))
+            }.status,
+        )
+        val fridayVisit = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 8,
+                    dayDate = "2026-06-05",
+                    category = StopCategory.FOOD,
+                    title = "Morning pastel de nata",
+                    location = cafeLoc,
+                    savedPlaceId = cafe.id,
+                ),
+            )
+        }.body<StopMutationResponse>().stop
+        assertEquals(cafe.id, fridayVisit.savedPlaceId)
+
+        // Rename Tuesday visit and add visit-only note -> keeps savedPlaceId and leaves savedPlace.notes untouched.
+        val renamedVisit = client.patch("$base/stops/${tuesdayVisit1.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":9,"title":"Breakfast with Joao","notes":"Meet Joao at 09:00"}""")
+        }.body<StopMutationResponse>()
+        assertEquals(cafe.id, renamedVisit.stop.savedPlaceId)
+        assertEquals("Meet Joao at 09:00", renamedVisit.stop.notes)
+        assertEquals("Try the custard tart.", renamedVisit.snapshot.savedPlaces.first { it.id == cafe.id }.notes)
+
+        // Replace venue on tuesdayVisit2 without savedPlaceId -> clears savedPlaceId automatically.
+        val replacedVenue = client.patch("$base/stops/${tuesdayVisit2.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":10,"location":${AppJson.encodeToString(museumLoc)}}""")
+        }.body<StopMutationResponse>()
+        assertNull(replacedVenue.stop.savedPlaceId)
+
+        // Explicitly link tuesdayVisit2 to museum, then explicitly clear via null.
+        val relinked = client.patch("$base/stops/${tuesdayVisit2.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":11,"savedPlaceId":"${museum.id}"}""")
+        }.body<StopMutationResponse>()
+        assertEquals(museum.id, relinked.stop.savedPlaceId)
+
+        // Remove cafe from Breakfast collection via PUT -> Rainy day and visits remain intact.
+        val updatedBreakfast = client.put("$base/collections/$breakfastId") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(WriteCollectionRequest(expectedRevision = 12, name = "Breakfast", placeIds = emptyList()))
+        }.body<TripSnapshot>()
+        assertTrue(updatedBreakfast.collections.first { it.id == breakfastId }.placeIds.isEmpty())
+        assertEquals(listOf(cafe.id, museum.id), updatedBreakfast.collections.first { it.id == rainyDayId }.placeIds)
+
+        // Delete Breakfast collection -> saved places survive.
+        val afterDelCol = client.delete("$base/collections/$breakfastId?expectedRevision=13") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertEquals(listOf(rainyDayId), afterDelCol.collections.map { it.id })
+        assertEquals(2, afterDelCol.savedPlaces.size)
+
+        // Unsave cafe -> detaches savedPlaceId on all visits and removes cafe from Rainy day, keeping visits intact.
+        val afterUnsave = client.delete("$base/saved-places/${cafe.id}?expectedRevision=14") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertEquals(listOf(museum.id), afterUnsave.savedPlaces.map { it.id })
+        assertEquals(listOf(museum.id), afterUnsave.collections.single().placeIds)
+        val remainingStops = afterUnsave.days.flatMap { it.stops }.associateBy { it.id }
+        assertNull(remainingStops.getValue(tuesdayVisit1.id).savedPlaceId)
+        assertEquals("Meet Joao at 09:00", remainingStops.getValue(tuesdayVisit1.id).notes)
+        assertEquals(cafeLoc, remainingStops.getValue(tuesdayVisit1.id).location)
+        assertNull(remainingStops.getValue(fridayVisit.id).savedPlaceId)
+        assertEquals(museum.id, remainingStops.getValue(tuesdayVisit2.id).savedPlaceId)
+    }
+
+    @Test
+    fun `a stop and booking changes commit together without rewriting an existing confirmation`() = withIllucApp { client ->
+        val bearer = "Bearer ${setupAdmin(client, username = "ana").token}"
+        val trip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Day tickets"))
+        }.body<TripSnapshot>()
+        val base = "/api/v1/trips/${trip.trip.id}/stops"
+        suspend fun add(revision: Long, changes: StopBookingChanges) = client.post(base) {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(
+                expectedRevision = revision, title = "Museum", dayDate = "2027-05-15", bookingChanges = changes,
+            ))
+        }
+
+        val valid = InlineBooking(referenceCode = "ADMIT")
+        val invalid = InlineBooking(url = "invalid")
+        assertEquals(HttpStatusCode.BadRequest, add(1, StopBookingChanges(create = listOf(valid, invalid))).status)
+        val first = add(1, StopBookingChanges(create = listOf(valid))).body<StopMutationResponse>()
+        assertEquals(2L, first.snapshot.trip.revision)
+        assertEquals(first.stop, first.snapshot.days.single().stops.single())
+        val bookingId = first.snapshot.bookings.single().id
+        val second = add(2, StopBookingChanges(link = listOf(bookingId))).body<StopMutationResponse>()
+        assertEquals(listOf(first.stop.id, second.stop.id), second.snapshot.bookings.single().stopIds)
+        val unlinked = client.patch("$base/${first.stop.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":3,"bookingChanges":{"unlink":["$bookingId"]}}""")
+        }.body<StopMutationResponse>()
+        assertEquals(listOf(second.stop.id), unlinked.snapshot.bookings.single().stopIds)
+        assertEquals("ADMIT", unlinked.snapshot.bookings.single().referenceCode)
+        assertTrue(unlinked.stop.bookings.isEmpty())
+    }
+
+    @Test
+    fun `independent bookings, stop projections, legacy compatibility, FK ticket conflict, and trip cascade delete work`() = withIllucApp { client ->
+        val admin = setupAdmin(client, username = "ana")
+        createUser(client, admin.token, username = "viewer", password = "viewer-pass-123")
+        val viewer = login(client, username = "viewer", password = "viewer-pass-123")
+        val bearer = "Bearer ${admin.token}"
+        val viewerBearer = "Bearer ${viewer.token}"
+
+        val trip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Lisbon Trip"))
+        }.body<TripSnapshot>()
+        val otherTrip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Other Trip"))
+        }.body<TripSnapshot>()
+        val base = "/api/v1/trips/${trip.trip.id}"
+
+        client.post("$base/members") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+        }
+
+        val outbound = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 2, dayDate = "2026-07-01", category = StopCategory.FLIGHT, title = "Outbound Flight"))
+        }.body<StopMutationResponse>().stop
+
+        val inbound = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 3, dayDate = "2026-07-05", category = StopCategory.FLIGHT, title = "Return Flight"))
+        }.body<StopMutationResponse>().stop
+
+        val museumStop = client.post("$base/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 4, dayDate = "2026-07-02", category = StopCategory.ACTIVITY, title = "Museum Visit"))
+        }.body<StopMutationResponse>().stop
+
+        val otherStop = client.post("/api/v1/trips/${otherTrip.trip.id}/stops") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(CreateStopRequest(expectedRevision = 1, dayDate = "2026-07-01", title = "Other stop"))
+        }.body<StopMutationResponse>().stop
+
+        // Validation checks: viewer forbidden, cross-trip stopId, unsafe URL, inverted times.
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.post("$base/bookings") {
+                header(HttpHeaders.Authorization, viewerBearer)
+                contentType(ContentType.Application.Json)
+                setBody(WriteBookingRequest(expectedRevision = 5, title = "Blocked", category = StopCategory.OTHER))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("$base/bookings") {
+                header(HttpHeaders.Authorization, bearer)
+                contentType(ContentType.Application.Json)
+                setBody(WriteBookingRequest(expectedRevision = 5, title = "Cross-trip", category = StopCategory.OTHER, stopIds = listOf(otherStop.id)))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("$base/bookings") {
+                header(HttpHeaders.Authorization, bearer)
+                contentType(ContentType.Application.Json)
+                setBody(
+                    WriteBookingRequest(
+                        expectedRevision = 5,
+                        title = "Bad fields",
+                        category = StopCategory.ACTIVITY,
+                        url = "javascript:alert(1)",
+                        start = LocalMoment("2026-07-02", "14:00", "Europe/Lisbon"),
+                        end = LocalMoment("2026-07-02", "12:00", "Europe/Lisbon"),
+                    ),
+                )
+            }.status,
+        )
+
+        // 1. Create unlinked booking without referenceCode (e.g. filed before deciding when it fits).
+        val afterUnlinked = client.post("$base/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 5,
+                    title = "Airport Lounge Pass",
+                    category = StopCategory.OTHER,
+                    stopIds = emptyList(),
+                    provider = "ANA Lounge",
+                    url = "https://lounge.example.com/pass",
+                ),
+            )
+        }.body<TripSnapshot>()
+        val unlinkedId = afterUnlinked.bookings.single().id
+        assertTrue(afterUnlinked.bookings.single().stopIds.isEmpty())
+        assertNull(afterUnlinked.bookings.single().referenceCode)
+
+        // 2. Create a shared return-flight booking linked to BOTH flight stops with a reference code.
+        val afterShared = client.post("$base/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 6,
+                    title = "TAP Return Booking",
+                    category = StopCategory.FLIGHT,
+                    stopIds = listOf(outbound.id, inbound.id),
+                    provider = "TAP Air Portugal",
+                    referenceCode = "TP-RET-88",
+                    notes = "2 passengers",
+                    start = LocalMoment("2026-07-01", "09:00", "Europe/Lisbon"),
+                    end = LocalMoment("2026-07-05", "18:30", "Europe/Lisbon"),
+                ),
+            )
+        }.body<TripSnapshot>()
+        val sharedBooking = afterShared.bookings.first { it.referenceCode == "TP-RET-88" }
+        assertEquals(listOf(outbound.id, inbound.id), sharedBooking.stopIds)
+        // Projected into both stops with the exact same ID.
+        val outboundProjected = afterShared.days.flatMap { it.stops }.first { it.id == outbound.id }.bookings
+        val inboundProjected = afterShared.days.flatMap { it.stops }.first { it.id == inbound.id }.bookings
+        assertEquals(listOf(sharedBooking.id), outboundProjected.map { it.id })
+        assertEquals(listOf(sharedBooking.id), inboundProjected.map { it.id })
+
+        // 3. Create an uncoded booking linked to museumStop + a coded booking linked to museumStop.
+        val afterUncoded = client.post("$base/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 7,
+                    title = "Audio Guide Voucher",
+                    category = StopCategory.ACTIVITY,
+                    stopIds = listOf(museumStop.id),
+                    url = "https://museum.example.com/audio",
+                ),
+            )
+        }.body<TripSnapshot>()
+        val uncodedId = afterUncoded.bookings.first { it.title == "Audio Guide Voucher" }.id
+        // Uncoded booking is NOT projected into legacy stop.bookings.
+        assertTrue(afterUncoded.days.flatMap { it.stops }.first { it.id == museumStop.id }.bookings.isEmpty())
+
+        val afterMuseumCoded = client.post("$base/bookings") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 8,
+                    title = "Museum Entry",
+                    category = StopCategory.ACTIVITY,
+                    stopIds = listOf(museumStop.id),
+                    provider = "Museu Nacional",
+                    referenceCode = "MUS-44",
+                ),
+            )
+        }.body<TripSnapshot>()
+        val museumCodedId = afterMuseumCoded.bookings.first { it.referenceCode == "MUS-44" }.id
+        assertEquals(
+            listOf(museumCodedId),
+            afterMuseumCoded.days.flatMap { it.stops }.first { it.id == museumStop.id }.bookings.map { it.id },
+        )
+
+        // Legacy stop PATCH with unchanged shared booking succeeds; mutating shared booking via legacy PATCH returns 409.
+        val unchangedLegacyShared = client.patch("$base/stops/${outbound.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"expectedRevision":9,"title":"Outbound Flight (Gate 4)","bookings":[{"id":"${sharedBooking.id}","provider":"TAP Air Portugal","referenceCode":"TP-RET-88","notes":"2 passengers"}]}""",
+            )
+        }
+        assertEquals(HttpStatusCode.OK, unchangedLegacyShared.status)
+
+        val mutatedLegacyShared = client.patch("$base/stops/${outbound.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"expectedRevision":10,"bookings":[{"id":"${sharedBooking.id}","provider":"TAP Air Portugal","referenceCode":"HIJACKED"}]}""",
+            )
+        }
+        assertEquals(HttpStatusCode.Conflict, mutatedLegacyShared.status)
+        assertEquals("shared_booking_conflict", mutatedLegacyShared.body<ApiErrorResponse>().code)
+
+        // Legacy stop PATCH with bookings: [] unlinks coded reference WITHOUT deleting trip_bookings,
+        // and keeps uncoded booking linked to museumStop!
+        val legacyClearedStop = client.patch("$base/stops/${museumStop.id}") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody("""{"expectedRevision":10,"bookings":[]}""")
+        }.body<StopMutationResponse>()
+        assertTrue(legacyClearedStop.stop.bookings.isEmpty())
+        val museumBookingStillExists = legacyClearedStop.snapshot.bookings.first { it.id == museumCodedId }
+        assertTrue(museumBookingStillExists.stopIds.isEmpty())
+        assertEquals(listOf(museumStop.id), legacyClearedStop.snapshot.bookings.first { it.id == uncodedId }.stopIds)
+
+        // Deleting a linked stop leaves the booking available (even when the last linked stop is deleted).
+        val afterDelOutbound = client.delete("$base/stops/${outbound.id}?expectedRevision=11") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertEquals(listOf(inbound.id), afterDelOutbound.bookings.first { it.id == sharedBooking.id }.stopIds)
+
+        val afterDelInbound = client.delete("$base/stops/${inbound.id}?expectedRevision=12") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertTrue(afterDelInbound.bookings.first { it.id == sharedBooking.id }.stopIds.isEmpty())
+
+        // Update booking via PUT preserves ID and replaces fields cleanly.
+        val afterPutBooking = client.put("$base/bookings/$unlinkedId") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteBookingRequest(
+                    expectedRevision = 13,
+                    title = "Updated Lounge Pass",
+                    category = StopCategory.OTHER,
+                    stopIds = listOf(museumStop.id),
+                    referenceCode = "LNG-99",
+                ),
+            )
+        }.body<TripSnapshot>()
+        val updatedLounge = afterPutBooking.bookings.first { it.id == unlinkedId }
+        assertEquals("Updated Lounge Pass", updatedLounge.title)
+        assertEquals(listOf(museumStop.id), updatedLounge.stopIds)
+        assertEquals(listOf(unlinkedId), afterPutBooking.days.flatMap { it.stops }.first { it.id == museumStop.id }.bookings.map { it.id })
+
+        // Deleting a booking with no tickets succeeds.
+        val afterDelBooking = client.delete("$base/bookings/$museumCodedId?expectedRevision=14") {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertTrue(afterDelBooking.bookings.none { it.id == museumCodedId })
+
+        val withTicket = client.post("$base/bookings/${sharedBooking.id}/tickets") {
+            header(HttpHeaders.Authorization, bearer)
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteTicketRequest(
+                    expectedRevision = 15, label = "Boarding pass", holderIds = emptyList(),
+                    recipientIds = emptyList(), url = "https://example.org/issuer",
+                ),
+            )
+        }.body<TripSnapshot>()
+        assertEquals(16L, withTicket.trip.revision)
+        // Deleting booking with attached ticket returns 409 Conflict and preserves booking + revision.
+        val blockedDelete = client.delete("$base/bookings/${sharedBooking.id}?expectedRevision=16") {
+            header(HttpHeaders.Authorization, bearer)
+        }
+        assertEquals(HttpStatusCode.Conflict, blockedDelete.status)
+        assertEquals("booking_has_tickets", blockedDelete.body<ApiErrorResponse>().code)
+
+        val snapAfterConflict = client.get(base) {
+            header(HttpHeaders.Authorization, bearer)
+        }.body<TripSnapshot>()
+        assertEquals(16L, snapAfterConflict.trip.revision)
+        assertTrue(snapAfterConflict.bookings.any { it.id == sharedBooking.id })
+
+        // Deleting the entire trip succeeds cleanly via cascades even while tickets reference trip_bookings.
+        val deletedTrip = client.delete("$base?expectedRevision=16") {
+            header(HttpHeaders.Authorization, bearer)
+        }
+        assertEquals(HttpStatusCode.NoContent, deletedTrip.status)
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.get(base) { header(HttpHeaders.Authorization, bearer) }.status,
+        )
+        database.inTransaction { conn ->
+            conn.prepareStatement("SELECT id FROM tickets WHERE trip_id = ?").use { stmt ->
+                stmt.setObject(1, UUID.fromString(trip.trip.id))
+                stmt.executeQuery().use { assertFalse(it.next()) }
+            }
+        }
+    }
+
+    @Test
+    fun `V5 migration preserves stop_bookings IDs without merging identical reference codes`() {
+        val schema = "v5_migration_test_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        database.inTransaction { conn ->
+            conn.createStatement().use { stmt -> stmt.execute("CREATE SCHEMA $schema") }
+        }
+        try {
+            Flyway.configure()
+                .dataSource(database.rawDataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .target("4")
+                .load()
+                .migrate()
+
+            val userId = UUID.randomUUID()
+            val tripId = UUID.randomUUID()
+            val stop1Id = UUID.randomUUID()
+            val stop2Id = UUID.randomUUID()
+            val booking1Id = UUID.randomUUID()
+            val booking2Id = UUID.randomUUID()
+            val booking3Id = UUID.randomUUID()
+
+            database.inTransaction { conn ->
+                conn.createStatement().use { stmt -> stmt.execute("SET LOCAL search_path TO $schema") }
+                conn.prepareStatement(
+                    "INSERT INTO users (id, username, display_name, password_hash, role) VALUES (?, 'ana', 'Ana', 'hash', 'admin')",
+                ).use { stmt ->
+                    stmt.setObject(1, userId)
+                    stmt.executeUpdate()
+                }
+                conn.prepareStatement(
+                    "INSERT INTO trips (id, owner_id, title, revision) VALUES (?, ?, 'Migrated Trip', 1)",
+                ).use { stmt ->
+                    stmt.setObject(1, tripId)
+                    stmt.setObject(2, userId)
+                    stmt.executeUpdate()
+                }
+                conn.prepareStatement(
+                    "INSERT INTO itinerary_stops (id, trip_id, day_date, position, category, title) VALUES (?, ?, DATE '2026-08-01', 0, 'flight', 'Flight Out'), (?, ?, DATE '2026-08-05', 0, 'flight', 'Flight Back')",
+                ).use { stmt ->
+                    stmt.setObject(1, stop1Id)
+                    stmt.setObject(2, tripId)
+                    stmt.setObject(3, stop2Id)
+                    stmt.setObject(4, tripId)
+                    stmt.executeUpdate()
+                }
+                // Two stops share the same reference code 'SHARED-CODE' plus an extra booking on stop1.
+                conn.prepareStatement(
+                    """
+                    INSERT INTO stop_bookings (id, stop_id, position, provider, reference_code, url, notes)
+                    VALUES
+                        (?, ?, 0, 'Airline', 'SHARED-CODE', 'https://airline.example/1', 'Seat 1A'),
+                        (?, ?, 1, 'Lounge', 'LOUNGE-1', NULL, NULL),
+                        (?, ?, 0, 'Airline', 'SHARED-CODE', 'https://airline.example/2', 'Seat 2B')
+                    """.trimIndent(),
+                ).use { stmt ->
+                    stmt.setObject(1, booking1Id)
+                    stmt.setObject(2, stop1Id)
+                    stmt.setObject(3, booking2Id)
+                    stmt.setObject(4, stop1Id)
+                    stmt.setObject(5, booking3Id)
+                    stmt.setObject(6, stop2Id)
+                    stmt.executeUpdate()
+                }
+            }
+
+            Flyway.configure()
+                .dataSource(database.rawDataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .target("5")
+                .load()
+                .migrate()
+
+            database.inTransaction { conn ->
+                conn.createStatement().use { stmt -> stmt.execute("SET LOCAL search_path TO $schema") }
+                // All 3 original bookings must exist separately with exact original IDs (never merged by code).
+                val migrated = conn.prepareStatement(
+                    "SELECT id, trip_id, title, category, provider, reference_code FROM trip_bookings",
+                ).use { stmt ->
+                    stmt.executeQuery().use { rs ->
+                        buildMap {
+                            while (rs.next()) {
+                                put(
+                                    rs.getObject("id", UUID::class.java),
+                                    listOf(
+                                        rs.getObject("trip_id", UUID::class.java).toString(),
+                                        rs.getString("title"),
+                                        rs.getString("category"),
+                                        rs.getString("provider"),
+                                        rs.getString("reference_code"),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                assertEquals(setOf(booking1Id, booking2Id, booking3Id), migrated.keys)
+                assertEquals("Flight Out", migrated.getValue(booking1Id)[1])
+                assertEquals("flight", migrated.getValue(booking1Id)[2])
+                assertEquals("SHARED-CODE", migrated.getValue(booking1Id)[4])
+                assertEquals("Flight Back", migrated.getValue(booking3Id)[1])
+                assertEquals("SHARED-CODE", migrated.getValue(booking3Id)[4])
+
+                // Each migrated booking has exactly one stop link with preserved booking_position.
+                val links = conn.prepareStatement(
+                    "SELECT booking_id, stop_id, booking_position FROM trip_booking_stops",
+                ).use { stmt ->
+                    stmt.executeQuery().use { rs ->
+                        buildMap {
+                            while (rs.next()) {
+                                put(
+                                    rs.getObject("booking_id", UUID::class.java),
+                                    rs.getObject("stop_id", UUID::class.java) to rs.getInt("booking_position"),
+                                )
+                            }
+                        }
+                    }
+                }
+                assertEquals(
+                    mapOf(
+                        booking1Id to (stop1Id to 0),
+                        booking2Id to (stop1Id to 1),
+                        booking3Id to (stop2Id to 0),
+                    ),
+                    links,
+                )
+
+                // Legacy stop_bookings table was dropped.
+                val stopBookingsExists = conn.prepareStatement(
+                    "SELECT to_regclass(?)",
+                ).use { stmt ->
+                    stmt.setString(1, "$schema.stop_bookings")
+                    stmt.executeQuery().use { rs -> rs.next() && rs.getString(1) != null }
+                }
+                assertFalse(stopBookingsExists)
+            }
+        } finally {
+            database.inTransaction { conn ->
+                conn.createStatement().use { stmt -> stmt.execute("DROP SCHEMA IF EXISTS $schema CASCADE") }
+            }
         }
     }
 

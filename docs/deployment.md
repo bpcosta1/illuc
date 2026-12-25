@@ -29,6 +29,14 @@ For day-to-day operator documentation (options, custom version pins, backups, re
 - **Per-user sessions**: Each user manages and revokes only their own device sessions. Disabling an account or resetting its password immediately revokes all of that user's sessions.
 - **Upgrading from a legacy `ILLUC_PASSWORD` deployment**: Flyway migration `V4` clears legacy shared sessions and preserves existing trips without an owner until the operator completes one-time setup using `/run/illuc-secrets/setup_token` (or `ILLUC_SETUP_TOKEN`). Completing setup atomically assigns all legacy trips to the new initial administrator account. Any legacy `ILLUC_PASSWORD` variable is ignored so previous household members cannot claim administrator access.
 
+## Ticket storage and upgrades
+
+Back up PostgreSQL before upgrading. Existing confirmation IDs are retained when migrating stop references to trip bookings. Use a matching server and client for new planning features. Restoring an older release requires its pre-upgrade backup.
+
+PDF, JPEG and PNG originals live inside PostgreSQL. Allow 12 MiB JSON requests at the reverse proxy for uploads up to 8 MiB after decoding. Keep request bodies out of logs. Protect database backups like the tickets they contain. Check that a restore includes a readable file. There is no separate uploads volume.
+
+A viewer can open a ticket shared with them. Membership alone does not grant file access. Booking fields and ordinary trip notes remain visible to the entire trip. Put a private issuer URL on the ticket itself. Removing access cannot recall files already downloaded to an offline device.
+
 ## Maps and place providers
 
 The default zero-config install provides OpenFreeMap Liberty, keyless public OpenStreetMap lookup (`osm`: Photon for search/autocomplete/reverse and Overpass API for nearby Explore POIs and place details), and manual coordinate entry, saved places, and itinerary stops. Routing is disabled by default until you configure a routing provider. Setting `ILLUC_GEOAPIFY_API_KEY` automatically upgrades unset search, Explore POI, and routing selectors to Geoapify. Existing saved places and routes remain readable if you disable providers.
@@ -54,7 +62,7 @@ Clients fetch style JSON, tiles, fonts, and sprites directly. The asset host can
 
 Android can download a compact area around trip pins with the default style. A custom HTTPS style requires an Android build with `-Pilluc.offlineStyleUrl=https://trips.example.com/maps/style.json` set to the exact resolved style URL. Keep all of that style's offline resources on the same origin. An offline tile pack does not provide search or route calculation.
 
-The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. For routing it sends the mode and waypoint coordinates. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores selected places and saved routes in PostgreSQL. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. With routing enabled, opening a day can automatically send the mode and waypoint coordinates to the router. Set `ILLUC_MAP_ROUTER=disabled` to prevent this installation-wide. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores selected places and saved routes in PostgreSQL. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
 
 If the basemap is blank, check the client can reach the style and every referenced asset over HTTPS on an HTTPS installation. Check CORS on each cross-origin asset host. For missing search or route controls, inspect `GET /api/v1/maps/config` with an authenticated session and check the matching selector and key or local URL. An enabled capability reports configuration and can still fail if its upstream is down. Wait for the retry interval after a 429, and check provider connectivity for 502/504. For a regional 422, check that the waypoints fall within a connected part of the routing graph. A map outage does not prevent manual edits.
 
