@@ -82,7 +82,7 @@ docker compose exec -T db pg_restore --list < "$backup" > /dev/null
 docker compose start app
 ```
 
-- **Default floating installs (`:latest`, `:0`, `:0.1`, `:1`, `:1.2`)**: run `docker compose pull && docker compose up -d` with no file edits.
+- **Floating installs**: run `docker compose pull && docker compose up -d` to update within your tag's version line. To move from `:0.1` to `0.2`, change `ILLUC_IMAGE` first. The default `:latest` follows the newest stable release.
 - **Exact or digest-pinned installs**: update `ILLUC_IMAGE` in `.env` (using the new release's `illuc.env.example` if digest-pinning), then run `docker compose pull && docker compose up -d`.
 
 If a migration prevents downgrading in place, restore into a **fresh directory with a distinct Compose project name** using the older image:
@@ -112,6 +112,7 @@ Publishing a GitHub release tagged `vX.Y.Z` (or `vX.Y.Z-prerelease`) re-runs all
 2. **Release assets** (uploaded only after image publication succeeds):
    - `docker-compose.yaml` (defaulting to `:latest` on the publishing repository's GHCR package).
    - `illuc.env.example` (pinned to the exact tag and multi-platform digest `:<version>@sha256:...`).
+   - `illuc-android.apk` (signed Android APK). See the [Android installation and signing instructions](../android/README.md).
    - `illuc-version.json` (stable releases only; omitted for prereleases) containing `{"version":"<numeric>"}` for the backend's periodic stable update check.
 
 Ensure GitHub Actions has permission to write packages and release assets, and mark the GHCR package public after the first publish so anonymous pulls work. Include supported Android versions, backup instructions, and migration notes in each release description.

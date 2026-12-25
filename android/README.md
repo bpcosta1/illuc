@@ -2,6 +2,12 @@
 
 Native Kotlin + Jetpack Compose + Room Android client for Illuc.
 
+## Install or update
+
+Download `illuc-android.apk` from [GitHub Releases](https://github.com/bpcosta1/illuc/releases/latest) and open it on your phone. Android may ask you to allow installs from your browser or file manager. Enter your self-hosted HTTPS URL and sign in. Future APKs signed with the same Illuc release key install over this one.
+
+If Android reports a signing conflict with a locally built APK, confirm your trip edits have synced before uninstalling that build. Uninstalling clears cached trip data and tickets. Install the GitHub APK and sign in again to sync from your server.
+
 ## Requirements
 
 - **JDK**: **Java 21** (used in GitHub Actions CI, verified with Eclipse Temurin 21; also builds on newer JDKs such as JDK 25 via Android Studio JBR).
@@ -35,6 +41,8 @@ GRADLE_USER_HOME=/tmp/illuc-android-gradle ./gradlew testDebugUnitTest lintDebug
 ```
 
 Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.
+
+For each GitHub release, update `versionName` to match the release version and increment `versionCode` in `app/build.gradle.kts`. CI signs the release build with the persistent Illuc signing key in the `ILLUC_ANDROID_KEYSTORE_BASE64` and `ILLUC_ANDROID_KEYSTORE_PASSWORD` repository secrets. Keep a secure backup of that key for future updates.
 
 ## Transport Security & Local Developer Testing
 

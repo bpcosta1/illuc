@@ -32,8 +32,8 @@ android {
         applicationId = providers.gradleProperty("illuc.applicationId").orElse("app.illuc.android").get()
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         val offlineStyle = providers.gradleProperty("illuc.offlineStyleUrl").orElse("").get()
         require(offlineStyle.matches(Regex("[A-Za-z0-9._:/%~-]*"))) { "Invalid offline style URL" }

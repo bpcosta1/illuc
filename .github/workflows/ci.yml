@@ -107,6 +107,37 @@ jobs:
       - name: Test, lint and assemble Android
         working-directory: android
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - name: Assemble Android release
+        if: github.event_name == 'release'
+        working-directory: android
+        run: ./gradlew assembleRelease
+      - name: Sign and verify Android release
+        if: github.event_name == 'release'
+        env:
+          ILLUC_ANDROID_KEYSTORE_BASE64: ${{ secrets.ILLUC_ANDROID_KEYSTORE_BASE64 }}
+          ILLUC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ILLUC_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          : "${ILLUC_ANDROID_KEYSTORE_BASE64:?Android release keystore is required}"
+          : "${ILLUC_ANDROID_KEYSTORE_PASSWORD:?Android release keystore password is required}"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is required}}"
+          tools="$sdk_root/build-tools/36.0.0"
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          umask 077
+          signing_dir=$(mktemp -d)
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "$ILLUC_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$signing_dir/illuc.p12"
+          "$tools/zipalign" -P 16 -c 4 "$unsigned"
+          "$tools/apksigner" sign --ks "$signing_dir/illuc.p12" --ks-type PKCS12 \
+            --ks-key-alias illuc --ks-pass env:ILLUC_ANDROID_KEYSTORE_PASSWORD \
+            --out illuc-android.apk "$unsigned"
+          "$tools/apksigner" verify --print-certs illuc-android.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'release'
+        with:
+          name: android-release
+          path: illuc-android.apk
+          if-no-files-found: error
+          retention-days: 2
 
   publish:
     needs: [server, android]
@@ -125,6 +156,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distribution
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-release
       - name: Resolve release tags and unpack distribution
         id: prepare
         env:
@@ -196,7 +230,7 @@ jobs:
             -e "s|^#\? *ILLUC_IMAGE=.*|ILLUC_IMAGE=$EXACT_IMAGE@$DIGEST|" \
             -e "s|^# ILLUC_UPDATE_REPOSITORY=.*|# ILLUC_UPDATE_REPOSITORY=$GITHUB_REPOSITORY|" \
             .env.example > "$out_dir/illuc.env.example"
-          assets=("$out_dir/docker-compose.yaml" "$out_dir/illuc.env.example")
+          assets=("$out_dir/docker-compose.yaml" "$out_dir/illuc.env.example" illuc-android.apk)
           if [[ "$PUBLISH_VERSION_METADATA" == "true" ]]; then
             jq -nc --arg version "$VERSION" '{version: $version}' > "$out_dir/illuc-version.json"
             assets+=("$out_dir/illuc-version.json")
