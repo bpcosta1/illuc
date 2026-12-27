@@ -243,7 +243,9 @@ export function shouldOfferMineFilter(
     matchesBookingsFilter(entry, "mine", currentUserId),
   ).length;
   if (mineCount > 0 && mineCount < resolvedBookings.length) return true;
-  if (memberCount > 1 && resolvedBookings.some((entry) => entry.tickets.length > 0)) {
+  if (memberCount > 1 && mineCount === 0 && resolvedBookings.some((entry) =>
+    entry.tickets.some((ticket) => ticket.holderIds.some((id) => id !== currentUserId)),
+  )) {
     return true;
   }
   return false;

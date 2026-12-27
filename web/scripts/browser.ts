@@ -116,7 +116,10 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(await dialog.count(), 1);
   assert.equal(await homeTz.inputValue(), "Warsaw, Poland");
-  await dialog.getByRole("button", { name: "Create trip" }).click();
+  const createTrip = dialog.getByRole("button", { name: "Create trip", exact: true });
+  assert.equal(await createTrip.isEnabled(), false);
+  await dialog.getByRole("checkbox", { name: "Confirm destination and time zone" }).check();
+  await createTrip.click();
   await page.getByRole("heading", { name: "Autumn in Kyoto" }).waitFor();
   await page.getByRole("button", { name: /^Add stop on .*Oct.*10/ }).first().click();
   await page.getByRole("menuitem", { name: "Activity", exact: true }).click();
@@ -132,8 +135,7 @@ try {
   await page.reload();
   await page.getByRole("button", {name: "Ticket", exact: true}).waitFor();
   await inspect("itinerary");
-  await page.getByRole("button", { name: "Trip options" }).click();
-  await page.getByRole("menuitem", { name: "Edit trip details" }).click();
+  await page.getByRole("button", { name: "Autumn in Kyoto", exact: true }).click();
   const detailsTimeZone = page.getByRole("combobox", { name: "Home time zone" });
   assert.equal(
     await detailsTimeZone.inputValue(),
@@ -168,7 +170,7 @@ try {
 
   await page.setViewportSize({width: 375, height: 812});
   await inspect("phone");
-  await page.getByRole("button", { name: "Days", exact: true }).click();
+  await page.getByRole("group", { name: "Switch between list and map" }).getByRole("button", { name: "List", exact: true }).click();
   await page.getByLabel("More actions for Nishiki Market").click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await dialog.getByLabel(/Stop name/).waitFor();
@@ -198,25 +200,34 @@ try {
   await market.getByText("10:30", { exact: true }).waitFor();
   await market.getByText(/Booking starts Oct 10 10:30/).waitFor();
   // Verify a real private file round trip through the app and authenticated download.
-  await page.getByRole("tab", { name: /Tickets/ }).click();
-  const ticketSection = page.getByRole("region", { name: "Tickets", exact: true });
-  await ticketSection.getByRole("button", { name: "Add ticket" }).click();
-  await dialog.getByLabel("Ticket label").fill("Market admission");
-  await dialog.getByLabel(/Choose original file/).setInputFiles({
+  const bookingsTab = page.getByRole("tab", { name: "Bookings", exact: true });
+  await bookingsTab.click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^File or link/ }).click();
+  const ticketForm = page.getByRole("dialog", { name: "Add ticket", exact: true });
+  await ticketForm.getByLabel("Ticket label").fill("Market admission");
+  await ticketForm.getByLabel(/Choose original file/).setInputFiles({
     name: "sample.png",
     mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
   });
-  await dialog.getByRole("button", { name: "Add ticket", exact: true }).click();
-  await dialog.waitFor({ state: "hidden" });
+  await ticketForm.getByRole("button", { name: "Add ticket", exact: true }).click();
+  await ticketForm.waitFor({ state: "hidden" });
+  const booking = page.getByRole("dialog", { name: "Booking details for Nishiki Market" });
+  await booking.getByRole("button", { name: "Close booking details" }).click();
   await page.reload();
-  await page.getByRole("tab", { name: /Tickets/ }).click();
-  await ticketSection.getByRole("button", { name: /Open Market admission/ }).click();
-  const image = dialog.getByRole("img", { name: /Market admission/ });
+  await page.getByRole("tab", { name: "Bookings", selected: true }).waitFor();
+  const bookingRow = page.getByRole("button", { name: /Nishiki Market.*pass/i });
+  await bookingRow.click();
+  await booking.getByRole("button", { name: /Open Market admission/ }).click();
+  const viewer = page.getByRole("dialog", { name: /Market admission/ });
+  const image = viewer.getByRole("img", { name: /Market admission/ });
   await image.waitFor();
   await image.evaluate((img) => (img as HTMLImageElement).decode());
   await inspect("ticket-viewer");
-  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await viewer.getByRole("button", { name: "Close dialog" }).click();
+  await booking.getByRole("button", { name: "Close booking details" }).click();
+  assert.equal(await bookingRow.evaluate((element) => element === document.activeElement), true);
   await inspect("bookings");
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);

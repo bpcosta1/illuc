@@ -137,6 +137,17 @@ import { StopActionsMenu } from "./StopActionsMenu";
 import { TravelLegConnector } from "./TravelLegConnector";
 import { useTheme } from "../../lib/theme";
 
+interface MapPlaceSelection {
+  token: number;
+  location: PinnedLocation;
+  savedPlaceId?: string;
+  visual?: PoiVisual;
+  isDroppedPin?: boolean;
+  selection: TripPlanWorkspaceProps["selection"];
+}
+
+export type TripMapPlaceSelections = Partial<Record<"plan" | "saved", MapPlaceSelection>>;
+
 export interface TripPlanWorkspaceProps {
   api: IllucApiClient;
   config?: MapsConfig;
@@ -169,6 +180,8 @@ export interface TripPlanWorkspaceProps {
   onSavedSearchChange?: (search: string) => void;
   focusSearchToken?: number;
   initialSavedPlaceId?: string;
+  retainedPlaceSelections?: TripMapPlaceSelections;
+  onPlaceSelectionsChange?: (selections: TripMapPlaceSelections) => void;
   onSilentSnapshot?: (snapshot: TripSnapshot) => void;
   onToggleBasemap: () => void;
   travelLegs?: Record<string, TravelLeg>;
@@ -270,6 +283,8 @@ export function TripPlanWorkspace({
   onSavedSearchChange,
   focusSearchToken,
   initialSavedPlaceId,
+  retainedPlaceSelections,
+  onPlaceSelectionsChange,
   onSilentSnapshot,
   onToggleBasemap,
   travelLegs = {},
@@ -389,28 +404,22 @@ export function TripPlanWorkspace({
     return () => window.clearTimeout(timer);
   }, [saveToast]);
 
-  const [selectedPlace, setSelectedPlace] = useState<
-    | {
-        token: number;
-        location: PinnedLocation;
-        savedPlaceId?: string;
-        visual?: PoiVisual;
-        isDroppedPin?: boolean;
-        selection: TripPlanWorkspaceProps["selection"];
-      }
-    | undefined
-  >(() => {
-    if (!initialSavedPlaceId) return undefined;
-    const initial = (snapshot.savedPlaces ?? noPlaces).find((item) => item.id === initialSavedPlaceId);
-    if (!initial) return undefined;
-    return {
-      token: 1,
+  const [planPlace, setPlanPlace] = useState(() => retainedPlaceSelections?.plan);
+  const [savedPlace, setSavedPlace] = useState<MapPlaceSelection | undefined>(() => {
+    const initial = snapshot.savedPlaces?.find((item) => item.id === initialSavedPlaceId);
+    return initial ? {
+      token: (retainedPlaceSelections?.saved?.token ?? 0) + 1,
       location: initial.location,
       savedPlaceId: initial.id,
       selection,
-    };
+    } : retainedPlaceSelections?.saved;
   });
-  const placeTokenCounter = useRef(1);
+  const selectedPlace = isSavedMode ? savedPlace : planPlace;
+  const setSelectedPlace = isSavedMode ? setSavedPlace : setPlanPlace;
+  const placeTokenCounter = useRef(Math.max(planPlace?.token ?? 0, savedPlace?.token ?? 0));
+  useEffect(() => {
+    onPlaceSelectionsChange?.({ plan: planPlace, saved: savedPlace });
+  }, [onPlaceSelectionsChange, planPlace, savedPlace]);
   const selectedPlaceRef = useRef(selectedPlace);
   const latestSnapshotRef = useRef(snapshot);
   useEffect(() => {

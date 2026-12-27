@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ fun TripEditorScreen(
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
     val draft = state.draft
+    var confirmed by remember(draft.destination, draft.homeTimeZone) { mutableStateOf(false) }
     var showDestinationSearch by remember { mutableStateOf(false) }
     var showTimeZonePicker by remember { mutableStateOf(false) }
     var dateTarget by remember { mutableStateOf<TripDateTarget?>(null) }
@@ -131,10 +134,10 @@ fun TripEditorScreen(
 
     EditorSheet(
         title = if (draft.isEditing) "Edit trip" else "New trip",
-        confirm = "Save trip",
+        confirm = if (draft.isEditing) "Save trip" else "Create trip",
         onClose = onClose,
         onSave = onSave,
-        enabled = !state.isReloading && state.conflict == null,
+        enabled = !state.isReloading && state.conflict == null && (draft.isEditing || confirmed),
         saving = state.isSaving,
     ) {
         if (!isOnline) {
@@ -475,6 +478,18 @@ fun TripEditorScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = confirmed,
+                            role = Role.Checkbox,
+                            onValueChange = { confirmed = it },
+                        ).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(checked = confirmed, onCheckedChange = null)
+                        Text("Confirm destination and time zone")
+                    }
                 }
             }
         }

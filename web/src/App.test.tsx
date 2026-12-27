@@ -1138,6 +1138,7 @@ describe("Illuc web client integration flows", () => {
     const tzInput = within(dialog).getByLabelText(/Home time zone/i);
     await user.clear(tzInput);
     await user.type(tzInput, "Europe/Lisbon");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Confirm destination and time zone" }));
     await user.click(within(dialog).getByRole("button", { name: /Create trip/i }));
 
     // Trip detail opens in Plan view with both calendar days (including empty day 2)
@@ -1700,6 +1701,7 @@ describe("Illuc web client integration flows", () => {
     await user.keyboard("{Enter}");
 
     expect(tzInput).toHaveValue("Warsaw, Poland");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Confirm destination and time zone" }));
     await user.click(within(dialog).getByRole("button", { name: /Create trip/i }));
 
     await screen.findByRole("heading", { name: "Summer in Warsaw" });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ItineraryStop, Ticket, TripBooking, TripMember } from "../../api/types";
+import type { ItineraryStop, Ticket, TripBooking } from "../../api/types";
 import {
   BOOKING_ADD_OPTIONS,
   dispatchBookingAddAction,
@@ -10,7 +10,7 @@ import {
   findInlineNextPassEventId,
   shouldOfferMineFilter,
 } from "./bookingsTimeline";
-import type { ResolvedBooking } from "./bookingsModel";
+import { buildStopIndex, normalizeDisplayBookings, resolveBookings } from "./bookingsModel";
 
 const outboundStop: ItineraryStop = {
   id: "stop-out",
@@ -60,92 +60,91 @@ const stayBooking: TripBooking = {
   end: { date: "2027-05-18", time: "11:00", timeZone: "Europe/Lisbon" },
 };
 
-describe("bookingsTimeline and bookingsEntryPoints", () => {
-  it("expands multi-stop confirmation into separate Outbound and Return events with local times", () => {
-    const resolved: ResolvedBooking[] = [
-      { booking: roundTripBooking, stops: [outboundStop, returnStop], legacy: false },
-      { booking: stayBooking, stops: [], legacy: false },
-    ];
-    const { upcoming, past } = buildBookingTimelineEvents(
-      resolved,
-      "Europe/Lisbon",
-      "2027-05-01",
-    );
+const today = "2027-05-01";
+const slots = [outboundStop, returnStop].map((stop, index) => ({
+  date: stop.dayDate,
+  stops: [stop],
+  dayNumber: index + 1,
+  isOutsideTripRange: false,
+}));
 
-    expect(past).toHaveLength(0);
-    expect(upcoming.map((e) => [e.id, e.legLabel, e.title, e.localTimeText])).toEqual([
-      ["bk-rt:stop-out", "Outbound", "Paris to Porto", "09:15 - 10:40"],
-      ["bk-stay", null, "Porto River", "15:00 - 11:00"],
-      ["bk-rt:stop-ret", "Return", "Porto to Paris", "18:25 - 21:45"],
+function resolveFixture(bookings: TripBooking[], tickets: Ticket[] = []) {
+  const display = normalizeDisplayBookings(slots, {
+    trip: {
+      id: "trip-1", title: "Porto", homeTimeZone: "Europe/Lisbon", revision: 1,
+      createdAt: outboundStop.createdAt, updatedAt: outboundStop.updatedAt,
+      role: "owner", memberCount: 1,
+    },
+    days: slots,
+    bookings,
+    snapshotVersion: 1,
+    generatedAt: outboundStop.createdAt,
+  });
+  return resolveBookings(display.bookings, buildStopIndex(slots), tickets, today);
+}
+
+const returnTicket: Ticket = {
+  id: "tk-ret",
+  bookingId: "bk-rt",
+  uploaderId: "u-1",
+  label: "Return boarding pass",
+  holderIds: ["u-1"],
+  recipientIds: ["u-1"],
+  stopId: "stop-ret",
+  mediaType: "application/pdf",
+  sizeBytes: 1024,
+};
+
+describe("bookingsTimeline and bookingsEntryPoints", () => {
+  it("expands a confirmation into chronological outbound and return events", () => {
+    const resolved = resolveFixture([roundTripBooking, stayBooking]);
+    const events = buildBookingTimelineEvents(resolved, today, "Europe/Lisbon");
+
+    expect(events.map((event) => [event.eventId, event.bucket, event.legLabel, event.title])).toEqual([
+      ["bk-rt:stop-out", "upcoming", "Outbound", "Paris to Porto"],
+      ["bk-stay", "upcoming", null, "Porto River"],
+      ["bk-rt:stop-ret", "upcoming", "Return", "Porto to Paris"],
     ]);
-    expect(upcoming[0]!.localTimeZone).toBe("Paris -> Lisbon");
-    expect(upcoming[2]!.localTimeZone).toBe("Lisbon -> Paris");
+    expect(events[0]!.scheduleLine).toMatch(/09:15 GMT\+2.*10:40 GMT\+1/);
+    expect(events[2]!.scheduleLine).toMatch(/18:25 GMT\+1.*21:45 GMT\+2/);
   });
 
   it("attaches inline next pass once on the matching leg", () => {
-    const resolved: ResolvedBooking[] = [
-      { booking: roundTripBooking, stops: [outboundStop, returnStop], legacy: false },
-    ];
-    const { upcoming } = buildBookingTimelineEvents(resolved, "Europe/Lisbon", "2027-05-01");
-    const returnTicket: Ticket = {
-      id: "tk-ret",
-      bookingId: "bk-rt",
-      uploaderId: "u-1",
-      label: "Return boarding pass",
-      holderIds: ["u-1"],
-      recipientIds: ["u-1"],
-      stopId: "stop-ret",
-      mediaType: "application/pdf",
-      sizeBytes: 1024,
-    };
-
-    const eventId = findInlineNextPassEventId(upcoming, [
-      { booking: roundTripBooking, ticket: returnTicket, stop: returnStop, sortDate: "2027-05-18", sortTime: "18:25" },
+    const resolved = resolveFixture([roundTripBooking], [returnTicket]);
+    const events = buildBookingTimelineEvents(resolved, today, "Europe/Lisbon");
+    const eventId = findInlineNextPassEventId(events, [
+      { resolved: resolved[0]!, ticket: returnTicket, stop: returnStop },
     ]);
     expect(eventId).toBe("bk-rt:stop-ret");
   });
 
-  it("shows Mine filter only when useful", () => {
-    const soloMember: TripMember[] = [
-      { user: { id: "u-1", username: "ana", displayName: "Ana" }, role: "owner", joinedAt: "" },
-    ];
-    const twoMembers: TripMember[] = [
-      ...soloMember,
-      { user: { id: "u-2", username: "joao", displayName: "Joao" }, role: "editor", joinedAt: "" },
-    ];
-    const anaTicket: Ticket = {
-      id: "tk-1",
-      bookingId: "bk-rt",
-      uploaderId: "u-1",
-      label: "Pass",
-      holderIds: ["u-1"],
-      recipientIds: ["u-1"],
-      mediaType: "application/pdf",
-      sizeBytes: 100,
-    };
-
-    expect(shouldOfferMineFilter([anaTicket], soloMember, "u-1", 1, 1)).toBe(false);
-    expect(shouldOfferMineFilter([anaTicket], twoMembers, "u-1", 2, 1)).toBe(true);
-    expect(shouldOfferMineFilter([anaTicket], soloMember, "u-1", 1, 2)).toBe(true);
+  it("shows Mine only when it can distinguish bookings or travelers", () => {
+    const solo = resolveFixture([roundTripBooking], [returnTicket]);
+    expect(shouldOfferMineFilter(solo, "u-1", 1)).toBe(false);
+    expect(shouldOfferMineFilter(solo, "u-1", 2)).toBe(false);
+    const shared = resolveFixture([roundTripBooking], [{ ...returnTicket, holderIds: ["u-2"] }]);
+    expect(shouldOfferMineFilter(shared, "u-1", 2)).toBe(true);
+    const mixed = resolveFixture([roundTripBooking, stayBooking], [returnTicket]);
+    expect(shouldOfferMineFilter(mixed, "u-1", 1)).toBe(true);
   });
 
-  it("dispatches unified Add options through explicit #3 integration handlers", () => {
-    expect(BOOKING_ADD_OPTIONS.map((o) => o.kind)).toEqual([
+  it("dispatches unified Add options through the record editor entry points", () => {
+    expect(BOOKING_ADD_OPTIONS.map((option) => option.kind)).toEqual([
       "reservation",
       "stay",
       "transportation",
       "file_link",
     ]);
 
-    const openBookingEditor = vi.fn();
+    const openReservationForm = vi.fn();
     const openStayEditor = vi.fn();
     const openTransportationEditor = vi.fn();
-    const openFileOrLinkEditor = vi.fn();
+    const openPassForm = vi.fn();
     const handlers: BookingAddHandlers = {
-      openBookingEditor,
+      openReservationForm,
       openStayEditor,
       openTransportationEditor,
-      openFileOrLinkEditor,
+      openPassForm,
     };
 
     dispatchBookingAddAction("reservation", handlers);
@@ -153,9 +152,17 @@ describe("bookingsTimeline and bookingsEntryPoints", () => {
     dispatchBookingAddAction("transportation", handlers);
     dispatchBookingAddAction("file_link", handlers);
 
-    expect(openBookingEditor).toHaveBeenCalledWith("activity");
+    expect(openReservationForm).toHaveBeenCalledWith("activity");
     expect(openStayEditor).toHaveBeenCalledTimes(1);
     expect(openTransportationEditor).toHaveBeenCalledTimes(1);
-    expect(openFileOrLinkEditor).toHaveBeenCalledTimes(1);
+    expect(openPassForm).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens baseline lodging and flight forms when dedicated editors are unavailable", () => {
+    const openReservationForm = vi.fn();
+    const handlers = { openReservationForm, openPassForm: vi.fn() };
+    dispatchBookingAddAction("stay", handlers);
+    dispatchBookingAddAction("transportation", handlers);
+    expect(openReservationForm.mock.calls).toEqual([["lodging"], ["flight"]]);
   });
 });

@@ -182,15 +182,12 @@ object BookingsTimeline {
         totalBookings: Int,
     ): Boolean {
         if (currentUserId.isBlank() || totalBookings == 0) return false
-        val hasMultipleMembers = tripMemberCount > 1 || members.size > 1
-        if (hasMultipleMembers) return true
-        val distinctHolders = tickets.flatMapTo(mutableSetOf()) { it.ticket.holderIds }
-        if (distinctHolders.size > 1) return true
-        if (distinctHolders.any { it != currentUserId }) return true
         val mineBookingIds = tickets
             .filter { TripPlanningLogic.isTicketForUser(it.ticket, currentUserId) }
             .mapTo(mutableSetOf()) { it.ticket.bookingId }
-        return mineBookingIds.isNotEmpty() && mineBookingIds.size < totalBookings
+        if (mineBookingIds.isNotEmpty()) return mineBookingIds.size < totalBookings
+        val hasMultipleMembers = tripMemberCount > 1 || members.size > 1
+        return hasMultipleMembers && tickets.any { entry -> entry.ticket.holderIds.any { it != currentUserId } }
     }
 
     private fun formatLocalTimeRange(start: LocalMoment?, end: LocalMoment?): String? {

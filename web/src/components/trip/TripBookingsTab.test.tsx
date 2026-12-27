@@ -603,6 +603,7 @@ describe("TripBookingsTab", () => {
     await screen.findByRole("dialog", { name: /Booking details for Palácio da Bolsa/i });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: /Booking details/i })).not.toBeInTheDocument();
+    expect(bolsaRowBtn).toHaveFocus();
 
     // Simplified filter pills: All and Mine (no redundant category filters or Add transport).
     expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
@@ -867,7 +868,7 @@ describe("TripBookingsTab", () => {
       within(barcodeActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const editTicketDialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
+    const editTicketDialog = await screen.findByRole("dialog", { name: "Manage or replace ticket" });
     const recipientsGroup = within(editTicketDialog).getByRole("group", {
       name: "Ticket recipients",
     });
@@ -1092,7 +1093,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
+    const dialog = await screen.findByRole("dialog", { name: "Manage or replace ticket" });
     await user.click(within(dialog).getByRole("radio", { name: /Replace file/i }));
     const fileInput = within(dialog).getByLabelText(/Choose original file/i);
     const jpegFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "pass.jpg", {
@@ -1298,7 +1299,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
+    const dialog = await screen.findByRole("dialog", { name: "Manage or replace ticket" });
     const segment = within(dialog).getByRole("combobox", { name: /Segment or visit/i });
     await user.selectOptions(segment, "stop-out-flight");
     await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));

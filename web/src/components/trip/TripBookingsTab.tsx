@@ -211,6 +211,8 @@ export function TripBookingsTab({
 
   useEffect(() => {
     if (!addMenuOpen) return;
+    const items = Array.from(addMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    items[0]?.focus();
     const onPointerDown = (event: PointerEvent) => {
       if (addMenuRef.current && !addMenuRef.current.contains(event.target as Node)) {
         setAddMenuOpen(false);
@@ -221,6 +223,19 @@ export function TripBookingsTab({
         event.preventDefault();
         setAddMenuOpen(false);
         addButtonRef.current?.focus();
+        return;
+      }
+      if (!addMenuRef.current?.contains(document.activeElement) || items.length === 0) return;
+      const activeIndex = items.findIndex((item) => item === document.activeElement);
+      const destination = {
+        ArrowDown: (activeIndex + 1) % items.length,
+        ArrowUp: (activeIndex + items.length - 1) % items.length,
+        Home: 0,
+        End: items.length - 1,
+      };
+      if (Object.hasOwn(destination, event.key)) {
+        event.preventDefault();
+        items[destination[event.key as keyof typeof destination]]?.focus();
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -782,6 +797,7 @@ export function TripBookingsTab({
 
   const handleAddAction = (kind: BookingAddKind) => {
     setAddMenuOpen(false);
+    addButtonRef.current?.focus();
     dispatchBookingAddAction(kind, {
       openReservationForm: (defaultCategory) =>
         setBookingEditor({ mode: "create", defaultCategory }),
@@ -919,9 +935,12 @@ export function TripBookingsTab({
     [ticketsSupported],
   );
 
+  const matchingEvents = timelineEvents.filter((event) => event.resolved.booking.id === openBookingId);
+  const openEvent = matchingEvents.find((event) => event.stop?.id === openStopId) ?? matchingEvents[0];
+
   const renderEventRow = (event: BookingTimelineEvent) => {
     const { resolved } = event;
-    const isOpen = openBookingId === resolved.booking.id && (!event.stop || openStopId === event.stop.id || !openStopId);
+    const isOpen = openEvent?.eventId === event.eventId;
     const hasInlineNextPass =
       event.eventId === inlineNextPassEventId && Boolean(nextTicket && nextTicketHolderInfo);
     const refCode = resolved.booking.referenceCode;
@@ -939,6 +958,7 @@ export function TripBookingsTab({
             <button
               type="button"
               className={`booking-row-btn${isOpen ? " booking-row-btn--selected" : ""}`}
+              aria-haspopup="dialog"
               aria-expanded={isOpen}
               onClick={() => handleOpenBookingDrawer(resolved.booking.id, event.stop?.id)}
             >
@@ -1037,7 +1057,7 @@ export function TripBookingsTab({
                     <TicketIcon size={15} />
                     <span>Open pass</span>
                   </button>
-                ) : nextTicketSafeUrl ? (
+                ) : online && nextTicketSafeUrl ? (
                   <a
                     href={nextTicketSafeUrl}
                     target="_blank"
@@ -1250,17 +1270,6 @@ export function TripBookingsTab({
                 onClick={() => handleSelectFilter("all")}
               >
                 Show all
-              </button>
-            )}
-            {canManageBookings && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setAddMenuOpen(true)}
-                disabled={!online}
-              >
-                <PlusIcon size={17} />
-                <span>Add</span>
               </button>
             )}
           </div>

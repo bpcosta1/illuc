@@ -79,6 +79,9 @@ export function TripFormModal({
   const savedDestination = (conflict?.reloadedTrip ?? initialTrip)?.destination;
   const destination = draft.destination === undefined ? savedDestination : draft.destination;
   const zone = destination?.metadata?.timeZone;
+  const confirmationKey = JSON.stringify([destination ?? null, draft.homeTimeZone]);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const confirmed = mode !== "create" || confirmedKey === confirmationKey;
   const [saving, setSaving] = useState(false);
   const [reloading, setReloading] = useState(false);
 
@@ -109,7 +112,7 @@ export function TripFormModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving || (conflict && !conflict.reloadedTrip)) return;
+    if (saving || !confirmed || (conflict && !conflict.reloadedTrip)) return;
     setSubmitError(null);
 
     const validationErrors = validateTripDraft(draft);
@@ -225,7 +228,7 @@ export function TripFormModal({
       title={mode === "create" ? "New trip" : "Edit trip"}
       subtitle={
         mode === "create"
-          ? "Set a destination or title. Dates and time zone can be added anytime."
+          ? "Choose a destination or enter a trip name. You can set dates later."
           : "Update your trip details. Unsaved changes stay safe if a save fails."
       }
       onClose={saving ? () => undefined : onClose}
@@ -239,7 +242,7 @@ export function TripFormModal({
             type="submit"
             form={formId}
             className="btn btn-primary"
-            disabled={saving || (Boolean(conflict) && !conflict?.reloadedTrip)}
+            disabled={saving || !confirmed || (Boolean(conflict) && !conflict?.reloadedTrip)}
           >
             {saveButtonLabel}
           </button>
@@ -507,6 +510,14 @@ export function TripFormModal({
                   : "Undated - opens in Saved to collect ideas first"}
               </span>
             </div>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(event) => setConfirmedKey(event.target.checked ? confirmationKey : null)}
+              />
+              <span>Confirm destination and time zone</span>
+            </label>
           </div>
         )}
       </form>

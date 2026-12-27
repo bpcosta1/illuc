@@ -43,10 +43,10 @@ export function parseTripNavSearch(search: string): TripNavState {
 
 export function buildTripNavSearch(state: TripNavState): string {
   const params = new URLSearchParams();
-  if (state.tab && state.tab !== "plan") {
+  if (state.tab) {
     params.set("tab", state.tab);
   }
-  if (state.view === "map" && state.tab !== "bookings") {
+  if (state.view === "map") {
     params.set("view", "map");
   }
   if (state.day) {
