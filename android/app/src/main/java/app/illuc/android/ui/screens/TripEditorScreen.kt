@@ -42,7 +42,6 @@ import app.illuc.android.ui.components.TimeZonePickerSheet
 import app.illuc.android.ui.components.TimeZoneQuickPick
 import app.illuc.android.ui.maps.LocationProvenance
 import app.illuc.android.ui.maps.LocationSearch
-import app.illuc.android.ui.maps.TimeZoneSuggestion
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.TripDraft
 import app.illuc.android.ui.state.TripEditorUiState
@@ -311,17 +310,62 @@ fun TripEditorScreen(
             }
         }
 
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val destination = draft.destination
             val canEditDestination = !state.isSaving && !state.isReloading
             val searchCapabilities = mapsCapabilities?.takeIf { it.geocoding || it.autocomplete }
+            val suggestedZone = destination?.metadata?.timeZone?.trim()?.takeIf { it.isNotEmpty() }
             Text("Destination", style = MaterialTheme.typography.titleSmall)
             if (destination != null) {
-                Text(destination.name)
-                destination.address?.takeIf { it != destination.name }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.canvas,
+                    border = BorderStroke(1.dp, colors.divider),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Destination confirmed: ${destination.name}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primaryText,
+                        )
+                        destination.address?.takeIf { it != destination.name }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                        }
+                        LocationProvenance(destination)
+                        if (suggestedZone != null) {
+                            val friendlyZone = DateTimeFormatting.shortZoneLabel(suggestedZone) ?: suggestedZone
+                            if (draft.homeTimeZone == suggestedZone) {
+                                Text(
+                                    text = "Time zone confirmed: $friendlyZone ($suggestedZone)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.secondaryText,
+                                )
+                            } else if (canEditDestination) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Suggested time zone: $friendlyZone",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.secondaryText,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { onUpdateDraft { it.copy(homeTimeZone = suggestedZone) } }) {
+                                        Text("Use $friendlyZone")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                LocationProvenance(destination)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isOnline && searchCapabilities != null) {
@@ -353,7 +397,12 @@ fun TripEditorScreen(
                         capabilities = caps,
                         lookup = onLocationLookup,
                         onSelect = { place ->
-                            onUpdateDraft { it.copy(destination = place) }
+                            onUpdateDraft { prev ->
+                                prev.copy(
+                                    title = if (!prev.isEditing && prev.title.isBlank()) place.name else prev.title,
+                                    destination = place,
+                                )
+                            }
                             showDestinationSearch = false
                         },
                         bias = destination.point(),
@@ -385,9 +434,49 @@ fun TripEditorScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (!state.isSaving && !state.isReloading) {
-            val suggestion = draft.destination?.takeUnless { it.metadata?.timeZone == draft.homeTimeZone }
-            TimeZoneSuggestion(suggestion) { zone -> onUpdateDraft { it.copy(homeTimeZone = zone) } }
+        if (!draft.isEditing) {
+            val summaryZone = draft.homeTimeZone.trim().takeIf { it.isNotEmpty() }?.let { tz ->
+                val friendly = DateTimeFormatting.shortZoneLabel(tz) ?: tz
+                if (friendly != tz) "$friendly ($tz)" else tz
+            } ?: "Not set yet"
+            val summaryDates = DateTimeFormatting.formatCompactRange(
+                draft.startDate.trim().ifEmpty { null },
+                draft.endDate.trim().ifEmpty { null },
+            ) ?: "No dates yet (opens in Saved)"
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.canvas,
+                border = BorderStroke(1.dp, colors.divider),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Trip summary",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primaryText,
+                    )
+                    Text(
+                        text = "Destination: ${draft.destination?.name ?: "Not set"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                    )
+                    Text(
+                        text = "Time zone: $summaryZone",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                    )
+                    Text(
+                        text = "Dates: $summaryDates",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                    )
+                }
+            }
         }
 
         IllucLabeledTextField(

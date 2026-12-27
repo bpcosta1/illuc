@@ -22,7 +22,6 @@ import {
   chronologicalInsertIndex,
   formatLocalDateLong,
   formatStopSchedule,
-  getTodayIsoDate,
   isValidIanaTimeZone,
 } from "../lib/dates";
 import {
@@ -135,7 +134,7 @@ export function StopFormModal({
       (mode === "edit" && initialStop
         ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
         : createEmptyStopDraft(
-            defaultDayDate || trip.startDate || getTodayIsoDate(),
+            defaultDayDate || trip.startDate || "",
             trip.homeTimeZone ?? "",
           ));
     const withCategory =
@@ -635,7 +634,7 @@ export function StopFormModal({
         setInitialLinkedBookingIds(serverLinks);
         setLinkedBookingIds(serverLinks);
       } else {
-        setDraft(createEmptyStopDraft(defaultDayDate || fresh.trip.startDate || getTodayIsoDate(), fresh.trip.homeTimeZone ?? ""));
+        setDraft(createEmptyStopDraft(defaultDayDate || fresh.trip.startDate || "", fresh.trip.homeTimeZone ?? ""));
         setLinkedBookingIds(new Set());
       }
       setNewBookings([]);

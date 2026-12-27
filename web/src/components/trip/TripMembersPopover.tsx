@@ -23,6 +23,7 @@ import {
   ShieldIcon,
   TelegramIcon,
   TrashIcon,
+  UsersIcon,
   WhatsAppIcon,
 } from "../Icons";
 
@@ -79,7 +80,6 @@ export function TripMembersPopover({
 
   const count = trip.memberCount || 1;
   const isOwner = (data?.myRole ?? trip.role) === "owner";
-  const isViewer = (data?.myRole ?? trip.role) === "viewer";
 
   const flash = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -101,9 +101,9 @@ export function TripMembersPopover({
     }
   }, [api, trip.id]);
 
-  // Preload avatar stack names when there are multiple members
+  // Load members when popover opens
   useEffect(() => {
-    if (count < 2 && !open) return;
+    if (!open) return;
     let cancelled = false;
     api
       .listTripMembers(trip.id)
@@ -123,7 +123,7 @@ export function TripMembersPopover({
     return () => {
       cancelled = true;
     };
-  }, [api, trip.id, trip.revision, count, open]);
+  }, [api, trip.id, trip.revision, open]);
 
   const closePopover = useCallback(() => {
     setOpenRoleUserId(null);
@@ -299,14 +299,6 @@ export function TripMembersPopover({
   const orderedMembers = data?.members
     ? [...data.members].sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : 0))
     : [];
-  const fallbackName =
-    trip.owner?.displayName || trip.owner?.username || currentUser?.displayName || currentUser?.username || "Me";
-  const avatarNames =
-    orderedMembers.length > 0
-      ? orderedMembers.map((m) => m.user.displayName || m.user.username)
-      : [fallbackName];
-  const shownAvatars = avatarNames.slice(0, 3);
-  const overflowCount = Math.max(0, Math.max(count, avatarNames.length) - shownAvatars.length);
   const activeInvites = data?.tripInvitations ?? [];
 
   return (
@@ -314,23 +306,14 @@ export function TripMembersPopover({
       <button
         ref={triggerRef}
         type="button"
-        className="trip-people-trigger"
+        className="trip-header-icon-btn trip-people-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={isOwner ? "Trip members and invite link" : "Trip members"}
         title={isOwner ? "Trip members & invite" : "Trip members"}
         onClick={() => onOpenChange(!open)}
       >
-        <span className="trip-people-stack" aria-hidden="true">
-          {shownAvatars.map((name, i) => (
-            <span key={`${name}-${i}`} className={`trip-avatar ${AVATAR_TONES[i % AVATAR_TONES.length]}`}>
-              {initials(name)}
-            </span>
-          ))}
-          {overflowCount > 0 && <span className="trip-avatar av-0">+{overflowCount}</span>}
-          {isOwner && <span className="trip-avatar trip-avatar--add">+</span>}
-        </span>
-        {isViewer && <span className="trip-people-view-tag">View only</span>}
+        <UsersIcon size={18} />
       </button>
 
       {open && (

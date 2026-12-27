@@ -32,6 +32,7 @@ import {
   diffIsoDays,
   findBookingTimeDiscrepancy,
   findDayScheduleConflicts,
+  formatDateRange,
   formatLocalDateLong,
   formatLocalDatePill,
   formatStopSchedule,
@@ -112,11 +113,16 @@ import { LocationSearch } from "../maps/LocationSearch";
 import {
   MapCanvas,
   type CameraPadding,
+  type MapCameraSnapshot,
   type MapCameraView,
   type MapCanvasControls,
   type MapLines,
   type MapPin,
 } from "../maps/MapCanvas";
+import {
+  isUndatedEmptyTrip,
+  type PhoneWorkspaceView,
+} from "../../lib/tripWorkspaceNav";
 import { PlaceEditor } from "../maps/PlaceEditor";
 import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
@@ -148,7 +154,15 @@ export interface TripPlanWorkspaceProps {
   canEdit?: boolean;
   wide: boolean;
   basemap: boolean;
-  panelMode?: "itinerary" | "saved";
+  panelMode?: "plan" | "itinerary" | "saved";
+  phoneView?: PhoneWorkspaceView;
+  onPhoneViewChange?: (view: PhoneWorkspaceView) => void;
+  initialCamera?: MapCameraSnapshot | null;
+  onCameraSnapshotChange?: (snapshot: MapCameraSnapshot) => void;
+  onSetDates?: () => void;
+  onGoToSaved?: () => void;
+  savedScrollTop?: number;
+  onScrollTopChange?: (tab: "plan" | "saved", top: number) => void;
   savedFilter?: SavedPlacesFilter;
   onSavedFilterChange?: (filter: SavedPlacesFilter) => void;
   savedSearch?: string;
@@ -188,7 +202,6 @@ export interface TripPlanWorkspaceProps {
   onAddedSavedPlace: (day: string) => void;
 }
 
-type MobileSheet = "map" | "days";
 type EditPlace = { point: Coordinates | null; place?: SavedPlace; revision: number };
 type PlaceToast =
   | {
@@ -242,7 +255,15 @@ export function TripPlanWorkspace({
   canEdit = true,
   wide,
   basemap,
-  panelMode = "itinerary",
+  panelMode = "plan",
+  phoneView,
+  onPhoneViewChange,
+  initialCamera,
+  onCameraSnapshotChange,
+  onSetDates,
+  onGoToSaved,
+  savedScrollTop,
+  onScrollTopChange,
   savedFilter = "all",
   onSavedFilterChange,
   savedSearch,
@@ -293,7 +314,17 @@ export function TripPlanWorkspace({
   const [storedPanelWidth, setStoredPanelWidth] = useState(readStoredPanelWidth);
   const [resizeDrag, setResizeDrag] = useState<(PanelDragResult & { stageWidth: number }) | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
-  const [mobileSheet, setMobileSheet] = useState<MobileSheet>("map");
+  const [internalPhoneView, setInternalPhoneView] = useState<PhoneWorkspaceView>("list");
+  const activePhoneView: PhoneWorkspaceView = phoneView ?? internalPhoneView;
+  const setPhoneView = useCallback(
+    (next: PhoneWorkspaceView) => {
+      if (onPhoneViewChange) onPhoneViewChange(next);
+      else setInternalPhoneView(next);
+    },
+    [onPhoneViewChange],
+  );
+  const panelScrollRef = useRef<HTMLDivElement>(null);
+  const isUndatedTrip = isUndatedEmptyTrip(snapshot.trip, days.length);
   const [collapsedDays, setCollapsedDays] = useState<Set<string>>(() => new Set());
   const { drag, begin } = useStopDrag(canEdit && !busy, snapshot.trip.revision, (stop, position, date) => {
     if (collapsedDays.has(date)) toggleDayCollapsed(date);
@@ -317,7 +348,13 @@ export function TripPlanWorkspace({
     if (offset < 0 || offset + active.offsetWidth > strip.clientWidth) {
       strip.scrollLeft += offset - (strip.clientWidth - active.offsetWidth) / 2;
     }
-  }, [selectedDay, leftOpen, mobileSheet, wide]);
+  }, [selectedDay, leftOpen, activePhoneView, wide]);
+
+  useEffect(() => {
+    const scroller = panelScrollRef.current;
+    if (!scroller) return;
+    scroller.scrollTop = savedScrollTop ?? 0;
+  }, [isSavedMode, activePhoneView, wide, savedScrollTop]);
 
   useEffect(() => {
     try {
@@ -1005,7 +1042,7 @@ export function TripPlanWorkspace({
     setLookingUpAddress(false);
     setDayMenuPlace(null);
     setSaveToast(null);
-    if (!wide) setMobileSheet("map");
+    if (!wide) setPhoneView("map");
 
     if (locatingStop) {
       onEditLocation(locatingStop, location);
@@ -1146,7 +1183,7 @@ export function TripPlanWorkspace({
         setPlaceStatus("");
         setLookingUpAddress(false);
         setDayMenuPlace(null);
-        if (!wide) setMobileSheet("map");
+        if (!wide) setPhoneView("map");
       }
       return;
     }
@@ -1378,7 +1415,13 @@ export function TripPlanWorkspace({
   const searchEnabled = Boolean(online && (capabilities?.geocoding || capabilities?.autocomplete));
 
   const renderDaysContent = () => (
-    <div className="plan-panel-scroll" data-stop-panel data-dragging={drag ? true : undefined}>
+    <div
+      ref={panelScrollRef}
+      className="plan-panel-scroll"
+      data-stop-panel
+      data-dragging={drag ? true : undefined}
+      onScroll={(event) => onScrollTopChange?.("plan", event.currentTarget.scrollTop)}
+    >
       {days.length > 0 && (
         <div className="index-calendar">
           <div className="calendar-heading">
@@ -1425,12 +1468,36 @@ export function TripPlanWorkspace({
       {days.length === 0 ? (
         <div className="plan-empty-card">
           <img src={iconUrl} alt="" width={40} height={40} className="empty-journal-icon" />
-          <h2 className="plan-empty-title">No stops yet</h2>
+          <h2 className="plan-empty-title">
+            {isUndatedTrip ? "No dates set yet" : "No stops yet"}
+          </h2>
           <p className="muted-copy">
-            {canEdit
-              ? "Add your first flight, hotel, meal, or activity, or set trip dates from Edit trip."
-              : "No stops have been added to this trip yet."}
+            {isUndatedTrip
+              ? canEdit
+                ? "Collect places in Saved while dates are open, or set trip dates when you are ready to plan day by day."
+                : "Trip dates have not been set yet."
+              : canEdit
+                ? "Add your first flight, hotel, meal, or activity."
+                : "No stops have been added to this trip yet."}
           </p>
+          {isUndatedTrip && (
+            <div className="undated-empty-actions">
+              {canEdit && onSetDates && (
+                <button type="button" className="btn btn-primary btn-compact" onClick={onSetDates}>
+                  Set dates
+                </button>
+              )}
+              {onGoToSaved && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={onGoToSaved}
+                >
+                  Go to Saved
+                </button>
+              )}
+            </div>
+          )}
           {canEdit && (
             <AddStopCategoryButton
               disabled={busy}
@@ -1625,7 +1692,7 @@ export function TripPlanWorkspace({
                                     if (point) {
                                       setPlace(undefined);
                                       onMapSelect(stop, point);
-                                      if (!wide) setMobileSheet("map");
+                                      if (!wide) setPhoneView("map");
                                     } else if (canEdit) {
                                       onEditStop(stop);
                                     }
@@ -1870,7 +1937,29 @@ export function TripPlanWorkspace({
   );
 
   const renderSavedPlacesContent = () => (
-    <div className="plan-panel-scroll saved-split-scroll">
+    <div
+      ref={panelScrollRef}
+      className="plan-panel-scroll saved-split-scroll"
+      onScroll={(event) => onScrollTopChange?.("saved", event.currentTarget.scrollTop)}
+    >
+      {isUndatedTrip && (
+        <div className="undated-trip-banner" role="region" aria-label="Undated trip">
+          <div className="undated-trip-banner-copy">
+            <strong>No dates set yet</strong>
+            <span>Collect ideas here, then add dates when you are ready to plan.</span>
+          </div>
+          {canEdit && onSetDates && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              onClick={onSetDates}
+            >
+              Set dates
+            </button>
+          )}
+        </div>
+      )}
+
       {(savedPlaces.length > 0 || collections.length > 0) && (
         <SavedFilterControls
           filter={activeSavedFilter}
@@ -2191,6 +2280,8 @@ export function TripPlanWorkspace({
             fitPins={defaultFitPins}
             lines={lines}
             initialCenter={resolvedScope.defaultArea?.center ?? destination}
+            initialCamera={initialCamera}
+            onCameraSnapshotChange={onCameraSnapshotChange}
             cameraPadding={cameraPadding}
             hideBuiltInActions
             controlsRef={mapControlsRef}
@@ -2484,16 +2575,27 @@ export function TripPlanWorkspace({
           aria-label={isSavedMode ? "Saved places" : "Days"}
         >
           <div className="plan-panel-header">
-            <h2>{isSavedMode ? "Saved places" : "Itinerary"}</h2>
-            {canEdit && isSavedMode && (
-              <button
-                type="button"
-                className="btn btn-primary btn-compact plan-panel-cta"
-                onClick={() => setFocusSearchCounter((v) => v + 1)}
-              >
-                <PlusIcon size={15} />
-                <span>Save place</span>
-              </button>
+            {isSavedMode ? (
+              canEdit ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact plan-panel-cta"
+                  onClick={() => setFocusSearchCounter((v) => v + 1)}
+                >
+                  <PlusIcon size={15} />
+                  <span>Save place</span>
+                </button>
+              ) : (
+                <span className="plan-panel-date-summary">Saved ideas</span>
+              )
+            ) : (
+              <span className="plan-panel-date-summary tabular">
+                {snapshot.trip.startDate || snapshot.trip.endDate
+                  ? formatDateRange(snapshot.trip.startDate, snapshot.trip.endDate)
+                  : days.length > 0
+                    ? formatDateRange(days[0]!.date, days[days.length - 1]!.date)
+                    : "No dates set"}
+              </span>
             )}
             <button
               type="button"
@@ -2563,8 +2665,8 @@ export function TripPlanWorkspace({
         </button>
       )}
 
-      {/* Docked Right-Edge Arrow to Collapse Map */}
-      {(wide || mobileSheet === "map") && (
+      {/* Docked Right-Edge Arrow to Collapse Map (Desktop only) */}
+      {wide && (
         <button
           type="button"
           className="plan-map-edge-toggle plan-map-edge-toggle--hide"
@@ -2698,17 +2800,6 @@ export function TripPlanWorkspace({
                     >
                       <TicketIcon size={15} />
                       <span>Ticket</span>
-                    </button>
-                  )}
-                  {!wide && (
-                    <button
-                      type="button"
-                      className="plan-dock-btn"
-                      aria-label="View in itinerary"
-                      title="View in itinerary"
-                      onClick={() => onViewStopInItinerary(selectedStop)}
-                    >
-                      <span>Itinerary</span>
                     </button>
                   )}
                   {canEdit && capabilities?.manualPins && (
@@ -3005,44 +3096,37 @@ export function TripPlanWorkspace({
       </div>
 
       {/* Mobile Overlay Sheet (< 960px) */}
-      {!wide && mobileSheet !== "map" && (
+      {!wide && activePhoneView === "list" && (
         <div
           className="plan-mobile-sheet"
           role="region"
           aria-label={isSavedMode ? "Saved places panel" : "Days panel"}
         >
-          <div className="plan-mobile-sheet-header">
-            <strong>{isSavedMode ? "Saved places" : "Itinerary"}</strong>
-            <button
-              type="button"
-              className="plan-collapse-btn"
-              aria-label="Show map"
-              onClick={() => setMobileSheet("map")}
-            >
-              <CloseIcon size={18} />
-            </button>
-          </div>
           {isSavedMode ? renderSavedPlacesContent() : renderDaysContent()}
         </div>
       )}
 
-      {/* Mobile Bottom Pill Switcher (< 960px) */}
+      {/* Single Mobile List / Map Switch (< 960px) */}
       {!wide && (
         <div className="plan-mobile-bar-slot">
-          <div className="map-segments plan-mobile-bar" role="group" aria-label="Plan view">
+          <div
+            className="map-segments plan-mobile-bar"
+            role="group"
+            aria-label="Switch between list and map"
+          >
             <button
               type="button"
-              aria-pressed={mobileSheet === "map"}
-              onClick={() => setMobileSheet("map")}
+              aria-pressed={activePhoneView === "list"}
+              onClick={() => setPhoneView("list")}
             >
-              Map
+              List
             </button>
             <button
               type="button"
-              aria-pressed={mobileSheet === "days"}
-              onClick={() => setMobileSheet("days")}
+              aria-pressed={activePhoneView === "map"}
+              onClick={() => setPhoneView("map")}
             >
-              {isSavedMode ? "Saved" : "Days"}
+              Map
             </button>
           </div>
         </div>
@@ -3182,6 +3266,21 @@ export function TripPlanWorkspace({
                     Itinerary day
                   </label>
                   <MomentField id={dayFieldId} type="date" value={targetDay} onChange={setTargetDay} required />
+                  <p className="field-hint">
+                    Pick a date for this visit, or set your trip dates first.
+                  </p>
+                  {canEdit && onSetDates && (
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => {
+                        setAddingSaved(undefined);
+                        onSetDates();
+                      }}
+                    >
+                      Set dates
+                    </button>
+                  )}
                 </>
               )}
             </div>

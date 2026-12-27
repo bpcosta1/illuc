@@ -126,24 +126,30 @@ class PlanningWorkspaceViewModelTest {
     }
 
     @Test
-    fun `only itinerary and saved places share map mode and switching sections keeps the day`() = runTest(testDispatcher) {
+    fun `only plan and saved share map mode and switching through bookings preserves day and map preference`() = runTest(testDispatcher) {
         val vm = createViewModel()
         signInWithPortoTrip(vm)
         vm.selectDayFilter("2026-05-15")
-        assertEquals(TripWorkspaceTab.ITINERARY, vm.uiState.value.activeWorkspaceTab)
+        assertEquals(TripWorkspaceTab.PLAN, vm.uiState.value.activeWorkspaceTab)
         vm.setMapModeActive(true)
         vm.selectWorkspaceTab(TripWorkspaceTab.SAVED)
         assertTrue(vm.uiState.value.mapModeActive)
-        for (tab in listOf(TripWorkspaceTab.TRANSPORTS, TripWorkspaceTab.BOOKINGS, TripWorkspaceTab.DETAILS)) {
-            vm.selectWorkspaceTab(tab)
-            assertEquals("2026-05-15", vm.uiState.value.selectedDayFilter)
-            assertFalse(vm.uiState.value.mapModeActive)
-            vm.setMapModeActive(true)
-            assertFalse(vm.uiState.value.mapModeActive)
-            vm.selectWorkspaceTab(TripWorkspaceTab.ITINERARY)
-            assertFalse(vm.uiState.value.mapModeActive)
-            vm.setMapModeActive(true)
-        }
+
+        vm.selectWorkspaceTab(TripWorkspaceTab.BOOKINGS)
+        assertEquals("2026-05-15", vm.uiState.value.selectedDayFilter)
+        assertFalse(TripWorkspaceTab.BOOKINGS.supportsMap)
+        // Map mode preference is preserved across Bookings so returning to Plan restores it.
+        assertTrue(vm.uiState.value.mapModeActive)
+
+        vm.selectWorkspaceTab(TripWorkspaceTab.PLAN)
+        assertTrue(vm.uiState.value.mapModeActive)
+        assertEquals("2026-05-15", vm.uiState.value.selectedDayFilter)
+
+        vm.setMapModeActive(false)
+        assertFalse(vm.uiState.value.mapModeActive)
+        vm.selectWorkspaceTab(TripWorkspaceTab.BOOKINGS)
+        vm.setMapModeActive(true)
+        assertFalse(vm.uiState.value.mapModeActive)
     }
 
     @Test

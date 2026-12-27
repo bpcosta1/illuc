@@ -441,6 +441,7 @@ fun AddSavedPlaceToDayDialog(
     availableDays: List<String>,
     defaultDay: String,
     isOnline: Boolean,
+    onSetDates: (() -> Unit)? = null,
     onConfirm: (dayDate: String, category: StopCategory, copyNotes: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -484,9 +485,22 @@ fun AddSavedPlaceToDayDialog(
                 DatePickerField(
                     label = "Day",
                     isoDate = selectedDay,
+                    placeholder = "Pick a date",
                     onClick = { showDatePicker = true },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (availableDays.isEmpty()) {
+                    Text(
+                        text = "This trip has no dates yet. Pick a date for this visit, or set trip dates first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                    )
+                    if (onSetDates != null) {
+                        TextButton(onClick = onSetDates) {
+                            Text("Set dates")
+                        }
+                    }
+                }
                 Text("Category", style = MaterialTheme.typography.labelLarge, color = colors.secondaryText)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(StopCategory.entries, key = { it.apiValue }) { item ->
@@ -779,7 +793,34 @@ fun BookingDetailSheet(
                         color = colors.secondaryText,
                     )
                 } else {
-                    linkedStops.forEach { stop ->
+                    val sortedLinkedStops = remember(linkedStops) {
+                        linkedStops.sortedWith(
+                            compareBy<ItineraryStop>(
+                                { it.dayDate },
+                                { it.start?.time ?: "99:99" },
+                                { it.position },
+                            ),
+                        )
+                    }
+                    sortedLinkedStops.forEachIndexed { index, stop ->
+                        val legLabel = when {
+                            sortedLinkedStops.size == 2 && index == 0 -> "Outbound"
+                            sortedLinkedStops.size == 2 && index == 1 -> "Return"
+                            sortedLinkedStops.size > 2 -> "Leg ${index + 1} of ${sortedLinkedStops.size}"
+                            else -> null
+                        }
+                        val stopSchedule = DateTimeFormatting.formatStopTimeRange(
+                            stop.dayDate,
+                            stop.start,
+                            stop.end,
+                            snapshot.trip.homeTimeZone,
+                        )
+                        val stopWhen = listOfNotNull(
+                            legLabel,
+                            DateTimeFormatting.formatMapDayPill(stop.dayDate),
+                            stopSchedule?.primary,
+                            DateTimeFormatting.shortZoneLabel(stop.start?.timeZone ?: snapshot.trip.homeTimeZone),
+                        ).joinToString(" · ")
                         val discrepancy = TripPlanningLogic.bookingTimeDiscrepancy(booking, stop)
                         Surface(
                             onClick = { onDismiss(); onJumpToStop(stop) },
@@ -791,18 +832,12 @@ fun BookingDetailSheet(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(stop.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = DateTimeFormatting.formatMapDayPill(stop.dayDate),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.secondaryText,
-                                    )
-                                }
+                                Text(stop.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = stopWhen,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.secondaryText,
+                                )
                                 if (discrepancy != null) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,

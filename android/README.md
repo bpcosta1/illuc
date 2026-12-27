@@ -8,13 +8,13 @@ Download `illuc-android.apk` from [GitHub Releases](https://github.com/bpcosta1/
 
 If Android reports a signing conflict with a locally built APK, confirm your trip edits have synced before uninstalling that build. Uninstalling clears cached trip data and tickets. Install the GitHub APK and sign in again to sync from your server.
 
-Check **Details → Available offline** before departure to see separate readiness for your synced itinerary, authorized pass files, and downloaded map coverage, along with the last successful refresh and retry actions for pending or failed items. External issuer links, new place searches, uncached routes, and trip edits require a connection. You can reclaim downloaded map areas or local pass copies from **Available offline** without deleting trip data. See [trip maps and offline downloads](MAPS.md).
+Check **Trip details** (tap the trip title or open **Trip details** from the three-dot menu) -> **Available offline** before departure to see separate readiness for your synced itinerary, authorized pass files, and downloaded map coverage, along with the last successful refresh and retry actions for pending or failed items. External issuer links, new place searches, uncached routes, and trip edits require a connection. You can reclaim downloaded map areas or local pass copies from **Available offline** without deleting trip data. See [trip maps and offline downloads](MAPS.md).
 
 ## Navigate a trip
 
-Open a trip card and scroll the tabs across the top to reach **Itinerary**, **Saved places**, **Transports**, **Bookings** and **Details**. In Itinerary and Saved places, switch between List and Map at the bottom. Wide screens show both together. Editors can use the round action beside the switch to add a stop or find a place. When place search is unavailable, the action opens manual entry.
+Open a trip card to access the three always-visible destinations across the top: **Plan**, **Saved**, and **Bookings**. Undated trips open in **Saved** with a **Set dates** action so you can collect ideas before scheduling days. In **Plan** and **Saved**, switch between **List** and **Map** at the bottom; wide screens show both together. Editors can use the round action beside the switch to add a stop or find a place, or open **Add** in **Bookings** for a reservation, stay, transportation, or file/link. When place search is unavailable, the action opens manual entry.
 
-Use **Details** to review notes, members, offline availability and travel estimates. From My trips, open **Settings** to search preferences, preview the app theme and map style, or turn on Reduce transparency.
+Tap the trip title (or choose **Trip details** in the three-dot menu) to review notes, members, offline availability, and travel estimates. From My trips, open **Settings** to search preferences, preview the app theme and map style, or turn on Reduce transparency.
 
 ## Requirements
 

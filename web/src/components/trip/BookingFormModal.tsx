@@ -12,7 +12,6 @@ import {
 import {
   formatLocalDateLong,
   formatStopSchedule,
-  getTodayIsoDate,
   isValidIanaTimeZone,
   parseIsoDateParts,
   type TripDaySlot,
@@ -109,7 +108,7 @@ export function BookingFormModal({
   onReloadLatest,
 }: BookingFormModalProps) {
   const formId = useId();
-  const defaultDate = daySlots[0]?.date ?? snapshot.trip.startDate ?? getTodayIsoDate();
+  const defaultDate = daySlots[0]?.date ?? snapshot.trip.startDate ?? "";
   const defaultZone = snapshot.trip.homeTimeZone ?? "";
 
   const [baseRevision, setBaseRevision] = useState(snapshot.trip.revision);

@@ -45,6 +45,8 @@ interface TripSavedPlacesTabProps {
   snapshot: TripSnapshot;
   days: TripDaySlot[];
   defaultDay: string;
+  isUndated?: boolean;
+  onSetDates?: () => void;
   mapsConfig?: MapsConfig;
   filter: SavedPlacesFilter;
   onFilterChange: (filter: SavedPlacesFilter) => void;
@@ -66,6 +68,8 @@ export function TripSavedPlacesTab({
   snapshot,
   days,
   defaultDay,
+  isUndated = false,
+  onSetDates,
   mapsConfig,
   filter,
   onFilterChange,
@@ -222,9 +226,26 @@ export function TripSavedPlacesTab({
 
   return (
     <div className="container trip-tab-page saved-places-page" aria-label="Saved places view">
-      <div className="trip-tab-toolbar">
-        <h2 className="workspace-page-title">Saved</h2>
-        {canEdit && savedPlacesEnabled && (
+      {isUndated && (
+        <div className="undated-trip-banner" role="region" aria-label="Undated trip">
+          <div className="undated-trip-banner-copy">
+            <strong>No dates set yet</strong>
+            <span>Collect ideas here, then add dates when you are ready to build a day plan.</span>
+          </div>
+          {canEdit && onSetDates && (
+            <button
+              type="button"
+              className="btn btn-primary btn-compact"
+              onClick={onSetDates}
+            >
+              Set dates
+            </button>
+          )}
+        </div>
+      )}
+
+      {canEdit && savedPlacesEnabled && (
+        <div className="trip-tab-toolbar trip-tab-toolbar--end">
           <div className="saved-page-actions">
             <button
               type="button"
@@ -235,8 +256,8 @@ export function TripSavedPlacesTab({
               <span>Save place</span>
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {(savedPlaces.length > 0 || collections.length > 0) && (
         <SavedFilterControls
@@ -535,6 +556,21 @@ export function TripSavedPlacesTab({
                     onChange={setTargetDay}
                     required
                   />
+                  <p className="field-hint">
+                    Pick a date for this visit, or set your trip dates first.
+                  </p>
+                  {canEdit && onSetDates && (
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => {
+                        setAddingCustomDay(null);
+                        onSetDates();
+                      }}
+                    >
+                      Set dates
+                    </button>
+                  )}
                 </>
               )}
             </div>

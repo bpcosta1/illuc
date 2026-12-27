@@ -6,6 +6,7 @@ import type { ItineraryStop, MapsConfig, RouteMode, StopCategory, TripBooking } 
 import {
   buildDayContinuations,
   findDayScheduleConflicts,
+  formatDateRange,
   formatLocalDateLong,
   formatLocalDatePill,
   type TripDaySlot,
@@ -23,6 +24,9 @@ interface TripItineraryTabProps {
   daySlots: TripDaySlot[];
   revision: number;
   tripZone?: string | null;
+  tripStartDate?: string | null;
+  tripEndDate?: string | null;
+  isUndated?: boolean;
   tripBookings?: TripBooking[];
   travelLegs?: Record<string, TravelLeg>;
   autoTravelEnabled?: boolean;
@@ -38,6 +42,8 @@ interface TripItineraryTabProps {
   mapsConfig?: MapsConfig;
   onSelectDay: (day: string) => void;
   onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
+  onSetDates?: () => void;
+  onGoToSaved?: () => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
   onOpenBooking?: (bookingId: string, stopId?: string) => void;
@@ -54,6 +60,9 @@ export function TripItineraryTab({
   daySlots,
   revision,
   tripZone,
+  tripStartDate,
+  tripEndDate,
+  isUndated = false,
   tripBookings = [],
   travelLegs = {},
   autoTravelEnabled = true,
@@ -61,7 +70,6 @@ export function TripItineraryTab({
   onToggleAutoTravel,
   onReorder,
   activeSelectedDay: committedDay,
-  totalStops,
   defaultAddDayDate,
   busy,
   canEdit = true,
@@ -69,6 +77,8 @@ export function TripItineraryTab({
   mapsConfig,
   onSelectDay,
   onAddStop,
+  onSetDates,
+  onGoToSaved,
   onEditDay,
   onSortDayByTime,
   onOpenBooking,
@@ -106,22 +116,27 @@ export function TripItineraryTab({
     return map;
   }, [tripBookings]);
 
+  const activeDateSummary =
+    activeSelectedDay !== "all"
+      ? formatLocalDateLong(activeSelectedDay)
+      : tripStartDate || tripEndDate
+        ? formatDateRange(tripStartDate, tripEndDate)
+        : daySlots.length > 0
+          ? formatDateRange(daySlots[0]!.date, daySlots[daySlots.length - 1]!.date)
+          : null;
+
   return (
     <div
       className="container trip-tab-page itinerary-expanded-page"
-      aria-label="Itinerary view"
+      aria-label="Plan view"
       data-stop-panel
       data-dragging={drag ? true : undefined}
     >
-      <div className="trip-tab-toolbar">
-        <div>
-          <h2 className="workspace-page-title">Itinerary</h2>
-          <p className="meta-text tabular">
-            {daySlots.length} {daySlots.length === 1 ? "day" : "days"} · {totalStops}{" "}
-            {totalStops === 1 ? "stop" : "stops"}
-          </p>
+      {activeDateSummary && (
+        <div className="plan-active-date-bar">
+          <span className="plan-active-date-label tabular">{activeDateSummary}</span>
         </div>
-      </div>
+      )}
 
       {daySlots.length > 0 && (
         <nav className="itinerary-day-pills" aria-label="Filter itinerary by day">
@@ -132,7 +147,6 @@ export function TripItineraryTab({
             onClick={() => onSelectDay("all")}
           >
             <span>All days</span>
-            <span className="plan-day-chip-count tabular">{totalStops}</span>
           </button>
 
           {daySlots.map((slot, idx) => {
@@ -155,7 +169,6 @@ export function TripItineraryTab({
                 <span className="tabular">
                   {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
                 </span>
-                <span className="plan-day-chip-count tabular">{slot.stops.length}</span>
               </button>
             );
           })}
@@ -165,12 +178,30 @@ export function TripItineraryTab({
       {daySlots.length === 0 ? (
         <div className="empty-journal-card">
           <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
-          <h3 className="empty-journal-title">No stops yet</h3>
+          <h3 className="empty-journal-title">
+            {isUndated ? "No dates set yet" : "No stops yet"}
+          </h3>
           <p className="empty-journal-copy">
-            {canEdit
-              ? "Add your first flight, hotel check-in, meal, or activity. You can also set trip dates from Edit trip."
-              : "No itinerary stops have been added to this trip yet."}
+            {isUndated
+              ? canEdit
+                ? "Collect places in Saved while dates are open, or set trip dates when you are ready to plan day by day."
+                : "Trip dates have not been set yet."
+              : canEdit
+                ? "Add your first flight, hotel check-in, meal, or activity."
+                : "No itinerary stops have been added to this trip yet."}
           </p>
+          <div className="undated-empty-actions">
+            {canEdit && isUndated && onSetDates && (
+              <button type="button" className="btn btn-primary" onClick={onSetDates}>
+                Set dates
+              </button>
+            )}
+            {isUndated && onGoToSaved && (
+              <button type="button" className="btn btn-secondary" onClick={onGoToSaved}>
+                Go to Saved
+              </button>
+            )}
+          </div>
           {canEdit && (
             <AddStopCategoryButton
               disabled={busy}
