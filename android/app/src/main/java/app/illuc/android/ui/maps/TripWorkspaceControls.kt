@@ -82,7 +82,7 @@ internal fun TripWorkspaceHeader(
     isOwner: Boolean,
     isOnline: Boolean,
     isRefreshing: Boolean,
-    hasSyncedCopy: Boolean,
+    offlineStatusLabel: String?,
     showBackButton: Boolean,
     backdrop: LayerBackdrop?,
     menuBackdrop: MenuBackdrop,
@@ -128,8 +128,7 @@ internal fun TripWorkspaceHeader(
                 isRefreshing -> "Syncing..."
                 !isOnline -> "Offline"
                 !canEdit -> "View only"
-                hasSyncedCopy -> "Saved offline"
-                else -> null
+                else -> offlineStatusLabel
             }
             val subtitle = listOfNotNull(dates, status).joinToString(" · ")
             if (subtitle.isNotBlank()) {

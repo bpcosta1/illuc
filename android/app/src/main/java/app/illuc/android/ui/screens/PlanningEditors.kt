@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import app.illuc.android.ui.components.tripCover
+import app.illuc.android.ui.maps.OfflineReadinessPanel
+import app.illuc.android.ui.maps.TripOfflineReadiness
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -1503,13 +1505,20 @@ fun TicketEditorSheet(
 internal fun TripDetailsTab(
     scroll: ScrollState,
     snapshot: TripSnapshot,
+    offlineReadiness: TripOfflineReadiness,
     isOnline: Boolean,
+    isRefreshing: Boolean,
     autoRoutingEnabled: Boolean,
     routingSupportedByServer: Boolean,
     onToggleAutoRouting: (Boolean) -> Unit,
     onEditTrip: () -> Unit,
     onOpenMembers: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
+    onRetrySync: () -> Unit,
+    onRetryPasses: () -> Unit,
+    onRetryMapsConfig: () -> Unit,
+    onReclaimPassFiles: () -> Unit,
+    onReclaimMapDownloads: () -> Unit,
     onDelete: () -> Unit,
     topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
@@ -1538,39 +1547,29 @@ internal fun TripDetailsTab(
             SettingsRow(if (trip.role.isOwner) "Share & members" else "Members",
                 "${trip.memberCount} · ${trip.role.label}", Icons.Rounded.Group, onOpenMembers)
             SettingsDivider()
-            SettingsRow("Offline map", icon = Icons.Rounded.CloudDownload, onClick = onOpenOfflineMaps)
+            SettingsRow(
+                label = "Offline map",
+                value = offlineReadiness.mapCoverage.headline,
+                icon = Icons.Rounded.CloudDownload,
+                onClick = onOpenOfflineMaps,
+            )
         }
         if (!trip.description.isNullOrBlank()) {
             SettingsSection("Notes") {
                 Text(trip.description, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = if (isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                    contentDescription = null,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (isOnline) "Saved offline on this device" else "Offline - showing saved copy",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        text = DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-            }
-        }
+        OfflineReadinessPanel(
+            readiness = offlineReadiness,
+            isOnline = isOnline,
+            isRefreshing = isRefreshing,
+            onRetrySync = onRetrySync,
+            onRetryPasses = onRetryPasses,
+            onRetryMapsConfig = onRetryMapsConfig,
+            onOpenOfflineMaps = onOpenOfflineMaps,
+            onReclaimPassFiles = onReclaimPassFiles,
+            onReclaimMapDownloads = onReclaimMapDownloads,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

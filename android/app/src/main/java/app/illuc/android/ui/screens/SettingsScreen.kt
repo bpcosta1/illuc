@@ -452,10 +452,15 @@ private fun OfflineMapsPage(
         val format = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
         regions.forEachIndexed { index, region ->
             if (index > 0) SettingsDivider(16)
+            val tripTitle = tripTitles[region.tripId] ?: "Downloaded trip map"
+            val areaSuffix = region.record.areaLabel?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(tripTitles[region.tripId] ?: "Downloaded trip map",
-                        color = LocalIllucColors.current.primaryText, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "$tripTitle$areaSuffix",
+                        color = LocalIllucColors.current.primaryText,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                     SettingsCaption("${format.format(region.bytes / 1_000_000.0)} MB")
                 }
                 TextButton(onClick = { delete = region }, enabled = !deleting) { Text("Delete") }
@@ -465,7 +470,7 @@ private fun OfflineMapsPage(
     delete?.let { region ->
         ConfirmDestructiveDialog(
             title = "Delete downloaded map?",
-            body = "This removes the downloaded map area from this device.",
+            body = "This removes the downloaded map area from this device. Your trip itinerary, saved places, and bookings will stay.",
             confirmLabel = "Delete map",
             onConfirm = {
                 delete = null

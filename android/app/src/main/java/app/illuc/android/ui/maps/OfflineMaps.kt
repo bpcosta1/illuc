@@ -23,12 +23,9 @@ import org.maplibre.android.offline.OfflineRegionError
 import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import java.io.IOException
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.PI
-import kotlin.math.asinh
-import kotlin.math.floor
-import kotlin.math.tan
 
 private const val OPENFREEMAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
 internal const val OFFLINE_MAX_RESOURCES = 3_000
@@ -36,6 +33,12 @@ internal const val OFFLINE_MAX_BYTES = 50_000_000L
 internal const val OFFLINE_MAX_ZOOM = 14
 internal const val OFFLINE_MAX_PACKS = 6
 private const val PREFS = "illuc_map_downloads"
+
+interface OfflineMapCleaner {
+    suspend fun clearTrip(namespaceKey: String, tripId: String)
+    suspend fun clearOtherSessions(activeNamespaceKey: String?)
+    suspend fun clearAll()
+}
 
 internal fun BasemapStyle.resolveUrl(serverUrl: String): String? {
     if (mode != "openfreemap" && mode != "custom") return null
@@ -61,27 +64,22 @@ internal fun BasemapStyle.allowsOffline(styleUrl: String?, customAllowedUrl: Str
     }
 }
 
-internal data class OfflinePlan(val bounds: MapBounds, val positionTiles: Int)
+internal data class OfflinePlan(
+    val bounds: MapBounds,
+    val positionTiles: Int,
+    val estimatedBytes: Long = estimateOfflineBytes(positionTiles),
+)
 
 internal fun planOfflineTrip(points: List<MapPoint>): OfflinePlan? {
     if (points.isEmpty()) return null
-    val padding = 0.012
-    val north = points.maxOf { it.latitude } + padding
-    val south = points.minOf { it.latitude } - padding
-    val east = points.maxOf { it.longitude } + padding
-    val west = points.minOf { it.longitude } - padding
-    if (north > 85 || south < -85 || east >= 180 || west <= -180 || east - west > 1 || north - south > 1) return null
-
-    fun y(lat: Double, n: Int) = floor((1 - asinh(tan(Math.toRadians(lat))) / PI) * n / 2).toInt()
-    fun x(lon: Double, n: Int) = floor((lon + 180) * n / 360).toInt()
-    val estimate = (0..OFFLINE_MAX_ZOOM).sumOf { z ->
-        val n = 1 shl z
-        (x(east, n) - x(west, n) + 1) * (y(south, n) - y(north, n) + 1)
-    }
-    // Leave room for secondary sources and non-tile resources. The transport also limits
-    // total HTTP requests, regardless of how many tile sources a style contains.
-    if (estimate > 900) return null
-    return OfflinePlan(MapBounds(north, east, south, west), estimate)
+    val padding = OFFLINE_BOUNDS_PADDING_DEGREES
+    val bounds = MapBounds(
+        north = points.maxOf { it.latitude } + padding,
+        east = points.maxOf { it.longitude } + padding,
+        south = points.minOf { it.latitude } - padding,
+        west = points.minOf { it.longitude } - padding,
+    )
+    return planBoundsForOffline(bounds)
 }
 
 internal class DownloadBudget(
@@ -210,34 +208,77 @@ internal object TileTransport {
     }
 }
 
-internal class OfflineTripStore(private val context: Context) {
+internal class OfflineTripStore(private val context: Context) : OfflineMapCleaner {
     private val manager: OfflineManager by lazy {
         TileTransport.initialize(context)
         OfflineManager.getInstance(context)
     }
 
+    private fun hasCreatedRegions(): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("created", false)
+
     suspend fun list(namespace: String): List<StoredRegion> {
-        val prefix = regionKey(namespace, "")
+        if (!hasCreatedRegions()) return emptyList()
         return buildList {
             for (region in regions()) {
                 val metadata = region.metadata.toString(Charsets.UTF_8)
-                if (!metadata.startsWith(prefix)) continue
+                val parsed = parseRegionMetadata(metadata, namespace) ?: continue
                 val status = region.status()
                 if (status.isUsable && status.completedResourceSize <= OFFLINE_MAX_BYTES &&
                     status.requiredResourceCount <= OFFLINE_MAX_RESOURCES
-                ) add(StoredRegion(region, metadata.removePrefix(prefix), status.completedResourceSize))
-                else delete(region)
+                ) {
+                    val def = region.definition as? OfflineTilePyramidRegionDefinition
+                    val bounds = def?.bounds?.let { b ->
+                        MapBounds(
+                            north = b.latitudeNorth,
+                            east = b.longitudeEast,
+                            south = b.latitudeSouth,
+                            west = b.longitudeWest,
+                        )
+                    }
+                    add(
+                        StoredRegion(
+                            native = region,
+                            record = OfflineRegionRecord(
+                                id = "${region.id}:${parsed.packId}",
+                                tripId = parsed.tripId,
+                                styleUrl = region.definition.styleURL.orEmpty(),
+                                bounds = bounds,
+                                bytes = status.completedResourceSize,
+                                scope = parsed.scope,
+                                areaLabel = parsed.areaLabel,
+                                isLegacy = parsed.isLegacy,
+                            ),
+                        ),
+                    )
+                } else {
+                    delete(region)
+                }
             }
         }
     }
 
-    suspend fun clearOtherSessions(namespace: String?) {
-        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("created", false)) return
-        val prefix = namespace?.let { "illuc-map-v1/$it/" }
+    override suspend fun clearTrip(namespaceKey: String, tripId: String) {
+        if (!hasCreatedRegions()) return
+        for (region in regions()) {
+            val parsed = parseRegionMetadata(region.metadata.toString(Charsets.UTF_8), namespaceKey)
+            if (parsed?.tripId == tripId) {
+                delete(region)
+            }
+        }
+    }
+
+    override suspend fun clearOtherSessions(activeNamespaceKey: String?) {
+        if (!hasCreatedRegions()) return
+        val prefix = activeNamespaceKey?.let { "illuc-map-v1/$it/" }
         for (region in regions()) {
             val value = region.metadata.toString(Charsets.UTF_8)
             if (value.startsWith("illuc-map-v1/") && (prefix == null || !value.startsWith(prefix))) delete(region)
         }
+    }
+
+    override suspend fun clearAll() {
+        clearOtherSessions(null)
     }
 
     suspend fun download(
@@ -246,20 +287,33 @@ internal class OfflineTripStore(private val context: Context) {
         style: BasemapStyle,
         styleUrl: String,
         plan: OfflinePlan,
+        scope: OfflineAreaScope = OfflineAreaScope.DESTINATION,
+        areaLabel: String? = null,
         progress: (Long, Long) -> Unit,
     ) {
         if (!style.allowsOffline(styleUrl)) throw IOException("The configured provider does not allow offline downloads.")
-        if (regions().size >= OFFLINE_MAX_PACKS) throw IOException("This device can hold $OFFLINE_MAX_PACKS trip map downloads.")
+        if (plan.positionTiles <= 0 || plan.positionTiles > OFFLINE_MAX_POSITION_TILES || !plan.bounds.isValidSingleBox()) {
+            throw IOException("The selected map area exceeds offline region limits.")
+        }
+        if (regions().size >= OFFLINE_MAX_PACKS) throw IOException("This device can hold $OFFLINE_MAX_PACKS offline map areas.")
         val bounds = plan.bounds
         val url = styleUrl.toHttpUrlOrNull() ?: throw IOException("The map style URL is unavailable.")
         val definition = OfflineTilePyramidRegionDefinition(
             styleUrl, LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west),
             0.0, OFFLINE_MAX_ZOOM.toDouble(), 1f, false,
         )
+        val packId = UUID.randomUUID().toString().replace("-", "").take(10)
+        val metadata = areaRegionMetadata(
+            namespace = namespace,
+            tripId = tripId,
+            packId = packId,
+            scope = scope,
+            areaLabel = areaLabel ?: scope.label,
+        )
         val budget = TileTransport.start(url)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("created", true) }
         try {
-            val region = create(definition, regionKey(namespace, tripId))
+            val region = create(definition, metadata)
             try {
                 region.download(budget, progress)
             } catch (e: Exception) {
@@ -356,6 +410,63 @@ internal class OfflineTripStore(private val context: Context) {
 private val OfflineRegionStatus.isUsable: Boolean
     get() = isRequiredResourceCountPrecise && requiredResourceCount > 0 && isComplete
 
-internal data class StoredRegion(val native: OfflineRegion, val tripId: String, val bytes: Long)
+internal data class StoredRegion(
+    val native: OfflineRegion,
+    val record: OfflineRegionRecord,
+) {
+    val tripId: String get() = record.tripId
+    val bytes: Long get() = record.bytes
+}
+
+internal data class ParsedRegionMetadata(
+    val tripId: String,
+    val packId: String,
+    val scope: OfflineAreaScope,
+    val areaLabel: String?,
+    val isLegacy: Boolean,
+)
 
 internal fun regionKey(namespace: String, tripId: String) = "illuc-map-v1/$namespace/$tripId"
+
+internal fun areaRegionMetadata(
+    namespace: String,
+    tripId: String,
+    packId: String,
+    scope: OfflineAreaScope,
+    areaLabel: String,
+): String {
+    val cleanPackId = packId.replace('/', '_').replace('|', '_').trim().ifEmpty { "area" }
+    val cleanLabel = areaLabel.replace('\n', ' ').replace('\r', ' ').replace('|', ' ').trim().take(60)
+    return "${regionKey(namespace, tripId)}/$cleanPackId|${scope.storageValue}|$cleanLabel"
+}
+
+internal fun parseRegionMetadata(raw: String, namespace: String): ParsedRegionMetadata? {
+    val prefix = regionKey(namespace, "")
+    if (!raw.startsWith(prefix)) return null
+    val remainder = raw.removePrefix(prefix)
+    if (remainder.isBlank()) return null
+    val slash = remainder.indexOf('/')
+    if (slash < 0) {
+        return ParsedRegionMetadata(
+            tripId = remainder,
+            packId = "legacy",
+            scope = OfflineAreaScope.DESTINATION,
+            areaLabel = null,
+            isLegacy = true,
+        )
+    }
+    val tripId = remainder.substring(0, slash)
+    if (tripId.isBlank()) return null
+    val tail = remainder.substring(slash + 1)
+    val parts = tail.split('|', limit = 3)
+    val packId = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "area"
+    val scope = OfflineAreaScope.fromStorage(parts.getOrNull(1))
+    val areaLabel = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+    return ParsedRegionMetadata(
+        tripId = tripId,
+        packId = packId,
+        scope = scope,
+        areaLabel = areaLabel,
+        isLegacy = false,
+    )
+}

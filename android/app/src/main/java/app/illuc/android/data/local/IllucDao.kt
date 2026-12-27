@@ -135,6 +135,20 @@ interface IllucDao {
         localVerifiedMediaType: String?,
     )
 
+    @Query(
+        """
+        UPDATE private_tickets
+        SET localFileName = NULL,
+            localVerifiedBytes = NULL,
+            localVerifiedMediaType = NULL
+        WHERE namespaceKey = :namespaceKey AND tripId = :tripId
+        """,
+    )
+    suspend fun clearPrivateTicketFileStateForTrip(
+        namespaceKey: String,
+        tripId: String,
+    )
+
     @Query("DELETE FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId AND id = :ticketId")
     suspend fun deletePrivateTicket(namespaceKey: String, tripId: String, ticketId: String)
 

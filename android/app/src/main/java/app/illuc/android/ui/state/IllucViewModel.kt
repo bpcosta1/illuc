@@ -615,7 +615,7 @@ class IllucViewModel(
                     }
                 }
                 is ApiResult.Failure -> {
-                    if (result.error is ApiError.NotFound) {
+                    if (result.error is ApiError.NotFound || result.error is ApiError.Forbidden) {
                         if (selectedTripIdFlow.value == tripId) {
                             selectedTripIdFlow.value = null
                         }
@@ -1735,7 +1735,7 @@ class IllucViewModel(
 
     // --- Private Tickets (Permission-aware downloads, CRUD, offline viewer) ---
 
-    fun refreshSelectedTripTickets(autoDownloadPermitted: Boolean = true) {
+    fun refreshSelectedTripTickets(autoDownloadPermitted: Boolean = true, retryFailed: Boolean = false) {
         val tripId = _uiState.value.selectedTripId ?: return
         if (_uiState.value.activeSession == null || !_uiState.value.isOnline) return
         viewModelScope.launch {
@@ -1744,19 +1744,31 @@ class IllucViewModel(
                 is ApiResult.Success -> {
                     _uiState.update { it.copy(isLoadingTickets = false, ticketsError = null) }
                     if (autoDownloadPermitted) {
-                        ensurePermittedTicketsDownloaded(tripId)
+                        ensurePermittedTicketsDownloaded(tripId, includeFailed = retryFailed)
                     }
                 }
                 is ApiResult.Failure -> {
+                    val revoked = result.error is ApiError.NotFound || result.error is ApiError.Forbidden
                     _uiState.update {
                         it.copy(
                             isLoadingTickets = false,
-                            ticketsError = if (result.error is ApiError.NotFound) null else result.error.userMessage,
+                            ticketsError = if (revoked) null else result.error.userMessage,
+                            ticketDownloadErrors = if (revoked) emptyMap() else it.ticketDownloadErrors,
                         )
                     }
                 }
             }
         }
+    }
+
+    fun retryPendingAndFailedTickets(tripId: String? = _uiState.value.selectedTripId) {
+        val id = tripId ?: return
+        if (!_uiState.value.isOnline) {
+            showNotice("Connect to the internet to retry pass downloads.")
+            return
+        }
+        _uiState.update { it.copy(ticketDownloadErrors = emptyMap(), ticketsError = null) }
+        refreshSelectedTripTickets(autoDownloadPermitted = true, retryFailed = true)
     }
 
     fun refreshTripMembersCache() {
@@ -1767,7 +1779,10 @@ class IllucViewModel(
         }
     }
 
-    fun ensurePermittedTicketsDownloaded(tripId: String? = _uiState.value.selectedTripId) {
+    fun ensurePermittedTicketsDownloaded(
+        tripId: String? = _uiState.value.selectedTripId,
+        includeFailed: Boolean = false,
+    ) {
         val id = tripId ?: return
         if (!_uiState.value.isOnline) return
         viewModelScope.launch {
@@ -1775,7 +1790,8 @@ class IllucViewModel(
             val pending = latestTickets.filter { state ->
                 state.ticket.hasFile &&
                     (state.offlineStatus == TicketOfflineStatus.NOT_DOWNLOADED ||
-                        state.offlineStatus == TicketOfflineStatus.OUTDATED) &&
+                        state.offlineStatus == TicketOfflineStatus.OUTDATED ||
+                        (includeFailed && state.offlineStatus == TicketOfflineStatus.ERROR)) &&
                     state.ticket.id !in _uiState.value.downloadingTicketIds
             }
             pending.forEach { item ->
@@ -1844,6 +1860,13 @@ class IllucViewModel(
         viewModelScope.launch {
             repository.removeLocalTicketFile(tripId, ticketId)
             showNotice("Removed local offline copy.")
+        }
+    }
+
+    fun removeAllLocalTicketFilesForTrip(tripId: String) {
+        viewModelScope.launch {
+            repository.removeAllLocalTicketFiles(tripId)
+            showNotice("Removed downloaded pass files. Trip data was kept.")
         }
     }
 

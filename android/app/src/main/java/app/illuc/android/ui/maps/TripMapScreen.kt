@@ -262,6 +262,18 @@ internal fun TripMapScreen(
             viewModel.refreshTripMembersCache()
         }
     }
+    var offlineRegions by remember(session.namespaceKey) { mutableStateOf<List<OfflineRegionRecord>>(emptyList()) }
+    LaunchedEffect(session.namespaceKey, snapshot.trip.id, styleUrl) {
+        try {
+            offlineRegions = OfflineTripStore(context.applicationContext).list(session.namespaceKey).map { it.record }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep existing offline readiness state if native offline storage is unavailable.
+        } catch (_: LinkageError) {
+            // Native MapLibre is unavailable on this device.
+        }
+    }
     LaunchedEffect(
         snapshot.trip.id,
         snapshot.trip.revision,
@@ -501,6 +513,37 @@ internal fun TripMapScreen(
         }
     }
 
+    val offlineReadiness = remember(
+        snapshot,
+        uiState.tripTickets,
+        offlineRegions,
+        config,
+        styleUrl,
+        isOnline,
+        uiState.isRefreshingSelectedTrip,
+        uiState.tripDetailError,
+        uiState.isLoadingTickets,
+        uiState.ticketsError,
+        session.userId,
+    ) {
+        computeTripOfflineReadiness(
+            snapshot = snapshot,
+            tickets = uiState.tripTickets,
+            storedRegions = offlineRegions,
+            config = config,
+            styleUrl = styleUrl,
+            isOnline = isOnline,
+            isRefreshingTrip = uiState.isRefreshingSelectedTrip,
+            tripRefreshError = uiState.tripDetailError,
+            isLoadingTickets = uiState.isLoadingTickets,
+            ticketsError = uiState.ticketsError,
+            currentUserId = session.userId,
+        )
+    }
+    val viewportCoverage = remember(viewport, offlineReadiness.mapCoverage.compatibleRegions) {
+        evaluateViewportCoverage(viewport, offlineReadiness.mapCoverage.compatibleRegions)
+    }
+
     var lastMapFilter by remember { mutableStateOf(Triple(activeTab, selectedDayDate, savedFilter)) }
     LaunchedEffect(activeTab, selectedDayDate, savedFilter) {
         val next = Triple(activeTab, selectedDayDate, savedFilter)
@@ -571,7 +614,7 @@ internal fun TripMapScreen(
                 isOwner = isOwner,
                 isOnline = isOnline,
                 isRefreshing = uiState.isRefreshingSelectedTrip || uiState.isMutatingTrip,
-                hasSyncedCopy = snapshot.lastRefreshedAt != null,
+                offlineStatusLabel = offlineReadiness.headerStatusLabel,
                 showBackButton = showBackButton,
                 backdrop = headerBackdrop,
                 menuBackdrop = menuBackdrop,
@@ -889,6 +932,26 @@ internal fun TripMapScreen(
                         }
                     }
 
+                    // Offline coverage banner when panning outside downloaded area
+                    AnimatedVisibility(
+                        visible = !isOnline && canRenderMap &&
+                            (viewportCoverage == ViewportCoverageStatus.OUTSIDE || viewportCoverage == ViewportCoverageStatus.NO_PACKS),
+                        enter = IllucMotion.expandEnter(reducedMotion),
+                        exit = IllucMotion.collapseExit(reducedMotion),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        val firstPackBounds = offlineReadiness.mapCoverage.compatibleRegions
+                            .firstOrNull { it.bounds != null }?.bounds
+                        OfflineMapCoverageBanner(
+                            status = viewportCoverage,
+                            backdrop = mapBackdrop,
+                            onReturnToDownloadedArea = firstPackBounds?.let { b ->
+                                { focusPoints(listOf(MapPoint(b.north, b.east), MapPoint(b.south, b.west))) }
+                            },
+                            onOpenOfflineMaps = { showOfflineMaps = true },
+                        )
+                    }
+
                     // Explore results dismissal banner
                     AnimatedVisibility(
                         visible = exploreResults.isNotEmpty(),
@@ -1126,14 +1189,41 @@ internal fun TripMapScreen(
 
                         TripWorkspaceTab.DETAILS -> TripDetailsTab(
                             snapshot = snapshot,
+                            offlineReadiness = offlineReadiness,
                             scroll = detailsScroll,
                             isOnline = isOnline,
+                            isRefreshing = uiState.isRefreshingSelectedTrip || uiState.isLoadingTickets,
                             autoRoutingEnabled = uiState.autoRoutingEnabled,
                             routingSupportedByServer = capabilities.routing,
                             onToggleAutoRouting = viewModel::setAutoRoutingEnabled,
                             onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
                             onOpenMembers = viewModel::openTripMembersSheet,
                             onOpenOfflineMaps = { showOfflineMaps = true },
+                            onRetrySync = {
+                                viewModel.refreshSelectedTrip()
+                                if (isOnline) {
+                                    viewModel.refreshSelectedTripTickets(autoDownloadPermitted = true, retryFailed = true)
+                                    viewModel.refreshTripMembersCache()
+                                    viewModel.refreshMapsConfig()
+                                }
+                            },
+                            onRetryPasses = { viewModel.retryPendingAndFailedTickets(snapshot.trip.id) },
+                            onRetryMapsConfig = viewModel::refreshMapsConfig,
+                            onReclaimPassFiles = { viewModel.removeAllLocalTicketFilesForTrip(snapshot.trip.id) },
+                            onReclaimMapDownloads = {
+                                scope.launch {
+                                    try {
+                                        val store = OfflineTripStore(context.applicationContext)
+                                        store.clearTrip(session.namespaceKey, snapshot.trip.id)
+                                        offlineRegions = store.list(session.namespaceKey).map { it.record }
+                                        viewModel.showNotice("Removed offline map downloads. Trip data was kept.")
+                                    } catch (_: Exception) {
+                                        viewModel.showNotice("Offline map downloads could not be removed.")
+                                    } catch (_: LinkageError) {
+                                        viewModel.showNotice("Offline map storage is unavailable.")
+                                    }
+                                }
+                            },
                             onDelete = { confirmTripDelete = true },
                             topInset = listHeaderHeight,
                         )
@@ -1551,19 +1641,18 @@ internal fun TripMapScreen(
     }
 
     if (showOfflineMaps) {
-        val offlinePoints = snapshot.allStops.flatMap { listOfNotNull(it.location.point(), it.arrivalLocation.point()) } +
-            snapshot.savedPlaces.mapNotNull { it.location.point() }
-        val plan = remember(offlinePoints, destinationPoint) {
-            planOfflineTrip(offlinePoints.withDestinationFallback(destinationPoint))
-        }
         OfflineMapsDialog(
             namespace = session.namespaceKey,
-            tripId = snapshot.trip.id,
+            snapshot = snapshot,
+            days = days,
+            initialDayDate = selectedDayDate,
+            viewport = viewport,
             otherTripTitles = tripTitles,
-            style = config?.style,
+            config = config,
             styleUrl = styleUrl,
-            plan = plan,
             isOnline = isOnline,
+            onRegionsChanged = { offlineRegions = it },
+            onRetryMapsConfig = viewModel::refreshMapsConfig,
             onClose = { showOfflineMaps = false },
         )
     }

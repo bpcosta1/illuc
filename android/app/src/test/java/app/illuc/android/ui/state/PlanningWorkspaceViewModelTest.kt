@@ -414,6 +414,52 @@ class PlanningWorkspaceViewModelTest {
         assertEquals(1, routeState.overlayLines.size)
     }
 
+    @Test
+    fun `retryPendingAndFailedTickets recovers failed passes and removeAllLocalTicketFilesForTrip keeps trip data`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+
+        val pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF".toByteArray()
+        val ticketsJson = """
+            {
+              "tickets": [
+                {"id":"t-1","bookingId":"b-new","uploaderId":"u1","label":"Pass 1","holderIds":["u1"],"recipientIds":["u1"],"mediaType":"application/pdf","sizeBytes":${pdfBytes.size}},
+                {"id":"t-2","bookingId":"b-new","uploaderId":"u1","label":"Pass 2","holderIds":["u1"],"recipientIds":["u1"],"mediaType":"application/pdf","sizeBytes":${pdfBytes.size}}
+              ]
+            }
+        """.trimIndent()
+
+        // First ticket succeeds, second fails with 503.
+        server.enqueue(jsonResponse(200, ticketsJson))
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body(Buffer().write(pdfBytes)).build())
+        server.enqueue(jsonResponse(503, """{"code":"unavailable","message":"Temporary error"}"""))
+        vm.refreshSelectedTripTickets(autoDownloadPermitted = true)
+        advanceUntilIdle()
+        repeat(3) { server.takeRequest(5, TimeUnit.SECONDS) }
+
+        val partial = vm.uiState.value.tripTickets.associateBy { it.ticket.id }
+        assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, partial["t-1"]!!.offlineStatus)
+        assertEquals(TicketOfflineStatus.ERROR, partial["t-2"]!!.offlineStatus)
+
+        // Retry recovers the failed ticket.
+        server.enqueue(jsonResponse(200, ticketsJson))
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body(Buffer().write(pdfBytes)).build())
+        vm.retryPendingAndFailedTickets("trip-porto")
+        advanceUntilIdle()
+        repeat(2) { server.takeRequest(5, TimeUnit.SECONDS) }
+
+        val recovered = vm.uiState.value.tripTickets.associateBy { it.ticket.id }
+        assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, recovered["t-1"]!!.offlineStatus)
+        assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, recovered["t-2"]!!.offlineStatus)
+
+        // Reclaiming pass copies clears local files while keeping snapshot and ticket rows.
+        vm.removeAllLocalTicketFilesForTrip("trip-porto")
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.selectedTripSnapshot)
+        assertEquals(2, vm.uiState.value.tripTickets.size)
+        assertTrue(vm.uiState.value.tripTickets.all { it.offlineStatus == TicketOfflineStatus.NOT_DOWNLOADED })
+    }
+
     private fun TestScope.awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate() && System.currentTimeMillis() < deadline) {

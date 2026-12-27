@@ -72,7 +72,10 @@ import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
 import app.illuc.android.data.model.UserSummary
+import app.illuc.android.ui.maps.OfflineMapCleaner
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +107,7 @@ class IllucRepository(
     private val clock: Clock = Clock.systemUTC(),
     private val allowDebugLocalHttp: Boolean = BuildConfig.DEBUG,
     private val ticketFileStore: TicketFileStore? = null,
+    private val offlineMapCleaner: OfflineMapCleaner? = null,
 ) {
     private val cacheJson = IllucApiClient.defaultJson()
     private val cacheMutex = Mutex()
@@ -446,6 +450,9 @@ class IllucRepository(
                     }
                     sessionStore.saveSession(newSession)
                 }
+                if (previous != null && previous.namespaceKey != namespaceKey) {
+                    bestEffortClearMaps { it.clearOtherSessions(namespaceKey) }
+                }
 
                 // Immediately cache an initial offline snapshot of all trips.
                 val syncWarning = when (val snap = refreshAllTrips()) {
@@ -463,11 +470,16 @@ class IllucRepository(
             // Best-effort remote session revocation; sign-out must always succeed even when offline.
             apiClient.logout(current.serverUrl, current.token)
         }
+        var cleared = false
         cacheMutex.withLock {
             if (activeSession.value != current) return@withLock
             sessionStore.clearSession()
             dao.clearAll()
             ticketFileStore?.clearAll()
+            cleared = true
+        }
+        if (cleared) {
+            bestEffortClearMaps { it.clearOtherSessions(activeSession.value?.namespaceKey) }
         }
     }
 
@@ -525,12 +537,17 @@ class IllucRepository(
                 result
             }
             is ApiResult.Failure -> {
-                if (result.error is ApiError.NotFound) {
+                if (result.error is ApiError.NotFound || result.error is ApiError.Forbidden) {
+                    var removed = false
                     cacheMutex.withLock {
                         if (activeSession.value == session) {
                             dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
                             ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                            removed = true
                         }
+                    }
+                    if (removed) {
+                        bestEffortClearMaps { it.clearTrip(session.namespaceKey, tripId) }
                     }
                 }
                 handleAuthFailureIfNeeded(session, result.error)
@@ -573,11 +590,16 @@ class IllucRepository(
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.deleteTrip(session.serverUrl, session.token, tripId, expectedRevision)) {
             is ApiResult.Success -> {
+                var removed = false
                 cacheMutex.withLock {
                     if (activeSession.value == session) {
                         dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
                         ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                        removed = true
                     }
+                }
+                if (removed) {
+                    bestEffortClearMaps { it.clearTrip(session.namespaceKey, tripId) }
                 }
                 result
             }
@@ -1054,6 +1076,15 @@ class IllucRepository(
         }
     }
 
+    suspend fun removeAllLocalTicketFiles(tripId: String) {
+        val session = requireSession() ?: return
+        cacheMutex.withLock {
+            if (activeSession.value != session) return@withLock
+            ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+            dao.clearPrivateTicketFileStateForTrip(session.namespaceKey, tripId)
+        }
+    }
+
     suspend fun listSessions(): ApiResult<List<SessionInfo>> {
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.listSessions(session.serverUrl, session.token)) {
@@ -1070,11 +1101,16 @@ class IllucRepository(
         return when (val result = apiClient.revokeSession(session.serverUrl, session.token, sessionId)) {
             is ApiResult.Success -> {
                 if (sessionId == session.sessionId) {
+                    var cleared = false
                     cacheMutex.withLock {
                         if (activeSession.value != session) return@withLock
                         sessionStore.clearSession()
                         dao.clearAll()
                         ticketFileStore?.clearAll()
+                        cleared = true
+                    }
+                    if (cleared) {
+                        bestEffortClearMaps { it.clearOtherSessions(activeSession.value?.namespaceKey) }
                     }
                 }
                 result
@@ -1123,12 +1159,17 @@ class IllucRepository(
                 result
             }
             is ApiResult.Failure -> {
-                if (result.error is ApiError.NotFound) {
+                if (result.error is ApiError.NotFound || result.error is ApiError.Forbidden) {
+                    var removed = false
                     cacheMutex.withLock {
                         if (activeSession.value == session) {
                             dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
                             ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                            removed = true
                         }
+                    }
+                    if (removed) {
+                        bestEffortClearMaps { it.clearTrip(session.namespaceKey, tripId) }
                     }
                 }
                 handleAuthFailureIfNeeded(session, result.error)
@@ -1234,11 +1275,16 @@ class IllucRepository(
         val session = requireSession() ?: return notSignedInFailure()
         return when (val result = apiClient.leaveTrip(session.serverUrl, session.token, tripId)) {
             is ApiResult.Success -> {
+                var removed = false
                 cacheMutex.withLock {
                     if (activeSession.value == session) {
                         dao.deleteTripAndPrivateData(session.namespaceKey, tripId)
                         ticketFileStore?.clearTrip(session.namespaceKey, tripId)
+                        removed = true
                     }
+                }
+                if (removed) {
+                    bestEffortClearMaps { it.clearTrip(session.namespaceKey, tripId) }
                 }
                 result
             }
@@ -1256,13 +1302,33 @@ class IllucRepository(
 
     private suspend fun handleAuthFailureIfNeeded(session: ActiveSession, error: ApiError) {
         if (error !is ApiError.Unauthorized) return
+        var cleared = false
         cacheMutex.withLock {
             if (activeSession.value != session) return@withLock
             sessionStore.clearSession()
             dao.clearAll()
             ticketFileStore?.clearAll()
             _sessionExpiredMessage.value =
-                "Your session expired or was revoked. Local cached trips and private tickets were cleared; sign in again to continue."
+                "Your session expired or was revoked. Local cached trips, private passes and offline maps were cleared; sign in again to continue."
+            cleared = true
+        }
+        if (cleared) {
+            bestEffortClearMaps { it.clearOtherSessions(activeSession.value?.namespaceKey) }
+        }
+    }
+
+    private suspend fun bestEffortClearMaps(action: suspend (OfflineMapCleaner) -> Unit) {
+        val cleaner = offlineMapCleaner ?: return
+        try {
+            action(cleaner)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            // Map cleanup is best-effort and will retry on next session check.
+        } catch (_: LinkageError) {
+            // Devices without native MapLibre support have no MapLibre offline packs.
+        } catch (_: RuntimeException) {
+            // Keep auth and cache cleanup resilient if MapLibre fails to initialize.
         }
     }
 
@@ -1290,9 +1356,9 @@ class IllucRepository(
             tripBookingEntities += snapshot.toTripBookingEntities(namespaceKey)
         }
 
-        cacheMutex.withLock {
-            if (activeSession.value?.namespaceKey != namespaceKey) return@withLock
-            val removedTripIds = dao.replaceNamespaceSnapshots(
+        val removedTripIds = cacheMutex.withLock {
+            if (activeSession.value?.namespaceKey != namespaceKey) return@withLock emptyList()
+            val removed = dao.replaceNamespaceSnapshots(
                 namespaceKey = namespaceKey,
                 trips = tripEntities,
                 stops = stopEntities,
@@ -1303,9 +1369,13 @@ class IllucRepository(
                 placeCollections = collectionEntities,
                 tripBookings = tripBookingEntities,
             )
-            removedTripIds.forEach { removedId ->
+            removed.forEach { removedId ->
                 ticketFileStore?.clearTrip(namespaceKey, removedId)
             }
+            removed
+        }
+        removedTripIds.forEach { removedId ->
+            bestEffortClearMaps { it.clearTrip(namespaceKey, removedId) }
         }
     }
 

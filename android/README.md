@@ -8,7 +8,7 @@ Download `illuc-android.apk` from [GitHub Releases](https://github.com/bpcosta1/
 
 If Android reports a signing conflict with a locally built APK, confirm your trip edits have synced before uninstalling that build. Uninstalling clears cached trip data and tickets. Install the GitHub APK and sign in again to sync from your server.
 
-Check **Available offline** before departure. Issuer links may require the issuer's app or a connection. See [trip maps and offline downloads](MAPS.md).
+Check **Details → Available offline** before departure to see separate readiness for your synced itinerary, authorized pass files, and downloaded map coverage, along with the last successful refresh and retry actions for pending or failed items. External issuer links, new place searches, uncached routes, and trip edits require a connection. You can reclaim downloaded map areas or local pass copies from **Available offline** without deleting trip data. See [trip maps and offline downloads](MAPS.md).
 
 ## Navigate a trip
 

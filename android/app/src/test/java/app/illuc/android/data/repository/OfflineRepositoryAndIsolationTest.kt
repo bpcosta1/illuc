@@ -15,6 +15,7 @@ import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TripRole
+import app.illuc.android.ui.maps.OfflineMapCleaner
 import app.illuc.android.util.DateTimeFormatting
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -804,6 +805,124 @@ class OfflineRepositoryAndIsolationTest {
             repo.signOut()
             assertFalse(redownloaded.exists())
             assertTrue(database.illucDao().observePrivateTickets(ns, "trip-1").first().isEmpty())
+        } finally {
+            ticketRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `reclaiming pass files preserves trip data while revocation cleans trips, tickets, and offline maps and transient outages preserve access`() = runTest {
+        val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
+        val ticketRoot = File(context.filesDir, "test_reclaim_tickets_${System.nanoTime()}")
+        val ticketStore = LocalTicketFileStore(ticketRoot)
+        val clearedTrips = mutableListOf<Pair<String, String>>()
+        val clearedOtherSessions = mutableListOf<String?>()
+        val fakeMapCleaner = object : OfflineMapCleaner {
+            override suspend fun clearTrip(namespaceKey: String, tripId: String) {
+                clearedTrips += namespaceKey to tripId
+            }
+
+            override suspend fun clearOtherSessions(activeNamespaceKey: String?) {
+                clearedOtherSessions += activeNamespaceKey
+            }
+
+            override suspend fun clearAll() {
+                clearedOtherSessions += null
+            }
+        }
+        val store = SecureSessionStore(prefs = prefs, secretBox = secretBox)
+        val repo = IllucRepository(
+            apiClient = IllucApiClient(),
+            dao = database.illucDao(),
+            sessionStore = store,
+            ticketFileStore = ticketStore,
+            offlineMapCleaner = fakeMapCleaner,
+        )
+
+        val pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF".toByteArray()
+        val ticketsJson = """
+            {
+              "tickets": [
+                {
+                  "id": "t-1",
+                  "bookingId": "book-1",
+                  "uploaderId": "user-1",
+                  "label": "Pass 1",
+                  "holderIds": ["user-1"],
+                  "recipientIds": ["user-1"],
+                  "mediaType": "application/pdf",
+                  "sizeBytes": ${pdfBytes.size}
+                },
+                {
+                  "id": "t-2",
+                  "bookingId": "book-1",
+                  "uploaderId": "user-1",
+                  "label": "Pass 2",
+                  "holderIds": ["user-1"],
+                  "recipientIds": ["user-1"],
+                  "mediaType": "application/pdf",
+                  "sizeBytes": ${pdfBytes.size}
+                }
+              ]
+            }
+        """.trimIndent()
+
+        try {
+            server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
+            server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
+            server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+            assertTrue(repo.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
+            val ns = repo.activeSession.value!!.namespaceKey
+
+            server.enqueue(jsonResponse(200, ticketsJson))
+            assertTrue(repo.refreshTripTickets("trip-1") is ApiResult.Success)
+            repeat(2) {
+                server.enqueue(
+                    MockResponse.Builder()
+                        .code(200)
+                        .addHeader("Content-Type", "application/pdf")
+                        .body(Buffer().write(pdfBytes))
+                        .build(),
+                )
+            }
+            val f1 = File((repo.downloadTicketFile("trip-1", "t-1") as ApiResult.Success).data.absolutePath)
+            val f2 = File((repo.downloadTicketFile("trip-1", "t-2") as ApiResult.Success).data.absolutePath)
+            assertTrue(f1.exists() && f2.exists())
+
+            // Transient 503 outage must preserve session, snapshot, downloaded pass files, and offline maps.
+            server.enqueue(jsonResponse(503, """{"code":"unavailable","message":"Temporary outage"}"""))
+            assertTrue(repo.refreshTrip("trip-1") is ApiResult.Failure)
+            assertNotNull(repo.activeSession.value)
+            assertNotNull(repo.observeTripSnapshot("trip-1").first())
+            assertTrue(f1.exists() && f2.exists())
+            assertTrue(clearedTrips.isEmpty() && clearedOtherSessions.isEmpty())
+
+            // Reclaiming downloaded pass files deletes local files but keeps trip, stops, and ticket metadata!
+            repo.removeAllLocalTicketFiles("trip-1")
+            assertFalse(f1.exists())
+            assertFalse(f2.exists())
+            assertNotNull(repo.observeTripSnapshot("trip-1").first())
+            val afterReclaim = repo.observeTripTickets("trip-1").first()
+            assertEquals(2, afterReclaim.size)
+            assertTrue(afterReclaim.all { it.offlineStatus == TicketOfflineStatus.NOT_DOWNLOADED })
+
+            // Loss of access (403 on refreshTrip) purges Room trip/tickets/members, ticket files, AND offline map packs.
+            server.enqueue(jsonResponse(403, """{"code":"forbidden","message":"Access removed"}"""))
+            assertTrue(repo.refreshTrip("trip-1") is ApiResult.Failure)
+            assertNull(repo.observeTripSnapshot("trip-1").first())
+            assertTrue(repo.observeTripTickets("trip-1").first().isEmpty())
+            assertEquals(listOf(ns to "trip-1"), clearedTrips)
+
+            // Re-sync trip-1, then verify 401 session revocation wipes everything including offline map packs.
+            server.enqueue(jsonResponse(200, ALL_TRIPS_SNAPSHOT_JSON))
+            assertTrue(repo.refreshAllTrips() is ApiResult.Success)
+            assertNotNull(repo.observeTripSnapshot("trip-1").first())
+
+            server.enqueue(jsonResponse(401, """{"code":"session_revoked","message":"Revoked"}"""))
+            assertTrue(repo.refreshAllTrips() is ApiResult.Failure)
+            assertNull(repo.activeSession.value)
+            assertTrue(repo.observeTrips().first().isEmpty())
+            assertEquals(listOf<String?>(null), clearedOtherSessions)
         } finally {
             ticketRoot.deleteRecursively()
         }
