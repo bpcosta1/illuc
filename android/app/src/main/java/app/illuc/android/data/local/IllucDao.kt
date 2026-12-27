@@ -105,6 +105,12 @@ interface IllucDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTripBookings(bookings: List<TripBookingEntity>)
 
+    @Query("SELECT * FROM travel_leg_preferences WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY fromEndpoint ASC, toEndpoint ASC")
+    fun observeTravelLegPreferences(namespaceKey: String, tripId: String): Flow<List<TravelLegPreferenceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTravelLegPreferences(preferences: List<TravelLegPreferenceEntity>)
+
     @Query("SELECT DISTINCT tripId FROM private_tickets WHERE namespaceKey = :namespaceKey")
     suspend fun getTripsWithPrivateTickets(namespaceKey: String): List<String>
 
@@ -264,6 +270,7 @@ interface IllucDao {
         tripDays: List<TripDayEntity> = emptyList(),
         placeCollections: List<PlaceCollectionEntity> = emptyList(),
         tripBookings: List<TripBookingEntity> = emptyList(),
+        travelLegPreferences: List<TravelLegPreferenceEntity> = emptyList(),
     ): List<String> {
         val knownTrips = getTrips(namespaceKey).associateBy { it.id }
         val serverIds = trips.mapTo(mutableSetOf()) { it.id }
@@ -280,6 +287,7 @@ interface IllucDao {
         val daysByTrip = tripDays.groupBy { it.tripId }
         val collectionsByTrip = placeCollections.groupBy { it.tripId }
         val tripBookingsByTrip = tripBookings.groupBy { it.tripId }
+        val travelPrefsByTrip = travelLegPreferences.groupBy { it.tripId }
         for (trip in trips) {
             replaceTripSnapshot(
                 namespaceKey = namespaceKey,
@@ -291,6 +299,7 @@ interface IllucDao {
                 tripDays = daysByTrip[trip.id].orEmpty(),
                 placeCollections = collectionsByTrip[trip.id].orEmpty(),
                 tripBookings = tripBookingsByTrip[trip.id].orEmpty(),
+                travelLegPreferences = travelPrefsByTrip[trip.id].orEmpty(),
             )
         }
         upsertSyncMetadata(
@@ -313,12 +322,13 @@ interface IllucDao {
         tripDays: List<TripDayEntity> = emptyList(),
         placeCollections: List<PlaceCollectionEntity> = emptyList(),
         tripBookings: List<TripBookingEntity> = emptyList(),
+        travelLegPreferences: List<TravelLegPreferenceEntity> = emptyList(),
     ) {
         val cached = getTrip(namespaceKey, trip.id)
         if (cached != null && (cached.revision > trip.revision ||
                 cached.revision == trip.revision && cached.mapsSynced && cached.lastRefreshedAtEpochMillis > refreshedAtEpochMillis)
         ) return
-        // Replacing the trip atomically cascades its prior stops, bookings, days, collections, trip bookings, and map items.
+        // Replacing the trip atomically cascades its prior stops, bookings, days, collections, trip bookings, travel leg preferences, and map items.
         upsertTrips(listOf(trip))
         if (stops.isNotEmpty()) {
             upsertStops(stops)
@@ -330,6 +340,7 @@ interface IllucDao {
         if (tripDays.isNotEmpty()) upsertTripDays(tripDays)
         if (placeCollections.isNotEmpty()) upsertPlaceCollections(placeCollections)
         if (tripBookings.isNotEmpty()) upsertTripBookings(tripBookings)
+        if (travelLegPreferences.isNotEmpty()) upsertTravelLegPreferences(travelLegPreferences)
         upsertSyncMetadata(
             SyncMetadataEntity(
                 namespaceKey = namespaceKey,

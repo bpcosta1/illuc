@@ -10,6 +10,7 @@ import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.TravelLegPreference
 import app.illuc.backend.itinerary.TripStay
 import app.illuc.backend.itinerary.TripTransport
 import app.illuc.backend.maps.SavedPlace
@@ -114,6 +115,7 @@ data class TripSnapshot(
     val bookings: List<TripBooking> = emptyList(),
     val stays: List<TripStay> = emptyList(),
     val transports: List<TripTransport> = emptyList(),
+    val travelLegPreferences: List<TravelLegPreference> = emptyList(),
 )
 
 @Serializable

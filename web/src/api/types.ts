@@ -84,6 +84,9 @@ export type UpdateStopRequest = components["schemas"]["UpdateStopRequest"];
 export type MoveStopRequest = components["schemas"]["MoveStopRequest"];
 export type ReorderDayStopsRequest = components["schemas"]["ReorderDayStopsRequest"];
 export type StopMutationResponse = components["schemas"]["StopMutationResponse"];
+export type TravelLegMode = components["schemas"]["TravelLegMode"];
+export type TravelLegPreference = components["schemas"]["TravelLegPreference"];
+export type WriteTravelLegPreferenceRequest = components["schemas"]["WriteTravelLegPreferenceRequest"];
 
 /** Four top-level item choices offered when adding to a trip or day. */
 export type AddTripChoice = "activity" | "food" | "stay" | "transport";

@@ -66,6 +66,7 @@ class OpenApiContractTest {
             "/api/v1/trips/{tripId}/stays/{stayId}" to setOf("PUT", "DELETE"),
             "/api/v1/trips/{tripId}/transports" to setOf("POST"),
             "/api/v1/trips/{tripId}/transports/{transportId}" to setOf("PUT", "DELETE"),
+            "/api/v1/trips/{tripId}/travel-legs" to setOf("PUT", "DELETE"),
             "/api/v1/trips/{tripId}/collections" to setOf("POST"),
             "/api/v1/trips/{tripId}/collections/{collectionId}" to setOf("PUT", "DELETE"),
             "/api/v1/trips/{tripId}/bookings" to setOf("POST"),

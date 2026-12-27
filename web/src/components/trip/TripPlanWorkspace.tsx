@@ -25,6 +25,7 @@ import type {
   RouteMode,
   SavedPlace,
   StopCategory,
+  TravelLegMode,
   TripBooking,
   TripSnapshot,
   TripStay,
@@ -40,16 +41,24 @@ import {
   formatStopSchedule,
   type TripDaySlot,
 } from "../../lib/dates";
+import { stopEndpointKey, type DayOrigin } from "../../lib/dayOrigins";
 import {
   buildDirectionsHandoff,
   coordinates,
   formatDistanceMeters,
   formatTravelMinutes,
   resolvePrecedingOriginForStop,
-  routeModes,
   useMapRequest,
   type Coordinates,
 } from "../../lib/maps";
+import {
+  evaluateDaySchedule,
+  formatTravelTotalsSummary,
+  formatVisitDuration,
+  getBookedStopIdSet,
+  summarizeTravelTotals,
+  travelPairKey,
+} from "../../lib/schedulePlanning";
 import {
   resolveCameraFitPins,
   resolveTripSearchScope,
@@ -91,6 +100,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ClockIcon,
   CloseIcon,
   DirectionsIcon,
   EditIcon,
@@ -134,6 +144,7 @@ import {
 } from "./SavedPlaceControls";
 import { StopActionsMenu } from "./StopActionsMenu";
 import { TravelLegConnector } from "./TravelLegConnector";
+import { TravelTotalsBanner } from "./TravelTotalsBanner";
 import { useTheme } from "../../lib/theme";
 
 export interface TripPlanWorkspaceProps {
@@ -163,10 +174,20 @@ export interface TripPlanWorkspaceProps {
   onSilentSnapshot?: (snapshot: TripSnapshot) => void;
   onToggleBasemap: () => void;
   travelLegs?: Record<string, TravelLeg>;
+  travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
+  travelLegsByDate?: ReadonlyMap<string, TravelLeg[]>;
+  originsByDate?: ReadonlyMap<string, DayOrigin>;
+  keptConflicts?: ReadonlySet<string>;
+  onKeepConflict?: (issueId: string) => void;
   visibleMapDates?: string[];
   onVisibleMapDatesChange?: (dates?: string[]) => void;
   autoTravelEnabled?: boolean;
-  onSetTravelMode?: (fromStopId: string, mode: RouteMode | "skip") => void;
+  onSetTravelMode?: (
+    fromEndpoint: string,
+    mode: TravelLegMode,
+    manualDurationMinutes?: number | null,
+    toEndpoint?: string,
+  ) => void;
   onToggleAutoTravel?: () => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
@@ -261,6 +282,11 @@ export function TripPlanWorkspace({
   onSilentSnapshot,
   onToggleBasemap,
   travelLegs = {},
+  travelLegsByPairKey,
+  travelLegsByDate,
+  originsByDate,
+  keptConflicts,
+  onKeepConflict,
   visibleMapDates,
   onVisibleMapDatesChange,
   autoTravelEnabled = true,
@@ -855,28 +881,68 @@ export function TripPlanWorkspace({
     [isSavedMode, pins, resolvedScope.distantPinIds],
   );
 
-  // An overnight arrival belongs to the day of the next stop.
-  const inbound = useMemo(() => new Map(
-    Object.values(travelLegs).map(leg => [leg.toStopId, leg]),
-  ), [travelLegs]);
-  const travelCredits = Array.from(inbound.values()).flatMap(leg => leg.route?.attribution ?? []);
+  const effectiveLegsByPairKey = useMemo(() => {
+    if (travelLegsByPairKey) return travelLegsByPairKey;
+    const map = new Map<string, TravelLeg>();
+    for (const leg of Object.values(travelLegs)) {
+      map.set(travelPairKey(leg.fromEndpoint, leg.toEndpoint), leg);
+    }
+    return map;
+  }, [travelLegsByPairKey, travelLegs]);
+
+  const bookedStopIds = useMemo(() => getBookedStopIdSet(snapshot.bookings), [snapshot.bookings]);
+
+  // An overnight arrival or morning stay origin belongs to the day of the next stop.
+  const inbound = useMemo(() => {
+    const map = new Map<string, TravelLeg>();
+    for (const leg of effectiveLegsByPairKey.values()) {
+      map.set(leg.toStopId, leg);
+    }
+    for (const leg of Object.values(travelLegs)) {
+      if (!map.has(leg.toStopId)) map.set(leg.toStopId, leg);
+    }
+    return map;
+  }, [effectiveLegsByPairKey, travelLegs]);
+  const travelCredits = Array.from(inbound.values()).flatMap((leg) => leg.route?.attribution ?? []);
 
   const lines = useMemo<MapLines>(() => {
     const features: MapLines["features"] = [];
     if (isSavedMode) {
       return { type: "FeatureCollection", features };
     }
-    const routedDays = mapDays.filter(slot => slot.stops.some(stop => {
-      const leg = inbound.get(stop.id);
-      return leg?.mode !== "skip" && leg?.route?.geometry.coordinates.some(points => points.length >= 2);
-    }));
+    const routedDays = mapDays.filter((slot) =>
+      slot.stops.some((stop) => {
+        const leg = inbound.get(stop.id);
+        return (
+          leg?.status === "estimated" &&
+          leg.mode !== "skip" &&
+          leg.mode !== "transit" &&
+          leg.route?.geometry.coordinates.some((points) => points.length >= 2)
+        );
+      }),
+    );
     for (const [index, slot] of routedDays.entries()) {
       for (const stop of slot.stops) {
         const leg = inbound.get(stop.id);
-        if (!leg?.route || leg.mode === "skip") continue;
+        if (
+          !leg?.route ||
+          leg.status !== "estimated" ||
+          leg.mode === "skip" ||
+          leg.mode === "transit"
+        ) {
+          continue;
+        }
         for (const points of leg.route.geometry.coordinates) {
-          if (points.length >= 2) features.push(line(points, dayColor(days.indexOf(slot)),
-            darkMap ? "#f8f6f2" : "#ffffff", routeLane(points, index, routedDays.length)));
+          if (points.length >= 2) {
+            features.push(
+              line(
+                points,
+                dayColor(days.indexOf(slot)),
+                darkMap ? "#f8f6f2" : "#ffffff",
+                routeLane(points, index, routedDays.length),
+              ),
+            );
+          }
         }
       }
     }
@@ -885,25 +951,24 @@ export function TripPlanWorkspace({
 
   const visibleTravelTotals = useMemo(() => {
     if (isSavedMode) return null;
-    let totalDuration = 0;
-    let totalDistance = 0;
-    const modes = new Set<RouteMode>();
-    let count = 0;
+    const allVisibleLegs: TravelLeg[] = [];
     for (const slot of mapDays) {
-      for (const stop of slot.stops) {
-        const leg = inbound.get(stop.id);
-        if (leg && leg.mode !== "skip" && leg.route) {
-          totalDuration += leg.route.durationSeconds;
-          totalDistance += leg.route.distanceMeters;
-          modes.add(leg.mode);
-          count += 1;
+      const fromDate = travelLegsByDate?.get(slot.date);
+      if (fromDate) {
+        allVisibleLegs.push(...fromDate);
+      } else {
+        for (const stop of slot.stops) {
+          const leg = inbound.get(stop.id);
+          if (leg) allVisibleLegs.push(leg);
         }
       }
     }
-    if (count === 0) return null;
-    const singleMode = modes.size === 1 ? [...modes][0]! : null;
-    return { totalDuration, totalDistance, singleMode };
-  }, [isSavedMode, mapDays, inbound]);
+    if (allVisibleLegs.length === 0) return null;
+    const totals = summarizeTravelTotals(allVisibleLegs);
+    const summary = formatTravelTotalsSummary(totals, formatTravelMinutes, formatDistanceMeters);
+    if (!summary) return null;
+    return { totals, summary };
+  }, [isSavedMode, mapDays, travelLegsByDate, inbound]);
 
   const handlePhaseChange = useCallback((next: "loading" | "ready" | "failed") => {
     if (next === "failed" && useIndexStyle) {
@@ -1469,10 +1534,27 @@ export function TripPlanWorkspace({
                   });
             const displayedStops = slot.stops;
             const conflicts = findDayScheduleConflicts(slot.stops);
+            const dayOrigin = originsByDate?.get(slot.date) ?? null;
+            const dayLegs = travelLegsByDate?.get(slot.date) ?? [];
+            const dayEvaluation = evaluateDaySchedule({
+              dayDate: slot.date,
+              stops: displayedStops,
+              dayOrigin,
+              travelLegsByKey: effectiveLegsByPairKey,
+              bookedStopIds,
+              tripHomeTimeZone: snapshot.trip.homeTimeZone,
+            });
             const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
-            const dayOrigin = resolveDayOrigin(snapshot, slot.date);
+            const resolvedOrigin = resolveDayOrigin(snapshot, slot.date);
+            const firstStop = displayedStops[0];
+            const originLegKey =
+              dayOrigin && firstStop
+                ? travelPairKey(dayOrigin.endpointKey, stopEndpointKey(firstStop.id))
+                : null;
+            const originLeg = originLegKey ? effectiveLegsByPairKey.get(originLegKey) : undefined;
+            const originIssue = originLegKey ? dayEvaluation.issuesByLegKey.get(originLegKey) : undefined;
 
             return (
               <section
@@ -1518,6 +1600,7 @@ export function TripPlanWorkspace({
 
                 {slot.title && <p className="plan-day-subdate tabular">{longDate}</p>}
                 {slot.notes && <p className="plan-day-note">{slot.notes}</p>}
+                {!isCollapsed && dayLegs.length > 0 && <TravelTotalsBanner legs={dayLegs} compact />}
 
                 {!isCollapsed && (
                   <div className="plan-day-card-body">
@@ -1552,22 +1635,46 @@ export function TripPlanWorkspace({
                       </div>
                     )}
 
-                    {onSetTravelMode && topContinuations.map(({ stop, kind }) => {
-                      const first = displayedStops[0];
-                      const leg = travelLegs[stop.id];
-                      if (!first || kind !== "arrival") return null;
-                      return (
-                        <TravelLegConnector
-                          key={stop.id}
-                          fromStop={stop}
-                          toStop={first}
-                          leg={leg?.toStopId === first.id ? leg : undefined}
-                          routingAvailable={Boolean(capabilities?.routing)}
-                          autoEnabled={autoTravelEnabled}
-                          onSetMode={onSetTravelMode}
-                        />
-                      );
-                    })}
+                    {firstStop && onSetTravelMode && dayOrigin && (
+                      <TravelLegConnector
+                        key={dayOrigin.endpointKey}
+                        fromOrigin={dayOrigin}
+                        fromStop={dayOrigin.sourceStop}
+                        toStop={firstStop}
+                        leg={originLeg}
+                        scheduleIssue={originIssue}
+                        conflictKept={Boolean(originIssue && keptConflicts?.has(originIssue.id))}
+                        canEdit={canEdit}
+                        routingAvailable={Boolean(capabilities?.routing)}
+                        autoEnabled={autoTravelEnabled}
+                        onSetMode={onSetTravelMode}
+                        onEditStop={onEditStop}
+                        onMoveStop={onMoveDayStop}
+                        onKeepConflict={onKeepConflict}
+                      />
+                    )}
+                    {firstStop &&
+                      onSetTravelMode &&
+                      !dayOrigin &&
+                      topContinuations.map(({ stop, kind }) => {
+                        const leg = travelLegs[stop.id];
+                        if (kind !== "arrival") return null;
+                        return (
+                          <TravelLegConnector
+                            key={stop.id}
+                            fromStop={stop}
+                            toStop={firstStop}
+                            leg={leg?.toStopId === firstStop.id ? leg : undefined}
+                            canEdit={canEdit}
+                            routingAvailable={Boolean(capabilities?.routing)}
+                            autoEnabled={autoTravelEnabled}
+                            onSetMode={onSetTravelMode}
+                            onEditStop={onEditStop}
+                            onMoveStop={onMoveDayStop}
+                            onKeepConflict={onKeepConflict}
+                          />
+                        );
+                      })}
                     {displayedStops.length === 0 ? (
                       <p className="plan-day-empty">
                         {drag ? "Drop stop here" : "No stops planned for this day yet."}
@@ -1584,6 +1691,7 @@ export function TripPlanWorkspace({
                           );
                           const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
                           const isSelected = selection?.stopId === stop.id;
+                          const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
                           const nextStop = displayedStops[idx + 1];
                           const arrivalStops = topContinuations
                             .filter((item) => item.kind === "arrival")
@@ -1593,7 +1701,7 @@ export function TripPlanWorkspace({
                             displayedStops,
                             idx,
                             arrivalStops,
-                            dayOrigin,
+                            resolvedOrigin,
                           );
                           const inboundLeg = preceding.fromStopId
                             ? travelLegs[preceding.fromStopId]
@@ -1601,12 +1709,14 @@ export function TripPlanWorkspace({
                           const plannedMode: RouteMode =
                             inboundLeg &&
                             inboundLeg.toStopId === stop.id &&
-                            inboundLeg.mode !== "skip"
+                            (inboundLeg.mode === "walking" ||
+                              inboundLeg.mode === "cycling" ||
+                              inboundLeg.mode === "driving")
                               ? inboundLeg.mode
                               : "walking";
                           const stopBookings = bookingsByStopId.get(stop.id) ?? [];
                           const primaryBookingId = stopBookings[0]?.id ?? stop.bookings[0]?.id;
-                          const stopConflict = conflicts.get(stop.id);
+                          const stopConflict = onSetTravelMode ? undefined : conflicts.get(stop.id);
                           const bookingDiscrepancy = stopBookings
                             .map((item) => findBookingTimeDiscrepancy(stop, item))
                             .find(Boolean);
@@ -1616,15 +1726,38 @@ export function TripPlanWorkspace({
                               : null;
                           const directions = buildDirectionsHandoff(
                             stop.location ?? stop.arrivalLocation,
-                            preceding.origin,
+                            preceding.origin ?? (idx === 0 ? dayOrigin?.location : null),
                             plannedMode,
                             directionsProvider,
                           );
                           const directionsUrl = directions?.url ?? null;
                           const directionsLabel = directions?.label ?? "Directions";
-                          const rawLeg = travelLegs[stop.id];
+                          const nextLegKey = nextStop
+                            ? travelPairKey(stopEndpointKey(stop.id), stopEndpointKey(nextStop.id))
+                            : null;
+                          const rawLeg = nextLegKey
+                            ? effectiveLegsByPairKey.get(nextLegKey) ?? travelLegs[stop.id]
+                            : undefined;
                           const matchingLeg =
                             rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
+                          const nextLegIssue = nextLegKey
+                            ? dayEvaluation.issuesByLegKey.get(nextLegKey)
+                            : undefined;
+                          const renderedOnConnectorFromEndpoint =
+                            onSetTravelMode && prevStop
+                              ? stopEndpointKey(prevStop.id)
+                              : onSetTravelMode && idx === 0 && dayOrigin
+                                ? dayOrigin.endpointKey
+                                : null;
+                          const unrenderedStopIssues = (dayEvaluation.issuesByStopId.get(stop.id) ?? []).filter(
+                            (issue) =>
+                              !renderedOnConnectorFromEndpoint ||
+                              issue.fromEndpoint !== renderedOnConnectorFromEndpoint,
+                          );
+                          const hasRowConflict = Boolean(
+                            stopConflict ||
+                              unrenderedStopIssues.some((issue) => !keptConflicts?.has(issue.id)),
+                          );
 
                           return (
                             <Fragment key={stop.id}>
@@ -1636,7 +1769,7 @@ export function TripPlanWorkspace({
                                 data-moving={drag?.id === stop.id || undefined}
                                 data-drop-before={gap === fullIndex || undefined}
                                 className={`plan-stop-row ${isSelected ? "plan-stop-row--selected" : ""}${
-                                  stopConflict ? " plan-stop-row--conflict" : ""
+                                  hasRowConflict ? " plan-stop-row--conflict" : ""
                                 }`}
                               >
                                 <button
@@ -1670,7 +1803,10 @@ export function TripPlanWorkspace({
                                     )}
                                   </span>
                                   <span className="plan-stop-info">
-                                    {(schedule.startText || schedule.endText || primaryBookingId) && (
+                                    {(schedule.startText ||
+                                      schedule.endText ||
+                                      primaryBookingId ||
+                                      (stop.durationMinutes != null && stop.durationMinutes > 0)) && (
                                       <span className="plan-stop-top-line">
                                         {(schedule.startText || schedule.endText) && (
                                           <span className="plan-stop-time tabular">
@@ -1679,6 +1815,14 @@ export function TripPlanWorkspace({
                                               .join(" - ")}
                                           </span>
                                         )}
+                                        {!schedule.durationText &&
+                                          stop.durationMinutes != null &&
+                                          stop.durationMinutes > 0 &&
+                                          !(stayNights !== null && stayNights > 0) && (
+                                            <span className="plan-mini-pill tabular">
+                                              {formatVisitDuration(stop.durationMinutes)}
+                                            </span>
+                                          )}
                                         {stayNights !== null && stayNights > 0 && stop.end?.date && (
                                           <span className="plan-mini-pill plan-mini-pill--category tabular">
                                             {stayNights}n · Out{" "}
@@ -1721,6 +1865,16 @@ export function TripPlanWorkspace({
                                         <span>{stopConflict.message}</span>
                                       </span>
                                     )}
+                                    {unrenderedStopIssues.map((issue) => (
+                                      <span key={issue.id} className="plan-stop-conflict-inline">
+                                        <AlertIcon size={12} />
+                                        <span>
+                                          {keptConflicts?.has(issue.id)
+                                            ? "Conflict kept"
+                                            : issue.message}
+                                        </span>
+                                      </span>
+                                    ))}
                                     {bookingDiscrepancy && (
                                       <span className="plan-stop-conflict-inline">
                                         <AlertIcon size={12} />
@@ -1765,24 +1919,52 @@ export function TripPlanWorkspace({
                                 </div>
                               </li>
 
-                              {stopConflict && canEdit && onSortDayByTime && (
+                              {(stopConflict ||
+                                unrenderedStopIssues.some((issue) => !keptConflicts?.has(issue.id))) && (
                                 <li className="plan-conflict-resolve-row">
-                                  <button
-                                    type="button"
-                                    className="btn-link"
-                                    disabled={busy}
-                                    onClick={() => onSortDayByTime(slot)}
-                                  >
-                                    Sort day by time
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn-link"
-                                    disabled={busy}
-                                    onClick={() => onEditStop(stop)}
-                                  >
-                                    Edit time
-                                  </button>
+                                  {canEdit && onSortDayByTime && (
+                                    <button
+                                      type="button"
+                                      className="btn-link"
+                                      disabled={busy}
+                                      onClick={() => onSortDayByTime(slot)}
+                                    >
+                                      Sort day by time
+                                    </button>
+                                  )}
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      className="btn-link"
+                                      disabled={busy}
+                                      onClick={() => onEditStop(stop)}
+                                    >
+                                      Edit time
+                                    </button>
+                                  )}
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      className="btn-link"
+                                      disabled={busy}
+                                      onClick={() => onMoveDayStop(stop)}
+                                    >
+                                      Move day
+                                    </button>
+                                  )}
+                                  {onKeepConflict &&
+                                    unrenderedStopIssues
+                                      .filter((issue) => !keptConflicts?.has(issue.id))
+                                      .map((issue) => (
+                                        <button
+                                          key={issue.id}
+                                          type="button"
+                                          className="btn-link"
+                                          onClick={() => onKeepConflict(issue.id)}
+                                        >
+                                          Keep conflict
+                                        </button>
+                                      ))}
                                 </li>
                               )}
 
@@ -1792,9 +1974,20 @@ export function TripPlanWorkspace({
                                     fromStop={stop}
                                     toStop={nextStop}
                                     leg={matchingLeg}
+                                    scheduleIssue={nextLegIssue}
+                                    conflictKept={Boolean(
+                                      nextLegIssue && keptConflicts?.has(nextLegIssue.id),
+                                    )}
+                                    canEdit={canEdit}
                                     routingAvailable={Boolean(capabilities?.routing)}
                                     autoEnabled={autoTravelEnabled}
                                     onSetMode={onSetTravelMode}
+                                    onEditStop={onEditStop}
+                                    onMoveStop={onMoveDayStop}
+                                    onSortDayByTime={
+                                      onSortDayByTime ? () => onSortDayByTime(slot) : undefined
+                                    }
+                                    onKeepConflict={onKeepConflict}
                                     variant="compact"
                                   />
                                 </li>
@@ -2180,7 +2373,11 @@ export function TripPlanWorkspace({
         : { origin: null };
     const inboundLeg = preceding.fromStopId ? travelLegs[preceding.fromStopId] : undefined;
     const plannedMode: RouteMode =
-      inboundLeg && inboundLeg.toStopId === selectedStop.id && inboundLeg.mode !== "skip"
+      inboundLeg &&
+      inboundLeg.toStopId === selectedStop.id &&
+      (inboundLeg.mode === "walking" ||
+        inboundLeg.mode === "cycling" ||
+        inboundLeg.mode === "driving")
         ? inboundLeg.mode
         : "walking";
     return buildDirectionsHandoff(
@@ -2656,20 +2853,16 @@ export function TripPlanWorkspace({
 
         {!inspectorOpen && !saveToast && visibleTravelTotals && (
           <div className="plan-map-summary-pill tabular" role="status">
-            {visibleTravelTotals.singleMode === "cycling" ? (
+            {visibleTravelTotals.totals.singleMode === "cycling" ? (
               <BikeIcon size={15} />
-            ) : visibleTravelTotals.singleMode === "driving" ? (
+            ) : visibleTravelTotals.totals.singleMode === "driving" ? (
               <CarIcon size={15} />
-            ) : (
+            ) : visibleTravelTotals.totals.singleMode === "walking" ? (
               <WalkIcon size={15} />
+            ) : (
+              <ClockIcon size={15} />
             )}
-            <span>
-              {formatTravelMinutes(visibleTravelTotals.totalDuration)}{" "}
-              {visibleTravelTotals.singleMode
-                ? routeModes[visibleTravelTotals.singleMode].toLowerCase()
-                : "travel"}{" "}
-              · {formatDistanceMeters(visibleTravelTotals.totalDistance)}
-            </span>
+            <span>{visibleTravelTotals.summary}</span>
           </div>
         )}
 

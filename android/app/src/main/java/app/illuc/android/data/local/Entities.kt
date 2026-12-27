@@ -74,6 +74,7 @@ data class StopEntity(
     val endDate: String?,
     val endTime: String?,
     val endTimeZone: String?,
+    val durationMinutes: Int? = null,
     val locationName: String?,
     val locationAddress: String?,
     val locationLatitude: Double?,
@@ -262,4 +263,29 @@ data class TripMemberCacheEntity(
     val displayName: String,
     val role: String,
     val joinedAt: String,
+)
+
+@Entity(
+    tableName = "travel_leg_preferences",
+    primaryKeys = ["namespaceKey", "tripId", "fromEndpoint", "toEndpoint"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["namespaceKey", "id"],
+            childColumns = ["namespaceKey", "tripId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["namespaceKey", "tripId"]),
+    ],
+)
+data class TravelLegPreferenceEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val fromEndpoint: String,
+    val toEndpoint: String,
+    val mode: String,
+    val manualDurationMinutes: Int? = null,
+    val updatedAt: String? = null,
 )

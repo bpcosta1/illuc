@@ -16,6 +16,8 @@ import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
+import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.data.model.TravelLegPreference
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
@@ -335,6 +337,7 @@ data class ItineraryStopDto(
     val title: String,
     val start: LocalMomentDto? = null,
     val end: LocalMomentDto? = null,
+    val durationMinutes: Int? = null,
     val location: LocationDto? = null,
     val arrivalLocation: LocationDto? = null,
     val notes: String? = null,
@@ -352,6 +355,7 @@ data class ItineraryStopDto(
         title = title,
         start = start?.toDomain(),
         end = end?.toDomain(),
+        durationMinutes = durationMinutes,
         location = location?.toDomain(),
         arrivalLocation = arrivalLocation?.toDomain(),
         notes = notes,
@@ -361,6 +365,32 @@ data class ItineraryStopDto(
         savedPlaceId = savedPlaceId,
     )
 }
+
+@Serializable
+data class TravelLegPreferenceDto(
+    val fromEndpoint: String,
+    val toEndpoint: String,
+    val mode: String,
+    val manualDurationMinutes: Int? = null,
+    val updatedAt: String? = null,
+) {
+    fun toDomain() = TravelLegPreference(
+        fromEndpoint = fromEndpoint,
+        toEndpoint = toEndpoint,
+        mode = TravelLegMode.fromApi(mode),
+        manualDurationMinutes = manualDurationMinutes,
+        updatedAt = updatedAt,
+    )
+}
+
+@Serializable
+data class WriteTravelLegPreferenceRequestDto(
+    val expectedRevision: Long,
+    val fromEndpoint: String,
+    val toEndpoint: String,
+    val mode: String,
+    val manualDurationMinutes: Int? = null,
+)
 
 @Serializable
 data class ItineraryDayDto(
@@ -537,6 +567,7 @@ data class TripSnapshotDto(
     val savedRoutes: List<SavedRoute> = emptyList(),
     val collections: List<PlaceCollectionDto> = emptyList(),
     val bookings: List<TripBookingDto> = emptyList(),
+    val travelLegPreferences: List<TravelLegPreferenceDto> = emptyList(),
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSnapshot(
         trip = trip.toDomain(),
@@ -548,6 +579,7 @@ data class TripSnapshotDto(
         savedRoutes = savedRoutes,
         collections = collections.map { it.toDomain() },
         bookings = bookings.map { it.toDomain() },
+        travelLegPreferences = travelLegPreferences.map { it.toDomain() },
     )
 }
 
@@ -607,6 +639,7 @@ data class CreateStopRequestDto(
     val title: String,
     val start: LocalMomentDto? = null,
     val end: LocalMomentDto? = null,
+    val durationMinutes: Int? = null,
     val location: LocationDto? = null,
     val arrivalLocation: LocationDto? = null,
     val notes: String? = null,
@@ -623,6 +656,7 @@ data class UpdateStopPayload(
     val title: PatchValue<String> = PatchValue.Unchanged,
     val start: PatchValue<LocalMoment> = PatchValue.Unchanged,
     val end: PatchValue<LocalMoment> = PatchValue.Unchanged,
+    val durationMinutes: PatchValue<Int> = PatchValue.Unchanged,
     val location: PatchValue<PlaceLocation> = PatchValue.Unchanged,
     val arrivalLocation: PatchValue<PlaceLocation> = PatchValue.Unchanged,
     val notes: PatchValue<String> = PatchValue.Unchanged,
@@ -646,6 +680,11 @@ data class UpdateStopPayload(
         putStringPatch("title", title)
         putObjectPatch("start", start) { json.encodeToJsonElement(LocalMomentDto.fromDomain(it)) }
         putObjectPatch("end", end) { json.encodeToJsonElement(LocalMomentDto.fromDomain(it)) }
+        when (val d = durationMinutes) {
+            PatchValue.Unchanged -> Unit
+            PatchValue.Clear -> put("durationMinutes", JsonNull)
+            is PatchValue.Set -> put("durationMinutes", JsonPrimitive(d.value))
+        }
         putObjectPatch("location", location) { json.encodeToJsonElement(LocationDto.fromDomain(it)) }
         putObjectPatch("arrivalLocation", arrivalLocation) {
             json.encodeToJsonElement(LocationDto.fromDomain(it))

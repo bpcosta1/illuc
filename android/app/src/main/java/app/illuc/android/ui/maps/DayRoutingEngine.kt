@@ -1,12 +1,22 @@
 package app.illuc.android.ui.maps
 
 import app.illuc.android.data.model.CalculatedRoute
+import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.RouteWaypoint
 import app.illuc.android.data.model.SavedRoute
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.data.model.TravelLegPreference
+import app.illuc.android.util.DayOrigin
+import app.illuc.android.util.DayOriginAdapter
+import app.illuc.android.util.DayOriginKind
+import app.illuc.android.util.StayOriginSource
+import app.illuc.android.util.TravelEndpoints
+import app.illuc.android.util.TravelLegEstimateStatus
+import app.illuc.android.util.TravelLegSummary
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -14,13 +24,36 @@ import kotlin.math.roundToInt
 data class DayConnectionKey(
     val fromStopId: String,
     val toStopId: String,
-)
+) {
+    fun toEndpointPair(): Pair<String, String> =
+        normalizeEndpoint(fromStopId) to normalizeEndpoint(toStopId)
+
+    companion object {
+        fun normalizeEndpoint(raw: String): String = when {
+            raw.contains(':') -> raw
+            raw.startsWith("arrival/") -> TravelEndpoints.arrival(raw.removePrefix("arrival/"))
+            raw.startsWith("stay/") -> TravelEndpoints.stay(raw.removePrefix("stay/"))
+            else -> TravelEndpoints.stop(raw)
+        }
+    }
+}
 
 internal data class DayConnectionSpec(
     val key: DayConnectionKey,
     val fromPoint: MapPoint,
     val toPoint: MapPoint,
     val mode: RouteMode,
+    val fromLabel: String,
+    val toLabel: String,
+)
+
+internal data class DayConnectionDescriptor(
+    val key: DayConnectionKey,
+    val fromEndpoint: String,
+    val toEndpoint: String,
+    val mode: TravelLegMode,
+    val manualDurationMinutes: Int? = null,
+    val hasCoordinates: Boolean,
     val fromLabel: String,
     val toLabel: String,
 )
@@ -49,6 +82,12 @@ data class ResolvedConnectionLeg(
 internal data class DayRoutePlan(
     val connections: List<DayConnectionSpec>,
     val batches: List<RouteBatch>,
+    val dayOrigin: DayOrigin? = null,
+    val descriptors: List<DayConnectionDescriptor> = emptyList(),
+    val manualTransitMinutesByKey: Map<DayConnectionKey, Int> = emptyMap(),
+    val missingLocationKeys: Set<DayConnectionKey> = emptySet(),
+    val skippedKeys: Set<DayConnectionKey> = emptySet(),
+    val modeByKey: Map<DayConnectionKey, TravelLegMode> = emptyMap(),
 )
 
 data class DayRouteState(
@@ -58,10 +97,18 @@ data class DayRouteState(
     val failedKeys: Set<DayConnectionKey> = emptySet(),
     val skippedKeys: Set<DayConnectionKey> = emptySet(),
     val modeOverrides: Map<DayConnectionKey, RouteMode> = emptyMap(),
+    val manualTransitMinutesByKey: Map<DayConnectionKey, Int> = emptyMap(),
+    val missingLocationKeys: Set<DayConnectionKey> = emptySet(),
+    val modeByKey: Map<DayConnectionKey, TravelLegMode> = emptyMap(),
+    val dayOrigin: DayOrigin? = null,
+    val routingEnabled: Boolean = true,
+    val legSummariesByEndpoint: Map<Pair<String, String>, TravelLegSummary> = emptyMap(),
+    val orderedLegSummaries: List<TravelLegSummary> = emptyList(),
     val attribution: List<String> = emptyList(),
 ) {
     val overlayLines: List<List<List<Double>>>
-        get() = legsByKey.values.mapNotNull { leg ->
+        get() = legsByKey.entries.mapNotNull { (key, leg) ->
+            if (key in skippedKeys || key in manualTransitMinutesByKey) return@mapNotNull null
             leg.geometry.takeIf { it.size >= 2 }
         }
 }
@@ -88,12 +135,8 @@ internal object DayRoutingEngine {
     const val MAX_BATCH_WAYPOINTS = 12
 
     /**
-     * Builds routable connections for a single day respecting:
-     * - exit -> entrance endpoints (walk to departure station, resume from arrival station; never walk transit leg)
-     * - breaks at missing coordinates, overnight gaps, and day boundaries
-     * - resumes from cross-day arrival stops whose arrival lands on [dayDate]
-     * - per-connection mode overrides (default walking) and explicit skips
-     * - contiguous same-mode batching within the 12-waypoint limit, overlapping boundary points
+     * Builds routable connections and full leg descriptors (including stay origins, overnight
+     * arrivals, manual public transport durations, skipped legs, and missing-pin legs) for a day.
      */
     fun buildDayRoutePlan(
         dayDate: String,
@@ -101,33 +144,119 @@ internal object DayRoutingEngine {
         arrivalsOnDay: List<ItineraryStop> = emptyList(),
         modeOverrides: Map<DayConnectionKey, RouteMode> = emptyMap(),
         skippedKeys: Set<DayConnectionKey> = emptySet(),
+        allDays: List<ItineraryDay> = emptyList(),
+        stays: List<StayOriginSource>? = null,
+        preferences: List<TravelLegPreference> = emptyList(),
     ): DayRoutePlan {
         val connections = mutableListOf<DayConnectionSpec>()
+        val descriptors = mutableListOf<DayConnectionDescriptor>()
+        val manualTransit = linkedMapOf<DayConnectionKey, Int>()
+        val missingLocations = linkedSetOf<DayConnectionKey>()
+        val effectiveSkipped = linkedSetOf<DayConnectionKey>()
+        val modeByKey = linkedMapOf<DayConnectionKey, TravelLegMode>()
 
-        // Only a single, unambiguous overnight arrival can start the next walk.
-        val firstStop = dayStops.firstOrNull()
-        if (firstStop != null && arrivalsOnDay.isNotEmpty()) {
-            val arrival = arrivalsOnDay.singleOrNull()?.takeIf { stop ->
-                val end = stop.end
-                val start = firstStop.start
-                end?.date == dayDate && (start == null ||
-                    (start.date == dayDate && (start.timeZone != end.timeZone || start.time >= end.time)))
+        val prefByPair = preferences.associateBy { it.fromEndpoint to it.toEndpoint }
+
+        fun resolvePreference(key: DayConnectionKey): Pair<TravelLegMode, Int?> {
+            if (key in skippedKeys) return TravelLegMode.SKIP to null
+            modeOverrides[key]?.let { return TravelLegMode.fromRouteMode(it) to null }
+            val endpointPair = key.toEndpointPair()
+            val pref = prefByPair[endpointPair]
+            if (pref != null) {
+                return pref.mode to if (pref.mode == TravelLegMode.TRANSIT) pref.manualDurationMinutes else null
             }
-            val arrivalExit = arrival?.arrivalLocation.point()
-            val firstEntrance = stopEntrancePoint(firstStop)
-            if (arrival != null && arrivalExit != null && firstEntrance != null && !samePoint(arrivalExit, firstEntrance)) {
-                val key = DayConnectionKey("arrival/${arrival.id}", firstStop.id)
-                if (key !in skippedKeys) {
-                    connections += DayConnectionSpec(
-                        key = key,
-                        fromPoint = arrivalExit,
-                        toPoint = firstEntrance,
-                        mode = modeOverrides[key] ?: RouteMode.WALKING,
-                        fromLabel = arrival.arrivalLocation?.name ?: arrival.title,
-                        toLabel = firstStop.location?.name ?: firstStop.title,
+            return TravelLegMode.WALKING to null
+        }
+
+        val firstStop = dayStops.firstOrNull()
+        val resolvedOrigin: DayOrigin? = if (firstStop != null) {
+            if (allDays.isNotEmpty() || stays != null) {
+                DayOriginAdapter.resolveDayOriginForDate(
+                    dayDate = dayDate,
+                    firstStop = firstStop,
+                    allDays = allDays,
+                    stays = stays ?: DayOriginAdapter.extractBaselineStayOrigins(allDays),
+                )
+            } else {
+                arrivalsOnDay.singleOrNull()?.takeIf { stop ->
+                    val end = stop.end
+                    val start = firstStop.start
+                    end?.date == dayDate && (start == null ||
+                        (start.date == dayDate && (start.timeZone != end.timeZone || start.time >= end.time)))
+                }?.let { arrival ->
+                    DayOrigin(
+                        kind = DayOriginKind.ARRIVAL,
+                        endpointKey = TravelEndpoints.arrival(arrival.id),
+                        sourceId = "arrival/${arrival.id}",
+                        title = arrival.arrivalLocation?.name ?: arrival.title,
+                        location = arrival.arrivalLocation,
+                        readyMoment = arrival.end,
+                        sourceStop = arrival,
                     )
                 }
             }
+        } else {
+            null
+        }
+
+        fun registerEdge(
+            key: DayConnectionKey,
+            fromPoint: MapPoint?,
+            toPoint: MapPoint?,
+            fromLabel: String,
+            toLabel: String,
+        ) {
+            if (fromPoint != null && toPoint != null && samePoint(fromPoint, toPoint)) return
+            val (fromEndpoint, toEndpoint) = key.toEndpointPair()
+            val (mode, manualMinutes) = resolvePreference(key)
+            modeByKey[key] = mode
+            val hasCoords = fromPoint != null && toPoint != null
+            descriptors += DayConnectionDescriptor(
+                key = key,
+                fromEndpoint = fromEndpoint,
+                toEndpoint = toEndpoint,
+                mode = mode,
+                manualDurationMinutes = manualMinutes,
+                hasCoordinates = hasCoords,
+                fromLabel = fromLabel,
+                toLabel = toLabel,
+            )
+            when (mode) {
+                TravelLegMode.SKIP -> {
+                    effectiveSkipped += key
+                }
+                TravelLegMode.TRANSIT -> {
+                    if (manualMinutes != null && manualMinutes > 0) {
+                        manualTransit[key] = manualMinutes
+                    }
+                }
+                TravelLegMode.WALKING, TravelLegMode.CYCLING, TravelLegMode.DRIVING -> {
+                    if (fromPoint == null || toPoint == null) {
+                        missingLocations += key
+                    } else {
+                        val routeMode = mode.toRouteModeOrNull() ?: RouteMode.WALKING
+                        connections += DayConnectionSpec(
+                            key = key,
+                            fromPoint = fromPoint,
+                            toPoint = toPoint,
+                            mode = routeMode,
+                            fromLabel = fromLabel,
+                            toLabel = toLabel,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (resolvedOrigin != null && firstStop != null) {
+            val originKey = DayConnectionKey(resolvedOrigin.sourceId, firstStop.id)
+            registerEdge(
+                key = originKey,
+                fromPoint = resolvedOrigin.location.point(),
+                toPoint = stopEntrancePoint(firstStop),
+                fromLabel = resolvedOrigin.title,
+                toLabel = firstStop.location?.name ?: firstStop.title,
+            )
         }
 
         for (index in 0 until dayStops.lastIndex) {
@@ -135,20 +264,16 @@ internal object DayRoutingEngine {
             val next = dayStops[index + 1]
             if (current.dayDate != dayDate || next.dayDate != dayDate) continue
             if (next.start != null && next.start.date != dayDate) continue
+            val isTravelLeg = current.category == StopCategory.FLIGHT || current.category == StopCategory.TRANSIT
+            if (isTravelLeg && current.end?.date != null && current.end.date > dayDate) continue
 
             val exit = stopExitPoint(current, dayDate)
             val entrance = stopEntrancePoint(next)
-            if (exit == null || entrance == null) continue
-            if (samePoint(exit, entrance)) continue
-
             val key = DayConnectionKey(current.id, next.id)
-            if (key in skippedKeys) continue
-
-            connections += DayConnectionSpec(
+            registerEdge(
                 key = key,
                 fromPoint = exit,
                 toPoint = entrance,
-                mode = modeOverrides[key] ?: RouteMode.WALKING,
                 fromLabel = current.arrivalLocation?.name ?: current.location?.name ?: current.title,
                 toLabel = next.location?.name ?: next.title,
             )
@@ -157,7 +282,105 @@ internal object DayRoutingEngine {
         return DayRoutePlan(
             connections = connections,
             batches = batchConnections(connections),
+            dayOrigin = resolvedOrigin,
+            descriptors = descriptors,
+            manualTransitMinutesByKey = manualTransit,
+            missingLocationKeys = missingLocations,
+            skippedKeys = effectiveSkipped,
+            modeByKey = modeByKey,
         )
+    }
+
+    fun buildLegSummaries(
+        plan: DayRoutePlan,
+        resolvedLegs: Map<DayConnectionKey, ResolvedConnectionLeg>,
+        loadingKeys: Set<DayConnectionKey>,
+        failedKeys: Set<DayConnectionKey>,
+        routingEnabled: Boolean,
+    ): Pair<Map<Pair<String, String>, TravelLegSummary>, List<TravelLegSummary>> {
+        val byEndpoint = linkedMapOf<Pair<String, String>, TravelLegSummary>()
+        val ordered = mutableListOf<TravelLegSummary>()
+
+        for (desc in plan.descriptors) {
+            val resolved = resolvedLegs[desc.key]
+            val summary = when {
+                desc.mode == TravelLegMode.SKIP -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = TravelLegMode.SKIP,
+                    status = TravelLegEstimateStatus.SKIPPED,
+                )
+                desc.mode == TravelLegMode.TRANSIT -> if (desc.manualDurationMinutes != null && desc.manualDurationMinutes > 0) {
+                    TravelLegSummary(
+                        fromEndpoint = desc.fromEndpoint,
+                        toEndpoint = desc.toEndpoint,
+                        toStopId = desc.key.toStopId,
+                        mode = TravelLegMode.TRANSIT,
+                        manualDurationMinutes = desc.manualDurationMinutes,
+                        durationSeconds = desc.manualDurationMinutes * 60.0,
+                        distanceMeters = null,
+                        status = TravelLegEstimateStatus.MANUAL,
+                    )
+                } else {
+                    TravelLegSummary(
+                        fromEndpoint = desc.fromEndpoint,
+                        toEndpoint = desc.toEndpoint,
+                        toStopId = desc.key.toStopId,
+                        mode = TravelLegMode.TRANSIT,
+                        status = TravelLegEstimateStatus.DISABLED,
+                    )
+                }
+                !desc.hasCoordinates -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    status = TravelLegEstimateStatus.MISSING_LOCATION,
+                )
+                resolved != null -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    durationSeconds = resolved.durationSeconds,
+                    distanceMeters = resolved.distanceMeters,
+                    status = TravelLegEstimateStatus.ESTIMATED,
+                )
+                desc.key in loadingKeys -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    status = TravelLegEstimateStatus.LOADING,
+                )
+                desc.key in failedKeys -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    status = TravelLegEstimateStatus.FAILED,
+                )
+                !routingEnabled -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    status = TravelLegEstimateStatus.DISABLED,
+                )
+                else -> TravelLegSummary(
+                    fromEndpoint = desc.fromEndpoint,
+                    toEndpoint = desc.toEndpoint,
+                    toStopId = desc.key.toStopId,
+                    mode = desc.mode,
+                    status = TravelLegEstimateStatus.DISABLED,
+                )
+            }
+            byEndpoint[desc.fromEndpoint to desc.toEndpoint] = summary
+            ordered += summary
+        }
+
+        return byEndpoint to ordered
     }
 
     internal fun stopEntrancePoint(stop: ItineraryStop): MapPoint? = stop.location.point()

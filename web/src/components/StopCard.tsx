@@ -16,6 +16,10 @@ import {
   type StopScheduleConflict,
 } from "../lib/dates";
 import { buildDirectionsHandoff } from "../lib/maps";
+import {
+  formatVisitDuration,
+  type NeighborScheduleIssue,
+} from "../lib/schedulePlanning";
 import { useDirectionsProvider } from "../lib/theme";
 import {
   AlertIcon,
@@ -46,6 +50,9 @@ interface StopCardProps {
   plannedMode?: RouteMode;
   linkedBookings?: TripBooking[];
   scheduleConflict?: StopScheduleConflict;
+  scheduleIssues?: NeighborScheduleIssue[];
+  keptConflicts?: ReadonlySet<string>;
+  onKeepConflict?: (issueId: string) => void;
   mapSelected?: boolean;
   mapColor?: string;
   onShowOnMap?: (stop: ItineraryStop) => void;
@@ -78,6 +85,9 @@ export function StopCard({
   plannedMode = "walking",
   linkedBookings = [],
   scheduleConflict,
+  scheduleIssues = [],
+  keptConflicts,
+  onKeepConflict,
   mapSelected,
   mapColor,
   onShowOnMap,
@@ -192,6 +202,14 @@ export function StopCard({
               {schedule.durationText && !(stayNights !== null && stayNights > 0) && (
                 <span className="pill tabular">{schedule.durationText}</span>
               )}
+              {!schedule.durationText &&
+                stop.durationMinutes != null &&
+                stop.durationMinutes > 0 &&
+                !(stayNights !== null && stayNights > 0) && (
+                  <span className="pill tabular">
+                    {formatVisitDuration(stop.durationMinutes)}
+                  </span>
+                )}
               {primaryBookingId && onOpenBooking && (
                 <button
                   type="button"
@@ -268,21 +286,93 @@ export function StopCard({
           </div>
         </div>
 
-        {scheduleConflict && (
-          <div className="stop-conflict-banner" role="status">
-            <AlertIcon size={15} />
-            <span>{scheduleConflict.message}</span>
-            {canEdit && onSortDayByTime && (
-              <button type="button" className="btn-link" disabled={busy} onClick={onSortDayByTime}>
-                Sort by time
-              </button>
-            )}
-            {canEdit && (
-              <button type="button" className="btn-link" disabled={busy} onClick={() => onEdit(stop)}>
-                Edit time
-              </button>
-            )}
-          </div>
+        {scheduleIssues.length > 0 ? (
+          scheduleIssues.map((issue) => {
+            const kept = Boolean(keptConflicts?.has(issue.id));
+            if (kept) {
+              return (
+                <div key={issue.id} className="travel-leg-kept-row" role="status">
+                  <span className="pill tabular">
+                    {issue.shortfallMinutes != null
+                      ? `Conflict kept · ${issue.shortfallMinutes} min short`
+                      : "Conflict kept"}
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div key={issue.id} className="stop-conflict-banner" role="status">
+                <AlertIcon size={15} />
+                <span>{issue.message}</span>
+                {canEdit && onSortDayByTime && issue.kind === "out_of_order" && (
+                  <button
+                    type="button"
+                    className="btn-link"
+                    disabled={busy}
+                    onClick={onSortDayByTime}
+                  >
+                    Sort by time
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn-link"
+                    disabled={busy}
+                    onClick={() => onEdit(stop)}
+                  >
+                    Edit time
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn-link"
+                    disabled={busy}
+                    onClick={() => onMoveDay(stop)}
+                  >
+                    Move day
+                  </button>
+                )}
+                {onKeepConflict && (
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => onKeepConflict(issue.id)}
+                  >
+                    Keep conflict
+                  </button>
+                )}
+              </div>
+            );
+          })
+        ) : (
+          scheduleConflict && (
+            <div className="stop-conflict-banner" role="status">
+              <AlertIcon size={15} />
+              <span>{scheduleConflict.message}</span>
+              {canEdit && onSortDayByTime && (
+                <button
+                  type="button"
+                  className="btn-link"
+                  disabled={busy}
+                  onClick={onSortDayByTime}
+                >
+                  Sort by time
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn-link"
+                  disabled={busy}
+                  onClick={() => onEdit(stop)}
+                >
+                  Edit time
+                </button>
+              )}
+            </div>
+          )
         )}
 
         {bookingDiscrepancies.map(({ booking, message }) => (

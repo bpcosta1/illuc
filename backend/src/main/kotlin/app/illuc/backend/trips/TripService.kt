@@ -23,10 +23,12 @@ import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.TripEventValidator
+import app.illuc.backend.itinerary.TravelPreferenceValidator
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
 import app.illuc.backend.itinerary.WriteDayRequest
+import app.illuc.backend.itinerary.WriteTravelLegPreferenceRequest
 import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
 import app.illuc.backend.maps.SavedMapRepository
 import java.security.MessageDigest
@@ -682,6 +684,63 @@ class TripService(
         }
     }
 
+    fun upsertTravelLegPreference(
+        tripId: UUID,
+        userId: UUID,
+        request: WriteTravelLegPreferenceRequest,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(request.expectedRevision, errors)
+        val validated = TravelPreferenceValidator.validateWriteRequest(request, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
+            val alreadyExists = repository.travelPreferences.exists(conn, tripId, validated.fromEndpoint, validated.toEndpoint)
+            if (!alreadyExists && repository.travelPreferences.countForTrip(conn, tripId) >= TravelPreferenceValidator.MAX_PREFERENCES_PER_TRIP) {
+                throw ValidationException(
+                    listOf(
+                        FieldError(
+                            "fromEndpoint",
+                            "At most ${TravelPreferenceValidator.MAX_PREFERENCES_PER_TRIP} travel leg preferences are allowed per trip.",
+                        ),
+                    ),
+                )
+            }
+            repository.travelPreferences.upsert(conn, tripId, validated, now)
+            repository.bumpTripRevision(conn, tripId, now)
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
+    fun deleteTravelLegPreference(
+        tripId: UUID,
+        userId: UUID,
+        fromEndpoint: String?,
+        toEndpoint: String?,
+        expectedRevision: Long,
+    ): TripSnapshot {
+        val errors = mutableListOf<FieldError>()
+        Validation.validateExpectedRevision(expectedRevision, errors)
+        val from = TravelPreferenceValidator.validateEndpoint(fromEndpoint, "fromEndpoint", errors)
+        val to = TravelPreferenceValidator.validateEndpoint(toEndpoint, "toEndpoint", errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
+        }
+
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            repository.lockTripForUpdate(conn, tripId, userId, expectedRevision, minRole = TripRole.EDITOR)
+            if (repository.travelPreferences.delete(conn, tripId, from, to)) {
+                repository.bumpTripRevision(conn, tripId, now)
+            }
+            repository.loadTripSnapshot(conn, tripId, userId, now)
+        }
+    }
+
     fun createCollection(
         tripId: UUID,
         userId: UUID,
@@ -1061,6 +1120,7 @@ class TripService(
         val start = ItineraryValidator.validateMoment(request.start, "start", errors)
         val end = ItineraryValidator.validateMoment(request.end, "end", errors)
         ItineraryValidator.validateMomentOrder(start, end, errors)
+        val durationMinutes = TravelPreferenceValidator.validateVisitDuration(request.durationMinutes, errors)
         val location = ItineraryValidator.validateLocation(request.location, "location", errors)
         val arrivalLocation = ItineraryValidator.validateLocation(request.arrivalLocation, "arrivalLocation", errors)
         val notes = Validation.normalizeOptionalText(request.notes, "notes", 10_000, errors)
@@ -1099,6 +1159,7 @@ class TripService(
             title = title,
             start = start,
             end = end,
+            durationMinutes = durationMinutes,
             location = location,
             arrivalLocation = arrivalLocation,
             notes = notes,
@@ -1188,6 +1249,11 @@ class TripService(
             val start = patchedMoment(request.start, existing.start, "start")
             val end = patchedMoment(request.end, existing.end, "end")
             ItineraryValidator.validateMomentOrder(start, end, errors)
+            val durationMinutes = when (val patch = request.durationMinutes) {
+                PatchValue.Unset -> existing.durationMinutes
+                PatchValue.Null -> null
+                is PatchValue.Present -> TravelPreferenceValidator.validateVisitDuration(patch.value, errors)
+            }
 
             val location = when (val patch = request.location) {
                 PatchValue.Unset -> existing.location
@@ -1261,6 +1327,7 @@ class TripService(
                 title = title,
                 start = start,
                 end = end,
+                durationMinutes = durationMinutes,
                 location = location,
                 arrivalLocation = arrivalLocation,
                 notes = notes,

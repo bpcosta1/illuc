@@ -42,6 +42,9 @@ import app.illuc.android.ui.maps.ResolvedConnectionLeg
 import app.illuc.android.ui.maps.RouteBatch
 import app.illuc.android.ui.maps.point
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.data.api.WriteTravelLegPreferenceRequestDto
+import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.data.model.TravelLegPreference
 import app.illuc.android.util.NetworkStatusMonitor
 import app.illuc.android.util.TimeZoneCatalog
 import app.illuc.android.util.TripPlanningLogic
@@ -76,6 +79,7 @@ class IllucViewModel(
     private val legRouteCache = mutableMapOf<LegCacheKey, ResolvedConnectionLeg>()
     private val connectionModeOverrides = mutableMapOf<String, MutableMap<DayConnectionKey, RouteMode>>()
     private val skippedConnectionsByDay = mutableMapOf<String, MutableSet<DayConnectionKey>>()
+    private val travelPreferenceOverrides = mutableMapOf<Pair<String, String>, TravelLegPreference>()
     private var dayRouteGeneration = 0L
 
     private val _uiState = MutableStateFlow(
@@ -270,6 +274,7 @@ class IllucViewModel(
         legRouteCache.clear()
         connectionModeOverrides.clear()
         skippedConnectionsByDay.clear()
+        travelPreferenceOverrides.clear()
     }
 
     // --- Sign in & Server Configuration ---
@@ -2148,8 +2153,17 @@ class IllucViewModel(
         val state = _uiState.value
         val snapshot = state.selectedTripSnapshot ?: return
         val tripId = snapshot.trip.id
-        val canFetchOnline = state.isOnline && state.autoRoutingEnabled && state.mapsConfig?.capabilities?.routing == true
+        val routingAvailable = state.autoRoutingEnabled && state.mapsConfig?.capabilities?.routing == true
+        val canFetchOnline = state.isOnline && routingAvailable
         val savedLegCache = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
+
+        // Merge persisted cross-client preferences with any pending optimistic local choices.
+        val mergedPreferences = buildMap {
+            for (pref in snapshot.travelLegPreferences) {
+                put(pref.fromEndpoint to pref.toEndpoint, pref)
+            }
+            putAll(travelPreferenceOverrides)
+        }.values.toList()
 
         val work = requestedRouteDates.associateWith { date ->
             val overrides = connectionModeOverrides[date].orEmpty()
@@ -2160,24 +2174,41 @@ class IllucViewModel(
                 arrivalsOnDay = TripPlanningLogic.buildDayExtras(snapshot, date).arrivals,
                 modeOverrides = overrides,
                 skippedKeys = skipped,
+                allDays = snapshot.days,
+                preferences = mergedPreferences,
             )
             val resolved = plan.connections.mapNotNull { spec ->
                 val key = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
                 (legRouteCache[key] ?: savedLegCache[key])?.let { spec.key to it.copy(key = spec.key) }
             }.toMap()
             val missing = if (canFetchOnline) plan.connections.filterNot { it.key in resolved } else emptyList()
+            val loadingKeys = missing.mapTo(mutableSetOf()) { it.key }
+            val (summariesByEndpoint, orderedSummaries) = DayRoutingEngine.buildLegSummaries(
+                plan = plan,
+                resolvedLegs = resolved,
+                loadingKeys = loadingKeys,
+                failedKeys = emptySet(),
+                routingEnabled = canFetchOnline,
+            )
             val initial = DayRouteState(
                 dayDate = date,
                 legsByKey = resolved,
-                loadingKeys = missing.mapTo(mutableSetOf()) { it.key },
-                skippedKeys = skipped.toSet(),
+                loadingKeys = loadingKeys,
+                skippedKeys = plan.skippedKeys,
                 modeOverrides = overrides.toMap(),
+                manualTransitMinutesByKey = plan.manualTransitMinutesByKey,
+                missingLocationKeys = plan.missingLocationKeys,
+                modeByKey = plan.modeByKey,
+                dayOrigin = plan.dayOrigin,
+                routingEnabled = canFetchOnline,
+                legSummariesByEndpoint = summariesByEndpoint,
+                orderedLegSummaries = orderedSummaries,
                 attribution = resolved.values.flatMap { it.attribution }.distinct(),
             )
-            initial to DayRoutingEngine.batchConnections(missing)
+            Triple(initial, plan, DayRoutingEngine.batchConnections(missing))
         }
         _uiState.update { it.copy(dayRouteStates = work.mapValues { (_, value) -> value.first }) }
-        if (work.values.none { (_, batches) -> batches.isNotEmpty() }) return
+        if (work.values.none { (_, _, batches) -> batches.isNotEmpty() }) return
 
         val generation = dayRouteGeneration
         dayRouteJob = viewModelScope.launch {
@@ -2187,7 +2218,7 @@ class IllucViewModel(
             fun current() = dayRouteGeneration == generation && _uiState.value.selectedTripId == tripId
 
             for ((date, item) in work) {
-                val (initial, batches) = item
+                val (initial, plan, batches) = item
                 val legs = initial.legsByKey.toMutableMap()
                 val failed = mutableSetOf<DayConnectionKey>()
 
@@ -2237,11 +2268,21 @@ class IllucViewModel(
 
                 for (batch in batches) resolve(batch)
                 if (!current()) return@launch
-                val complete = initial.copy(
-                    legsByKey = legs.toMap(),
+                val finalLegs = legs.toMap()
+                val (summariesByEndpoint, orderedSummaries) = DayRoutingEngine.buildLegSummaries(
+                    plan = plan,
+                    resolvedLegs = finalLegs,
                     loadingKeys = emptySet(),
                     failedKeys = failed,
-                    attribution = legs.values.flatMap { it.attribution }.distinct(),
+                    routingEnabled = canFetchOnline,
+                )
+                val complete = initial.copy(
+                    legsByKey = finalLegs,
+                    loadingKeys = emptySet(),
+                    failedKeys = failed,
+                    legSummariesByEndpoint = summariesByEndpoint,
+                    orderedLegSummaries = orderedSummaries,
+                    attribution = finalLegs.values.flatMap { it.attribution }.distinct(),
                 )
                 _uiState.update { it.copy(dayRouteStates = it.dayRouteStates + (date to complete)) }
             }
@@ -2249,15 +2290,65 @@ class IllucViewModel(
     }
 
     fun setConnectionMode(dayDate: String, key: DayConnectionKey, mode: RouteMode) {
-        skippedConnectionsByDay[dayDate]?.remove(key)
-        connectionModeOverrides.getOrPut(dayDate) { mutableMapOf() }[key] = mode
-        ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
+        setTravelLegPreference(dayDate, key, TravelLegMode.fromRouteMode(mode), manualDurationMinutes = null)
     }
 
     fun toggleConnectionSkipped(dayDate: String, key: DayConnectionKey, skip: Boolean) {
-        val set = skippedConnectionsByDay.getOrPut(dayDate) { mutableSetOf() }
-        if (skip) set.add(key) else set.remove(key)
+        setTravelLegPreference(
+            dayDate = dayDate,
+            key = key,
+            mode = if (skip) TravelLegMode.SKIP else TravelLegMode.WALKING,
+            manualDurationMinutes = null,
+        )
+    }
+
+    fun setTravelLegPreference(
+        dayDate: String,
+        key: DayConnectionKey,
+        mode: TravelLegMode,
+        manualDurationMinutes: Int? = null,
+    ) {
+        val (fromEndpoint, toEndpoint) = key.toEndpointPair()
+        val effectiveManual = if (mode == TravelLegMode.TRANSIT) (manualDurationMinutes ?: 20).coerceIn(1, 1440) else null
+        connectionModeOverrides[dayDate]?.remove(key)
+        skippedConnectionsByDay[dayDate]?.remove(key)
+        val endpointPair = fromEndpoint to toEndpoint
+        travelPreferenceOverrides[endpointPair] = TravelLegPreference(
+            fromEndpoint = fromEndpoint,
+            toEndpoint = toEndpoint,
+            mode = mode,
+            manualDurationMinutes = effectiveManual,
+        )
         ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
+
+        val state = _uiState.value
+        val snapshot = state.selectedTripSnapshot ?: return
+        if (!snapshot.trip.role.canEdit || !state.isOnline) return
+        val tripId = snapshot.trip.id
+        viewModelScope.launch {
+            val result = repository.upsertTravelLegPreference(
+                tripId = tripId,
+                request = WriteTravelLegPreferenceRequestDto(
+                    expectedRevision = snapshot.trip.revision,
+                    fromEndpoint = fromEndpoint,
+                    toEndpoint = toEndpoint,
+                    mode = mode.apiValue,
+                    manualDurationMinutes = effectiveManual,
+                ),
+            )
+            travelPreferenceOverrides.remove(endpointPair)
+            when (result) {
+                is ApiResult.Success -> Unit
+                is ApiResult.Failure -> {
+                    _uiState.update { it.copy(tripDetailError = result.error.userMessage) }
+                    ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
+                }
+            }
+        }
+    }
+
+    fun keepScheduleConflict(issueId: String) {
+        _uiState.update { it.copy(keptConflictIds = it.keptConflictIds + issueId) }
     }
 
     // --- Account, Sessions & Settings ---
@@ -2705,6 +2796,14 @@ class IllucViewModel(
         if (!DateTimeFormatting.isValidIsoDate(draft.dayDate.trim())) {
             errors["dayDate"] = "Choose a valid day."
         }
+        val durationRaw = draft.durationMinutes.trim()
+        if (durationRaw.isNotEmpty()) {
+            val parsedDuration = durationRaw.toIntOrNull()
+            if (parsedDuration == null || parsedDuration !in 1..10_080) {
+                errors["durationMinutes"] = "Enter duration between 1 and 10080 minutes."
+            }
+        }
+
         val startTimeStr = draft.startTime.trim()
         val endTimeStr = draft.endTime.trim()
         val startDateStr = draft.startDate.trim().ifEmpty { draft.dayDate.trim() }

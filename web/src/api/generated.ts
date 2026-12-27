@@ -928,6 +928,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trips/{tripId}/travel-legs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a travel mode, manual public transport duration, or skip choice for ordered endpoints */
+        put: operations["upsertTravelLegPreference"];
+        post?: never;
+        /** Remove a saved travel leg preference and restore default behavior */
+        delete: operations["deleteTravelLegPreference"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trips/{tripId}/collections": {
         parameters: {
             query?: never;
@@ -1964,6 +1982,8 @@ export interface components {
             title: string;
             start?: components["schemas"]["LocalMoment"] | null;
             end?: components["schemas"]["LocalMoment"] | null;
+            /** @description Optional planned duration in minutes, supported for both timed and unscheduled visits. */
+            durationMinutes?: number | null;
             location?: components["schemas"]["Location"] | null;
             arrivalLocation?: components["schemas"]["Location"] | null;
             notes?: string | null;
@@ -1986,6 +2006,7 @@ export interface components {
             bookings?: components["schemas"]["TripBooking"][];
             stays?: components["schemas"]["TripStay"][];
             transports?: components["schemas"]["TripTransport"][];
+            travelLegPreferences?: components["schemas"]["TravelLegPreference"][];
             trip: components["schemas"]["Trip"];
             days: components["schemas"]["ItineraryDay"][];
             savedPlaces?: components["schemas"]["SavedPlace"][];
@@ -2028,6 +2049,8 @@ export interface components {
             title: string;
             start?: components["schemas"]["LocalMoment"] | null;
             end?: components["schemas"]["LocalMoment"] | null;
+            /** @description Optional planned duration in minutes, supported for both timed and unscheduled visits. */
+            durationMinutes?: number | null;
             location?: components["schemas"]["Location"] | null;
             arrivalLocation?: components["schemas"]["Location"] | null;
             notes?: string | null;
@@ -2047,6 +2070,8 @@ export interface components {
             title?: string;
             start?: components["schemas"]["LocalMoment"] | null;
             end?: components["schemas"]["LocalMoment"] | null;
+            /** @description Optional planned duration in minutes, supported for both timed and unscheduled visits. */
+            durationMinutes?: number | null;
             location?: components["schemas"]["Location"] | null;
             arrivalLocation?: components["schemas"]["Location"] | null;
             notes?: string | null;
@@ -2073,6 +2098,27 @@ export interface components {
         StopMutationResponse: {
             stop: components["schemas"]["ItineraryStop"];
             snapshot: components["schemas"]["TripSnapshot"];
+        };
+        /** @enum {string} */
+        TravelLegMode: "walking" | "cycling" | "driving" | "transit" | "skip";
+        TravelLegPreference: {
+            /** @example stay:550e8400-e29b-41d4-a716-446655440000 */
+            fromEndpoint: string;
+            /** @example stop:550e8400-e29b-41d4-a716-446655440001 */
+            toEndpoint: string;
+            mode: components["schemas"]["TravelLegMode"];
+            /** @description Required when mode is transit; omitted or null otherwise. */
+            manualDurationMinutes?: number | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WriteTravelLegPreferenceRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            fromEndpoint: string;
+            toEndpoint: string;
+            mode: components["schemas"]["TravelLegMode"];
+            manualDurationMinutes?: number | null;
         };
     };
     responses: {
@@ -4194,6 +4240,74 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Transportation deleted and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    upsertTravelLegPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTravelLegPreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Travel leg preference saved and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    deleteTravelLegPreference: {
+        parameters: {
+            query: {
+                fromEndpoint: string;
+                toEndpoint: string;
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Travel leg preference deleted and updated trip snapshot returned. */
             200: {
                 headers: {
                     ETag: components["headers"]["TripRevisionETag"];

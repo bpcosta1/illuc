@@ -20,8 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TripBookingEntity::class,
         PrivateTicketEntity::class,
         TripMemberCacheEntity::class,
+        TravelLegPreferenceEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -182,12 +183,46 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stops ADD COLUMN durationMinutes INTEGER")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `travel_leg_preferences` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `fromEndpoint` TEXT NOT NULL,
+                        `toEndpoint` TEXT NOT NULL,
+                        `mode` TEXT NOT NULL,
+                        `manualDurationMinutes` INTEGER,
+                        `updatedAt` TEXT,
+                        PRIMARY KEY(`namespaceKey`, `tripId`, `fromEndpoint`, `toEndpoint`),
+                        FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_travel_leg_preferences_namespaceKey_tripId` ON `travel_leg_preferences` (`namespaceKey`, `tripId`)",
+                )
+                // Force a full snapshot fetch on next refresh to backfill durationMinutes and travelLegPreferences.
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
             DATABASE_NAME,
         )
-            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
+            .addMigrations(
+                migration1To2,
+                migration2To3,
+                migration3To4,
+                migration4To5,
+                migration5To6,
+                migration6To7,
+            )
             .build()
     }
 }

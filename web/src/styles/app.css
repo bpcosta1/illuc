@@ -2771,3 +2771,182 @@ button {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Visit duration presets, schedule impact preview, travel totals & leg controls (#4) */
+.duration-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.duration-custom-input {
+  width: 84px;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+
+.schedule-impact-card,
+.fixed-shift-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-subtle);
+}
+
+.schedule-impact-header,
+.fixed-shift-notice-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+}
+
+.schedule-impact-list,
+.fixed-shift-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.schedule-impact-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-2);
+  border-radius: var(--radius-input);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.schedule-impact-item--conflict {
+  border-color: var(--color-warning, var(--color-border));
+}
+
+.schedule-impact-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.schedule-impact-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.schedule-impact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.schedule-impact-direction {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.schedule-impact-message,
+.fixed-shift-notice-line {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.schedule-impact-actions,
+.travel-leg-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8125rem;
+}
+
+.travel-totals-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.travel-totals-banner--compact {
+  margin: 4px 12px 2px;
+  font-size: 0.75rem;
+}
+
+.travel-leg-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.travel-leg-trigger--warn {
+  border-color: var(--color-warning, var(--color-border));
+}
+
+.travel-leg-transit-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.travel-leg-menu-subheading {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.travel-leg-transit-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.travel-leg-transit-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.travel-leg-transit-custom .input {
+  width: 74px;
+  min-height: 30px;
+  padding: 2px 6px;
+}
+
+.travel-leg-issue-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  font-size: 0.8125rem;
+}
+
+.travel-leg-issue-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--color-text-primary);
+}
+
+.travel-leg-kept-row {
+  margin-top: 4px;
+}

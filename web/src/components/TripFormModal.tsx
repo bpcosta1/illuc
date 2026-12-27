@@ -1,9 +1,15 @@
 import { MomentField } from "./Pickers";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { FieldError, MapsConfig, Trip, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
-import { computeTripDayCount, formatDateRange, getBrowserTimeZone, isValidIanaTimeZone } from "../lib/dates";
+import {
+  analyzeTripDateChange,
+  computeTripDayCount,
+  formatDateRange,
+  getBrowserTimeZone,
+  isValidIanaTimeZone,
+} from "../lib/dates";
 import {
   clearDraftBackup,
   changedDraftFields,
@@ -16,6 +22,7 @@ import {
   validateTripDraft,
   type TripDraft,
 } from "../lib/drafts";
+import { analyzeFixedConfirmationShift } from "../lib/schedulePlanning";
 import { formatTimeZoneFriendly } from "../lib/timezones";
 import { AlertIcon, GlobeIcon, RefreshIcon } from "./Icons";
 import { coordinates, useMapsConfig, type Coordinates } from "../lib/maps";
@@ -23,10 +30,12 @@ import { Attribution } from "./maps/Attribution";
 import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
 import { TimeZoneCombobox } from "./TimeZoneCombobox";
+import { FixedConfirmationShiftNotice } from "./trip/FixedConfirmationShiftNotice";
 
 interface TripFormModalProps {
   mode: "create" | "edit";
   initialTrip?: Trip;
+  snapshot?: TripSnapshot;
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;
   onClose: () => void;
@@ -44,6 +53,7 @@ interface ConflictState {
 export function TripFormModal({
   mode,
   initialTrip,
+  snapshot,
   mapsConfig,
   searchBias,
   onClose,
@@ -65,6 +75,7 @@ export function TripFormModal({
   const [draft, setDraft] = useState<TripDraft>(() =>
     backup?.draft ?? original ?? createEmptyTripDraft(getBrowserTimeZone()),
   );
+  const [shiftFlexibleDays, setShiftFlexibleDays] = useState(false);
   const [baseRevision, setBaseRevision] = useState<number>(backup?.baseRevision ?? initialTrip?.revision ?? 1);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -81,6 +92,36 @@ export function TripFormModal({
   const zone = destination?.metadata?.timeZone;
   const [saving, setSaving] = useState(false);
   const [reloading, setReloading] = useState(false);
+
+  const dateChangeAnalysis = useMemo(() => {
+    if (mode !== "edit" || !snapshot) return null;
+    return analyzeTripDateChange(
+      conflict?.reloadedTrip ?? snapshot.trip,
+      snapshot.days,
+      snapshot.bookings,
+      draft.startDate,
+      draft.endDate,
+    );
+  }, [mode, snapshot, conflict?.reloadedTrip, draft.startDate, draft.endDate]);
+
+  const canShiftFlexible = Boolean(
+    dateChangeAnalysis?.hasDateChange &&
+      dateChangeAnalysis.startDeltaDays &&
+      dateChangeAnalysis.flexibleStops.length > 0,
+  );
+  const effectiveShiftFlexible = canShiftFlexible && shiftFlexibleDays;
+
+  const fixedShiftAnalysis = useMemo(() => {
+    if (mode !== "edit" || !snapshot) return null;
+    return analyzeFixedConfirmationShift(
+      conflict?.reloadedTrip ?? snapshot.trip,
+      snapshot.days,
+      snapshot.bookings,
+      draft.startDate,
+      draft.endDate,
+      effectiveShiftFlexible,
+    );
+  }, [mode, snapshot, conflict?.reloadedTrip, draft.startDate, draft.endDate, effectiveShiftFlexible]);
 
   useEffect(() => {
     const dirty = original
@@ -121,9 +162,14 @@ export function TripFormModal({
     setSaving(true);
 
     try {
-      const fullUpdate = draftToUpdateTripRequest(draft, baseRevision);
+      const fullUpdate = draftToUpdateTripRequest(
+        draft,
+        baseRevision,
+        effectiveShiftFlexible ? { shiftFlexibleDays: true } : undefined,
+      );
       const update = original ? {
         ...changedDraftFields(fullUpdate, draftToUpdateTripRequest(original, baseRevision)),
+        ...(effectiveShiftFlexible ? { shiftFlexibleDays: true } : {}),
         expectedRevision: baseRevision,
       } : fullUpdate;
       const snapshot =
@@ -405,6 +451,46 @@ export function TripFormModal({
             Trip length: {plannedDayCount} {plannedDayCount === 1 ? "day" : "days"}
           </p>
         )}
+
+        {mode === "edit" &&
+          dateChangeAnalysis?.hasDateChange &&
+          (canShiftFlexible || (fixedShiftAnalysis?.warningLines.length ?? 0) > 0) && (
+            <div className="date-shift-preview" role="region" aria-label="Date change preview">
+              <strong>Date change preview</strong>
+              {canShiftFlexible && (
+                <div className="date-shift-options" role="radiogroup" aria-label="How to handle existing stops">
+                  <label className="checkbox-row">
+                    <input
+                      type="radio"
+                      name={`${formId}-shift-mode`}
+                      checked={!shiftFlexibleDays}
+                      onChange={() => setShiftFlexibleDays(false)}
+                    />
+                    <span>Keep existing calendar dates (default)</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input
+                      type="radio"
+                      name={`${formId}-shift-mode`}
+                      checked={shiftFlexibleDays}
+                      onChange={() => setShiftFlexibleDays(true)}
+                    />
+                    <span>
+                      Shift {dateChangeAnalysis.flexibleStops.length} flexible{" "}
+                      {dateChangeAnalysis.flexibleStops.length === 1 ? "stop" : "stops"} by{" "}
+                      {dateChangeAnalysis.startDeltaDays! > 0
+                        ? `+${dateChangeAnalysis.startDeltaDays}`
+                        : dateChangeAnalysis.startDeltaDays}{" "}
+                      {Math.abs(dateChangeAnalysis.startDeltaDays!) === 1 ? "day" : "days"}
+                    </span>
+                  </label>
+                </div>
+              )}
+              {fixedShiftAnalysis && fixedShiftAnalysis.warningLines.length > 0 && (
+                <FixedConfirmationShiftNotice warnings={fixedShiftAnalysis.warningLines} />
+              )}
+            </div>
+          )}
 
         <div className="field">
           <div className="field-label-row">
