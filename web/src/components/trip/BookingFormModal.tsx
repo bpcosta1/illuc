@@ -1,10 +1,12 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError, type ApiClient } from "../../api/client";
 import {
-  STOP_CATEGORIES,
+  BOOKING_CATEGORIES,
+  BOOKING_CATEGORY_LABELS,
   STOP_CATEGORY_LABELS,
+  normalizeBookingCategory,
+  type BookingCategory,
   type LocalMoment,
-  type StopCategory,
   type TripBooking,
   type TripSnapshot,
   type WriteBookingRequest,
@@ -17,7 +19,7 @@ import {
   parseIsoDateParts,
   type TripDaySlot,
 } from "../../lib/dates";
-import { AlertIcon, CategoryIcon, ClockIcon, GlobeIcon, RefreshIcon, WifiOffIcon } from "../Icons";
+import { AlertIcon, BookingCategoryIcon, ClockIcon, GlobeIcon, RefreshIcon, WifiOffIcon } from "../Icons";
 import { Modal } from "../Modal";
 import { MomentField } from "../Pickers";
 import { TimeZoneCombobox } from "../TimeZoneCombobox";
@@ -40,7 +42,7 @@ interface BookingFormModalProps {
   snapshot: TripSnapshot;
   daySlots: TripDaySlot[];
   initialBooking?: TripBooking;
-  defaultCategory?: StopCategory;
+  defaultCategory?: BookingCategory;
   online: boolean;
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot, savedBookingId?: string) => void;
@@ -114,13 +116,21 @@ export function BookingFormModal({
 
   const [baseRevision, setBaseRevision] = useState(snapshot.trip.revision);
   const [title, setTitle] = useState(initialBooking?.title ?? "");
-  const [category, setCategory] = useState<StopCategory>(initialBooking?.category ?? defaultCategory);
+  const [category, setCategory] = useState<BookingCategory>(
+    initialBooking ? normalizeBookingCategory(initialBooking.category) : defaultCategory,
+  );
   const [provider, setProvider] = useState(initialBooking?.provider ?? "");
   const [referenceCode, setReferenceCode] = useState(initialBooking?.referenceCode ?? "");
   const [url, setUrl] = useState(initialBooking?.url ?? "");
   const [notes, setNotes] = useState(initialBooking?.notes ?? "");
   const [selectedStopIds, setSelectedStopIds] = useState<string[]>(
     () => [...(initialBooking?.stopIds ?? [])],
+  );
+  const [selectedStayIds, setSelectedStayIds] = useState<string[]>(
+    () => [...(initialBooking?.stayIds ?? [])],
+  );
+  const [selectedTransportIds, setSelectedTransportIds] = useState<string[]>(
+    () => [...(initialBooking?.transportIds ?? [])],
   );
   const [startDraft, setStartDraft] = useState<MomentDraft>(() =>
     createMomentDraft(initialBooking?.start, defaultDate, defaultZone),
@@ -170,6 +180,20 @@ export function BookingFormModal({
   const toggleStop = (stopId: string) => {
     setSelectedStopIds((prev) =>
       prev.includes(stopId) ? prev.filter((id) => id !== stopId) : [...prev, stopId],
+    );
+  };
+
+  const toggleStay = (stayId: string) => {
+    setSelectedStayIds((prev) =>
+      prev.includes(stayId) ? prev.filter((id) => id !== stayId) : [...prev, stayId],
+    );
+  };
+
+  const toggleTransport = (transportId: string) => {
+    setSelectedTransportIds((prev) =>
+      prev.includes(transportId)
+        ? prev.filter((id) => id !== transportId)
+        : [...prev, transportId],
     );
   };
 
@@ -240,6 +264,8 @@ export function BookingFormModal({
       title: trimmedTitle,
       category,
       stopIds: uniqueStrings(selectedStopIds),
+      stayIds: uniqueStrings(selectedStayIds),
+      transportIds: uniqueStrings(selectedTransportIds),
       provider: provider.trim() || null,
       referenceCode: referenceCode.trim() || null,
       url: parsedUrl.value,
@@ -359,7 +385,7 @@ export function BookingFormModal({
         <fieldset className="form-section">
           <legend className="field-label">Category</legend>
           <div className="category-grid" role="radiogroup" aria-label="Booking category">
-            {STOP_CATEGORIES.map((cat) => {
+            {BOOKING_CATEGORIES.map((cat) => {
               const selected = category === cat;
               return (
                 <button
@@ -370,8 +396,8 @@ export function BookingFormModal({
                   className={`category-pill${selected ? " category-pill--selected" : ""}`}
                   onClick={() => setCategory(cat)}
                 >
-                  <CategoryIcon category={cat} size={16} />
-                  <span>{STOP_CATEGORY_LABELS[cat]}</span>
+                  <BookingCategoryIcon category={cat} size={16} />
+                  <span>{BOOKING_CATEGORY_LABELS[cat]}</span>
                 </button>
               );
             })}
@@ -430,17 +456,66 @@ export function BookingFormModal({
         </div>
 
         <fieldset className="form-section">
-          <legend className="field-label">Linked itinerary stops (optional)</legend>
+          <legend className="field-label">Linked itinerary items (optional)</legend>
           <p className="field-hint">
-            Link zero, one, or multiple stops (for example outbound and return flights under one
-            confirmation). Deleting or unlinking a stop keeps this booking intact.
+            Link zero, one, or multiple stays, journeys, or visits under one confirmation. Deleting
+            or unlinking any event keeps this booking intact.
           </p>
-          {stopGroups.length === 0 ? (
+          {stopGroups.length === 0 &&
+          (snapshot.stays?.length ?? 0) === 0 &&
+          (snapshot.transports?.length ?? 0) === 0 ? (
             <p className="field-hint">
-              No itinerary stops yet. You can save this booking unscheduled and link it later.
+              No itinerary events yet. You can save this booking unscheduled and link it later.
             </p>
           ) : (
-            <div className="booking-stop-picker" role="group" aria-label="Linked itinerary stops">
+            <div className="booking-stop-picker" role="group" aria-label="Linked itinerary items">
+              {(snapshot.stays ?? []).length > 0 && (
+                <div className="booking-stop-day-group">
+                  <span className="booking-stop-day-label">Stays</span>
+                  {(snapshot.stays ?? []).map((stay) => (
+                    <label key={stay.id} className="booking-check-item">
+                      <input
+                        type="checkbox"
+                        checked={selectedStayIds.includes(stay.id)}
+                        onChange={() => toggleStay(stay.id)}
+                      />
+                      <span className="booking-check-copy">
+                        <span className="booking-check-title">{stay.title}</span>
+                        <span className="booking-check-sub tabular">
+                          {[stay.checkInDate, stay.checkOutDate].filter(Boolean).join(" - ") ||
+                            "Stay"}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {(snapshot.transports ?? []).length > 0 && (
+                <div className="booking-stop-day-group">
+                  <span className="booking-stop-day-label">Transportation</span>
+                  {(snapshot.transports ?? []).map((transport) => (
+                    <label key={transport.id} className="booking-check-item">
+                      <input
+                        type="checkbox"
+                        checked={selectedTransportIds.includes(transport.id)}
+                        onChange={() => toggleTransport(transport.id)}
+                      />
+                      <span className="booking-check-copy">
+                        <span className="booking-check-title">{transport.title}</span>
+                        <span className="booking-check-sub tabular">
+                          {transport.segments.length}{" "}
+                          {transport.segments.length === 1 ? "segment" : "segments"}
+                          {transport.segments[0]?.departureDate
+                            ? ` · ${transport.segments[0].departureDate}`
+                            : ""}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
               {stopGroups.map((group) => (
                 <div key={group.date} className="booking-stop-day-group">
                   <span className="booking-stop-day-label">

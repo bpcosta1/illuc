@@ -17,6 +17,7 @@ import iconUrl from "@assets/icon.svg";
 import { isDarkMap } from "../../lib/mapAppearance";
 import type { IllucApiClient } from "../../api/client";
 import type {
+  AddTripChoice,
   ItineraryStop,
   MapsConfig,
   PinnedLocation,
@@ -26,6 +27,8 @@ import type {
   StopCategory,
   TripBooking,
   TripSnapshot,
+  TripStay,
+  TripTransport,
 } from "../../api/types";
 import {
   buildDayContinuations,
@@ -118,8 +121,10 @@ import {
   type MapPin,
 } from "../maps/MapCanvas";
 import { PlaceEditor } from "../maps/PlaceEditor";
+import { resolveDayOrigin, type ResolvedDayOrigin } from "../../lib/dayOrigin";
 import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
+import { DayEventsTopSection } from "./DayEventsSection";
 import { CollectionEditorModal, PlaceCollectionsModal } from "./PlaceCollectionsModal";
 import {
   SavedFilterControls,
@@ -175,7 +180,11 @@ export interface TripPlanWorkspaceProps {
   onMapSelect: (stop: ItineraryStop, point: Coordinates) => void;
   onClearSelection: () => void;
   onViewStopInItinerary: (stop: ItineraryStop) => void;
+  onAddChoice?: (dayDate: string, choice: AddTripChoice) => void;
   onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
+  onChangeOrigin?: (dayDate: string, resolved: ResolvedDayOrigin) => void;
+  onOpenStay?: (stay: TripStay) => void;
+  onOpenTransport?: (transport: TripTransport) => void;
   onEditStop: (stop: ItineraryStop) => void;
   onMoveUpStop: (stop: ItineraryStop) => void;
   onMoveDownStop: (stop: ItineraryStop) => void;
@@ -268,7 +277,11 @@ export function TripPlanWorkspace({
   onMapSelect,
   onClearSelection,
   onViewStopInItinerary,
+  onAddChoice,
   onAddStop,
+  onChangeOrigin,
+  onOpenStay,
+  onOpenTransport,
   onEditStop,
   onMoveUpStop,
   onMoveDownStop,
@@ -1434,6 +1447,7 @@ export function TripPlanWorkspace({
           {canEdit && (
             <AddStopCategoryButton
               disabled={busy}
+              onSelectChoice={onAddChoice ? (choice) => onAddChoice(defaultDay, choice) : undefined}
               onSelectCategory={(category) => onAddStop(defaultDay, category)}
             />
           )}
@@ -1458,6 +1472,7 @@ export function TripPlanWorkspace({
             const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
+            const dayOrigin = resolveDayOrigin(snapshot, slot.date);
 
             return (
               <section
@@ -1506,6 +1521,18 @@ export function TripPlanWorkspace({
 
                 {!isCollapsed && (
                   <div className="plan-day-card-body">
+                    <DayEventsTopSection
+                      snapshot={snapshot}
+                      dayDate={slot.date}
+                      stopsOnDay={displayedStops}
+                      tripZone={snapshot.trip.homeTimeZone}
+                      tripBookings={snapshot.bookings ?? []}
+                      canEdit={canEdit}
+                      onChangeOrigin={onChangeOrigin}
+                      onOpenStay={onOpenStay}
+                      onOpenTransport={onOpenTransport}
+                      onOpenBooking={onOpenBooking}
+                    />
                     {topContinuations.length > 0 && (
                       <div className="day-continuations-list">
                         {topContinuations.map((continuation) => (
@@ -1566,6 +1593,7 @@ export function TripPlanWorkspace({
                             displayedStops,
                             idx,
                             arrivalStops,
+                            dayOrigin,
                           );
                           const inboundLeg = preceding.fromStopId
                             ? travelLegs[preceding.fromStopId]
@@ -1781,6 +1809,7 @@ export function TripPlanWorkspace({
                       <AddStopCategoryButton
                         dayLabel={longDate}
                         disabled={busy}
+                        onSelectChoice={onAddChoice ? (choice) => onAddChoice(slot.date, choice) : undefined}
                         onSelectCategory={(category) => onAddStop(slot.date, category)}
                       />
                     )}
@@ -2141,7 +2170,13 @@ export function TripPlanWorkspace({
       .map((item) => item.stop);
     const preceding =
       stopDay && stopIdx >= 0
-        ? resolvePrecedingOriginForStop(stopDay.date, stopDay.stops, stopIdx, arrivalStops)
+        ? resolvePrecedingOriginForStop(
+            stopDay.date,
+            stopDay.stops,
+            stopIdx,
+            arrivalStops,
+            resolveDayOrigin(snapshot, stopDay.date),
+          )
         : { origin: null };
     const inboundLeg = preceding.fromStopId ? travelLegs[preceding.fromStopId] : undefined;
     const plannedMode: RouteMode =

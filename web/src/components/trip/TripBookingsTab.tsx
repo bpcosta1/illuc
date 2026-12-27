@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError, isStaleRevisionError, type ApiClient } from "../../api/client";
 import {
-  STOP_CATEGORY_LABELS,
+  BOOKING_CATEGORY_LABELS,
+  type BookingCategory,
   type ItineraryStop,
-  type StopCategory,
   type Ticket,
   type TripBooking,
   type TripMember,
   type TripSnapshot,
+  type TripStay,
+  type TripTransport,
   type UserSummary,
 } from "../../api/types";
 import { useAuth } from "../../lib/auth";
@@ -23,7 +25,8 @@ import { Modal } from "../Modal";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   AlertIcon,
-  CategoryIcon,
+  BedIcon,
+  BookingCategoryIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -78,7 +81,10 @@ export interface TripBookingsTabProps {
   online?: boolean;
   selectedBookingId?: string;
   selectedStopId?: string;
+  onAddStay?: (date: string) => void;
+  onEditStay?: (stay: TripStay) => void;
   onAddTransport?: (date: string) => void;
+  onEditTransport?: (transport: TripTransport) => void;
   onViewStop?: (stop: ItineraryStop) => void;
   onReloadLatest?: () => Promise<TripSnapshot | null>;
   currentUserId?: string;
@@ -97,17 +103,28 @@ function useOptionalAuth() {
   }
 }
 
-function getDefaultCategoryForFilter(filter: BookingsFilter): StopCategory {
-  if (filter === "transport") return "flight";
-  if (filter === "stays") return "lodging";
+function getDefaultCategoryForFilter(filter: BookingsFilter): BookingCategory {
+  if (filter === "transport") return "transport";
+  if (filter === "stays") return "stay";
   return "activity";
 }
 
 function getBookingAddressSummary(resolved: ResolvedBooking): string | null {
-  const { booking, linkedStops } = resolved;
+  const { booking, linkedStops, linkedStays, linkedTransports } = resolved;
+  if (booking.category === "transport" && linkedTransports.length > 0) {
+    const first = linkedTransports[0]!;
+    const from = first.segments[0]?.departureLocation?.name;
+    const to = first.segments[first.segments.length - 1]?.arrivalLocation?.name;
+    if (from && to) return `${from} -> ${to}`;
+    return from || to || null;
+  }
+  if (booking.category === "stay" && linkedStays.length > 0) {
+    const stay = linkedStays[0]!;
+    return stay.location?.address || stay.location?.name || null;
+  }
   if (linkedStops.length === 0) return null;
   const first = linkedStops[0]!.stop;
-  if (booking.category === "flight" || booking.category === "transit") {
+  if (booking.category === "transport") {
     const from = first.location?.name;
     const to = first.arrivalLocation?.name;
     if (from && to) return `${from} -> ${to}`;
@@ -154,7 +171,10 @@ export function TripBookingsTab({
   online = true,
   selectedBookingId,
   selectedStopId,
+  onAddStay,
+  onEditStay,
   onAddTransport,
+  onEditTransport,
   onViewStop,
   onReloadLatest,
   currentUserId: currentUserIdProp,
@@ -201,7 +221,7 @@ export function TripBookingsTab({
 
   // Modals & confirmations
   const [bookingEditor, setBookingEditor] = useState<
-    { mode: "create"; defaultCategory: StopCategory } | { mode: "edit"; booking: TripBooking } | null
+    { mode: "create"; defaultCategory: BookingCategory } | { mode: "edit"; booking: TripBooking } | null
   >(null);
   const [deletingBooking, setDeletingBooking] = useState<TripBooking | null>(null);
   const [deleteBookingError, setDeleteBookingError] = useState<string | null>(null);
@@ -473,8 +493,16 @@ export function TripBookingsTab({
   const todayIso = getTodayIsoDate();
   const stopIndex = useMemo(() => buildStopIndex(daySlots, snapshot), [daySlots, snapshot]);
   const allResolved = useMemo(
-    () => resolveBookings(displayBookings, stopIndex, tickets, todayIso),
-    [displayBookings, stopIndex, tickets, todayIso],
+    () =>
+      resolveBookings(
+        displayBookings,
+        stopIndex,
+        tickets,
+        todayIso,
+        snapshot?.stays ?? [],
+        snapshot?.transports ?? [],
+      ),
+    [displayBookings, stopIndex, tickets, todayIso, snapshot?.stays, snapshot?.transports],
   );
 
   // Derive active filter & selected ID smoothly when selectedBookingId prop changes.
@@ -847,7 +875,7 @@ export function TripBookingsTab({
           onClick={() => handleSelectBooking(entry.booking.id)}
         >
           <span className="booking-row-icon" aria-hidden="true">
-            <CategoryIcon category={entry.booking.category} size={20} />
+            <BookingCategoryIcon category={entry.booking.category} size={20} />
           </span>
           <span className="booking-row-body">
             <span className="booking-row-title-line">
@@ -923,6 +951,28 @@ export function TripBookingsTab({
         </div>
 
         <div className="bookings-header-actions">
+          {effectiveCanEditStops && onAddStay && (
+            <button
+              type="button"
+              className="bookings-secondary-pill-btn"
+              onClick={() => onAddStay(defaultAddDayDate)}
+              disabled={!online}
+            >
+              <BedIcon size={16} />
+              <span>Add stay</span>
+            </button>
+          )}
+          {effectiveCanEditStops && onAddTransport && (
+            <button
+              type="button"
+              className="bookings-secondary-pill-btn"
+              onClick={() => onAddTransport(defaultAddDayDate)}
+              disabled={!online}
+            >
+              <PlaneIcon size={16} />
+              <span>Add transportation</span>
+            </button>
+          )}
           {canManageBookings && ticketsSupported && (
             <button
               type="button"
@@ -1259,8 +1309,8 @@ export function TripBookingsTab({
               <div className="booking-detail-top">
                 <div className="booking-detail-badges">
                   <span className={`pill pill--category pill--${activeBooking.category}`}>
-                    <CategoryIcon category={activeBooking.category} size={14} />
-                    <span>{STOP_CATEGORY_LABELS[activeBooking.category]}</span>
+                    <BookingCategoryIcon category={activeBooking.category} size={14} />
+                    <span>{BOOKING_CATEGORY_LABELS[activeBooking.category]}</span>
                   </span>
                   {activeBooking.isLegacy && <span className="pill">Stop reference</span>}
                 </div>
@@ -1448,9 +1498,76 @@ export function TripBookingsTab({
                 </div>
               )}
 
-              {activeEntry.linkedStops.length === 0 && !activeBooking.isLegacy && (
+              {activeEntry.linkedStays.length > 0 && (
                 <div className="booking-linked-stops">
-                  <p className="field-hint">Not linked to an itinerary stop yet.</p>
+                  <span className="booking-ref-label">
+                    Linked stays ({activeEntry.linkedStays.length})
+                  </span>
+                  <ul className="booking-linked-stop-list">
+                    {activeEntry.linkedStays.map((stay) => (
+                      <li key={stay.id} className="booking-linked-stop-row">
+                        <div className="booking-linked-stop-info">
+                          <span className="booking-linked-stop-title">{stay.title}</span>
+                          <span className="booking-linked-stop-meta tabular">
+                            {[stay.checkInDate, stay.checkOutDate].filter(Boolean).join(" - ") ||
+                              "Date not set"}
+                            {stay.tentative ? " · Tentative" : ""}
+                          </span>
+                        </div>
+                        {onEditStay && effectiveCanEditStops && (
+                          <button
+                            type="button"
+                            className="booking-pill-action"
+                            onClick={() => onEditStay(stay)}
+                          >
+                            <EditIcon size={14} />
+                            <span>Edit stay</span>
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {activeEntry.linkedTransports.length > 0 && (
+                <div className="booking-linked-stops">
+                  <span className="booking-ref-label">
+                    Linked transportation ({activeEntry.linkedTransports.length})
+                  </span>
+                  <ul className="booking-linked-stop-list">
+                    {activeEntry.linkedTransports.map((transport) => (
+                      <li key={transport.id} className="booking-linked-stop-row">
+                        <div className="booking-linked-stop-info">
+                          <span className="booking-linked-stop-title">{transport.title}</span>
+                          <span className="booking-linked-stop-meta tabular">
+                            {transport.segments.length}{" "}
+                            {transport.segments.length === 1 ? "segment" : "segments"}
+                            {!transport.showOnItinerary ? " · Hidden from itinerary" : ""}
+                          </span>
+                        </div>
+                        {onEditTransport && effectiveCanEditStops && (
+                          <button
+                            type="button"
+                            className="booking-pill-action"
+                            onClick={() => onEditTransport(transport)}
+                          >
+                            <EditIcon size={14} />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {activeEntry.linkedStops.length === 0 &&
+                activeEntry.linkedStays.length === 0 &&
+                activeEntry.linkedTransports.length === 0 &&
+                !activeBooking.isLegacy && (
+                <div className="booking-linked-stops">
+                  <p className="field-hint">Not linked to an itinerary item yet.</p>
                   {canManageBookings && activeBooking.sourceBooking && (
                     <button
                       type="button"
@@ -1464,7 +1581,7 @@ export function TripBookingsTab({
                       }
                     >
                       <ListIcon size={14} />
-                      <span>Link to stop</span>
+                      <span>Link to itinerary</span>
                     </button>
                   )}
                 </div>
@@ -1722,6 +1839,73 @@ export function TripBookingsTab({
             </aside>
           )}
         </div>
+      )}
+
+      {((snapshot?.stays?.length ?? 0) > 0 || (snapshot?.transports?.length ?? 0) > 0) && (
+        <section className="bookings-section" aria-label="Trip stays and transportation">
+          <h3 className="bookings-section-heading">Stays &amp; transportation</h3>
+          <ul className="bookings-rows">
+            {(snapshot?.stays ?? []).map((stay) => (
+              <li key={`stay-card:${stay.id}`} className="bookings-row-item">
+                <button
+                  type="button"
+                  className="booking-row-btn"
+                  onClick={() => onEditStay?.(stay)}
+                  disabled={!onEditStay}
+                >
+                  <span className="booking-row-icon" aria-hidden="true">
+                    <BedIcon size={18} />
+                  </span>
+                  <span className="booking-row-body">
+                    <span className="booking-row-title-line">
+                      <span className="booking-row-title">{stay.title}</span>
+                      {stay.tentative && <span className="booking-row-badge">Tentative</span>}
+                      {stay.needsReview && <span className="booking-row-badge">Needs review</span>}
+                    </span>
+                    <span className="booking-row-subtitle tabular">
+                      {[stay.checkInDate, stay.checkOutDate].filter(Boolean).join(" - ") ||
+                        "Dates not set"}
+                    </span>
+                    {stay.location?.address && (
+                      <span className="booking-row-meta">{stay.location.address}</span>
+                    )}
+                  </span>
+                  <ChevronRightIcon size={18} className="booking-row-chevron" />
+                </button>
+              </li>
+            ))}
+            {(snapshot?.transports ?? []).map((transport) => (
+              <li key={`transport-card:${transport.id}`} className="bookings-row-item">
+                <button
+                  type="button"
+                  className="booking-row-btn"
+                  onClick={() => onEditTransport?.(transport)}
+                  disabled={!onEditTransport}
+                >
+                  <span className="booking-row-icon" aria-hidden="true">
+                    <PlaneIcon size={18} />
+                  </span>
+                  <span className="booking-row-body">
+                    <span className="booking-row-title-line">
+                      <span className="booking-row-title">{transport.title}</span>
+                      {!transport.showOnItinerary && (
+                        <span className="booking-row-badge">Hidden from itinerary</span>
+                      )}
+                    </span>
+                    <span className="booking-row-subtitle tabular">
+                      {transport.segments.length}{" "}
+                      {transport.segments.length === 1 ? "segment" : "segments"}
+                      {transport.segments[0]?.departureDate
+                        ? ` · ${transport.segments[0].departureDate}`
+                        : ""}
+                    </span>
+                  </span>
+                  <ChevronRightIcon size={18} className="booking-row-chevron" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <span className="sr-only" role="status" aria-live="polite">

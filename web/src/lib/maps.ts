@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isApiError, type IllucApiClient } from "../api/client";
 import type { ItineraryStop, Location, MapPlaceCategory, MapsConfig, RouteLeg, RouteMode } from "../api/types";
+import type { ResolvedDayOrigin } from "./dayOrigin";
 import { readDirectionsProvider, type DirectionsProvider } from "./directions";
 
 export const EXPLORE_CATEGORIES: Record<MapPlaceCategory, string> = {
@@ -295,6 +296,7 @@ export function resolvePrecedingOriginForStop(
   stopsOnDay: ItineraryStop[],
   stopIndex: number,
   arrivalContinuations: ItineraryStop[] = [],
+  dayOrigin?: ResolvedDayOrigin | null,
 ): { origin: Location | null; fromStopId?: string } {
   if (stopIndex > 0) {
     const prev = stopsOnDay[stopIndex - 1];
@@ -302,6 +304,17 @@ export function resolvePrecedingOriginForStop(
       origin: stopExitLocation(prev, dayDate),
       fromStopId: prev?.id,
     };
+  }
+  if (stopIndex === 0 && dayOrigin && dayOrigin.source !== "none") {
+    if (dayOrigin.source === "override_none") {
+      return { origin: null };
+    }
+    if (dayOrigin.location) {
+      return {
+        origin: dayOrigin.location,
+        fromStopId: dayOrigin.originKey ?? undefined,
+      };
+    }
   }
   if (stopIndex === 0 && arrivalContinuations.length === 1) {
     const arrival = arrivalContinuations[0]!;

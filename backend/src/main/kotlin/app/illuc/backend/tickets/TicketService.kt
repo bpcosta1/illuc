@@ -6,6 +6,7 @@ import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.Validation
 import app.illuc.backend.http.ValidationException
+import app.illuc.backend.trips.TripEventRepository
 import app.illuc.backend.trips.TripRepository
 import app.illuc.backend.trips.TripSnapshot
 import java.sql.Connection
@@ -17,6 +18,7 @@ import java.util.UUID
 
 internal class TicketService(private val database: Database, private val clock: Clock) {
     private val trips = TripRepository()
+    private val events = TripEventRepository()
 
     // Check access before buffering any document. The write checks it again under the trip lock.
     fun requireEditor(tripId: UUID, userId: UUID) {
@@ -29,7 +31,8 @@ internal class TicketService(private val database: Database, private val clock: 
         trips.requireTripAccess(conn, tripId, userId)
         conn.prepareStatement(
             """
-            SELECT id, booking_id, label, uploader_id, holder_ids, recipient_ids, url, media_type, octet_length(content) AS size, stop_id, valid_from, valid_until
+            SELECT id, booking_id, label, uploader_id, holder_ids, recipient_ids, url, media_type, octet_length(content) AS size,
+                   stop_id, stay_id, transport_id, transport_segment_id, valid_from, valid_until
             FROM tickets WHERE trip_id = ? AND (uploader_id = ? OR ? = ANY(recipient_ids))
             ORDER BY created_at, id
             """,
@@ -43,12 +46,21 @@ internal class TicketService(private val database: Database, private val clock: 
                         while (rs.next()) {
                             add(
                                 Ticket(
-                                    rs.getString("id"), rs.getString("booking_id"), rs.getString("label"),
-                                    rs.getString("uploader_id"), rs.ids("holder_ids"), rs.ids("recipient_ids"),
-                                    rs.getString("url"), rs.getString("media_type"), rs.getObject("size") as Int?,
-                                    rs.getString("stop_id"),
-                                    rs.getObject("valid_from", OffsetDateTime::class.java)?.toInstant()?.toString(),
-                                    rs.getObject("valid_until", OffsetDateTime::class.java)?.toInstant()?.toString(),
+                                    id = rs.getString("id"),
+                                    bookingId = rs.getString("booking_id"),
+                                    label = rs.getString("label"),
+                                    uploaderId = rs.getString("uploader_id"),
+                                    holderIds = rs.ids("holder_ids"),
+                                    recipientIds = rs.ids("recipient_ids"),
+                                    url = rs.getString("url"),
+                                    mediaType = rs.getString("media_type"),
+                                    sizeBytes = rs.getObject("size") as Int?,
+                                    stopId = rs.getString("stop_id"),
+                                    stayId = rs.getString("stay_id"),
+                                    transportId = rs.getString("transport_id"),
+                                    transportSegmentId = rs.getString("transport_segment_id"),
+                                    validFrom = rs.getObject("valid_from", OffsetDateTime::class.java)?.toInstant()?.toString(),
+                                    validUntil = rs.getObject("valid_until", OffsetDateTime::class.java)?.toInstant()?.toString(),
                                 ),
                             )
                         }
@@ -84,16 +96,29 @@ internal class TicketService(private val database: Database, private val clock: 
         return database.inTransaction { conn ->
             val trip = trips.lockTripForUpdate(conn, tripId, userId, request.expectedRevision)
             val members = trips.listTripMembers(conn, trip).map { it.user.id }.toSet()
+            data class ExistingTicket(
+                val bookingId: UUID,
+                val stopId: String?,
+                val stayId: String?,
+                val transportId: String?,
+                val holderIds: List<String>,
+            )
             val oldTicket = if (replacing) {
                 conn.prepareStatement(
-                    "SELECT booking_id, stop_id, holder_ids FROM tickets WHERE trip_id = ? AND id = ? AND uploader_id = ?",
+                    "SELECT booking_id, stop_id, stay_id, transport_id, holder_ids FROM tickets WHERE trip_id = ? AND id = ? AND uploader_id = ?",
                 ).use { stmt ->
                     stmt.setObject(1, tripId)
                     stmt.setObject(2, target)
                     stmt.setObject(3, userId)
                     stmt.executeQuery().use { rs ->
                         if (!rs.next()) throw NotFoundException()
-                        Triple(rs.getObject("booking_id", UUID::class.java), rs.getString("stop_id"), rs.ids("holder_ids"))
+                        ExistingTicket(
+                            bookingId = rs.getObject("booking_id", UUID::class.java),
+                            stopId = rs.getString("stop_id"),
+                            stayId = rs.getString("stay_id"),
+                            transportId = rs.getString("transport_id"),
+                            holderIds = rs.ids("holder_ids"),
+                        )
                     }
                 }
             } else {
@@ -103,26 +128,77 @@ internal class TicketService(private val database: Database, private val clock: 
             if ((target == null) != (newBooking != null)) invalidTicket("newBooking", "Choose an existing booking or supply a new booking.")
             val errors = mutableListOf<FieldError>()
             val stopId = request.relevance?.stopId?.let { Validation.parseUuidList(listOf(it), "stopId", 1, errors).singleOrNull() }
+            val stayId = request.relevance?.stayId?.let { Validation.parseUuidList(listOf(it), "stayId", 1, errors).singleOrNull() }
+            var transportId = request.relevance?.transportId?.let { Validation.parseUuidList(listOf(it), "transportId", 1, errors).singleOrNull() }
+            val transportSegmentId = request.relevance?.transportSegmentId?.let {
+                Validation.parseUuidList(listOf(it), "transportSegmentId", 1, errors).singleOrNull()
+            }
             val bookingId = if (newBooking != null) {
                 val title = Validation.validateRequiredText(newBooking.title, "newBooking.title", 200, errors)
                 val stops = Validation.parseUuidList(newBooking.stopIds, "newBooking.stopIds", 200, errors)
+                val stays = Validation.parseUuidList(newBooking.stayIds, "newBooking.stayIds", 200, errors)
+                val transports = Validation.parseUuidList(newBooking.transportIds, "newBooking.transportIds", 200, errors)
                 if (errors.isNotEmpty()) throw ValidationException(errors)
                 if (!trips.findExistingStopIds(conn, tripId, stops).containsAll(stops)) {
                     invalidTicket("newBooking.stopIds", "Choose stops in this trip.")
                 }
+                if (!events.findExistingStayIds(conn, tripId, stays).containsAll(stays)) {
+                    invalidTicket("newBooking.stayIds", "Choose stays in this trip.")
+                }
+                if (!events.findExistingTransportIds(conn, tripId, transports).containsAll(transports)) {
+                    invalidTicket("newBooking.transportIds", "Choose transportation in this trip.")
+                }
                 UUID.randomUUID().also { id ->
-                    trips.insertBooking(conn, id, tripId, title, newBooking.category, stops, null, null, null, null, null, null, clock.instant())
+                    trips.insertBooking(
+                        conn = conn,
+                        id = id,
+                        tripId = tripId,
+                        title = title,
+                        category = newBooking.category,
+                        stopIds = stops,
+                        provider = null,
+                        referenceCode = null,
+                        url = null,
+                        notes = null,
+                        start = null,
+                        end = null,
+                        now = clock.instant(),
+                        stayIds = stays,
+                        transportIds = transports,
+                    )
                 }
             } else {
-                oldTicket?.first ?: requireNotNull(target)
+                oldTicket?.bookingId ?: requireNotNull(target)
             }
             if (errors.isNotEmpty()) throw ValidationException(errors)
             if (trips.findBooking(conn, tripId, bookingId) == null) throw NotFoundException()
-            if (stopId != null && request.relevance.stopId != oldTicket?.second) {
+            if (transportSegmentId != null) {
+                val ownerTransport = events.findTransportIdForSegment(conn, tripId, transportSegmentId)
+                    ?: invalidTicket("transportSegmentId", "Choose a transportation segment in this trip.")
+                if (transportId != null && transportId != ownerTransport) {
+                    invalidTicket("transportSegmentId", "Segment does not belong to the selected transportation.")
+                }
+                transportId = ownerTransport
+            }
+            if (stopId != null && request.relevance.stopId != oldTicket?.stopId) {
                 if (!trips.findExistingStopIds(conn, tripId, listOf(stopId)).contains(stopId) ||
                     !trips.changeBookingLink(conn, tripId, stopId, bookingId, link = true, limit = 200)
                 ) {
                     invalidTicket("stopId", "Choose a stop in this trip. A booking can link to at most 200 stops.")
+                }
+            }
+            if (stayId != null && request.relevance.stayId != oldTicket?.stayId) {
+                if (!events.findExistingStayIds(conn, tripId, listOf(stayId)).contains(stayId) ||
+                    !events.changeStayBookingLink(conn, tripId, stayId, bookingId, link = true, limit = 200)
+                ) {
+                    invalidTicket("stayId", "Choose a stay in this trip. A booking can link to at most 200 stays.")
+                }
+            }
+            if (transportId != null && transportId.toString() != oldTicket?.transportId) {
+                if (!events.findExistingTransportIds(conn, tripId, listOf(transportId)).contains(transportId) ||
+                    !events.changeTransportBookingLink(conn, tripId, transportId, bookingId, link = true, limit = 200)
+                ) {
+                    invalidTicket("transportId", "Choose transportation in this trip. A booking can link to at most 200 journeys.")
                 }
             }
             fun memberIds(ids: List<String>, allowed: Set<String>, field: String): java.sql.Array {
@@ -134,25 +210,36 @@ internal class TicketService(private val database: Database, private val clock: 
             // Rotate the ID even for a permissions change so an offline client can discard old copies.
             val sql = if (replacing) {
                 val assignment = if (source == null) "" else ", url = ?, media_type = ?, content = ?"
-                val relevance = if (request.relevance == null) "" else ", stop_id = ?, valid_from = ?, valid_until = ?"
+                val relevance = if (request.relevance == null) {
+                    ""
+                } else {
+                    ", stop_id = ?, stay_id = ?, transport_id = ?, transport_segment_id = ?, valid_from = ?, valid_until = ?"
+                }
                 """
                 UPDATE tickets SET id = ?, label = ?, holder_ids = ?, recipient_ids = ? $relevance $assignment
                 WHERE trip_id = ? AND id = ? AND uploader_id = ?
                 """
             } else {
                 """
-                INSERT INTO tickets(id, label, holder_ids, recipient_ids, stop_id, valid_from, valid_until, url, media_type, content, uploader_id, trip_id, booking_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO tickets(
+                    id, label, holder_ids, recipient_ids,
+                    stop_id, stay_id, transport_id, transport_segment_id,
+                    valid_from, valid_until, url, media_type, content, uploader_id, trip_id, booking_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
             }
             conn.prepareStatement(sql).use { stmt ->
                 stmt.setObject(1, UUID.randomUUID())
                 stmt.setString(2, request.label.trim())
-                stmt.setArray(3, memberIds(request.holderIds, members + oldTicket?.third.orEmpty(), "holderIds"))
+                stmt.setArray(3, memberIds(request.holderIds, members + oldTicket?.holderIds.orEmpty(), "holderIds"))
                 stmt.setArray(4, memberIds(request.recipientIds, members, "recipientIds"))
                 var index = 5
                 if (!replacing || request.relevance != null) {
                     stmt.setObject(index++, stopId)
+                    stmt.setObject(index++, stayId)
+                    stmt.setObject(index++, transportId)
+                    stmt.setObject(index++, transportSegmentId)
                     stmt.setObject(index++, ticketInstant(request.relevance?.validFrom, "validFrom")?.atOffset(ZoneOffset.UTC))
                     stmt.setObject(index++, ticketInstant(request.relevance?.validUntil, "validUntil")?.atOffset(ZoneOffset.UTC))
                 }

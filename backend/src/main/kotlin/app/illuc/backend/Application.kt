@@ -18,6 +18,7 @@ import app.illuc.backend.maps.SavedMapsService
 import app.illuc.backend.maps.mapRoutes
 import app.illuc.backend.tickets.TicketService
 import app.illuc.backend.tickets.ticketRoutes
+import app.illuc.backend.trips.TripEventService
 import app.illuc.backend.trips.TripService
 import app.illuc.backend.trips.tripRoutes
 import app.illuc.backend.updates.GitHubReleaseFeedClient
@@ -113,6 +114,10 @@ fun Application.illucModule(
     val tripService = TripService(
         database = database,
         authService = authService,
+        clock = clock,
+    )
+    val tripEventService = TripEventService(
+        database = database,
         clock = clock,
     )
     val mapService = MapService(config.maps, tripService, clock)
@@ -251,7 +256,7 @@ fun Application.illucModule(
                 authenticated(authService) {
                     accountAndAdminRoutes(authService)
                     updateRoutes(updateService)
-                    tripRoutes(tripService)
+                    tripRoutes(tripService, tripEventService)
                     ticketRoutes(TicketService(database, clock))
                     mapRoutes(mapService, savedMapsService, tripService)
                 }

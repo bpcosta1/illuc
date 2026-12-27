@@ -1,4 +1,12 @@
-import type { ItineraryDay, ItineraryStop, LocalMoment, Trip, TripBooking } from "../api/types";
+import type {
+  ItineraryDay,
+  ItineraryStop,
+  LocalMoment,
+  Trip,
+  TripBooking,
+  TripStay,
+  TripTransport,
+} from "../api/types";
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_TIME_RE = /^(\d{2}):(\d{2})$/;
@@ -236,7 +244,12 @@ export interface TripDaySlot {
   isOutsideTripRange: boolean;
 }
 
-export function buildTripDaySlots(trip: Trip, snapshotDays: ItineraryDay[]): TripDaySlot[] {
+export function buildTripDaySlots(
+  trip: Trip,
+  snapshotDays: ItineraryDay[],
+  stays?: readonly TripStay[],
+  transports?: readonly TripTransport[],
+): TripDaySlot[] {
   const dayMetaByDate = new Map<string, { title?: string | null; notes?: string | null }>();
   const stopsByDate = new Map<string, ItineraryStop[]>();
   const dateSet = new Set<string>();
@@ -252,6 +265,34 @@ export function buildTripDaySlots(trip: Trip, snapshotDays: ItineraryDay[]): Tri
       const endDate = stop.end?.date;
       if (endDate && parseIsoDateParts(endDate) && endDate > stop.dayDate) {
         dateSet.add(endDate);
+      }
+    }
+  }
+
+  for (const stay of stays ?? []) {
+    const checkIn = stay.checkInDate;
+    const checkOut = stay.checkOutDate;
+    if (checkIn && parseIsoDateParts(checkIn)) dateSet.add(checkIn);
+    if (checkOut && parseIsoDateParts(checkOut)) dateSet.add(checkOut);
+    if (checkIn && checkOut && parseIsoDateParts(checkIn) && parseIsoDateParts(checkOut) && checkOut > checkIn) {
+      const staySpan = diffIsoDays(checkIn, checkOut);
+      if (staySpan !== null && staySpan > 0 && staySpan < MAX_GENERATED_RANGE_DAYS) {
+        for (let offset = 1; offset < staySpan; offset += 1) {
+          const mid = addDaysToIsoDate(checkIn, offset);
+          if (mid) dateSet.add(mid);
+        }
+      }
+    }
+  }
+
+  for (const transport of transports ?? []) {
+    if (!transport.showOnItinerary) continue;
+    for (const segment of transport.segments) {
+      if (segment.departureDate && parseIsoDateParts(segment.departureDate)) {
+        dateSet.add(segment.departureDate);
+      }
+      if (segment.arrivalDate && parseIsoDateParts(segment.arrivalDate)) {
+        dateSet.add(segment.arrivalDate);
       }
     }
   }

@@ -36,6 +36,11 @@ import type {
   UserProfile,
   WriteSavedPlaceRequest,
   WriteDayRequest,
+  WriteDayOriginRequest,
+  WriteStayRequest,
+  WriteTransportRequest,
+  StayMutationResponse,
+  TransportMutationResponse,
   WriteBookingRequest,
   WriteCollectionRequest,
   WriteTicketRequest,
@@ -632,6 +637,87 @@ export function createApiClient(config: ApiClientConfig) {
         method: "PUT",
         body: payload,
       });
+    },
+
+    updateDayOrigin(
+      tripId: string,
+      date: string,
+      payload: WriteDayOriginRequest,
+    ): Promise<TripSnapshot> {
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/days/${encodeURIComponent(date)}/origin`,
+        {
+          method: "PUT",
+          body: payload,
+        },
+      );
+    },
+
+    createStay(tripId: string, payload: WriteStayRequest): Promise<StayMutationResponse> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/stays`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateStay(
+      tripId: string,
+      stayId: string,
+      payload: WriteStayRequest,
+    ): Promise<StayMutationResponse> {
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/stays/${encodeURIComponent(stayId)}`,
+        {
+          method: "PUT",
+          body: payload,
+        },
+      );
+    },
+
+    deleteStay(tripId: string, stayId: string, expectedRevision: number): Promise<TripSnapshot> {
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/stays/${encodeURIComponent(stayId)}?expectedRevision=${encodeURIComponent(String(expectedRevision))}`,
+        {
+          method: "DELETE",
+        },
+      );
+    },
+
+    createTransport(
+      tripId: string,
+      payload: WriteTransportRequest,
+    ): Promise<TransportMutationResponse> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/transports`, {
+        method: "POST",
+        body: payload,
+      });
+    },
+
+    updateTransport(
+      tripId: string,
+      transportId: string,
+      payload: WriteTransportRequest,
+    ): Promise<TransportMutationResponse> {
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/transports/${encodeURIComponent(transportId)}`,
+        {
+          method: "PUT",
+          body: payload,
+        },
+      );
+    },
+
+    deleteTransport(
+      tripId: string,
+      transportId: string,
+      expectedRevision: number,
+    ): Promise<TripSnapshot> {
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/transports/${encodeURIComponent(transportId)}?expectedRevision=${encodeURIComponent(String(expectedRevision))}`,
+        {
+          method: "DELETE",
+        },
+      );
     },
 
     createCollection(tripId: string, payload: WriteCollectionRequest): Promise<TripSnapshot> {

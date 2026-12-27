@@ -841,6 +841,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trips/{tripId}/days/{date}/origin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear a day's starting origin override without changing day title or notes */
+        put: operations["updateDayOrigin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/stays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a trip-level stay */
+        post: operations["createStay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/stays/{stayId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a trip-level stay */
+        put: operations["updateStay"];
+        post?: never;
+        /** Delete a stay while preserving linked confirmations */
+        delete: operations["deleteStay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/transports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a trip-level multi-segment transportation journey */
+        post: operations["createTransport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/transports/{transportId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a trip-level multi-segment transportation journey */
+        put: operations["updateTransport"];
+        post?: never;
+        /** Delete a transportation journey while preserving linked confirmations */
+        delete: operations["deleteTransport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trips/{tripId}/collections": {
         parameters: {
             query?: never;
@@ -991,11 +1078,146 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        BookingCategory: "stay" | "transport" | "activity" | "food" | "other";
+        /** @enum {string} */
+        TransportMode: "plane" | "train" | "bus" | "boat" | "car" | "custom" | "unspecified";
+        /** @enum {string} */
+        DayOriginMode: "stay" | "custom" | "none";
+        DayOrigin: {
+            mode: components["schemas"]["DayOriginMode"];
+            /** Format: uuid */
+            stayId?: string | null;
+            location?: components["schemas"]["Location"] | null;
+        };
         WriteDayRequest: {
             /** Format: int64 */
             expectedRevision: number;
             title?: string | null;
             notes?: string | null;
+        };
+        WriteDayOriginRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            origin?: components["schemas"]["DayOrigin"] | null;
+        };
+        TripStay: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tripId: string;
+            title: string;
+            /** Format: date */
+            checkInDate?: string | null;
+            checkInTime?: string | null;
+            /** Format: date */
+            checkOutDate?: string | null;
+            checkOutTime?: string | null;
+            timeZone?: string | null;
+            tentative: boolean;
+            needsReview: boolean;
+            location?: components["schemas"]["Location"] | null;
+            /** Format: uuid */
+            savedPlaceId?: string | null;
+            notes?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WriteStayRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            title: string;
+            /** Format: date */
+            checkInDate?: string | null;
+            checkInTime?: string | null;
+            /** Format: date */
+            checkOutDate?: string | null;
+            checkOutTime?: string | null;
+            timeZone?: string | null;
+            /** @default false */
+            tentative: boolean;
+            location?: components["schemas"]["Location"] | null;
+            /** Format: uuid */
+            savedPlaceId?: string | null;
+            notes?: string | null;
+            bookingChanges?: components["schemas"]["StopBookingChanges"];
+        };
+        StayMutationResponse: {
+            stay: components["schemas"]["TripStay"];
+            snapshot: components["schemas"]["TripSnapshot"];
+        };
+        TripTransportSegment: {
+            /** Format: uuid */
+            id: string;
+            position: number;
+            mode?: components["schemas"]["TransportMode"] | null;
+            customModeLabel?: string | null;
+            carrier?: string | null;
+            serviceNumber?: string | null;
+            /** Format: date */
+            departureDate?: string | null;
+            departureTime?: string | null;
+            departureTimeZone?: string | null;
+            /** Format: date */
+            arrivalDate?: string | null;
+            arrivalTime?: string | null;
+            arrivalTimeZone?: string | null;
+            departureLocation?: components["schemas"]["Location"] | null;
+            arrivalLocation?: components["schemas"]["Location"] | null;
+            notes?: string | null;
+        };
+        WriteTransportSegmentRequest: {
+            /** Format: uuid */
+            id?: string | null;
+            mode?: components["schemas"]["TransportMode"] | null;
+            customModeLabel?: string | null;
+            carrier?: string | null;
+            serviceNumber?: string | null;
+            /** Format: date */
+            departureDate?: string | null;
+            departureTime?: string | null;
+            departureTimeZone?: string | null;
+            /** Format: date */
+            arrivalDate?: string | null;
+            arrivalTime?: string | null;
+            arrivalTimeZone?: string | null;
+            departureLocation?: components["schemas"]["Location"] | null;
+            arrivalLocation?: components["schemas"]["Location"] | null;
+            notes?: string | null;
+        };
+        TripTransport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            tripId: string;
+            title: string;
+            mode: components["schemas"]["TransportMode"];
+            customModeLabel?: string | null;
+            showOnItinerary: boolean;
+            notes?: string | null;
+            segments: components["schemas"]["TripTransportSegment"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WriteTransportRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            title: string;
+            mode: components["schemas"]["TransportMode"];
+            customModeLabel?: string | null;
+            /** @default true */
+            showOnItinerary: boolean;
+            notes?: string | null;
+            segments: components["schemas"]["WriteTransportSegmentRequest"][];
+            bookingChanges?: components["schemas"]["StopBookingChanges"];
+        };
+        TransportMutationResponse: {
+            transport: components["schemas"]["TripTransport"];
+            snapshot: components["schemas"]["TripSnapshot"];
         };
         PlaceCollection: {
             /** Format: uuid */
@@ -1007,8 +1229,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             title: string;
-            category: components["schemas"]["StopCategory"];
+            category: components["schemas"]["BookingCategory"];
             stopIds: string[];
+            stayIds?: string[];
+            transportIds?: string[];
             provider?: string | null;
             referenceCode?: string | null;
             url?: string | null;
@@ -1026,8 +1250,10 @@ export interface components {
             /** Format: int64 */
             expectedRevision: number;
             title: string;
-            category: components["schemas"]["StopCategory"];
+            category: components["schemas"]["BookingCategory"];
             stopIds: string[];
+            stayIds?: string[];
+            transportIds?: string[];
             provider?: string | null;
             referenceCode?: string | null;
             url?: string | null;
@@ -1051,6 +1277,12 @@ export interface components {
             sizeBytes?: number;
             /** Format: uuid */
             stopId?: string | null;
+            /** Format: uuid */
+            stayId?: string | null;
+            /** Format: uuid */
+            transportId?: string | null;
+            /** Format: uuid */
+            transportSegmentId?: string | null;
             /** Format: date-time */
             validFrom?: string | null;
             /** Format: date-time */
@@ -1080,6 +1312,21 @@ export interface components {
                  * @description Adds the stop to the booking if needed.
                  */
                 stopId?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Adds the stay to the booking if needed.
+                 */
+                stayId?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Adds the transportation to the booking if needed.
+                 */
+                transportId?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Binds the pass to a specific transportation segment.
+                 */
+                transportSegmentId?: string | null;
                 /** Format: date-time */
                 validFrom?: string | null;
                 /** Format: date-time */
@@ -1087,8 +1334,10 @@ export interface components {
             };
             newBooking?: {
                 title: string;
-                category: components["schemas"]["StopCategory"];
+                category: components["schemas"]["BookingCategory"];
                 stopIds: string[];
+                stayIds?: string[];
+                transportIds?: string[];
             };
         };
         /** @enum {string} */
@@ -1278,6 +1527,15 @@ export interface components {
             needsSetup: boolean;
             /** @enum {string} */
             registrationMode: "invite_only";
+            /**
+             * @example [
+             *       "stays",
+             *       "transports",
+             *       "booking_categories",
+             *       "day_origins"
+             *     ]
+             */
+            capabilities?: string[];
         };
         /** @enum {string} */
         InstanceRole: "admin" | "user";
@@ -1718,6 +1976,7 @@ export interface components {
         ItineraryDay: {
             title?: string | null;
             notes?: string | null;
+            origin?: components["schemas"]["DayOrigin"] | null;
             /** Format: date */
             date: string;
             stops: components["schemas"]["ItineraryStop"][];
@@ -1725,17 +1984,19 @@ export interface components {
         TripSnapshot: {
             collections?: components["schemas"]["PlaceCollection"][];
             bookings?: components["schemas"]["TripBooking"][];
+            stays?: components["schemas"]["TripStay"][];
+            transports?: components["schemas"]["TripTransport"][];
             trip: components["schemas"]["Trip"];
             days: components["schemas"]["ItineraryDay"][];
             savedPlaces?: components["schemas"]["SavedPlace"][];
             savedRoutes?: components["schemas"]["SavedRoute"][];
-            /** @example 1 */
+            /** @example 2 */
             snapshotVersion: number;
             /** Format: date-time */
             generatedAt: string;
         };
         AllTripsSnapshotResponse: {
-            /** @example 1 */
+            /** @example 2 */
             snapshotVersion: number;
             /** Format: date-time */
             generatedAt: string;
@@ -3703,6 +3964,239 @@ export interface operations {
             /** @description Request succeeded. */
             200: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateDayOrigin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteDayOriginRequest"];
+            };
+        };
+        responses: {
+            /** @description Day origin updated and trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    createStay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteStayRequest"];
+            };
+        };
+        responses: {
+            /** @description Stay created and updated trip snapshot returned. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StayMutationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateStay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                stayId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteStayRequest"];
+            };
+        };
+        responses: {
+            /** @description Stay updated and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StayMutationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    deleteStay: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                stayId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stay deleted and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    createTransport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTransportRequest"];
+            };
+        };
+        responses: {
+            /** @description Transportation created and updated trip snapshot returned. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransportMutationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    updateTransport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                transportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTransportRequest"];
+            };
+        };
+        responses: {
+            /** @description Transportation updated and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransportMutationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    deleteTransport: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                transportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transportation deleted and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["TripRevisionETag"];
                     [name: string]: unknown;
                 };
                 content: {

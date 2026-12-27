@@ -1,5 +1,5 @@
 import type { SVGProps } from "react";
-import type { StopCategory } from "../api/types";
+import type { BookingCategory, StopCategory, TransportMode } from "../api/types";
 import { symbols, type SymbolName } from "../lib/poiIcons";
 
 type IconProps = SVGProps<SVGSVGElement> & {
@@ -598,6 +598,70 @@ export function TelegramIcon(props: IconProps) {
   );
 }
 
+export function BusIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="4" y="4" width="16" height="14" rx="2.5" />
+      <path d="M4 11h16M7 15h.01M17 15h.01M7 18v2M17 18v2" />
+    </BaseIcon>
+  );
+}
+
+export function BoatIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5 13 7 7h10l2 6M3 16c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 3-1.2 4.5 0M12 7V4" />
+    </BaseIcon>
+  );
+}
+
+export function TransportModeIcon({
+  mode,
+  size = 18,
+  ...props
+}: IconProps & { mode?: TransportMode | null }) {
+  switch (mode) {
+    case "plane":
+      return <PlaneIcon size={size} {...props} />;
+    case "train":
+      return <TrainIcon size={size} {...props} />;
+    case "bus":
+      return <BusIcon size={size} {...props} />;
+    case "boat":
+      return <BoatIcon size={size} {...props} />;
+    case "car":
+      return <CarIcon size={size} {...props} />;
+    case "custom":
+    case "unspecified":
+    default:
+      return <RouteIcon size={size} {...props} />;
+  }
+}
+
+export function BookingCategoryIcon({
+  category,
+  size = 18,
+  ...props
+}: IconProps & { category: BookingCategory | StopCategory }) {
+  switch (category) {
+    case "stay":
+    case "lodging":
+      return <BedIcon size={size} {...props} />;
+    case "transport":
+    case "flight":
+      return <PlaneIcon size={size} {...props} />;
+    case "transit":
+      return <TrainIcon size={size} {...props} />;
+    case "food":
+      return <UtensilsIcon size={size} {...props} />;
+    case "activity":
+      return <CompassIcon size={size} {...props} />;
+    case "other":
+    default:
+      return <BookmarkIcon size={size} {...props} />;
+  }
+}
+
 export function CategoryIcon({
   category,
   size = 18,
@@ -613,9 +677,8 @@ export function CategoryIcon({
     case "food":
       return <UtensilsIcon size={size} {...props} />;
     case "activity":
-      return <CompassIcon size={size} {...props} />;
     case "other":
-      return <BookmarkIcon size={size} {...props} />;
+      return <CompassIcon size={size} {...props} />;
   }
 }
 

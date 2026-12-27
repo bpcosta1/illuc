@@ -1,16 +1,52 @@
 import { useEffect, useRef, useState } from "react";
-import { STOP_CATEGORIES, STOP_CATEGORY_LABELS, type StopCategory } from "../../api/types";
-import { CategoryIcon, PlusIcon } from "../Icons";
+import {
+  ADD_TRIP_CHOICES,
+  ADD_TRIP_CHOICE_LABELS,
+  type AddTripChoice,
+  type StopCategory,
+} from "../../api/types";
+import { BedIcon, CompassIcon, PlaneIcon, PlusIcon, UtensilsIcon } from "../Icons";
 
-interface AddStopCategoryButtonProps {
+export interface AddStopCategoryButtonProps {
   dayLabel?: string;
   disabled?: boolean;
-  onSelectCategory: (category: StopCategory) => void;
+  label?: string;
+  onSelectChoice?: (choice: AddTripChoice) => void;
+  /** Legacy callback used when a caller only handles stop categories directly. */
+  onSelectCategory?: (category: StopCategory) => void;
+}
+
+function AddChoiceIcon({ choice, size = 17 }: { choice: AddTripChoice; size?: number }) {
+  switch (choice) {
+    case "activity":
+      return <CompassIcon size={size} />;
+    case "food":
+      return <UtensilsIcon size={size} />;
+    case "stay":
+      return <BedIcon size={size} />;
+    case "transport":
+      return <PlaneIcon size={size} />;
+  }
+}
+
+function choiceToFallbackCategory(choice: AddTripChoice): StopCategory {
+  switch (choice) {
+    case "activity":
+      return "activity";
+    case "food":
+      return "food";
+    case "stay":
+      return "lodging";
+    case "transport":
+      return "flight";
+  }
 }
 
 export function AddStopCategoryButton({
   dayLabel,
   disabled = false,
+  label = "Add",
+  onSelectChoice,
   onSelectCategory,
 }: AddStopCategoryButtonProps) {
   const [open, setOpen] = useState(false);
@@ -39,6 +75,15 @@ export function AddStopCategoryButton({
     };
   }, [open]);
 
+  const handleChoose = (choice: AddTripChoice) => {
+    setOpen(false);
+    if (onSelectChoice) {
+      onSelectChoice(choice);
+    } else if (onSelectCategory) {
+      onSelectCategory(choiceToFallbackCategory(choice));
+    }
+  };
+
   return (
     <div className="timeline-add-stop-wrap" ref={rootRef}>
       <button
@@ -48,38 +93,35 @@ export function AddStopCategoryButton({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={dayLabel ? `Add stop on ${dayLabel}` : "Add stop"}
+        aria-label={dayLabel ? `Add to ${dayLabel}` : "Add to itinerary"}
         onClick={() => setOpen((prev) => !prev)}
       >
         <span className="timeline-add-stop-circle" aria-hidden="true">
           <PlusIcon size={16} />
         </span>
-        <span>Add stop</span>
+        <span>{label}</span>
       </button>
 
       {open && (
         <div
           className="add-stop-category-popover"
           role="menu"
-          aria-label={dayLabel ? `Add stop to ${dayLabel}` : "Choose stop category"}
+          aria-label={dayLabel ? `Add to ${dayLabel}` : "What are you adding?"}
         >
           <div className="add-stop-category-heading">
             {dayLabel ? `Add to ${dayLabel}` : "What are you adding?"}
           </div>
           <div className="add-stop-category-grid">
-            {STOP_CATEGORIES.map((category) => (
+            {ADD_TRIP_CHOICES.map((choice) => (
               <button
-                key={category}
+                key={choice}
                 type="button"
                 role="menuitem"
                 className="add-stop-category-item"
-                onClick={() => {
-                  setOpen(false);
-                  onSelectCategory(category);
-                }}
+                onClick={() => handleChoose(choice)}
               >
-                <CategoryIcon category={category} size={17} />
-                <span>{STOP_CATEGORY_LABELS[category]}</span>
+                <AddChoiceIcon choice={choice} size={17} />
+                <span>{ADD_TRIP_CHOICE_LABELS[choice]}</span>
               </button>
             ))}
           </div>

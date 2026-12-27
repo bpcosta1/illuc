@@ -27,6 +27,7 @@ data class ServerInfoResponse(
     val singleHousehold: Boolean,
     val needsSetup: Boolean,
     val registrationMode: String,
+    val capabilities: List<String> = listOf("stays", "transports", "booking_categories", "day_origins"),
 )
 
 fun Route.healthRoutes(database: Database, appVersion: String = AppConfig.APP_VERSION) {

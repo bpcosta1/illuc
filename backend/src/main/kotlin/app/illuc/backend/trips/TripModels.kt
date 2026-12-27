@@ -5,11 +5,13 @@ import app.illuc.backend.auth.TripCollaboratorRole
 import app.illuc.backend.auth.TripRole
 import app.illuc.backend.auth.UserSummary
 import app.illuc.backend.http.PatchValue
+import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
-import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.TripStay
+import app.illuc.backend.itinerary.TripTransport
 import app.illuc.backend.maps.SavedPlace
 import app.illuc.backend.maps.SavedRoute
 import kotlinx.serialization.Serializable
@@ -72,8 +74,10 @@ data class WriteCollectionRequest(
 data class TripBooking(
     val id: String,
     val title: String,
-    val category: StopCategory,
+    val category: BookingCategory,
     val stopIds: List<String> = emptyList(),
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
     val provider: String? = null,
     val referenceCode: String? = null,
     val url: String? = null,
@@ -86,8 +90,10 @@ data class TripBooking(
 data class WriteBookingRequest(
     val expectedRevision: Long,
     val title: String,
-    val category: StopCategory,
+    val category: BookingCategory,
     val stopIds: List<String> = emptyList(),
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
     val provider: String? = null,
     val referenceCode: String? = null,
     val url: String? = null,
@@ -100,17 +106,19 @@ data class WriteBookingRequest(
 data class TripSnapshot(
     val trip: Trip,
     val days: List<ItineraryDay>,
-    val snapshotVersion: Int = 1,
+    val snapshotVersion: Int = 2,
     val generatedAt: String,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val savedRoutes: List<SavedRoute> = emptyList(),
     val collections: List<PlaceCollection> = emptyList(),
     val bookings: List<TripBooking> = emptyList(),
+    val stays: List<TripStay> = emptyList(),
+    val transports: List<TripTransport> = emptyList(),
 )
 
 @Serializable
 data class AllTripsSnapshotResponse(
-    val snapshotVersion: Int = 1,
+    val snapshotVersion: Int = 2,
     val generatedAt: String,
     val trips: List<TripSnapshot>,
 )

@@ -703,8 +703,14 @@ function installMockApi(initial?: Partial<MockBackendState>) {
       };
       for (const draft of req.bookingChanges?.create ?? []) {
         const id = nextUuid();
+        const bookingCategory =
+          stop.category === "lodging"
+            ? "stay"
+            : stop.category === "flight" || stop.category === "transit"
+              ? "transport"
+              : stop.category;
         entry.bookings = [...(entry.bookings ?? []), {
-          ...draft, id, title: stop.title, category: stop.category, stopIds: [stop.id],
+          ...draft, id, title: stop.title, category: bookingCategory, stopIds: [stop.id],
           start: stop.start ?? undefined, end: stop.end ?? undefined,
         }];
         if (draft.referenceCode) stop.bookings.push({ ...draft, id, referenceCode: draft.referenceCode });
@@ -1799,7 +1805,7 @@ describe("Illuc web client integration flows", () => {
               {
                 id: "bk-1",
                 title: "JL 44 to Kansai",
-                category: "flight",
+                category: "transport",
                 stopIds: ["stop-flight"],
                 provider: "Japan Airlines",
                 referenceCode: "JAL889",

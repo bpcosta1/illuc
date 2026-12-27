@@ -1588,6 +1588,190 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
+  /api/v1/trips/{tripId}/days/{date}/origin:
+    put:
+      tags: [Trips]
+      summary: Set or clear a day's starting origin override without changing day title or notes
+      operationId: updateDayOrigin
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: date, in: path, required: true, schema: { type: string, format: date } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteDayOriginRequest" }
+      responses:
+        "200":
+          description: Day origin updated and trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/stays:
+    post:
+      tags: [Itinerary]
+      summary: Create a trip-level stay
+      operationId: createStay
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteStayRequest" }
+      responses:
+        "201":
+          description: Stay created and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StayMutationResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/stays/{stayId}:
+    put:
+      tags: [Itinerary]
+      summary: Update a trip-level stay
+      operationId: updateStay
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: stayId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteStayRequest" }
+      responses:
+        "200":
+          description: Stay updated and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StayMutationResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Itinerary]
+      summary: Delete a stay while preserving linked confirmations
+      operationId: deleteStay
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: stayId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Stay deleted and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/transports:
+    post:
+      tags: [Itinerary]
+      summary: Create a trip-level multi-segment transportation journey
+      operationId: createTransport
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTransportRequest" }
+      responses:
+        "201":
+          description: Transportation created and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransportMutationResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/transports/{transportId}:
+    put:
+      tags: [Itinerary]
+      summary: Update a trip-level multi-segment transportation journey
+      operationId: updateTransport
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: transportId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTransportRequest" }
+      responses:
+        "200":
+          description: Transportation updated and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TransportMutationResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Itinerary]
+      summary: Delete a transportation journey while preserving linked confirmations
+      operationId: deleteTransport
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: transportId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Transportation deleted and updated trip snapshot returned.
+          headers:
+            ETag: { $ref: "#/components/headers/TripRevisionETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
   /api/v1/trips/{tripId}/collections:
     post:
       tags: [Trips]
@@ -2074,6 +2258,29 @@ components:
             $ref: "#/components/schemas/ApiErrorResponse"
 
   schemas:
+    BookingCategory:
+      type: string
+      enum: [stay, transport, activity, food, other]
+
+    TransportMode:
+      type: string
+      enum: [plane, train, bus, boat, car, custom, unspecified]
+
+    DayOriginMode:
+      type: string
+      enum: [stay, custom, none]
+
+    DayOrigin:
+      type: object
+      required: [mode]
+      properties:
+        mode: { $ref: "#/components/schemas/DayOriginMode" }
+        stayId: { type: string, format: uuid, nullable: true }
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+
     WriteDayRequest:
       type: object
       required: [expectedRevision]
@@ -2081,6 +2288,163 @@ components:
         expectedRevision: { type: integer, format: int64, minimum: 1 }
         title: { type: string, nullable: true }
         notes: { type: string, nullable: true }
+
+    WriteDayOriginRequest:
+      type: object
+      required: [expectedRevision]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        origin:
+          allOf:
+            - $ref: "#/components/schemas/DayOrigin"
+          nullable: true
+
+    TripStay:
+      type: object
+      required: [id, tripId, title, tentative, needsReview, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        tripId: { type: string, format: uuid }
+        title: { type: string }
+        checkInDate: { type: string, format: date, nullable: true }
+        checkInTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        checkOutDate: { type: string, format: date, nullable: true }
+        checkOutTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        timeZone: { type: string, nullable: true }
+        tentative: { type: boolean }
+        needsReview: { type: boolean }
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        savedPlaceId: { type: string, format: uuid, nullable: true }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WriteStayRequest:
+      type: object
+      required: [expectedRevision, title]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        checkInDate: { type: string, format: date, nullable: true }
+        checkInTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        checkOutDate: { type: string, format: date, nullable: true }
+        checkOutTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        timeZone: { type: string, nullable: true }
+        tentative: { type: boolean, default: false }
+        location:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        savedPlaceId: { type: string, format: uuid, nullable: true }
+        notes: { type: string, maxLength: 10000, nullable: true }
+        bookingChanges: { $ref: "#/components/schemas/StopBookingChanges" }
+
+    StayMutationResponse:
+      type: object
+      required: [stay, snapshot]
+      properties:
+        stay: { $ref: "#/components/schemas/TripStay" }
+        snapshot: { $ref: "#/components/schemas/TripSnapshot" }
+
+    TripTransportSegment:
+      type: object
+      required: [id, position]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, minimum: 0 }
+        mode:
+          allOf:
+            - $ref: "#/components/schemas/TransportMode"
+          nullable: true
+        customModeLabel: { type: string, maxLength: 80, nullable: true }
+        carrier: { type: string, maxLength: 200, nullable: true }
+        serviceNumber: { type: string, maxLength: 64, nullable: true }
+        departureDate: { type: string, format: date, nullable: true }
+        departureTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        departureTimeZone: { type: string, nullable: true }
+        arrivalDate: { type: string, format: date, nullable: true }
+        arrivalTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        arrivalTimeZone: { type: string, nullable: true }
+        departureLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        arrivalLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        notes: { type: string, nullable: true }
+
+    WriteTransportSegmentRequest:
+      type: object
+      properties:
+        id: { type: string, format: uuid, nullable: true }
+        mode:
+          allOf:
+            - $ref: "#/components/schemas/TransportMode"
+          nullable: true
+        customModeLabel: { type: string, maxLength: 80, nullable: true }
+        carrier: { type: string, maxLength: 200, nullable: true }
+        serviceNumber: { type: string, maxLength: 64, nullable: true }
+        departureDate: { type: string, format: date, nullable: true }
+        departureTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        departureTimeZone: { type: string, nullable: true }
+        arrivalDate: { type: string, format: date, nullable: true }
+        arrivalTime: { type: string, pattern: "^\\d{2}:\\d{2}$", nullable: true }
+        arrivalTimeZone: { type: string, nullable: true }
+        departureLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        arrivalLocation:
+          allOf:
+            - $ref: "#/components/schemas/Location"
+          nullable: true
+        notes: { type: string, maxLength: 4000, nullable: true }
+
+    TripTransport:
+      type: object
+      required: [id, tripId, title, mode, showOnItinerary, segments, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        tripId: { type: string, format: uuid }
+        title: { type: string }
+        mode: { $ref: "#/components/schemas/TransportMode" }
+        customModeLabel: { type: string, maxLength: 80, nullable: true }
+        showOnItinerary: { type: boolean }
+        notes: { type: string, nullable: true }
+        segments:
+          type: array
+          items: { $ref: "#/components/schemas/TripTransportSegment" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WriteTransportRequest:
+      type: object
+      required: [expectedRevision, title, mode, segments]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        mode: { $ref: "#/components/schemas/TransportMode" }
+        customModeLabel: { type: string, maxLength: 80, nullable: true }
+        showOnItinerary: { type: boolean, default: true }
+        notes: { type: string, maxLength: 10000, nullable: true }
+        segments:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/WriteTransportSegmentRequest" }
+        bookingChanges: { $ref: "#/components/schemas/StopBookingChanges" }
+
+    TransportMutationResponse:
+      type: object
+      required: [transport, snapshot]
+      properties:
+        transport: { $ref: "#/components/schemas/TripTransport" }
+        snapshot: { $ref: "#/components/schemas/TripSnapshot" }
 
     PlaceCollection:
       type: object
@@ -2096,8 +2460,10 @@ components:
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
-        category: { $ref: "#/components/schemas/StopCategory" }
+        category: { $ref: "#/components/schemas/BookingCategory" }
         stopIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        stayIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        transportIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
         provider: { type: string, nullable: true }
         referenceCode: { type: string, nullable: true }
         url: { type: string, nullable: true }
@@ -2119,8 +2485,10 @@ components:
       properties:
         expectedRevision: { type: integer, format: int64, minimum: 1 }
         title: { type: string }
-        category: { $ref: "#/components/schemas/StopCategory" }
+        category: { $ref: "#/components/schemas/BookingCategory" }
         stopIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        stayIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        transportIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
         provider: { type: string, nullable: true }
         referenceCode: { type: string, nullable: true }
         url: { type: string, nullable: true }
@@ -2142,6 +2510,9 @@ components:
         mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
         sizeBytes: { type: integer }
         stopId: { type: string, format: uuid, nullable: true }
+        stayId: { type: string, format: uuid, nullable: true }
+        transportId: { type: string, format: uuid, nullable: true }
+        transportSegmentId: { type: string, format: uuid, nullable: true }
         validFrom: { type: string, format: date-time, nullable: true }
         validUntil: { type: string, format: date-time, nullable: true }
 
@@ -2167,6 +2538,9 @@ components:
           description: Omit on edit to retain the current relevance. An empty object clears it.
           properties:
             stopId: { type: string, format: uuid, nullable: true, description: "Adds the stop to the booking if needed." }
+            stayId: { type: string, format: uuid, nullable: true, description: "Adds the stay to the booking if needed." }
+            transportId: { type: string, format: uuid, nullable: true, description: "Adds the transportation to the booking if needed." }
+            transportSegmentId: { type: string, format: uuid, nullable: true, description: "Binds the pass to a specific transportation segment." }
             validFrom: { type: string, format: date-time, nullable: true }
             validUntil: { type: string, format: date-time, nullable: true }
         newBooking:
@@ -2174,8 +2548,10 @@ components:
           required: [title, category, stopIds]
           properties:
             title: { type: string }
-            category: { $ref: "#/components/schemas/StopCategory" }
+            category: { $ref: "#/components/schemas/BookingCategory" }
             stopIds: { type: array, items: { type: string, format: uuid } }
+            stayIds: { type: array, items: { type: string, format: uuid } }
+            transportIds: { type: array, items: { type: string, format: uuid } }
 
     MapPlaceCategory:
       type: string
@@ -2427,6 +2803,11 @@ components:
         registrationMode:
           type: string
           enum: [invite_only]
+        capabilities:
+          type: array
+          items:
+            type: string
+          example: [stays, transports, booking_categories, day_origins]
 
     InstanceRole:
       type: string
@@ -3415,6 +3796,10 @@ components:
       properties:
         title: { type: string, nullable: true }
         notes: { type: string, nullable: true }
+        origin:
+          allOf:
+            - $ref: "#/components/schemas/DayOrigin"
+          nullable: true
         date:
           type: string
           format: date
@@ -3429,6 +3814,8 @@ components:
       properties:
         collections: { type: array, items: { $ref: "#/components/schemas/PlaceCollection" } }
         bookings: { type: array, items: { $ref: "#/components/schemas/TripBooking" } }
+        stays: { type: array, items: { $ref: "#/components/schemas/TripStay" } }
+        transports: { type: array, items: { $ref: "#/components/schemas/TripTransport" } }
         trip:
           $ref: "#/components/schemas/Trip"
         days:
@@ -3439,7 +3826,7 @@ components:
         savedRoutes: { type: array, items: { $ref: "#/components/schemas/SavedRoute" } }
         snapshotVersion:
           type: integer
-          example: 1
+          example: 2
         generatedAt:
           type: string
           format: date-time
@@ -3450,7 +3837,7 @@ components:
       properties:
         snapshotVersion:
           type: integer
-          example: 1
+          example: 2
         generatedAt:
           type: string
           format: date-time

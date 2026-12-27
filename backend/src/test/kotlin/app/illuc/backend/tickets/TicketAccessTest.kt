@@ -7,7 +7,7 @@ import app.illuc.backend.http.ForbiddenException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
 import app.illuc.backend.http.ValidationException
-import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.BookingCategory
 import org.junit.jupiter.api.Test
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.nio.file.Path
@@ -102,7 +102,7 @@ class TicketAccessTest {
                 editor,
                 null,
                 upload.copy(
-                    newBooking = NewTicketBooking("Museum", StopCategory.ACTIVITY, listOf(returning.toString())),
+                    newBooking = NewTicketBooking("Museum", BookingCategory.ACTIVITY, listOf(returning.toString())),
                     recipientIds = listOf(outsider.toString()),
                 ),
                 false,
@@ -147,7 +147,7 @@ class TicketAccessTest {
             null,
             updated.copy(
                 expectedRevision = 3,
-                newBooking = NewTicketBooking("Museum", StopCategory.ACTIVITY, emptyList()),
+                newBooking = NewTicketBooking("Museum", BookingCategory.ACTIVITY, emptyList()),
             ),
             false,
         )

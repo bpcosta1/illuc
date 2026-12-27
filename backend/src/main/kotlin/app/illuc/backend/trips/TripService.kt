@@ -12,6 +12,7 @@ import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.PatchValue
 import app.illuc.backend.http.Validation
 import app.illuc.backend.http.ValidationException
+import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.ItineraryValidator
@@ -21,6 +22,7 @@ import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.TripEventValidator
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
@@ -43,6 +45,7 @@ class TripService(
     private val database: Database,
     private val authService: AuthService? = null,
     private val repository: TripRepository = TripRepository(),
+    private val eventRepository: TripEventRepository = TripEventRepository(),
     private val clock: Clock = Clock.systemUTC(),
 ) {
     fun listTrips(userId: UUID): TripListResponse = database.inTransaction(
@@ -117,7 +120,7 @@ class TripService(
             TripSnapshot(
                 trip = trip.toDto(),
                 days = emptyList(),
-                snapshotVersion = 1,
+                snapshotVersion = 2,
                 generatedAt = now.toString(),
             )
         }
@@ -669,11 +672,11 @@ class TripService(
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
             repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
-            if (title == null && notes == null) {
-                repository.deleteTripDay(conn, tripId, dayDate)
-            } else {
-                repository.upsertTripDay(conn, tripId, dayDate, title, notes, now)
+            val existingDay = eventRepository.findTripDay(conn, tripId, dayDate)
+            val existingOrigin = existingDay?.origin?.let {
+                TripEventValidator.validateDayOrigin(it, "origin", mutableListOf())
             }
+            eventRepository.upsertTripDayOrigin(conn, tripId, dayDate, title, notes, existingOrigin, now)
             repository.bumpTripRevision(conn, tripId, now)
             repository.loadTripSnapshot(conn, tripId, userId, now)
         }
@@ -762,6 +765,8 @@ class TripService(
         return database.inTransaction { conn ->
             repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
+            validateStaysBelongToTrip(conn, tripId, validated.stayIds, "stayIds")
+            validateTransportsBelongToTrip(conn, tripId, validated.transportIds, "transportIds")
             repository.insertBooking(
                 conn = conn,
                 id = UUID.randomUUID(),
@@ -769,6 +774,8 @@ class TripService(
                 title = validated.title,
                 category = request.category,
                 stopIds = validated.stopIds,
+                stayIds = validated.stayIds,
+                transportIds = validated.transportIds,
                 provider = validated.provider,
                 referenceCode = validated.referenceCode,
                 url = validated.url,
@@ -796,6 +803,8 @@ class TripService(
                 throw NotFoundException("Booking '$bookingId' was not found in trip '$tripId'.")
             }
             validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
+            validateStaysBelongToTrip(conn, tripId, validated.stayIds, "stayIds")
+            validateTransportsBelongToTrip(conn, tripId, validated.transportIds, "transportIds")
             repository.updateBooking(
                 conn = conn,
                 tripId = tripId,
@@ -803,6 +812,8 @@ class TripService(
                 title = validated.title,
                 category = request.category,
                 stopIds = validated.stopIds,
+                stayIds = validated.stayIds,
+                transportIds = validated.transportIds,
                 provider = validated.provider,
                 referenceCode = validated.referenceCode,
                 url = validated.url,
@@ -842,6 +853,8 @@ class TripService(
     private data class ValidatedWriteBooking(
         val title: String,
         val stopIds: List<UUID>,
+        val stayIds: List<UUID>,
+        val transportIds: List<UUID>,
         val provider: String?,
         val referenceCode: String?,
         val url: String?,
@@ -855,6 +868,8 @@ class TripService(
         Validation.validateExpectedRevision(request.expectedRevision, errors)
         val title = Validation.validateRequiredText(request.title, "title", 200, errors)
         val stopIds = Validation.parseUuidList(request.stopIds, "stopIds", MAX_STOPS_PER_BOOKING, errors)
+        val stayIds = Validation.parseUuidList(request.stayIds, "stayIds", MAX_STOPS_PER_BOOKING, errors)
+        val transportIds = Validation.parseUuidList(request.transportIds, "transportIds", MAX_STOPS_PER_BOOKING, errors)
         val provider = Validation.normalizeOptionalText(request.provider, "provider", 200, errors)
         val referenceCode = Validation.normalizeOptionalText(request.referenceCode, "referenceCode", 120, errors)
         val url = Validation.validateHttpUrl(request.url, "url", 2048, errors)
@@ -868,6 +883,8 @@ class TripService(
         return ValidatedWriteBooking(
             title = title,
             stopIds = stopIds,
+            stayIds = stayIds,
+            transportIds = transportIds,
             provider = provider,
             referenceCode = referenceCode,
             url = url,
@@ -917,6 +934,34 @@ class TripService(
         }
     }
 
+    private fun validateStaysBelongToTrip(
+        conn: Connection,
+        tripId: UUID,
+        stayIds: List<UUID>,
+        field: String,
+    ) {
+        if (stayIds.isEmpty()) return
+        val existing = eventRepository.findExistingStayIds(conn, tripId, stayIds)
+        val missingErrors = stayIds.mapIndexedNotNull { index, id ->
+            if (id in existing) null else FieldError("$field[$index]", "Stay '$id' was not found in this trip.")
+        }
+        if (missingErrors.isNotEmpty()) throw ValidationException(missingErrors)
+    }
+
+    private fun validateTransportsBelongToTrip(
+        conn: Connection,
+        tripId: UUID,
+        transportIds: List<UUID>,
+        field: String,
+    ) {
+        if (transportIds.isEmpty()) return
+        val existing = eventRepository.findExistingTransportIds(conn, tripId, transportIds)
+        val missingErrors = transportIds.mapIndexedNotNull { index, id ->
+            if (id in existing) null else FieldError("$field[$index]", "Transport '$id' was not found in this trip.")
+        }
+        if (missingErrors.isNotEmpty()) throw ValidationException(missingErrors)
+    }
+
     // --- Stops ---
 
     private fun applyBookingChanges(
@@ -956,7 +1001,7 @@ class TripService(
             }
             if (errors.isNotEmpty()) throw ValidationException(errors)
             repository.insertBooking(
-                conn, UUID.randomUUID(), tripId, title, category, listOf(stopId),
+                conn, UUID.randomUUID(), tripId, title, BookingCategory.fromStopCategory(category), listOf(stopId),
                 provider, reference, url, notes, start, end, now,
             )
         }
@@ -1043,13 +1088,14 @@ class TripService(
             )
         }
 
+        val normalizedCategory = request.category.normalizeForVisit()
         repository.insertStop(
             conn = conn,
             id = stopId,
             tripId = tripId,
             dayDate = dayDate,
             position = targetIndex,
-            category = request.category,
+            category = normalizedCategory,
             title = title,
             start = start,
             end = end,
@@ -1062,10 +1108,10 @@ class TripService(
         dayIds.add(targetIndex, stopId)
         repository.reindexDayStops(conn, tripId, dayDate, dayIds, now)
         if (bookings.isNotEmpty()) {
-            repository.syncLegacyStopBookings(conn, tripId, stopId, title, request.category, bookings, now)
+            repository.syncLegacyStopBookings(conn, tripId, stopId, title, normalizedCategory, bookings, now)
         }
         applyBookingChanges(
-            conn, tripId, stopId, request.bookingChanges, bookings.isNotEmpty(), title, request.category, start, end, now,
+            conn, tripId, stopId, request.bookingChanges, bookings.isNotEmpty(), title, normalizedCategory, start, end, now,
         )
         repository.bumpTripRevision(conn, tripId, now)
 
@@ -1111,9 +1157,9 @@ class TripService(
                 }
             }
             val category = when (val patch = request.category) {
-                PatchValue.Unset -> existing.category
-                PatchValue.Null -> existing.category
-                is PatchValue.Present -> patch.value
+                PatchValue.Unset -> existing.category.normalizeForVisit()
+                PatchValue.Null -> existing.category.normalizeForVisit()
+                is PatchValue.Present -> patch.value.normalizeForVisit()
             }
             val title = when (val patch = request.title) {
                 PatchValue.Unset -> existing.title

@@ -1,12 +1,16 @@
-import type {
-  ItineraryStop,
-  LocalMoment,
-  StopCategory,
-  Ticket,
-  TripBooking,
-  TripMember,
-  TripSnapshot,
-  UserSummary,
+import {
+  normalizeBookingCategory,
+  type BookingCategory,
+  type ItineraryStop,
+  type LocalMoment,
+  type Ticket,
+  type TripBooking,
+  type TripMember,
+  type TripSnapshot,
+  type TripStay,
+  type TripTransport,
+  type TripTransportSegment,
+  type UserSummary,
 } from "../../api/types";
 import {
   compareLocalMoments,
@@ -43,8 +47,10 @@ export interface IndexedStop {
 export interface DisplayBooking {
   id: string;
   title: string;
-  category: StopCategory;
+  category: BookingCategory;
   stopIds: string[];
+  stayIds: string[];
+  transportIds: string[];
   provider: string | null;
   referenceCode: string | null;
   url: string | null;
@@ -65,6 +71,8 @@ export interface BookingScheduleDiscrepancy {
 export interface ResolvedBooking {
   booking: DisplayBooking;
   linkedStops: IndexedStop[];
+  linkedStays: TripStay[];
+  linkedTransports: TripTransport[];
   tickets: Ticket[];
   effectiveStartDate: string | null;
   effectiveEndDate: string | null;
@@ -77,6 +85,9 @@ export interface NextRelevantTicket {
   ticket: Ticket;
   resolved: ResolvedBooking;
   stop?: ItineraryStop;
+  stay?: TripStay;
+  transport?: TripTransport;
+  segment?: TripTransportSegment;
 }
 
 export function buildStopIndex(
@@ -119,8 +130,10 @@ export function normalizeDisplayBookings(
       bookings: snapshot.bookings.map((item) => ({
         id: item.id,
         title: item.title,
-        category: item.category,
+        category: normalizeBookingCategory(item.category),
         stopIds: [...item.stopIds],
+        stayIds: [...(item.stayIds ?? [])],
+        transportIds: [...(item.transportIds ?? [])],
         provider: item.provider ?? null,
         referenceCode: item.referenceCode ?? null,
         url: item.url ?? null,
@@ -148,8 +161,10 @@ export function normalizeDisplayBookings(
       legacyItems.push({
         id: uniqueId,
         title: stop.title,
-        category: stop.category,
+        category: normalizeBookingCategory(stop.category),
         stopIds: [stop.id],
+        stayIds: [],
+        transportIds: [],
         provider: ref.provider ?? null,
         referenceCode: ref.referenceCode,
         url: ref.url ?? null,
@@ -270,7 +285,14 @@ export function resolveBookings(
   stopIndex: Map<string, IndexedStop>,
   tickets: Ticket[],
   todayIso: string = getTodayIsoDate(),
+  stays: readonly TripStay[] = [],
+  transports: readonly TripTransport[] = [],
 ): ResolvedBooking[] {
+  const stayById = new Map<string, TripStay>();
+  for (const stay of stays) stayById.set(stay.id, stay);
+  const transportById = new Map<string, TripTransport>();
+  for (const transport of transports) transportById.set(transport.id, transport);
+
   const ticketsByBooking = new Map<string, Ticket[]>();
   for (const ticket of tickets) {
     const list = ticketsByBooking.get(ticket.bookingId) ?? [];
@@ -284,6 +306,20 @@ export function resolveBookings(
       .filter((entry): entry is IndexedStop => Boolean(entry))
       .sort(compareStopsChronologically);
 
+    const linkedStays = booking.stayIds
+      .map((stayId) => stayById.get(stayId))
+      .filter((stay): stay is TripStay => Boolean(stay))
+      .sort((a, b) => (a.checkInDate ?? "9999-99-99").localeCompare(b.checkInDate ?? "9999-99-99"));
+
+    const linkedTransports = booking.transportIds
+      .map((transportId) => transportById.get(transportId))
+      .filter((transport): transport is TripTransport => Boolean(transport))
+      .sort((a, b) =>
+        (a.segments[0]?.departureDate ?? "9999-99-99").localeCompare(
+          b.segments[0]?.departureDate ?? "9999-99-99",
+        ),
+      );
+
     const startCandidates: string[] = [];
     const endCandidates: string[] = [];
 
@@ -294,6 +330,18 @@ export function resolveBookings(
       startCandidates.push(linked.stop.start?.date ?? linked.stop.dayDate);
       endCandidates.push(linked.stop.end?.date ?? linked.stop.start?.date ?? linked.stop.dayDate);
     }
+    for (const stay of linkedStays) {
+      if (stay.checkInDate) startCandidates.push(stay.checkInDate);
+      if (stay.checkOutDate) endCandidates.push(stay.checkOutDate);
+      else if (stay.checkInDate) endCandidates.push(stay.checkInDate);
+    }
+    for (const transport of linkedTransports) {
+      for (const seg of transport.segments) {
+        if (seg.departureDate) startCandidates.push(seg.departureDate);
+        if (seg.arrivalDate) endCandidates.push(seg.arrivalDate);
+        else if (seg.departureDate) endCandidates.push(seg.departureDate);
+      }
+    }
 
     startCandidates.sort();
     endCandidates.sort();
@@ -301,7 +349,11 @@ export function resolveBookings(
     const effectiveStartDate = startCandidates[0] ?? null;
     const effectiveEndDate = endCandidates[endCandidates.length - 1] ?? effectiveStartDate;
     const effectiveSortTime =
-      booking.start?.time ?? linkedStops[0]?.stop.start?.time ?? "99:99";
+      booking.start?.time ??
+      linkedStops[0]?.stop.start?.time ??
+      linkedTransports[0]?.segments[0]?.departureTime ??
+      linkedStays[0]?.checkInTime ??
+      "99:99";
 
     let bucket: ResolvedBooking["bucket"];
     if (!effectiveStartDate) {
@@ -317,6 +369,8 @@ export function resolveBookings(
     return {
       booking,
       linkedStops,
+      linkedStays,
+      linkedTransports,
       tickets: ticketsByBooking.get(booking.id) ?? [],
       effectiveStartDate,
       effectiveEndDate,
@@ -359,9 +413,9 @@ export function matchesBookingsFilter(
     case "mine":
       return entry.tickets.some((ticket) => isTicketForUser(ticket, currentUserId));
     case "transport":
-      return entry.booking.category === "flight" || entry.booking.category === "transit";
+      return entry.booking.category === "transport";
     case "stays":
-      return entry.booking.category === "lodging";
+      return entry.booking.category === "stay";
     case "activities":
       return (
         entry.booking.category === "activity" ||
@@ -391,12 +445,71 @@ export function pickRelevantTickets(
         (ticket.validUntil && now >= Date.parse(ticket.validUntil))) return [];
     if (stopId && ticket.stopId && ticket.stopId !== stopId) return [];
 
-    const linked = resolved.linkedStops.filter(({ stop }) => (
-      (!stopId || stop.id === stopId) && (!ticket.stopId || stop.id === ticket.stopId)
-    ));
-    const windows: Array<ReturnType<typeof eventWindow> & { stop?: ItineraryStop }> = linked.map(({ stop }) => ({ ...eventWindow(stop.dayDate, stop.start, stop.end), stop }));
+    const hasExplicitTarget = Boolean(
+      ticket.stopId || ticket.stayId || ticket.transportId || ticket.transportSegmentId,
+    );
+
+    const windows: Array<
+      ReturnType<typeof eventWindow> & {
+        stop?: ItineraryStop;
+        stay?: TripStay;
+        transport?: TripTransport;
+        segment?: TripTransportSegment;
+      }
+    > = [];
+
+    if (!ticket.stayId && !ticket.transportId && !ticket.transportSegmentId) {
+      const linked = resolved.linkedStops.filter(({ stop }) => (
+        (!stopId || stop.id === stopId) && (!ticket.stopId || stop.id === ticket.stopId)
+      ));
+      for (const { stop } of linked) {
+        windows.push({ ...eventWindow(stop.dayDate, stop.start, stop.end), stop });
+      }
+    }
+
+    if (!stopId && !ticket.stopId && !ticket.transportId && !ticket.transportSegmentId) {
+      const matchingStays = resolved.linkedStays.filter(
+        (stay) => !ticket.stayId || stay.id === ticket.stayId,
+      );
+      for (const stay of matchingStays) {
+        const startDate = stay.checkInDate ?? stay.checkOutDate;
+        if (!startDate) continue;
+        const startMoment = stay.checkInDate && stay.checkInTime
+          ? { date: stay.checkInDate, time: stay.checkInTime, timeZone: stay.timeZone }
+          : null;
+        const endDate = stay.checkOutDate ?? startDate;
+        const endMoment = stay.checkOutDate && stay.checkOutTime
+          ? { date: stay.checkOutDate, time: stay.checkOutTime, timeZone: stay.timeZone }
+          : { date: endDate, time: "23:59", timeZone: stay.timeZone };
+        windows.push({ ...eventWindow(startDate, startMoment, endMoment), stay });
+      }
+    }
+
+    if (!stopId && !ticket.stopId && !ticket.stayId) {
+      const matchingTransports = resolved.linkedTransports.filter(
+        (transport) => !ticket.transportId || transport.id === ticket.transportId,
+      );
+      for (const transport of matchingTransports) {
+        const segments = transport.segments.filter(
+          (seg) => !ticket.transportSegmentId || seg.id === ticket.transportSegmentId,
+        );
+        for (const seg of segments) {
+          const depDate = seg.departureDate ?? seg.arrivalDate;
+          if (!depDate) continue;
+          const startMoment = seg.departureDate && seg.departureTime
+            ? { date: seg.departureDate, time: seg.departureTime, timeZone: seg.departureTimeZone }
+            : null;
+          const arrDate = seg.arrivalDate ?? depDate;
+          const endMoment = seg.arrivalDate && seg.arrivalTime
+            ? { date: seg.arrivalDate, time: seg.arrivalTime, timeZone: seg.arrivalTimeZone }
+            : { date: arrDate, time: "23:59", timeZone: seg.arrivalTimeZone ?? seg.departureTimeZone };
+          windows.push({ ...eventWindow(depDate, startMoment, endMoment), transport, segment: seg });
+        }
+      }
+    }
+
     const bookingDate = resolved.booking.start?.date ?? resolved.booking.end?.date;
-    if (windows.length === 0 && !ticket.stopId && !stopId && bookingDate) {
+    if (windows.length === 0 && !hasExplicitTarget && !stopId && bookingDate) {
       windows.push({ ...eventWindow(bookingDate, resolved.booking.start, resolved.booking.end) });
     }
     const next = windows.filter((window) => window.end >= now).sort((a, b) => a.start - b.start)[0];
@@ -405,9 +518,12 @@ export function pickRelevantTickets(
       ticket,
       resolved,
       stop: next.stop,
+      stay: next.stay,
+      transport: next.transport,
+      segment: next.segment,
       holder: ticket.holderIds.length === 0 ? 1 : 0,
       start: next.start,
-      specificity: ticket.stopId ? 0 : 1,
+      specificity: hasExplicitTarget ? 0 : 1,
     }];
   }));
   const compare = (a: typeof candidates[number], b: typeof candidates[number]) =>
@@ -473,7 +589,7 @@ export function formatBookingSummaryLine(
   const { booking, linkedStops } = resolved;
   const parts: string[] = [];
 
-  if (booking.category === "lodging" && resolved.effectiveStartDate && resolved.effectiveEndDate) {
+  if (booking.category === "stay" && resolved.effectiveStartDate && resolved.effectiveEndDate) {
     const nights = diffIsoDays(resolved.effectiveStartDate, resolved.effectiveEndDate);
     if (nights !== null && nights > 0) {
       parts.push(formatCompactDateSpan(resolved.effectiveStartDate, resolved.effectiveEndDate));
@@ -518,13 +634,17 @@ export function formatBookingSummaryLine(
 }
 
 export function formatBookingSecondaryLine(resolved: ResolvedBooking): string | null {
-  const { booking, linkedStops, tickets } = resolved;
+  const { booking, linkedStops, linkedStays, linkedTransports, tickets } = resolved;
   const parts: string[] = [];
+  const totalLinkedEvents = linkedStops.length + linkedStays.length + linkedTransports.length;
 
-  if (booking.category === "flight" || booking.category === "transit") {
-    const first = linkedStops[0]?.stop;
-    const fromName = first?.location?.name;
-    const toName = first?.arrivalLocation?.name;
+  if (booking.category === "transport") {
+    const firstTransport = linkedTransports[0];
+    const firstSeg = firstTransport?.segments[0];
+    const lastSeg = firstTransport?.segments[firstTransport.segments.length - 1];
+    const firstStop = linkedStops[0]?.stop;
+    const fromName = firstSeg?.departureLocation?.name ?? firstStop?.location?.name;
+    const toName = lastSeg?.arrivalLocation?.name ?? firstStop?.arrivalLocation?.name;
     if (fromName && toName) {
       parts.push(`${fromName} -> ${toName}`);
     } else if (fromName) {
@@ -533,10 +653,13 @@ export function formatBookingSecondaryLine(resolved: ResolvedBooking): string | 
     if (booking.referenceCode) {
       parts.push(parts.length > 0 ? booking.referenceCode : `Ref ${booking.referenceCode}`);
     }
-  } else if (booking.category === "lodging") {
-    const first = linkedStops[0]?.stop;
-    if (first?.location?.address) {
-      parts.push(first.location.address);
+  } else if (booking.category === "stay") {
+    const firstStay = linkedStays[0];
+    const firstStop = linkedStops[0]?.stop;
+    if (firstStay?.location?.address) {
+      parts.push(firstStay.location.address);
+    } else if (firstStop?.location?.address) {
+      parts.push(firstStop.location.address);
     } else if (booking.provider) {
       parts.push(booking.provider);
     }
@@ -544,9 +667,9 @@ export function formatBookingSecondaryLine(resolved: ResolvedBooking): string | 
 
   if (tickets.length > 0) {
     parts.push(`${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`);
-  } else if (linkedStops.length > 1) {
-    parts.push(`${linkedStops.length} linked stops`);
-  } else if (linkedStops.length === 0 && !booking.isLegacy) {
+  } else if (totalLinkedEvents > 1) {
+    parts.push(`${totalLinkedEvents} linked items`);
+  } else if (totalLinkedEvents === 0 && !booking.isLegacy) {
     parts.push("Not linked to itinerary");
   }
 
@@ -733,7 +856,7 @@ export function formatBookingDetailSchedule(
   const end = booking.end ?? linkedStops[linkedStops.length - 1]?.stop.end ?? null;
   const parts: string[] = [];
 
-  if (booking.category === "lodging" && resolved.effectiveStartDate && resolved.effectiveEndDate) {
+  if (booking.category === "stay" && resolved.effectiveStartDate && resolved.effectiveEndDate) {
     const nights = diffIsoDays(resolved.effectiveStartDate, resolved.effectiveEndDate);
     if (nights !== null && nights > 0) {
       parts.push(formatCompactDateSpan(resolved.effectiveStartDate, resolved.effectiveEndDate));

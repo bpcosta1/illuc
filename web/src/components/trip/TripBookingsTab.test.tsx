@@ -167,7 +167,7 @@ function renderHarness(options: HarnessOptions = {}) {
     {
       id: "bk-hotel",
       title: "Porto River",
-      category: "lodging",
+      category: "stay",
       stopIds: [],
       provider: "Ribeira · 1 room",
       referenceCode: "HTL-2027",
@@ -177,7 +177,7 @@ function renderHarness(options: HarnessOptions = {}) {
     {
       id: "bk-flight",
       title: "Lisbon to Paris",
-      category: "flight",
+      category: "transport",
       stopIds: ["stop-return-flight"],
       provider: "TP 438",
       referenceCode: "TP438X",
@@ -186,7 +186,7 @@ function renderHarness(options: HarnessOptions = {}) {
     {
       id: "bk-past",
       title: "Airport Shuttle",
-      category: "transit",
+      category: "transport",
       stopIds: [],
       provider: "AeroBus",
       referenceCode: "BUS-001",

@@ -2,7 +2,17 @@ import { dayColor } from "../../lib/mapDayComparison";
 import { Fragment, useMemo } from "react";
 import { useStopDrag } from "./useStopDrag";
 import iconUrl from "@assets/icon.svg";
-import type { ItineraryStop, MapsConfig, RouteMode, StopCategory, TripBooking } from "../../api/types";
+import type {
+  AddTripChoice,
+  ItineraryStop,
+  MapsConfig,
+  RouteMode,
+  StopCategory,
+  TripBooking,
+  TripSnapshot,
+  TripStay,
+  TripTransport,
+} from "../../api/types";
 import {
   buildDayContinuations,
   findDayScheduleConflicts,
@@ -10,16 +20,19 @@ import {
   formatLocalDatePill,
   type TripDaySlot,
 } from "../../lib/dates";
+import { resolveDayOrigin, type ResolvedDayOrigin } from "../../lib/dayOrigin";
 import { coordinates, resolvePrecedingOriginForStop } from "../../lib/maps";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import { EditIcon } from "../Icons";
 import { StopCard } from "../StopCard";
 import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
+import { DayEventsTopSection } from "./DayEventsSection";
 import { Attribution } from "../maps/Attribution";
 import { TravelLegConnector } from "./TravelLegConnector";
 
 interface TripItineraryTabProps {
+  snapshot?: TripSnapshot;
   daySlots: TripDaySlot[];
   revision: number;
   tripZone?: string | null;
@@ -37,7 +50,11 @@ interface TripItineraryTabProps {
   selectedStopId?: string;
   mapsConfig?: MapsConfig;
   onSelectDay: (day: string) => void;
+  onAddChoice?: (dayDate: string, choice: AddTripChoice) => void;
   onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
+  onChangeOrigin?: (dayDate: string, resolved: ResolvedDayOrigin) => void;
+  onOpenStay?: (stay: TripStay) => void;
+  onOpenTransport?: (transport: TripTransport) => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
   onOpenBooking?: (bookingId: string, stopId?: string) => void;
@@ -51,6 +68,7 @@ interface TripItineraryTabProps {
 }
 
 export function TripItineraryTab({
+  snapshot,
   daySlots,
   revision,
   tripZone,
@@ -68,7 +86,11 @@ export function TripItineraryTab({
   selectedStopId,
   mapsConfig,
   onSelectDay,
+  onAddChoice,
   onAddStop,
+  onChangeOrigin,
+  onOpenStay,
+  onOpenTransport,
   onEditDay,
   onSortDayByTime,
   onOpenBooking,
@@ -174,6 +196,7 @@ export function TripItineraryTab({
           {canEdit && (
             <AddStopCategoryButton
               disabled={busy}
+              onSelectChoice={onAddChoice ? (choice) => onAddChoice(defaultAddDayDate, choice) : undefined}
               onSelectCategory={(category) => onAddStop(defaultAddDayDate, category)}
             />
           )}
@@ -189,6 +212,7 @@ export function TripItineraryTab({
             const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
+            const dayOrigin = snapshot ? resolveDayOrigin(snapshot, slot.date) : null;
 
             return (
               <section
@@ -228,6 +252,21 @@ export function TripItineraryTab({
                     {slot.notes && <p className="day-section-note">{slot.notes}</p>}
                   </div>
                 </div>
+
+                {snapshot && (
+                  <DayEventsTopSection
+                    snapshot={snapshot}
+                    dayDate={slot.date}
+                    stopsOnDay={displayedStops}
+                    tripZone={tripZone}
+                    tripBookings={tripBookings}
+                    canEdit={canEdit}
+                    onChangeOrigin={onChangeOrigin}
+                    onOpenStay={onOpenStay}
+                    onOpenTransport={onOpenTransport}
+                    onOpenBooking={onOpenBooking}
+                  />
+                )}
 
                 {topContinuations.length > 0 && (
                   <div className="day-continuations-list">
@@ -280,6 +319,7 @@ export function TripItineraryTab({
                         displayedStops,
                         idx,
                         arrivalStops,
+                        dayOrigin,
                       );
                       const inboundLeg = preceding.fromStopId
                         ? travelLegs[preceding.fromStopId]
@@ -356,6 +396,7 @@ export function TripItineraryTab({
                   <AddStopCategoryButton
                     dayLabel={longDate}
                     disabled={busy}
+                    onSelectChoice={onAddChoice ? (choice) => onAddChoice(slot.date, choice) : undefined}
                     onSelectCategory={(category) => onAddStop(slot.date, category)}
                   />
                 )}

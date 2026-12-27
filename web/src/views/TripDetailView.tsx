@@ -3,10 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import iconUrl from "@assets/icon.svg";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type {
+  AddTripChoice,
   ItineraryStop,
   PinnedLocation,
   StopCategory,
   TripSnapshot,
+  TripStay,
+  TripTransport,
 } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
@@ -42,13 +45,17 @@ import { Modal } from "../components/Modal";
 import { MoveStopModal } from "../components/MoveStopModal";
 import { StopFormModal } from "../components/StopFormModal";
 import { DayDetailsModal } from "../components/trip/DayDetailsEditor";
+import { DayOriginModal } from "../components/trip/DayOriginModal";
 import type { SavedPlacesFilter } from "../components/trip/SavedPlaceControls";
+import { StayFormModal } from "../components/trip/StayFormModal";
+import { TransportFormModal } from "../components/trip/TransportFormModal";
 import { TripBookingsTab } from "../components/trip/TripBookingsTab";
 import { TripDetailsTab } from "../components/trip/TripDetailsTab";
 import { TripItineraryTab } from "../components/trip/TripItineraryTab";
 import { TripMembersPopover } from "../components/trip/TripMembersPopover";
 import { TripPlanWorkspace } from "../components/trip/TripPlanWorkspace";
 import { TripSavedPlacesTab } from "../components/trip/TripSavedPlacesTab";
+import type { ResolvedDayOrigin } from "../lib/dayOrigin";
 
 interface TripDetailViewProps {
   onSettings: () => void;
@@ -72,6 +79,19 @@ type StopEditorState =
       initialLocation?: PinnedLocation;
       showCoordinates?: boolean;
     };
+
+type StayEditorState =
+  | { mode: "create"; defaultCheckInDate: string }
+  | { mode: "edit"; stay: TripStay };
+
+type TransportEditorState =
+  | { mode: "create"; defaultDate: string; defaultShowOnItinerary: boolean }
+  | { mode: "edit"; transport: TripTransport };
+
+interface DayOriginEditorState {
+  dayDate: string;
+  resolved: ResolvedDayOrigin;
+}
 
 interface MoveStopState {
   stop: ItineraryStop;
@@ -157,6 +177,9 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const [showDeleteTrip, setShowDeleteTrip] = useState(false);
   const [deleteTripError, setDeleteTripError] = useState<string | null>(null);
   const [stopEditor, setStopEditor] = useState<StopEditorState | null>(null);
+  const [stayEditor, setStayEditor] = useState<StayEditorState | null>(null);
+  const [transportEditor, setTransportEditor] = useState<TransportEditorState | null>(null);
+  const [dayOriginEditor, setDayOriginEditor] = useState<DayOriginEditorState | null>(null);
   const [movingStop, setMovingStop] = useState<MoveStopState | null>(null);
   const [deletingStop, setDeletingStop] = useState<ItineraryStop | null>(null);
   const [deleteStopError, setDeleteStopError] = useState<string | null>(null);
@@ -253,8 +276,29 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
 
   const daySlots = useMemo(() => {
     if (!snapshot) return [];
-    return buildTripDaySlots(snapshot.trip, snapshot.days);
+    return buildTripDaySlots(snapshot.trip, snapshot.days, snapshot.stays, snapshot.transports);
   }, [snapshot]);
+
+  const handleAddChoice = useCallback(
+    (dayDate: string, choice: AddTripChoice, source: "itinerary" | "bookings" = "itinerary") => {
+      if (choice === "stay") {
+        setStayEditor({ mode: "create", defaultCheckInDate: dayDate });
+      } else if (choice === "transport") {
+        setTransportEditor({
+          mode: "create",
+          defaultDate: dayDate,
+          defaultShowOnItinerary: source !== "bookings",
+        });
+      } else {
+        setStopEditor({
+          mode: "create",
+          defaultDayDate: dayDate,
+          defaultCategory: choice,
+        });
+      }
+    },
+    [],
+  );
 
   const defaultDay =
     daySlots.find((slot) => slot.date === getTodayIsoDate()) ??
@@ -1007,9 +1051,13 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                   setSelectedDay(stop.dayDate);
                   focusStopInDom(stop, workspaceTab === "itinerary");
                 }}
+                onAddChoice={(dayDate, choice) => handleAddChoice(dayDate, choice, "itinerary")}
                 onAddStop={(dayDate, defaultCategory) =>
                   setStopEditor({ mode: "create", defaultDayDate: dayDate, defaultCategory })
                 }
+                onChangeOrigin={(dayDate, resolved) => setDayOriginEditor({ dayDate, resolved })}
+                onOpenStay={(stay) => setStayEditor({ mode: "edit", stay })}
+                onOpenTransport={(transport) => setTransportEditor({ mode: "edit", transport })}
                 onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
                 onMoveUpStop={(stop) => void handleReorder(stop, -1)}
                 onMoveDownStop={(stop) => void handleReorder(stop, 1)}
@@ -1068,6 +1116,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
 
             {workspaceTab === "itinerary" && !mapOpen && (
               <TripItineraryTab
+                snapshot={snapshot}
                 daySlots={daySlots}
                 revision={snapshot.trip.revision}
                 tripZone={snapshot.trip.homeTimeZone}
@@ -1085,9 +1134,13 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 selectedStopId={selection?.stopId}
                 mapsConfig={maps.config}
                 onSelectDay={selectDay}
+                onAddChoice={(dayDate, choice) => handleAddChoice(dayDate, choice, "itinerary")}
                 onAddStop={(dayDate, defaultCategory) =>
                   setStopEditor({ mode: "create", defaultDayDate: dayDate, defaultCategory })
                 }
+                onChangeOrigin={(dayDate, resolved) => setDayOriginEditor({ dayDate, resolved })}
+                onOpenStay={(stay) => setStayEditor({ mode: "edit", stay })}
+                onOpenTransport={(transport) => setTransportEditor({ mode: "edit", transport })}
                 onEditDay={(slot) => setEditingDay(slot)}
                 onSortDayByTime={(slot) => void handleSortDayByTime(slot)}
                 onOpenBooking={openBooking}
@@ -1131,13 +1184,10 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 canEdit={canEdit}
                 selectedBookingId={selectedBookingId}
                 selectedStopId={bookingStopId}
-                onAddTransport={(dayDate) =>
-                  setStopEditor({
-                    mode: "create",
-                    defaultDayDate: dayDate,
-                    defaultCategory: "flight",
-                  })
-                }
+                onAddStay={(dayDate) => handleAddChoice(dayDate, "stay", "bookings")}
+                onEditStay={(stay) => setStayEditor({ mode: "edit", stay })}
+                onAddTransport={(dayDate) => handleAddChoice(dayDate, "transport", "bookings")}
+                onEditTransport={(transport) => setTransportEditor({ mode: "edit", transport })}
                 onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
                 onShowOnMap={showOnMap}
                 onViewStop={(stop) => {
@@ -1264,6 +1314,92 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 ? `Added "${savedStop.title}".`
                 : `Saved "${savedStop.title}".`,
             );
+          }}
+          onReloadLatest={() => fetchSnapshot({ force: true })}
+        />
+      )}
+
+      {stayEditor && snapshot && (
+        <StayFormModal
+          mode={stayEditor.mode}
+          trip={snapshot.trip}
+          savedPlaces={snapshot.savedPlaces ?? []}
+          tripBookings={snapshot.bookings ?? []}
+          defaultCheckInDate={
+            stayEditor.mode === "create" ? stayEditor.defaultCheckInDate : undefined
+          }
+          initialStay={stayEditor.mode === "edit" ? stayEditor.stay : undefined}
+          mapsConfig={maps.config}
+          searchScope={workspaceSearchScope}
+          searchBias={workspaceSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
+          onClose={() => setStayEditor(null)}
+          onSaved={(updated, savedStay) => {
+            setStayEditor(null);
+            applySnapshot(updated);
+            flashStatus(
+              stayEditor.mode === "create"
+                ? `Added stay "${savedStay.title}".`
+                : `Saved stay "${savedStay.title}".`,
+            );
+          }}
+          onDeleted={(updated) => {
+            setStayEditor(null);
+            applySnapshot(updated);
+            flashStatus("Removed stay.");
+          }}
+          onReloadLatest={() => fetchSnapshot({ force: true })}
+        />
+      )}
+
+      {transportEditor && snapshot && (
+        <TransportFormModal
+          mode={transportEditor.mode}
+          trip={snapshot.trip}
+          savedPlaces={snapshot.savedPlaces ?? []}
+          tripBookings={snapshot.bookings ?? []}
+          defaultDate={transportEditor.mode === "create" ? transportEditor.defaultDate : undefined}
+          defaultShowOnItinerary={
+            transportEditor.mode === "create" ? transportEditor.defaultShowOnItinerary : undefined
+          }
+          initialTransport={
+            transportEditor.mode === "edit" ? transportEditor.transport : undefined
+          }
+          mapsConfig={maps.config}
+          searchScope={workspaceSearchScope}
+          searchBias={workspaceSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
+          onClose={() => setTransportEditor(null)}
+          onSaved={(updated, savedTransport) => {
+            setTransportEditor(null);
+            applySnapshot(updated);
+            flashStatus(
+              transportEditor.mode === "create"
+                ? `Added "${savedTransport.title}".`
+                : `Saved "${savedTransport.title}".`,
+            );
+          }}
+          onDeleted={(updated) => {
+            setTransportEditor(null);
+            applySnapshot(updated);
+            flashStatus("Removed transportation.");
+          }}
+          onReloadLatest={() => fetchSnapshot({ force: true })}
+        />
+      )}
+
+      {dayOriginEditor && snapshot && (
+        <DayOriginModal
+          snapshot={snapshot}
+          dayDate={dayOriginEditor.dayDate}
+          resolved={dayOriginEditor.resolved}
+          savedPlaces={snapshot.savedPlaces ?? []}
+          mapsConfig={maps.config}
+          searchScope={workspaceSearchScope}
+          searchBias={workspaceSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
+          onClose={() => setDayOriginEditor(null)}
+          onSaved={(updated) => {
+            setDayOriginEditor(null);
+            applySnapshot(updated);
+            flashStatus("Updated day starting point.");
           }}
           onReloadLatest={() => fetchSnapshot({ force: true })}
         />

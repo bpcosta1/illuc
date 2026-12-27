@@ -32,6 +32,7 @@ import app.illuc.backend.db.Database
 import app.illuc.backend.http.ApiErrorResponse
 import app.illuc.backend.http.HealthResponse
 import app.illuc.backend.http.ServerInfoResponse
+import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.BookingReferenceInput
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.InlineBooking
@@ -533,7 +534,7 @@ class IllucApiIntegrationTest {
         assertEquals(destination, read(path).body<TripSnapshot>().trip.destination)
         assertEquals(destination, read("$path/snapshot").body<TripSnapshot>().trip.destination)
         val offline = read("/api/v1/snapshot").body<AllTripsSnapshotResponse>()
-        assertEquals(1, offline.snapshotVersion)
+        assertEquals(2, offline.snapshotVersion)
         assertEquals(destination, offline.trips.single { it.trip.id == snapshot.trip.id }.trip.destination)
         val summaries = read("/api/v1/trips").body<TripListResponse>().trips
         assertEquals(destination, summaries.single { it.id == snapshot.trip.id }.destination)
@@ -778,7 +779,7 @@ class IllucApiIntegrationTest {
         val allSnapshot = client.get("/api/v1/snapshot") {
             header(HttpHeaders.Authorization, "Bearer $token")
         }.body<AllTripsSnapshotResponse>()
-        assertEquals(1, allSnapshot.snapshotVersion)
+        assertEquals(2, allSnapshot.snapshotVersion)
         assertEquals(1, allSnapshot.trips.size)
         assertEquals(trip.id, allSnapshot.trips.first().trip.id)
         assertEquals(2, allSnapshot.trips.first().days.sumOf { it.stops.size })
@@ -1124,7 +1125,7 @@ class IllucApiIntegrationTest {
         }.body<AllTripsSnapshotResponse>().trips.first { it.trip.id == trip.trip.id }
         assertEquals(listOf(updated.savedPlace), offline.savedPlaces)
         assertEquals(placeLocation, offline.days.single().stops.single().location)
-        assertEquals(1, offline.snapshotVersion)
+        assertEquals(2, offline.snapshotVersion)
 
         val deleted = client.delete(path) {
             header(HttpHeaders.Authorization, bearer)
@@ -2325,7 +2326,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 7,
                     title = "Boutique Hotel Confirmation",
-                    category = StopCategory.LODGING,
+                    category = BookingCategory.STAY,
                     stopIds = listOf(overnight.id),
                     referenceCode = "HTL-202",
                     start = LocalMoment("2026-03-27", "15:00", "Europe/Lisbon"),
@@ -2461,7 +2462,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 6,
                     title = "Museum Pass",
-                    category = StopCategory.ACTIVITY,
+                    category = BookingCategory.ACTIVITY,
                     stopIds = listOf(sBookedActivity.id),
                     url = "https://tickets.example.com/museum",
                 ),
@@ -2824,7 +2825,7 @@ class IllucApiIntegrationTest {
             client.post("$base/bookings") {
                 header(HttpHeaders.Authorization, viewerBearer)
                 contentType(ContentType.Application.Json)
-                setBody(WriteBookingRequest(expectedRevision = 5, title = "Blocked", category = StopCategory.OTHER))
+                setBody(WriteBookingRequest(expectedRevision = 5, title = "Blocked", category = BookingCategory.OTHER))
             }.status,
         )
         assertEquals(
@@ -2832,7 +2833,7 @@ class IllucApiIntegrationTest {
             client.post("$base/bookings") {
                 header(HttpHeaders.Authorization, bearer)
                 contentType(ContentType.Application.Json)
-                setBody(WriteBookingRequest(expectedRevision = 5, title = "Cross-trip", category = StopCategory.OTHER, stopIds = listOf(otherStop.id)))
+                setBody(WriteBookingRequest(expectedRevision = 5, title = "Cross-trip", category = BookingCategory.OTHER, stopIds = listOf(otherStop.id)))
             }.status,
         )
         assertEquals(
@@ -2844,7 +2845,7 @@ class IllucApiIntegrationTest {
                     WriteBookingRequest(
                         expectedRevision = 5,
                         title = "Bad fields",
-                        category = StopCategory.ACTIVITY,
+                        category = BookingCategory.ACTIVITY,
                         url = "javascript:alert(1)",
                         start = LocalMoment("2026-07-02", "14:00", "Europe/Lisbon"),
                         end = LocalMoment("2026-07-02", "12:00", "Europe/Lisbon"),
@@ -2861,7 +2862,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 5,
                     title = "Airport Lounge Pass",
-                    category = StopCategory.OTHER,
+                    category = BookingCategory.OTHER,
                     stopIds = emptyList(),
                     provider = "ANA Lounge",
                     url = "https://lounge.example.com/pass",
@@ -2880,7 +2881,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 6,
                     title = "TAP Return Booking",
-                    category = StopCategory.FLIGHT,
+                    category = BookingCategory.TRANSPORT,
                     stopIds = listOf(outbound.id, inbound.id),
                     provider = "TAP Air Portugal",
                     referenceCode = "TP-RET-88",
@@ -2906,7 +2907,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 7,
                     title = "Audio Guide Voucher",
-                    category = StopCategory.ACTIVITY,
+                    category = BookingCategory.ACTIVITY,
                     stopIds = listOf(museumStop.id),
                     url = "https://museum.example.com/audio",
                 ),
@@ -2923,7 +2924,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 8,
                     title = "Museum Entry",
-                    category = StopCategory.ACTIVITY,
+                    category = BookingCategory.ACTIVITY,
                     stopIds = listOf(museumStop.id),
                     provider = "Museu Nacional",
                     referenceCode = "MUS-44",
@@ -2987,7 +2988,7 @@ class IllucApiIntegrationTest {
                 WriteBookingRequest(
                     expectedRevision = 13,
                     title = "Updated Lounge Pass",
-                    category = StopCategory.OTHER,
+                    category = BookingCategory.OTHER,
                     stopIds = listOf(museumStop.id),
                     referenceCode = "LNG-99",
                 ),

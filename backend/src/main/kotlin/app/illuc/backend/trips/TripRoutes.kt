@@ -21,7 +21,10 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 
-fun Route.tripRoutes(tripService: TripService) {
+fun Route.tripRoutes(
+    tripService: TripService,
+    tripEventService: TripEventService? = null,
+) {
     get("/snapshot") {
         val userId = call.currentSession().userId
         call.response.header(HttpHeaders.CacheControl, "private, no-cache")
@@ -151,6 +154,10 @@ fun Route.tripRoutes(tripService: TripService) {
                     call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
                     call.respond(HttpStatusCode.OK, snapshot)
                 }
+            }
+
+            if (tripEventService != null) {
+                tripEventRoutes(tripEventService)
             }
 
             route("/collections") {

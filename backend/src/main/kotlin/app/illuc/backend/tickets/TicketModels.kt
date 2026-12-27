@@ -3,7 +3,7 @@ package app.illuc.backend.tickets
 import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.Validation
 import app.illuc.backend.http.ValidationException
-import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.BookingCategory
 import kotlinx.serialization.Serializable
 import java.net.URI
 import java.time.Instant
@@ -25,6 +25,9 @@ internal data class Ticket(
     val mediaType: String?,
     val sizeBytes: Int?,
     val stopId: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
     val validFrom: String? = null,
     val validUntil: String? = null,
 )
@@ -33,10 +36,23 @@ internal data class Ticket(
 internal data class TicketListResponse(val tickets: List<Ticket>)
 
 @Serializable
-internal data class NewTicketBooking(val title: String, val category: StopCategory, val stopIds: List<String>)
+internal data class NewTicketBooking(
+    val title: String,
+    val category: BookingCategory,
+    val stopIds: List<String> = emptyList(),
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
+)
 
 @Serializable
-internal data class TicketRelevance(val stopId: String? = null, val validFrom: String? = null, val validUntil: String? = null)
+internal data class TicketRelevance(
+    val stopId: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
+    val validFrom: String? = null,
+    val validUntil: String? = null,
+)
 
 @Serializable
 internal data class WriteTicketRequest(

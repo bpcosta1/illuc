@@ -87,14 +87,14 @@ describe("bookingsModel", () => {
       {
         id: "b-past",
         title: "Old Train",
-        category: "transit",
+        category: "transport",
         stopIds: [],
         start: { date: "2027-05-10", time: "09:00" },
       },
       {
         id: "b-upcoming",
         title: "Flight Home",
-        category: "flight",
+        category: "transport",
         stopIds: [],
         start: { date: "2027-05-18", time: "18:25" },
       },
@@ -147,7 +147,7 @@ describe("bookingsModel", () => {
     const booking: TripBooking = {
       id: "b-ret",
       title: "TAP Roundtrip",
-      category: "flight",
+      category: "transport",
       stopIds: ["s-out", "s-in"],
       start: { date: "2027-05-14", time: "08:30", timeZone: "Europe/Lisbon" },
       end: { date: "2027-05-18", time: "21:30", timeZone: "Europe/Paris" },
@@ -190,14 +190,14 @@ describe("bookingsModel", () => {
       {
         id: "b-stay",
         title: "Porto River",
-        category: "lodging",
+        category: "stay",
         stopIds: [],
         start: { date: "2027-05-15", time: "15:00" },
       },
       {
         id: "b-flight",
         title: "Lisbon to Paris",
-        category: "flight",
+        category: "transport",
         stopIds: [],
         start: { date: "2027-05-18", time: "18:25" },
       },
@@ -260,7 +260,7 @@ describe("bookingsModel", () => {
     const visit = event("tour", "2027-05-15");
     const returning = event("return", "2027-05-18");
     const snapshot = makeSnapshot([
-      { id: "flight", title: "Round trip", category: "flight", stopIds: [outbound.id, returning.id] },
+      { id: "flight", title: "Round trip", category: "transport", stopIds: [outbound.id, returning.id] },
       { id: "museum", title: "Museum", category: "activity", stopIds: [visit.id] },
     ], [outbound, visit, returning]);
     const pass = (id: string, bookingId: string, extra: Partial<Ticket> = {}): Ticket => ({

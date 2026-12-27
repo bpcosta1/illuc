@@ -26,8 +26,10 @@ enum class StopCategory(val dbValue: String) {
     OTHER("other"),
     ;
 
+    fun normalizeForVisit(): StopCategory = if (this == OTHER) ACTIVITY else this
+
     companion object {
-        fun fromDbValue(value: String): StopCategory = entries.firstOrNull { it.dbValue == value } ?: OTHER
+        fun fromDbValue(value: String): StopCategory = entries.firstOrNull { it.dbValue == value } ?: ACTIVITY
     }
 }
 
@@ -90,6 +92,7 @@ data class ItineraryDay(
     val stops: List<ItineraryStop>,
     val title: String? = null,
     val notes: String? = null,
+    val origin: DayOrigin? = null,
 )
 
 @Serializable

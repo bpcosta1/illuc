@@ -10,12 +10,16 @@ import app.illuc.backend.http.ForbiddenException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
 import app.illuc.backend.http.ValidationException
+import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.BookingReference
+import app.illuc.backend.itinerary.DayOrigin
 import app.illuc.backend.itinerary.ItineraryDay
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.TripStay
+import app.illuc.backend.itinerary.TripTransport
 import app.illuc.backend.itinerary.ValidatedBooking
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
@@ -91,13 +95,14 @@ data class TripDayRecord(
     val dayDate: LocalDate,
     val title: String?,
     val notes: String?,
+    val origin: DayOrigin? = null,
 )
 
 data class TripBookingRecord(
     val id: UUID,
     val tripId: UUID,
     val title: String,
-    val category: StopCategory,
+    val category: BookingCategory,
     val provider: String?,
     val referenceCode: String?,
     val url: String?,
@@ -122,7 +127,9 @@ private data class LoadedTripBookings(
     val bookedStopIdsByTrip: Map<UUID, Set<UUID>>,
 )
 
-class TripRepository {
+class TripRepository(
+    private val eventRepository: TripEventRepository = TripEventRepository(),
+) {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun listTripSummaries(conn: Connection, userId: UUID): List<TripSummary> = conn.prepareStatement(
@@ -865,7 +872,7 @@ class TripRepository {
         val placeholders = tripIds.joinToString(",") { "?" }
         return conn.prepareStatement(
             """
-            SELECT trip_id, day_date, title, notes
+            SELECT trip_id, day_date, title, notes, origin_mode, origin_stay_id, origin_location
             FROM trip_days
             WHERE trip_id IN ($placeholders)
             ORDER BY day_date ASC
@@ -880,6 +887,7 @@ class TripRepository {
                         dayDate = rs.getDate("day_date").toLocalDate(),
                         title = rs.getString("title"),
                         notes = rs.getString("notes"),
+                        origin = eventRepository.readDayOrigin(rs),
                     )
                     result.computeIfAbsent(record.tripId) { mutableListOf() }.add(record)
                 }
@@ -908,8 +916,8 @@ class TripRepository {
         if (rowsToInsert.isNotEmpty()) {
             conn.prepareStatement(
                 """
-                INSERT INTO trip_days (trip_id, day_date, title, notes, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO trip_days (trip_id, day_date, title, notes, origin_mode, origin_stay_id, origin_location, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?)
                 """.trimIndent(),
             ).use { stmt ->
                 rowsToInsert.forEach { row ->
@@ -917,7 +925,10 @@ class TripRepository {
                     stmt.setDate(2, Date.valueOf(row.dayDate))
                     stmt.setString(3, row.title)
                     stmt.setString(4, row.notes)
-                    stmt.setTimestamp(5, Timestamp.from(now))
+                    stmt.setString(5, row.origin?.mode?.dbValue)
+                    setNullableUuid(stmt, 6, row.origin?.stayId?.let(UUID::fromString))
+                    stmt.setString(7, row.origin?.location?.let(AppJson::encodeToString))
+                    stmt.setTimestamp(8, Timestamp.from(now))
                     stmt.addBatch()
                 }
                 stmt.executeBatch()
@@ -1486,7 +1497,7 @@ class TripRepository {
         id: UUID,
         tripId: UUID,
         title: String,
-        category: StopCategory,
+        category: BookingCategory,
         stopIds: List<UUID>,
         provider: String?,
         referenceCode: String?,
@@ -1495,6 +1506,8 @@ class TripRepository {
         start: ValidatedMoment?,
         end: ValidatedMoment?,
         now: Instant,
+        stayIds: List<UUID> = emptyList(),
+        transportIds: List<UUID> = emptyList(),
     ) {
         conn.prepareStatement(
             """
@@ -1525,6 +1538,8 @@ class TripRepository {
             stmt.executeUpdate()
         }
         replaceBookingStopLinks(conn, id, stopIds)
+        eventRepository.replaceBookingStayLinks(conn, id, stayIds)
+        eventRepository.replaceBookingTransportLinks(conn, id, transportIds)
     }
 
     fun updateBooking(
@@ -1532,7 +1547,7 @@ class TripRepository {
         tripId: UUID,
         bookingId: UUID,
         title: String,
-        category: StopCategory,
+        category: BookingCategory,
         stopIds: List<UUID>,
         provider: String?,
         referenceCode: String?,
@@ -1541,6 +1556,8 @@ class TripRepository {
         start: ValidatedMoment?,
         end: ValidatedMoment?,
         now: Instant,
+        stayIds: List<UUID> = emptyList(),
+        transportIds: List<UUID> = emptyList(),
     ): Boolean {
         val updated = conn.prepareStatement(
             """
@@ -1580,6 +1597,8 @@ class TripRepository {
         }
         if (!updated) return false
         replaceBookingStopLinks(conn, bookingId, stopIds)
+        eventRepository.replaceBookingStayLinks(conn, bookingId, stayIds)
+        eventRepository.replaceBookingTransportLinks(conn, bookingId, transportIds)
         return true
     }
 
@@ -1816,7 +1835,7 @@ class TripRepository {
                     stmt.setObject(1, booking.id)
                     stmt.setObject(2, tripId)
                     stmt.setString(3, stopTitle)
-                    stmt.setString(4, stopCategory.dbValue)
+                    stmt.setString(4, BookingCategory.fromStopCategory(stopCategory).dbValue)
                     stmt.setString(5, booking.provider)
                     stmt.setString(6, booking.referenceCode)
                     stmt.setString(7, booking.url)
@@ -1931,7 +1950,9 @@ class TripRepository {
         val routes = SavedMapRepository.routes.loadByTrip(conn, tripIds)[trip.id].orEmpty()
         val collections = loadCollectionsForTrips(conn, tripIds)[trip.id].orEmpty()
         val bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty()
-        return buildSnapshot(trip, stops, dayDetails, generatedAt, places, routes, collections, bookings)
+        val stays = eventRepository.loadStaysForTrips(conn, tripIds)[trip.id].orEmpty()
+        val transports = eventRepository.loadTransportsForTrips(conn, tripIds)[trip.id].orEmpty()
+        return buildSnapshot(trip, stops, dayDetails, generatedAt, places, routes, collections, bookings, stays, transports)
     }
 
     fun loadAllTripSnapshots(conn: Connection, userId: UUID, generatedAt: Instant): AllTripsSnapshotResponse {
@@ -1982,8 +2003,10 @@ class TripRepository {
         val placesByTrip = SavedMapRepository.places.loadByTrip(conn, tripIds)
         val routesByTrip = SavedMapRepository.routes.loadByTrip(conn, tripIds)
         val collectionsByTrip = loadCollectionsForTrips(conn, tripIds)
+        val staysByTrip = eventRepository.loadStaysForTrips(conn, tripIds)
+        val transportsByTrip = eventRepository.loadTransportsForTrips(conn, tripIds)
         return AllTripsSnapshotResponse(
-            snapshotVersion = 1,
+            snapshotVersion = 2,
             generatedAt = generatedAt.toString(),
             trips = trips.map { trip ->
                 buildSnapshot(
@@ -1995,6 +2018,8 @@ class TripRepository {
                     routes = routesByTrip[trip.id].orEmpty(),
                     collections = collectionsByTrip[trip.id].orEmpty(),
                     bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty(),
+                    stays = staysByTrip[trip.id].orEmpty(),
+                    transports = transportsByTrip[trip.id].orEmpty(),
                 )
             },
         )
@@ -2009,6 +2034,8 @@ class TripRepository {
         routes: List<SavedRoute>,
         collections: List<PlaceCollection>,
         bookings: List<TripBooking>,
+        stays: List<TripStay>,
+        transports: List<TripTransport>,
     ): TripSnapshot {
         val stopsByDate = stops.groupBy { it.dayDate }
         val dayDetailsByDate = dayDetails.associateBy { it.dayDate.toString() }
@@ -2020,18 +2047,21 @@ class TripRepository {
                 stops = stopsByDate[dayDate].orEmpty().sortedBy { it.position },
                 title = details?.title,
                 notes = details?.notes,
+                origin = details?.origin,
             )
         }
 
         return TripSnapshot(
             trip = trip.toDto(),
             days = days,
-            snapshotVersion = 1,
+            snapshotVersion = 2,
             generatedAt = generatedAt.toString(),
             savedPlaces = places,
             savedRoutes = routes,
             collections = collections,
             bookings = bookings,
+            stays = stays,
+            transports = transports,
         )
     }
 
@@ -2099,6 +2129,8 @@ class TripRepository {
         }
 
         val bookingById = bookingRecords.associateBy { it.id }
+        val stayIdsByBooking = eventRepository.loadBookingStayIds(conn, bookingIds)
+        val transportIdsByBooking = eventRepository.loadBookingTransportIds(conn, bookingIds)
         val stopIdsByBooking = links
             .groupBy { it.bookingId }
             .mapValues { (_, bookingLinks) ->
@@ -2115,6 +2147,8 @@ class TripRepository {
                     title = record.title,
                     category = record.category,
                     stopIds = stopIdsByBooking[record.id].orEmpty(),
+                    stayIds = stayIdsByBooking[record.id].orEmpty(),
+                    transportIds = transportIdsByBooking[record.id].orEmpty(),
                     provider = record.provider,
                     referenceCode = record.referenceCode,
                     url = record.url,
@@ -2332,7 +2366,7 @@ class TripRepository {
             id = rs.getObject("id", UUID::class.java),
             tripId = rs.getObject("trip_id", UUID::class.java),
             title = rs.getString("title"),
-            category = StopCategory.fromDbValue(rs.getString("category")),
+            category = BookingCategory.fromDbValue(rs.getString("category")),
             provider = rs.getString("provider"),
             referenceCode = rs.getString("reference_code"),
             url = rs.getString("url"),

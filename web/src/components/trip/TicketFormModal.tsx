@@ -1,9 +1,10 @@
 import { useId, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError, type ApiClient } from "../../api/client";
 import {
-  STOP_CATEGORIES,
+  BOOKING_CATEGORIES,
+  BOOKING_CATEGORY_LABELS,
   STOP_CATEGORY_LABELS,
-  type StopCategory,
+  type BookingCategory,
   type Ticket,
   type TripMember,
   type TripSnapshot,
@@ -18,7 +19,7 @@ import {
 } from "../../lib/dates";
 import {
   AlertIcon,
-  CategoryIcon,
+  BookingCategoryIcon,
   LockIcon,
   RefreshIcon,
   UsersIcon,
@@ -93,9 +94,17 @@ export function TicketFormModal({
     (existingBookings.length > 0 ? existingBookings[0]!.id : NEW_BOOKING_SENTINEL);
   const [targetBookingId, setTargetBookingId] = useState<string>(initialTargetBookingId);
   const [newBookingTitle, setNewBookingTitle] = useState("");
-  const [newBookingCategory, setNewBookingCategory] = useState<StopCategory>("activity");
+  const [newBookingCategory, setNewBookingCategory] = useState<BookingCategory>("activity");
   const [selectedStopIds, setSelectedStopIds] = useState<string[]>([]);
-  const [stopId, setStopId] = useState(initialTicket?.stopId ?? "");
+  const [eventTarget, setEventTarget] = useState<string>(() => {
+    if (initialTicket?.stopId) return `stop:${initialTicket.stopId}`;
+    if (initialTicket?.stayId) return `stay:${initialTicket.stayId}`;
+    if (initialTicket?.transportId && initialTicket?.transportSegmentId) {
+      return `segment:${initialTicket.transportId}:${initialTicket.transportSegmentId}`;
+    }
+    if (initialTicket?.transportId) return `transport:${initialTicket.transportId}`;
+    return "";
+  });
   const [validFrom, setValidFrom] = useState(() => localDateTimeInput(initialTicket?.validFrom));
   const [validUntil, setValidUntil] = useState(() => localDateTimeInput(initialTicket?.validUntil));
 
@@ -129,7 +138,7 @@ export function TicketFormModal({
   const handleTargetBookingChange = (nextBookingId: string) => {
     setTargetBookingId(nextBookingId);
     setSelectedStopIds([]);
-    setStopId("");
+    setEventTarget("");
   };
 
   const [label, setLabel] = useState(initialTicket?.label ?? "");
@@ -356,10 +365,27 @@ export function TicketFormModal({
       const filterActiveMembers = (ids: string[]) =>
         members.length > 0 ? ids.filter((id) => membersById.has(id)) : ids;
 
+      const parsedRelevance = (() => {
+        if (eventTarget.startsWith("stop:")) {
+          return { stopId: eventTarget.slice(5), stayId: null, transportId: null, transportSegmentId: null };
+        }
+        if (eventTarget.startsWith("stay:")) {
+          return { stopId: null, stayId: eventTarget.slice(5), transportId: null, transportSegmentId: null };
+        }
+        if (eventTarget.startsWith("segment:")) {
+          const [, tId, segId] = eventTarget.split(":");
+          return { stopId: null, stayId: null, transportId: tId || null, transportSegmentId: segId || null };
+        }
+        if (eventTarget.startsWith("transport:")) {
+          return { stopId: null, stayId: null, transportId: eventTarget.slice(10), transportSegmentId: null };
+        }
+        return { stopId: null, stayId: null, transportId: null, transportSegmentId: null };
+      })();
+
       const payload: WriteTicketRequest = {
         expectedRevision: baseRevision,
         relevance: {
-          stopId: stopId || null,
+          ...parsedRelevance,
           validFrom: validFrom ? new Date(validFrom).toISOString() : null,
           validUntil: validUntil ? new Date(validUntil).toISOString() : null,
         },
@@ -504,7 +530,7 @@ export function TicketFormModal({
               />
             </div>
             <div className="category-grid" role="radiogroup" aria-label="New booking category">
-              {STOP_CATEGORIES.map((cat) => {
+              {BOOKING_CATEGORIES.map((cat) => {
                 const selected = newBookingCategory === cat;
                 return (
                   <button
@@ -515,8 +541,8 @@ export function TicketFormModal({
                     className={`category-pill${selected ? " category-pill--selected" : ""}`}
                     onClick={() => setNewBookingCategory(cat)}
                   >
-                    <CategoryIcon category={cat} size={16} />
-                    <span>{STOP_CATEGORY_LABELS[cat]}</span>
+                    <BookingCategoryIcon category={cat} size={16} />
+                    <span>{BOOKING_CATEGORY_LABELS[cat]}</span>
                   </button>
                 );
               })}
@@ -542,17 +568,32 @@ export function TicketFormModal({
         </div>
 
         <div className="field">
-          <label htmlFor={`${formId}-event`} className="field-label">Segment or visit (optional)</label>
-          <select id={`${formId}-event`} className="select" value={stopId} onChange={(e) => setStopId(e.target.value)}>
+          <label htmlFor={`${formId}-event`} className="field-label">Segment, stay, or visit (optional)</label>
+          <select id={`${formId}-event`} className="select" value={eventTarget} onChange={(e) => setEventTarget(e.target.value)}>
             <option value="">Entire booking</option>
-            {stopId && !stopGroups.some((group) => group.stops.some((stop) => stop.id === stopId)) && (
-              <option value={stopId}>Previous stop (unavailable)</option>
-            )}
+            {(snapshot.stays ?? []).map((stay) => (
+              <option key={`stay:${stay.id}`} value={`stay:${stay.id}`}>
+                Stay: {stay.title}{stay.checkInDate ? ` · ${formatLocalDateLong(stay.checkInDate)}` : ""}
+              </option>
+            ))}
+            {(snapshot.transports ?? []).flatMap((transport) => [
+              <option key={`transport:${transport.id}`} value={`transport:${transport.id}`}>
+                Journey: {transport.title}
+              </option>,
+              ...transport.segments.map((seg, idx) => (
+                <option key={`segment:${transport.id}:${seg.id}`} value={`segment:${transport.id}:${seg.id}`}>
+                  {transport.title} - Leg {idx + 1}
+                  {seg.departureLocation?.name && seg.arrivalLocation?.name
+                    ? ` (${seg.departureLocation.name} -> ${seg.arrivalLocation.name})`
+                    : ""}
+                </option>
+              )),
+            ])}
             {stopGroups.flatMap((group) => group.stops.map((stop) => (
-              <option key={stop.id} value={stop.id}>{stop.title} · {formatLocalDateLong(group.date)}</option>
+              <option key={`stop:${stop.id}`} value={`stop:${stop.id}`}>{stop.title} · {formatLocalDateLong(group.date)}</option>
             )))}
           </select>
-          <p className="field-hint">Saving also links this stop to the booking.</p>
+          <p className="field-hint">Saving also links this event to the booking.</p>
         </div>
 
         <div className="field">

@@ -57,6 +57,19 @@ export type CreateTripRequest = components["schemas"]["CreateTripRequest"];
 export type UpdateTripRequest = components["schemas"]["UpdateTripRequest"];
 
 export type StopCategory = components["schemas"]["StopCategory"];
+export type BookingCategory = components["schemas"]["BookingCategory"];
+export type TransportMode = components["schemas"]["TransportMode"];
+export type DayOriginMode = components["schemas"]["DayOriginMode"];
+export type DayOrigin = components["schemas"]["DayOrigin"];
+export type WriteDayOriginRequest = components["schemas"]["WriteDayOriginRequest"];
+export type TripStay = components["schemas"]["TripStay"];
+export type WriteStayRequest = components["schemas"]["WriteStayRequest"];
+export type StayMutationResponse = components["schemas"]["StayMutationResponse"];
+export type TripTransportSegment = components["schemas"]["TripTransportSegment"];
+export type WriteTransportSegmentRequest = components["schemas"]["WriteTransportSegmentRequest"];
+export type TripTransport = components["schemas"]["TripTransport"];
+export type WriteTransportRequest = components["schemas"]["WriteTransportRequest"];
+export type TransportMutationResponse = components["schemas"]["TransportMutationResponse"];
 export type LocalMoment = components["schemas"]["LocalMoment"];
 export type Location = components["schemas"]["Location"];
 export type BookingReferenceInput = components["schemas"]["BookingReferenceInput"];
@@ -72,22 +85,94 @@ export type MoveStopRequest = components["schemas"]["MoveStopRequest"];
 export type ReorderDayStopsRequest = components["schemas"]["ReorderDayStopsRequest"];
 export type StopMutationResponse = components["schemas"]["StopMutationResponse"];
 
+/** Four top-level item choices offered when adding to a trip or day. */
+export type AddTripChoice = "activity" | "food" | "stay" | "transport";
+
+export const ADD_TRIP_CHOICES: readonly AddTripChoice[] = [
+  "activity",
+  "food",
+  "stay",
+  "transport",
+] as const;
+
+export const ADD_TRIP_CHOICE_LABELS: Record<AddTripChoice, string> = {
+  activity: "Activity",
+  food: "Food & drink",
+  stay: "Stay",
+  transport: "Transportation",
+};
+
+/** Visit-only stop categories exposed in the day visit editor (Other maps to Activity). */
+export const VISIT_STOP_CATEGORIES: readonly ("activity" | "food")[] = [
+  "activity",
+  "food",
+] as const;
+
 export const STOP_CATEGORIES: readonly StopCategory[] = [
   "activity",
-  "flight",
-  "transit",
-  "lodging",
   "food",
-  "other",
 ] as const;
 
 export const STOP_CATEGORY_LABELS: Record<StopCategory, string> = {
   activity: "Activity",
-  flight: "Flight",
-  transit: "Transit",
-  lodging: "Lodging",
+  flight: "Transportation",
+  transit: "Transportation",
+  lodging: "Stay",
+  food: "Food & drink",
+  other: "Activity",
+};
+
+export const BOOKING_CATEGORIES: readonly BookingCategory[] = [
+  "stay",
+  "transport",
+  "activity",
+  "food",
+  "other",
+] as const;
+
+export const BOOKING_CATEGORY_LABELS: Record<BookingCategory, string> = {
+  stay: "Stay",
+  transport: "Transportation",
+  activity: "Activity",
   food: "Food & drink",
   other: "Other",
+};
+
+export function normalizeBookingCategory(value?: string | null): BookingCategory {
+  switch (value) {
+    case "stay":
+    case "lodging":
+      return "stay";
+    case "transport":
+    case "flight":
+    case "transit":
+      return "transport";
+    case "activity":
+      return "activity";
+    case "food":
+      return "food";
+    default:
+      return "other";
+  }
+}
+
+export const TRANSPORT_MODES: readonly Exclude<TransportMode, "unspecified">[] = [
+  "plane",
+  "train",
+  "bus",
+  "boat",
+  "car",
+  "custom",
+] as const;
+
+export const TRANSPORT_MODE_LABELS: Record<TransportMode, string> = {
+  plane: "Plane",
+  train: "Train",
+  bus: "Bus",
+  boat: "Ferry / Boat",
+  car: "Car",
+  custom: "Custom",
+  unspecified: "Unspecified",
 };
 
 export type MapsConfig = components["schemas"]["MapsConfig"];

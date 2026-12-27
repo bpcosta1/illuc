@@ -2,8 +2,8 @@ import { MomentField } from "./Pickers";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import {
-  STOP_CATEGORIES,
   STOP_CATEGORY_LABELS,
+  VISIT_STOP_CATEGORIES,
   type FieldError,
   type ItineraryStop,
   type MapsConfig,
@@ -140,8 +140,8 @@ export function StopFormModal({
           ));
     const withCategory =
       mode === "create" && defaultCategory
-        ? { ...base, category: defaultCategory }
-        : base;
+        ? { ...base, category: defaultCategory === "other" ? "activity" : defaultCategory }
+        : { ...base, category: base.category === "other" ? "activity" : base.category };
     if (!initialLocation) {
       return initialSavedPlaceId !== undefined
         ? { ...withCategory, savedPlaceId: initialSavedPlaceId }
@@ -790,7 +790,10 @@ export function StopFormModal({
 
         {showCategoryPicker && (
           <div className="category-grid" role="radiogroup" aria-label="Stop category">
-            {STOP_CATEGORIES.map((category) => {
+            {((VISIT_STOP_CATEGORIES as readonly StopCategory[]).includes(draft.category)
+              ? VISIT_STOP_CATEGORIES
+              : [...VISIT_STOP_CATEGORIES, draft.category]
+            ).map((category) => {
               const selected = draft.category === category;
               return (
                 <button

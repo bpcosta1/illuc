@@ -196,7 +196,7 @@ export function createEmptyStopDraft(dayDate: string, defaultTimeZone = ""): Sto
 export function stopToDraft(stop: ItineraryStop, defaultTimeZone = ""): StopDraft {
   return {
     dayDate: stop.dayDate,
-    category: stop.category,
+    category: stop.category === "other" ? "activity" : stop.category,
     title: stop.title,
     savedPlaceId: stop.savedPlaceId ?? null,
     start: stop.start
