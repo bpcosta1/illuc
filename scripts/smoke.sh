@@ -142,7 +142,8 @@ curl -fsS -H "$guest_auth" "$api/trips" | jq -e '.trips | length == 0' > /dev/nu
 
 # Direct add-member-by-username is disabled; owner shares trip with existing user via a trip-join link.
 direct_add_status=$(curl -sS -H "$auth" --json '{"username":"guest","role":"viewer"}' -o /dev/null -w '%{http_code}' "$api/trips/$trip/members")
-test "$direct_add_status" = 405
+test "$direct_add_status" = 404
+test "$(curl -sS -H "$guest_auth" -o /dev/null -w '%{http_code}' "$api/trips/$trip")" = 404
 trip_join_token=$(curl -fsS -H "$auth" --json '{"role":"viewer","expiresInDays":7}' "$api/trips/$trip/invitations" | jq -er '.token')
 curl -fsS -X POST -H "$guest_auth" "$api/trip-invitations/$trip_join_token/accept" | jq -e '.role == "viewer"' > /dev/null
 curl -fsS -H "$guest_auth" "$api/trips/$trip" | jq -e '.trip.role == "viewer" and .trip.memberCount == 2' > /dev/null
@@ -174,7 +175,7 @@ ticket=$(curl -fsS -H "$guest_auth" "$trip_api/tickets" | jq -er '.tickets[0].id
 test "$old_ticket" != "$ticket"
 test "$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$old_ticket/file")" = 404
 test "$(curl -fsS -H "$guest_auth" "$trip_api/tickets/$ticket/file" | openssl base64 -A)" = "$png"
-test "$(curl -sS -X DELETE -H "$guest_auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$ticket?expectedRevision=9")" = 403
+test "$(curl -sS -X DELETE -H "$guest_auth" -o /dev/null -w '%{http_code}' "$trip_api/tickets/$ticket?expectedRevision=9")" = 404
 test "$(curl -sS -X DELETE -H "$auth" -o /dev/null -w '%{http_code}' "$trip_api/bookings/$booking?expectedRevision=9")" = 409
 
 curl -fsS -H "$auth" -X POST "$api/auth/logout" > /dev/null

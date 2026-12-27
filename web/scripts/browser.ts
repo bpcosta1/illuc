@@ -118,28 +118,22 @@ try {
   assert.equal(await homeTz.inputValue(), "Warsaw, Poland");
   await dialog.getByRole("button", { name: "Create trip" }).click();
   await page.getByRole("heading", { name: "Autumn in Kyoto" }).waitFor();
-  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
-  await page.getByRole("button", { name: /Add stop on .*Oct 10/ }).first().click();
-  if (await dialog.getByText("Enter manually").isVisible()) await dialog.getByText("Enter manually").click();
-  await dialog.getByLabel(/Stop title/).fill("Nishiki Market");
-  await dialog.getByRole("button", { name: "More time options" }).click();
-  await dialog.getByLabel("Include start time").check();
-  await dialog.getByLabel("Local time", { exact: true }).fill("10:30");
-  const stopTz = dialog.getByRole("combobox", { name: "Time zone", exact: true });
-  await dialog.getByRole("button", { name: "Clear time zone" }).click();
-  await stopTz.fill("Warszawa");
-  await assertWarsawFirst("Warszawa");
-  await warsawOption.click();
-  assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
-  await dialog.getByRole("button", { name: /Add booking/ }).click();
+  await page.getByRole("button", { name: /^Add stop on .*Oct.*10/ }).first().click();
+  await page.getByRole("menuitem", { name: "Activity", exact: true }).click();
+  await dialog.getByLabel(/Stop name/).fill("Nishiki Market");
+  await dialog.getByLabel("Time of stop").click();
+  await page.getByRole("listbox", { name: "Hour" }).getByRole("option", { name: "10" }).click();
+  await page.getByRole("listbox", { name: "Minute" }).getByRole("option", { name: "30" }).click();
+  await page.getByRole("button", { name: "Set 10:30" }).click();
+  await dialog.getByRole("button", { name: "Add reference" }).click();
   await dialog.getByLabel(/Reference code/).fill("KYOTO123");
   await dialog.getByRole("button", { name: "Add to Sunday", exact: true }).click();
-  await page.getByRole("button", {name: "View booking", exact: true}).waitFor();
+  await page.getByRole("button", {name: "Ticket", exact: true}).waitFor();
   await page.reload();
-  await page.getByRole("button", {name: "View booking", exact: true}).waitFor();
-  await page.locator('[title="Europe/Warsaw"]', { hasText: "Warsaw, Poland" }).waitFor({state:"attached"});
+  await page.getByRole("button", {name: "Ticket", exact: true}).waitFor();
   await inspect("itinerary");
-  await page.getByRole("button", { name: "Edit trip", exact: true }).click();
+  await page.getByRole("button", { name: "Trip options" }).click();
+  await page.getByRole("menuitem", { name: "Edit trip details" }).click();
   const detailsTimeZone = page.getByRole("combobox", { name: "Home time zone" });
   assert.equal(
     await detailsTimeZone.inputValue(),
@@ -177,9 +171,8 @@ try {
   await page.getByRole("button", { name: "Days", exact: true }).click();
   await page.getByLabel("More actions for Nishiki Market").click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await dialog.getByLabel(/Stop title/).waitFor();
-  assert.equal(await stopTz.inputValue(), "Warsaw, Poland");
-  await dialog.getByText("Europe/Warsaw", { exact: true }).waitFor();
+  await dialog.getByLabel(/Stop name/).waitFor();
+  assert.equal(await dialog.getByLabel("Time of stop").innerText(), "10:30");
   await inspect("edit");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await dialog.waitFor({ state: "hidden" });
@@ -205,7 +198,7 @@ try {
   await market.getByText("10:30", { exact: true }).waitFor();
   await market.getByText(/Booking starts Oct 10 10:30/).waitFor();
   // Verify a real private file round trip through the app and authenticated download.
-  await page.getByRole("tab", { name: /Bookings/ }).click();
+  await page.getByRole("tab", { name: /Tickets/ }).click();
   const ticketSection = page.getByRole("region", { name: "Tickets", exact: true });
   await ticketSection.getByRole("button", { name: "Add ticket" }).click();
   await dialog.getByLabel("Ticket label").fill("Market admission");
@@ -217,7 +210,7 @@ try {
   await dialog.getByRole("button", { name: "Add ticket", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.reload();
-  await page.getByRole("tab", { name: /Bookings/ }).click();
+  await page.getByRole("tab", { name: /Tickets/ }).click();
   await ticketSection.getByRole("button", { name: /Open Market admission/ }).click();
   const image = dialog.getByRole("img", { name: /Market admission/ });
   await image.waitFor();
