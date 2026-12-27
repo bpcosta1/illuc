@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PrivateTicketEntity::class,
         TripMemberCacheEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -174,12 +174,20 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN stopId TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN validFrom TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN validUntil TEXT")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
             DATABASE_NAME,
         )
-            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5)
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
             .build()
     }
 }

@@ -27,7 +27,7 @@ import java.util.UUID
 
 internal fun Route.ticketRoutes(service: TicketService) {
     val uploads = Semaphore(2)
-    suspend fun ApplicationCall.upload(target: UUID, replacing: Boolean) {
+    suspend fun ApplicationCall.upload(target: UUID?, replacing: Boolean) {
         val trip = tripId()
         val user = currentSession().userId
         service.requireEditor(trip, user)
@@ -47,6 +47,14 @@ internal fun Route.ticketRoutes(service: TicketService) {
         get("/tickets") {
             call.response.header(HttpHeaders.CacheControl, "private, no-store")
             call.respond(service.list(call.tripId(), call.currentSession().userId))
+        }
+        post("/tickets") {
+            call.upload(null, replacing = false)
+        }
+        delete("/bookings/{bookingId}/tickets/unavailable") {
+            val booking = Validation.parseUuidPathParam(call, "bookingId")
+            val revision = Validation.parseExpectedRevisionFromDelete(call)
+            call.saved(service.archiveUnavailable(call.tripId(), call.currentSession().userId, booking, revision))
         }
         post("/bookings/{bookingId}/tickets") {
             val booking = Validation.parseUuidPathParam(call, "bookingId")

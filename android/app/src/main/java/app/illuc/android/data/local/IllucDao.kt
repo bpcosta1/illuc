@@ -105,6 +105,9 @@ interface IllucDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTripBookings(bookings: List<TripBookingEntity>)
 
+    @Query("SELECT DISTINCT tripId FROM private_tickets WHERE namespaceKey = :namespaceKey")
+    suspend fun getTripsWithPrivateTickets(namespaceKey: String): List<String>
+
     @Query("SELECT * FROM private_tickets WHERE namespaceKey = :namespaceKey AND tripId = :tripId ORDER BY bookingId ASC, id ASC")
     fun observePrivateTickets(namespaceKey: String, tripId: String): Flow<List<PrivateTicketEntity>>
 

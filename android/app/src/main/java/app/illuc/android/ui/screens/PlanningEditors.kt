@@ -118,6 +118,7 @@ import app.illuc.android.ui.state.MoveStopDialogState
 import app.illuc.android.ui.state.TicketEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.FeaturedTicketItem
 import app.illuc.android.util.TimeZoneCatalog
 import app.illuc.android.util.TripPlanningLogic
 import java.io.ByteArrayOutputStream
@@ -531,6 +532,41 @@ fun AddSavedPlaceToDayDialog(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
+fun TicketChoicesDialog(
+    choices: List<FeaturedTicketItem>,
+    members: List<TripMember>,
+    isOnline: Boolean,
+    onSelect: (FeaturedTicketItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val names = members.associate { it.user.id to it.user.displayName }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose ticket") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                choices.forEach { choice ->
+                    val state = choice.ticketState
+                    val holders = state.ticket.holderIds.map { names[it] ?: "Traveler" }.joinToString(", ")
+                    val event = choice.stop?.title ?: choice.booking.title
+                    val source = when {
+                        state.ticket.isIssuerOnly -> "Issuer link"
+                        state.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Available offline"
+                        else -> "Original file"
+                    }
+                    TextButton(
+                        enabled = isOnline || state.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE,
+                        onClick = { onSelect(choice) },
+                    ) { Text(listOf(state.ticket.label, holders, event, source).filter { it.isNotBlank() }.joinToString(" · ")) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun BookingDetailSheet(
     booking: TripBooking,
     snapshot: TripSnapshot,
@@ -543,6 +579,7 @@ fun BookingDetailSheet(
     onJumpToStop: (ItineraryStop) -> Unit,
     onEditBooking: () -> Unit,
     onDeleteBooking: () -> Unit,
+    onArchiveUnavailableTickets: () -> Unit,
     onAddTicket: () -> Unit,
     onOpenTicket: (TicketWithOfflineState) -> Unit,
     onDownloadTicket: (Ticket) -> Unit,
@@ -557,6 +594,16 @@ fun BookingDetailSheet(
     val stopsById = remember(snapshot) { snapshot.allStops.associateBy { it.id } }
     val linkedStops = remember(booking.stopIds, stopsById) { booking.stopIds.mapNotNull { stopsById[it] } }
     val membersById = remember(members) { members.associateBy { it.user.id } }
+    var confirmArchive by remember { mutableStateOf(false) }
+    if (confirmArchive) {
+        ConfirmDestructiveDialog(
+            title = "Archive unavailable uploads?",
+            body = "Permanently remove uploads from former members and viewers on this booking. Its itinerary links stay in place.",
+            confirmLabel = "Archive uploads",
+            onConfirm = { confirmArchive = false; onArchiveUnavailableTickets() },
+            onDismiss = { confirmArchive = false },
+        )
+    }
     var confirmDeleteBooking by remember { mutableStateOf(false) }
     var pendingDeleteTicket by remember { mutableStateOf<Ticket?>(null) }
 
@@ -787,6 +834,10 @@ fun BookingDetailSheet(
                 }
             }
 
+            if (snapshot.trip.role.isOwner && isOnline) {
+                TextButton(onClick = { confirmArchive = true }) { Text("Archive unavailable uploads") }
+            }
+
             if (tickets.isEmpty()) {
                 Text(
                     text = "No tickets attached that you have access to. A booking reference alone is not a boarding pass.",
@@ -821,6 +872,9 @@ fun BookingDetailSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.primaryText,
                             )
+                            ticket.stopId?.let { id ->
+                                Text(linkedStops.firstOrNull { it.id == id }?.title ?: "Unlinked segment", style = MaterialTheme.typography.bodySmall)
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -877,7 +931,7 @@ fun BookingDetailSheet(
                                     }
                                 }
                                 if (isUploader && isOnline) {
-                                    TextButton(onClick = { onDismiss(); onEditTicket(ticket) }) {
+                                    if (canEdit) TextButton(onClick = { onDismiss(); onEditTicket(ticket) }) {
                                         Text("Edit & sharing")
                                     }
                                     TextButton(onClick = { pendingDeleteTicket = ticket }) {
@@ -1288,55 +1342,51 @@ fun TicketEditorSheet(
 
         HorizontalDivider(color = colors.divider)
 
-        // Associate ticket with itinerary stops
-        Text("Link to itinerary stops (optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        if (allStops.isEmpty()) {
-            Text(
-                text = "No itinerary stops yet. You can save this ticket now and link it to a stop later.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
-        } else {
-            Text(
-                text = "Choose which itinerary stops this ticket belongs to.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
+        Text("Segment or visit (optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        FilterChip(selected = state.stopId == null, onClick = { onUpdate { it.copy(stopId = null) } }, label = { Text("Entire booking") })
+        if (state.stopId != null && allStops.none { it.id == state.stopId }) {
+            Text("Previous stop (unavailable)", style = MaterialTheme.typography.bodySmall)
+        }
+        if (allStops.isNotEmpty()) {
+            Text("Saving also links this stop to the booking.", style = MaterialTheme.typography.bodySmall)
             allStops.forEach { stop ->
-                val linked = stop.id in state.bookingStopIds
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onUpdate { cur ->
-                                val next = if (linked) cur.bookingStopIds - stop.id else cur.bookingStopIds + stop.id
-                                cur.copy(bookingStopIds = next)
-                            }
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Checkbox(
-                        checked = linked,
-                        onCheckedChange = { checked ->
-                            onUpdate { cur ->
-                                val next = if (checked) cur.bookingStopIds + stop.id else cur.bookingStopIds - stop.id
-                                cur.copy(bookingStopIds = next)
-                            }
-                        },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(stop.title, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = DateTimeFormatting.formatMapDayPill(stop.dayDate),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.secondaryText,
-                        )
-                    }
-                }
+                FilterChip(
+                    selected = state.stopId == stop.id,
+                    onClick = { onUpdate { it.copy(stopId = stop.id) } },
+                    label = { Text("${stop.title} · ${DateTimeFormatting.formatMapDayPill(stop.dayDate)}") },
+                )
             }
         }
+        if (state.createsBooking && allStops.isNotEmpty()) {
+            Text("Other stops covered by the booking", style = MaterialTheme.typography.titleSmall)
+            allStops.filter { it.id != state.stopId }.forEach { stop ->
+                FilterChip(
+                    selected = stop.id in state.bookingStopIds,
+                    onClick = { onUpdate { draft ->
+                        val ids = draft.bookingStopIds
+                        draft.copy(bookingStopIds = if (stop.id in ids) ids - stop.id else ids + stop.id)
+                    } },
+                    label = { Text("${stop.title} · ${DateTimeFormatting.formatMapDayPill(stop.dayDate)}") },
+                )
+            }
+        }
+        IllucLabeledTextField(
+            label = "Valid from (optional)",
+            value = state.validFrom,
+            onValueChange = { value -> onUpdate { it.copy(validFrom = value) } },
+            placeholder = { Text("YYYY-MM-DD HH:MM") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        IllucLabeledTextField(
+            label = "Valid until (optional)",
+            value = state.validUntil,
+            onValueChange = { value -> onUpdate { it.copy(validUntil = value) } },
+            placeholder = { Text("YYYY-MM-DD HH:MM") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Times use ${java.time.ZoneId.systemDefault().id}.", style = MaterialTheme.typography.bodySmall)
 
         HorizontalDivider(color = colors.divider)
 
@@ -1412,9 +1462,7 @@ fun TicketEditorSheet(
                     .clickable {
                         onUpdate { cur ->
                             val nextHolders = if (checked) cur.holderIds - id else cur.holderIds + id
-                            // Default new holder to recipient as well so common single-holder flow stays simple.
-                            val nextRecipients = if (!checked) cur.recipientIds + id else cur.recipientIds
-                            cur.copy(holderIds = nextHolders, recipientIds = nextRecipients)
+                            cur.copy(holderIds = nextHolders)
                         }
                     }
                     .padding(vertical = 3.dp),
@@ -1426,8 +1474,7 @@ fun TicketEditorSheet(
                     onCheckedChange = { isChecked ->
                         onUpdate { cur ->
                             val nextHolders = if (isChecked) cur.holderIds + id else cur.holderIds - id
-                            val nextRecipients = if (isChecked) cur.recipientIds + id else cur.recipientIds
-                            cur.copy(holderIds = nextHolders, recipientIds = nextRecipients)
+                            cur.copy(holderIds = nextHolders)
                         }
                     },
                 )

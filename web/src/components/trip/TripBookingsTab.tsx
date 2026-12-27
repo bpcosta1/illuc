@@ -19,6 +19,7 @@ import {
   type TripDaySlot,
 } from "../../lib/dates";
 import { coordinates } from "../../lib/maps";
+import { Modal } from "../Modal";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   AlertIcon,
@@ -54,9 +55,10 @@ import {
   getInitials,
   getMemberDisplayName,
   isTicketForUser,
+  canOpenTicket,
   matchesBookingsFilter,
   normalizeDisplayBookings,
-  pickNextRelevantTicket,
+  pickRelevantTickets,
   resolveBookings,
   sanitizeHttpUrl,
   type BookingsFilter,
@@ -75,6 +77,7 @@ export interface TripBookingsTabProps {
   onSnapshot?: (snapshot: TripSnapshot) => void;
   online?: boolean;
   selectedBookingId?: string;
+  selectedStopId?: string;
   onAddTransport?: (date: string) => void;
   onViewStop?: (stop: ItineraryStop) => void;
   onReloadLatest?: () => Promise<TripSnapshot | null>;
@@ -150,6 +153,7 @@ export function TripBookingsTab({
   onSnapshot,
   online = true,
   selectedBookingId,
+  selectedStopId,
   onAddTransport,
   onViewStop,
   onReloadLatest,
@@ -278,7 +282,8 @@ export function TripBookingsTab({
   const ticketsError = ticketsState.scopeKey === ticketScopeKey ? ticketsState.error : null;
   const ticketsSupported =
     ticketsState.scopeKey === ticketScopeKey ? ticketsState.supported : true;
-  const viewer = viewerState && viewerState.scopeKey === ticketScopeKey ? viewerState : null;
+  const viewer = viewerState && viewerState.scopeKey === ticketScopeKey &&
+    tickets.some((item) => item.id === viewerState.ticket.id) ? viewerState : null;
 
   const revokeActiveObjectUrl = useCallback(() => {
     if (activeObjectUrlRef.current) {
@@ -293,6 +298,14 @@ export function TripBookingsTab({
       revokeActiveObjectUrl();
     };
   }, [ticketScopeKey, revokeActiveObjectUrl]);
+
+  const viewerRevoked = Boolean(viewerState && !viewer);
+  useEffect(() => {
+    if (viewerRevoked) {
+      viewerRequestIdRef.current += 1;
+      revokeActiveObjectUrl();
+    }
+  }, [viewerRevoked, revokeActiveObjectUrl]);
 
   // Resolve current session user when rendered outside AuthProvider.
   useEffect(() => {
@@ -532,11 +545,21 @@ export function TripBookingsTab({
     );
   }, [filteredEntries, effectiveSelectedId]);
 
-  const nextTicket = useMemo(() => {
-    if (isLegacyMode || !ticketsSupported) return null;
-    if (filter !== "all" && filter !== "mine") return null;
-    return pickNextRelevantTicket(filteredEntries, currentUserId);
-  }, [isLegacyMode, ticketsSupported, filter, filteredEntries, currentUserId]);
+  const [ticketClock, setTicketClock] = useState(Date.now);
+  const [showTicketChoices, setShowTicketChoices] = useState(false);
+  const [expandTicketScope, setExpandTicketScope] = useState<string>();
+  const [archiveBookingId, setArchiveBookingId] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  useEffect(() => {
+    const clock = window.setInterval(() => setTicketClock(Date.now()), 15_000);
+    return () => window.clearInterval(clock);
+  }, []);
+  const nextTickets = useMemo(() => {
+    if (isLegacyMode || !ticketsSupported || (filter !== "all" && filter !== "mine")) return [];
+    return pickRelevantTickets(filteredEntries, currentUserId, ticketClock, tripZone ?? undefined);
+  }, [isLegacyMode, ticketsSupported, filter, filteredEntries, currentUserId, ticketClock, tripZone]);
+  const nextTicket = nextTickets[0];
 
   const flashStatus = useCallback((message: string) => {
     setStatusMessage(message);
@@ -846,7 +869,14 @@ export function TripBookingsTab({
   const activeSafeUrl = sanitizeHttpUrl(activeBooking?.url);
   const activeAddress = activeEntry ? getBookingAddressSummary(activeEntry) : null;
   const activeSchedule = activeEntry ? formatBookingDetailSchedule(activeEntry, tripZone) : null;
-  const activeVisibleTickets = activeEntry?.tickets ?? [];
+  const bookingTickets = (activeEntry?.tickets ?? []).filter((ticket) => canOpenTicket(ticket, currentUserId));
+  const shortcutStop = activeEntry?.booking.id === selectedBookingId && selectedStopId
+    ? stopIndex.get(selectedStopId)?.stop : undefined;
+  const shortcutScope = shortcutStop ? `${activeEntry?.booking.id}:${shortcutStop.id}` : undefined;
+  const showShortcutTickets = Boolean(shortcutStop && shortcutScope !== expandTicketScope);
+  const activeVisibleTickets = showShortcutTickets && activeEntry
+    ? pickRelevantTickets([activeEntry], currentUserId, ticketClock, tripZone ?? undefined, shortcutStop?.id).map(({ ticket }) => ticket)
+    : bookingTickets;
 
   const nextTicketHolderInfo = nextTicket ? describeHolders(nextTicket.ticket) : null;
   const nextTicketSafeUrl = nextTicket ? sanitizeHttpUrl(nextTicket.ticket.url) : null;
@@ -1101,7 +1131,7 @@ export function TripBookingsTab({
                     <span>My next ticket</span>
                   </span>
                   <span className="next-ticket-status">
-                    {!online
+                    {nextTickets.length > 1 ? `${nextTickets.length} matching tickets` : !online
                       ? "Offline - reconnect to open"
                       : nextTicketIsFile
                         ? `${formatTicketMediaLabel(nextTicket.ticket)}${formatFileSize(nextTicket.ticket.sizeBytes) ? ` · ${formatFileSize(nextTicket.ticket.sizeBytes)}` : ""}`
@@ -1111,8 +1141,10 @@ export function TripBookingsTab({
                 <div className="next-ticket-main">
                   <h3 className="next-ticket-title">{nextTicket.resolved.booking.title}</h3>
                   <p className="next-ticket-meta tabular">
-                    {formatBookingSummaryLine(nextTicket.resolved, tripZone)}
-                    {nextTicketHolderInfo.primaryName !== nextTicket.ticket.label &&
+                    {nextTicket.stop
+                      ? `${nextTicket.stop.title} · ${formatLocalDateLong(nextTicket.stop.dayDate)}`
+                      : formatBookingSummaryLine(nextTicket.resolved, tripZone)}
+                    {nextTickets.length === 1 && nextTicketHolderInfo.primaryName !== nextTicket.ticket.label &&
                       ` · ${nextTicket.ticket.label}`}
                   </p>
                 </div>
@@ -1127,7 +1159,11 @@ export function TripBookingsTab({
                     >
                       Details
                     </button>
-                    {nextTicketIsFile ? (
+                    {nextTickets.length > 1 ? (
+                      <button type="button" className="next-ticket-open-btn" onClick={() => setShowTicketChoices(true)}>
+                        Choose ticket
+                      </button>
+                    ) : nextTicketIsFile ? (
                       <button
                         type="button"
                         className="next-ticket-open-btn"
@@ -1509,7 +1545,16 @@ export function TripBookingsTab({
                   <hr className="booking-detail-divider" />
                   <section className="booking-tickets-section" aria-label="Tickets">
                     <div className="booking-tickets-header">
-                      <h4 className="booking-tickets-heading">Tickets</h4>
+                      <h4 className="booking-tickets-heading">{showShortcutTickets ? `Tickets for ${shortcutStop?.title}` : "Tickets"}</h4>
+                      {showShortcutTickets && bookingTickets.length > activeVisibleTickets.length && (
+                        <button type="button" className="booking-pill-action" onClick={() => setExpandTicketScope(shortcutScope)}>Show all booking tickets</button>
+                      )}
+                      {tripRole === "owner" && ticketsSupported && activeBooking.sourceBooking && (
+                        <button type="button" className="booking-pill-action" disabled={!online}
+                          onClick={() => { setArchiveError(null); setArchiveBookingId(activeBooking.id); }}>
+                          Archive unavailable uploads
+                        </button>
+                      )}
                       {canManageBookings && ticketsSupported && (
                         <button
                           type="button"
@@ -1532,6 +1577,8 @@ export function TripBookingsTab({
                       </p>
                     ) : ticketsLoading && activeVisibleTickets.length === 0 ? (
                       <p className="tickets-empty-copy">Loading tickets...</p>
+                    ) : showShortcutTickets && activeVisibleTickets.length === 0 ? (
+                      <p className="tickets-empty-copy">No current ticket matches this stop.</p>
                     ) : activeVisibleTickets.length === 0 ? (
                       <p className="tickets-empty-copy">
                         No tickets visible to your account for this booking yet. A booking reference
@@ -1548,7 +1595,6 @@ export function TripBookingsTab({
                           const safeTicketUrl = sanitizeHttpUrl(ticket.url);
                           const isFileTicket = Boolean(ticket.mediaType);
                           const isUploader = Boolean(
-                            canManageBookings &&
                               currentUserId &&
                               ticket.uploaderId === currentUserId,
                           );
@@ -1572,6 +1618,7 @@ export function TripBookingsTab({
                                   <span className="ticket-meta-line tabular">
                                     {ticket.holderIds.length > 0 ? `${ticket.label} · ` : ""}
                                     {mediaLabel}
+                                    {ticket.stopId && ` · ${stopIndex.get(ticket.stopId)?.stop.title ?? "Unlinked segment"}`}
                                     {sizeText ? ` · ${sizeText}` : ""}
                                   </span>
                                   <span className="ticket-access-line">
@@ -1626,7 +1673,7 @@ export function TripBookingsTab({
                                       role="group"
                                       aria-label={`Actions for ticket ${ticket.label}`}
                                     >
-                                      <button
+                                      {canManageBookings && <button
                                         type="button"
                                         className="booking-overflow-item"
                                         disabled={!online}
@@ -1637,7 +1684,7 @@ export function TripBookingsTab({
                                       >
                                         <EditIcon size={15} />
                                         <span>Edit sharing or replace</span>
-                                      </button>
+                                      </button>}
                                       <hr className="booking-overflow-divider" />
                                       <button
                                         type="button"
@@ -1757,6 +1804,64 @@ export function TripBookingsTab({
             void loadTicketFile(viewer.ticket, viewer.bookingTitle, viewer.holderLabel)
           }
           onClose={closeViewer}
+        />
+      )}
+
+      {showTicketChoices && nextTickets.length > 1 && (
+        <Modal title="Choose ticket" onClose={() => setShowTicketChoices(false)}>
+          <ul className="ticket-list">
+            {nextTickets.map(({ ticket, resolved, stop }) => {
+              const holder = describeHolders(ticket).primaryName;
+              const url = sanitizeHttpUrl(ticket.url);
+              const sourceLabel = url
+                ? "Issuer link (external)"
+                : `Original ${formatTicketMediaLabel(ticket)}${online ? "" : " (offline)"}`;
+              const label = [
+                ticket.label,
+                holder === ticket.label ? null : holder,
+                stop?.title ?? resolved.booking.title,
+                sourceLabel,
+              ].filter(Boolean).join(" · ");
+              return <li key={ticket.id}>
+                {url ? (
+                  <a className="booking-pill-action" href={url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLinkIcon size={14} />
+                    <span>{label}</span>
+                  </a>
+                ) : (
+                  <button type="button" className="booking-pill-action" disabled={!online} onClick={() => {
+                    setShowTicketChoices(false);
+                    void loadTicketFile(ticket, resolved.booking.title, holder);
+                  }}>{label}</button>
+                )}
+              </li>;
+            })}
+          </ul>
+        </Modal>
+      )}
+
+      {archiveBookingId && (
+        <ConfirmDialog
+          title="Archive unavailable uploads?"
+          message="Permanently remove uploads from former members and viewers on this booking. The booking and its itinerary links stay in place."
+          confirmLabel="Archive uploads"
+          destructive
+          busy={archiving}
+          error={archiveError}
+          onCancel={() => setArchiveBookingId(null)}
+          onConfirm={() => {
+            if (!api || !snapshot || archiving) return;
+            setArchiving(true);
+            setArchiveError(null);
+            void api.archiveUnavailableTickets(snapshot.trip.id, archiveBookingId, snapshot.trip.revision)
+              .then((updated) => {
+                onSnapshot?.(updated);
+                setArchiveBookingId(null);
+                void fetchTickets();
+              })
+              .catch((err: unknown) => setArchiveError(isApiError(err) ? err.message : "Could not archive uploads."))
+              .finally(() => setArchiving(false));
+          }}
         />
       )}
 

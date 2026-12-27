@@ -306,7 +306,7 @@ export function buildTripDaySlots(trip: Trip, snapshotDays: ItineraryDay[]): Tri
   });
 }
 
-function zonedWallClockToEpochMs(moment: LocalMoment): number | null {
+export function zonedWallClockToEpochMs(moment: LocalMoment): number | null {
   const dateParts = parseIsoDateParts(moment.date);
   const timeMatch = ISO_TIME_RE.exec(moment.time.trim());
   if (!dateParts || !timeMatch) return null;

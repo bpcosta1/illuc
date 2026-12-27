@@ -195,7 +195,41 @@ class PlanningWorkspaceViewModelTest {
     }
 
     @Test
-    fun `standalone ticket creation creates booking first, uploads ticket, and downloads offline copy`() = runTest(testDispatcher) {
+    fun `restored stop draft retains revision and reapplies pending booking links`() = runTest(testDispatcher) {
+        val originalViewModel = createViewModel()
+        signInWithPortoTrip(originalViewModel)
+        originalViewModel.openEditStopEditor(originalViewModel.uiState.value.selectedTripSnapshot!!.allStops.first())
+        originalViewModel.updateStopDraft { it.copy(notes = "My draft notes", linkedBookingIds = setOf("b-new")) }
+        originalViewModel.closeStopEditor()
+
+        val restoredViewModel = createViewModel()
+        val latest = PORTO_SNAPSHOT_WITH_BOOKING_REV2.replace(STOP_1_JSON, STOP_1_RENAMED_JSON)
+        server.enqueue(jsonResponse(200, latest))
+        restoredViewModel.selectTrip("trip-porto")
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        restoredViewModel.openEditStopEditor(restoredViewModel.uiState.value.selectedTripSnapshot!!.allStops.first())
+
+        val restored = restoredViewModel.uiState.value.stopEditor!!
+        assertEquals(1L, restored.draft.baseRevision)
+        assertEquals("My draft notes", restored.draft.notes)
+        assertEquals(setOf("b-new"), restored.draft.linkedBookingIds)
+        assertEquals(2L, restored.conflict?.currentRevision)
+        assertEquals("Sao Bento Tile Hall", restored.latestStop?.title)
+
+        server.enqueue(jsonResponse(200, latest))
+        restoredViewModel.reloadStopConflict(keepUserDraft = true)
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        val patch = restoredViewModel.uiState.value.stopEditor!!.draft.toUpdatePayload()
+        assertEquals(2L, patch.expectedRevision)
+        assertEquals(PatchValue.Unchanged, patch.title)
+        assertEquals(PatchValue.Set("My draft notes"), patch.notes)
+        assertEquals(listOf("b-new"), patch.bookingChanges?.link)
+    }
+
+    @Test
+    fun `standalone ticket creation uploads atomically and sync purges revoked offline copy`() = runTest(testDispatcher) {
         val vm = createViewModel()
         signInWithPortoTrip(vm)
 
@@ -218,18 +252,16 @@ class PlanningWorkspaceViewModelTest {
             )
         }
 
-        // 1. POST /bookings -> returns snapshot rev 2 with new booking b-new
-        server.enqueue(jsonResponse(201, PORTO_SNAPSHOT_WITH_BOOKING_REV2))
-        // 2. POST /bookings/b-new/tickets -> returns snapshot rev 3
-        server.enqueue(jsonResponse(201, PORTO_SNAPSHOT_REV3))
-        // 3. Repository auto-refreshes GET /tickets after createTicket
+        // POST /tickets creates both objects at the same revision.
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_WITH_BOOKING_REV2))
+        // Repository auto-refreshes GET /tickets after the write.
         server.enqueue(
             jsonResponse(
                 200,
                 """{"tickets":[{"id":"t-new","bookingId":"b-new","uploaderId":"u1","label":"Guided tour - Alice","holderIds":["u1"],"recipientIds":["u1"],"mediaType":"application/pdf","sizeBytes":${pdfBytes.size}}]}""",
             ),
         )
-        // 4. ViewModel auto-downloads permitted file GET /tickets/t-new/file
+        // ViewModel auto-downloads permitted file GET /tickets/t-new/file
         server.enqueue(
             MockResponse.Builder()
                 .code(200)
@@ -242,16 +274,129 @@ class PlanningWorkspaceViewModelTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.ticketEditor)
-        val createBookingReq = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("POST", createBookingReq.method)
-        assertTrue(createBookingReq.body!!.utf8().contains("\"stopIds\":[\"s1\"]"))
-        assertEquals("/api/v1/trips/trip-porto/bookings/b-new/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
+        val upload = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", upload.method)
+        assertEquals("/api/v1/trips/trip-porto/tickets", upload.target)
+        val body = Json.parseToJsonElement(upload.body!!.utf8()).jsonObject
+        assertEquals("1", body["expectedRevision"]!!.jsonPrimitive.content)
+        assertEquals("Palacio da Bolsa", body["newBooking"]!!.jsonObject["title"]!!.jsonPrimitive.content)
         assertEquals("/api/v1/trips/trip-porto/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
         assertEquals("/api/v1/trips/trip-porto/tickets/t-new/file", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
 
         val savedTicket = vm.uiState.value.tripTickets.single()
         assertEquals("t-new", savedTicket.ticket.id)
         assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, savedTicket.offlineStatus)
+
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
+        server.enqueue(jsonResponse(200, """{"tickets":[]}"""))
+        vm.refreshSelectedTrip()
+        advanceUntilIdle()
+        assertEquals("/api/v1/trips/trip-porto", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
+        assertEquals("/api/v1/trips/trip-porto/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
+        assertTrue(vm.uiState.value.tripTickets.isEmpty())
+        assertFalse(ticketRoot.walk().any { it.isFile })
+    }
+
+    @Test
+    fun `failed ticket upload leaves booking links untouched and retries idempotently`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+
+        val roundTripSnapshot = PORTO_SNAPSHOT_WITH_BOOKING_REV2.replace(
+            """stopIds":[]""",
+            """stopIds":["s1"]""",
+        )
+        server.enqueue(jsonResponse(200, roundTripSnapshot))
+        vm.refreshSelectedTrip()
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        val booking = vm.uiState.value.selectedTripSnapshot!!.bookings.single()
+        val pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF".toByteArray()
+        server.enqueue(jsonResponse(200, """{"myRole":"owner","members":[{"user":{"id":"u1","username":"alice","displayName":"Alice"},"role":"owner","joinedAt":"2026-05-01T10:00:00Z"}]}"""))
+        vm.openTicketEditor(booking = booking, prelinkedStopId = "s2")
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        vm.updateTicketEditor {
+            it.copy(
+                label = "Return pass",
+                selectedFileName = "return.pdf",
+                selectedMediaType = "application/pdf",
+                selectedFileBytes = pdfBytes,
+            )
+        }
+
+        // First upload fails: no booking mutation happens and existing outbound link stays intact.
+        server.enqueue(jsonResponse(500, """{"code":"internal_error","message":"Upload failed"}"""))
+        vm.saveTicket()
+        advanceUntilIdle()
+
+        val firstReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", firstReq.method)
+        assertEquals("/api/v1/trips/trip-porto/bookings/b-new/tickets", firstReq.target)
+        assertEquals(listOf("s1"), vm.uiState.value.selectedTripSnapshot!!.bookings.single().stopIds)
+        assertNotNull(vm.uiState.value.ticketEditor)
+
+        // Retry sends the exact same payload and succeeds.
+        val linkedSnapshot = PORTO_SNAPSHOT_REV3.replace("""stopIds":[]""", """stopIds":["s1","s2"]""")
+        server.enqueue(jsonResponse(200, linkedSnapshot))
+        server.enqueue(jsonResponse(200, """{"tickets":[{"id":"t-ret","bookingId":"b-new","uploaderId":"u1","label":"Return pass","holderIds":["u1"],"recipientIds":["u1"],"stopId":"s2","mediaType":"application/pdf","sizeBytes":${pdfBytes.size}}]}"""))
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .addHeader("Content-Type", "application/pdf")
+                .body(Buffer().write(pdfBytes))
+                .build(),
+        )
+        vm.saveTicket()
+        advanceUntilIdle()
+
+        val retryReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals(firstReq.target, retryReq.target)
+        assertEquals(firstReq.body!!.utf8(), retryReq.body!!.utf8())
+        assertEquals(listOf("s1", "s2"), vm.uiState.value.selectedTripSnapshot!!.bookings.single().stopIds)
+        assertNull(vm.uiState.value.ticketEditor)
+    }
+
+    @Test
+    fun `member removal can revoke invitations and owner can archive unavailable uploads`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+
+        server.enqueue(
+            jsonResponse(
+                200,
+                """{"tripId":"trip-porto","myRole":"owner","members":[{"user":{"id":"u1","username":"alice","displayName":"Alice"},"role":"owner","joinedAt":"2026-05-01T10:00:00Z"},{"user":{"id":"u2","username":"bob","displayName":"Bob"},"role":"editor","joinedAt":"2026-05-01T11:00:00Z"}],"tripInvitations":[{"id":"inv-1","role":"viewer","createdBy":{"id":"u1","username":"alice","displayName":"Alice"},"expiresAt":"2026-05-10T10:00:00Z","usesCount":1,"createdAt":"2026-05-01T10:00:00Z"}]}""",
+            ),
+        )
+        vm.openTripMembersSheet()
+        advanceUntilIdle()
+        assertEquals("/api/v1/trips/trip-porto/members", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
+        assertEquals(app.illuc.android.data.model.TripCollaboratorRole.VIEWER, vm.uiState.value.tripMembersSheet!!.inviteRole)
+        assertEquals(1, vm.uiState.value.tripMembersSheet!!.invitations.size)
+
+        server.enqueue(MockResponse.Builder().code(204).build())
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_WITH_BOOKING_REV2))
+        vm.removeTripMember("u2", revokeInvitations = true)
+        advanceUntilIdle()
+
+        val removeReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", removeReq.method)
+        assertEquals("/api/v1/trips/trip-porto/members/u2?revokeInvitations=true", removeReq.target)
+        assertTrue(vm.uiState.value.tripMembersSheet!!.invitations.isEmpty())
+        server.takeRequest(5, TimeUnit.SECONDS)
+        awaitCondition { vm.uiState.value.selectedTripSnapshot?.trip?.revision == 2L }
+
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
+        server.enqueue(jsonResponse(200, """{"tickets":[]}"""))
+        vm.archiveUnavailableTickets("b-new")
+        advanceUntilIdle()
+
+        val archiveReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", archiveReq.method)
+        assertEquals("/api/v1/trips/trip-porto/bookings/b-new/tickets/unavailable?expectedRevision=2", archiveReq.target)
+        assertEquals("/api/v1/trips/trip-porto/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
     }
 
     @Test
@@ -282,9 +427,8 @@ class PlanningWorkspaceViewModelTest {
         server.takeRequest(5, TimeUnit.SECONDS)
 
         // Associate stop s1 directly from the ticket editor
-        vm.updateTicketEditor { it.copy(bookingStopIds = setOf("s1")) }
+        vm.updateTicketEditor { it.copy(stopId = "s1") }
 
-        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
         server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
         server.enqueue(
             jsonResponse(
@@ -295,15 +439,13 @@ class PlanningWorkspaceViewModelTest {
         vm.saveTicket()
         advanceUntilIdle()
 
-        val updateBookingReq = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("PUT", updateBookingReq.method)
-        assertEquals("/api/v1/trips/trip-porto/bookings/b-new", updateBookingReq.target)
-        assertTrue(updateBookingReq.body!!.utf8().contains("\"stopIds\":[\"s1\"]"))
-
         val updateTicketReq = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("PUT", updateTicketReq.method)
         assertEquals("/api/v1/trips/trip-porto/tickets/t-1", updateTicketReq.target)
-        assertTrue(updateTicketReq.body!!.utf8().contains("\"expectedRevision\":3"))
+        val payload = Json.parseToJsonElement(updateTicketReq.body!!.utf8()).jsonObject
+        assertEquals("2", payload["expectedRevision"]!!.jsonPrimitive.content)
+        assertEquals("s1", payload["relevance"]!!.jsonObject["stopId"]!!.jsonPrimitive.content)
+        assertEquals("/api/v1/trips/trip-porto/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
     }
 
     @Test

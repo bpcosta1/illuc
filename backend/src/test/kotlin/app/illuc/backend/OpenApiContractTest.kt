@@ -65,8 +65,9 @@ class OpenApiContractTest {
             "/api/v1/trips/{tripId}/collections/{collectionId}" to setOf("PUT", "DELETE"),
             "/api/v1/trips/{tripId}/bookings" to setOf("POST"),
             "/api/v1/trips/{tripId}/bookings/{bookingId}" to setOf("PUT", "DELETE"),
-            "/api/v1/trips/{tripId}/tickets" to setOf("GET"),
+            "/api/v1/trips/{tripId}/tickets" to setOf("GET", "POST"),
             "/api/v1/trips/{tripId}/bookings/{bookingId}/tickets" to setOf("POST"),
+            "/api/v1/trips/{tripId}/bookings/{bookingId}/tickets/unavailable" to setOf("DELETE"),
             "/api/v1/trips/{tripId}/tickets/{ticketId}" to setOf("PUT", "DELETE"),
             "/api/v1/trips/{tripId}/tickets/{ticketId}/file" to setOf("GET"),
             "/api/v1/maps/config" to setOf("GET"),
@@ -112,6 +113,8 @@ class OpenApiContractTest {
         assertTrue(api.paths["/api/v1/trips/{tripId}/invitations/{invitationId}"]!!.delete.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trip-invitations/{token}"]!!.get.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trip-invitations/{token}/accept"]!!.post.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/tickets"]!!.post.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/bookings/{bookingId}/tickets/unavailable"]!!.delete.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/snapshot"]!!.get.security.any { it.containsKey("bearerAuth") })
 
         val updateSchema = api.components.schemas["UpdateStatus"]

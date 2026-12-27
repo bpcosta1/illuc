@@ -159,7 +159,7 @@ export interface TripPlanWorkspaceProps {
   onToggleAutoTravel?: () => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
-  onOpenBooking?: (bookingId: string) => void;
+  onOpenBooking?: (bookingId: string, stopId?: string) => void;
   feedback?: string;
   reload?: () => Promise<TripSnapshot | null>;
   write: TripWrite;
@@ -1664,7 +1664,7 @@ export function TripPlanWorkspace({
                                       className="stop-ticket-pill"
                                       onClick={(event) => {
                                         event.stopPropagation();
-                                        onOpenBooking(primaryBookingId);
+                                        onOpenBooking(primaryBookingId, stop.id);
                                       }}
                                     >
                                       <TicketIcon size={12} />
@@ -2592,7 +2592,7 @@ export function TripPlanWorkspace({
                       className="plan-dock-btn"
                       aria-label="View ticket"
                       title="View ticket"
-                      onClick={() => onOpenBooking(selectedStopBookingId)}
+                      onClick={() => onOpenBooking(selectedStopBookingId, selectedStop?.id)}
                     >
                       <TicketIcon size={15} />
                       <span>Ticket</span>

@@ -535,9 +535,9 @@ export function createApiClient(config: ApiClientConfig) {
       );
     },
 
-    async removeTripMember(tripId: string, userId: string): Promise<void> {
+    async removeTripMember(tripId: string, userId: string, revokeInvitations = false): Promise<void> {
       await rawRequest(
-        `/api/v1/trips/${encodeURIComponent(tripId)}/members/${encodeURIComponent(userId)}`,
+        `/api/v1/trips/${encodeURIComponent(tripId)}/members/${encodeURIComponent(userId)}?revokeInvitations=${revokeInvitations}`,
         {
           method: "DELETE",
         },
@@ -678,8 +678,9 @@ export function createApiClient(config: ApiClientConfig) {
       return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets`);
     },
 
-    createTicket(tripId: string, bookingId: string, payload: WriteTicketRequest): Promise<TripSnapshot> {
-      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}/tickets`, {
+    createTicket(tripId: string, bookingId: string | null, payload: WriteTicketRequest): Promise<TripSnapshot> {
+      const path = `/api/v1/trips/${encodeURIComponent(tripId)}`;
+      return requestJson(bookingId ? `${path}/bookings/${encodeURIComponent(bookingId)}/tickets` : `${path}/tickets`, {
         method: "POST",
         body: payload,
       });
@@ -694,6 +695,12 @@ export function createApiClient(config: ApiClientConfig) {
 
     deleteTicket(tripId: string, ticketId: string, expectedRevision: number): Promise<TripSnapshot> {
       return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/tickets/${encodeURIComponent(ticketId)}?expectedRevision=${expectedRevision}`, {
+        method: "DELETE",
+      });
+    },
+
+    archiveUnavailableTickets(tripId: string, bookingId: string, expectedRevision: number): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/bookings/${encodeURIComponent(bookingId)}/tickets/unavailable?expectedRevision=${expectedRevision}`, {
         method: "DELETE",
       });
     },

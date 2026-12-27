@@ -30,7 +30,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
+import java.time.Instant
 
 class TripPlanningAndRoutingTest {
 
@@ -350,8 +350,48 @@ class TripPlanningAndRoutingTest {
             Ticket("tn", "b1", "u1", "Bolsa", holderIds = listOf("u1"), recipientIds = listOf("u1"), mediaType = "application/pdf", sizeBytes = 10),
             TicketOfflineStatus.AVAILABLE_OFFLINE,
         )
-        val featured = TripPlanningLogic.selectNextRelevantTicket(snap, listOf(tPast, tNext), "u1", today = LocalDate.of(2026, 5, 15))
+        val featured = TripPlanningLogic.selectRelevantTickets(snap, listOf(tPast, tNext), "u1", Instant.parse("2026-05-15T10:00:00Z")).singleOrNull()
         assertEquals("tn", featured?.ticketState?.ticket?.id)
+    }
+
+    @Test
+    fun `round trip selection respects holder access segment and validity before offline status`() {
+        val outbound = stop("out", "2026-05-15", 0, "Outbound", start = LocalMoment("2026-05-15", "10:00", "Europe/Lisbon"))
+        val visit = stop("visit", "2026-05-16", 0, "Museum", start = LocalMoment("2026-05-16", "10:00", "Europe/Lisbon"))
+        val returning = stop("return", "2026-05-18", 0, "Return", start = LocalMoment("2026-05-18", "10:00", "Europe/Lisbon"))
+        val snapshot = TripSnapshot(
+            trip = Trip("t1", "Porto", revision = 1, createdAt = "", updatedAt = "", homeTimeZone = "Europe/Lisbon"),
+            days = listOf(outbound, visit, returning).map { ItineraryDay(it.dayDate, listOf(it)) },
+            generatedAt = "",
+            bookings = listOf(
+                TripBooking("flight", "Round trip", StopCategory.FLIGHT, stopIds = listOf(outbound.id, returning.id)),
+                TripBooking("museum", "Museum", StopCategory.ACTIVITY, stopIds = listOf(visit.id)),
+            ),
+        )
+        fun pass(id: String, booking: String, stop: String?, holder: String = "ana", access: List<String> = listOf("ana"),
+                 offline: Boolean = false, from: String? = null, until: String? = null) =
+            TicketWithOfflineState(
+                Ticket(id, booking, "joao", id, listOf(holder), access, mediaType = "application/pdf",
+                    stopId = stop, validFrom = from, validUntil = until),
+                if (offline) TicketOfflineStatus.AVAILABLE_OFFLINE else TicketOfflineStatus.NOT_DOWNLOADED,
+            )
+        val outboundPass = pass("outbound", "flight", "out", until = "2026-05-15T09:00:00Z")
+        val visitPass = pass("museum", "museum", "visit")
+        val returnPass = pass("return", "flight", "return", from = "2026-05-17T09:00:00Z")
+        val tickets = listOf(
+            pass("companion", "flight", "out", holder = "joao", offline = true),
+            pass("private", "flight", "out", access = emptyList(), offline = true),
+            pass("legacy", "flight", null, offline = true),
+            outboundPass, visitPass, returnPass,
+        )
+        fun choose(now: String, stop: String? = null, options: List<TicketWithOfflineState> = tickets) =
+            TripPlanningLogic.selectRelevantTickets(snapshot, options, "ana", Instant.parse(now), stop).map { it.ticketState.ticket.id }
+
+        assertEquals(listOf("outbound"), choose("2026-05-15T08:00:00Z"))
+        assertEquals(listOf("museum"), choose("2026-05-16T08:00:00Z"))
+        assertEquals(listOf("return"), choose("2026-05-18T08:00:00Z", "return"))
+        assertEquals(listOf("legacy"), choose("2026-05-15T09:00:00Z", "out"))
+        assertEquals(listOf("return-copy", "return"), choose("2026-05-18T08:00:00Z", options = tickets + pass("return-copy", "flight", "return", offline = true)))
     }
 
     @Test

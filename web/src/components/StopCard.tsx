@@ -48,7 +48,7 @@ interface StopCardProps {
   mapColor?: string;
   onShowOnMap?: (stop: ItineraryStop) => void;
   onLocate?: (stop: ItineraryStop) => void;
-  onOpenBooking?: (bookingId: string) => void;
+  onOpenBooking?: (bookingId: string, stopId?: string) => void;
   onSortDayByTime?: () => void;
   onEdit: (stop: ItineraryStop) => void;
   onMoveUp: (stop: ItineraryStop) => void;
@@ -191,7 +191,7 @@ export function StopCard({
                 <button
                   type="button"
                   className="stop-ticket-pill"
-                  onClick={() => onOpenBooking(primaryBookingId)}
+                  onClick={() => onOpenBooking(primaryBookingId, stop.id)}
                 >
                   <TicketIcon size={13} />
                   <span>
@@ -283,7 +283,7 @@ export function StopCard({
               <button
                 type="button"
                 className="btn-link"
-                onClick={() => onOpenBooking(booking.id)}
+                onClick={() => onOpenBooking(booking.id, stop.id)}
               >
                 Review booking
               </button>
@@ -419,7 +419,7 @@ export function StopCard({
                           <button
                             type="button"
                             className="inline-copy-btn"
-                            onClick={() => onOpenBooking(booking.id)}
+                            onClick={() => onOpenBooking(booking.id, stop.id)}
                           >
                             <TicketIcon size={14} />
                             <span>Open</span>
@@ -474,7 +474,7 @@ export function StopCard({
                           <button
                             type="button"
                             className="inline-copy-btn"
-                            onClick={() => onOpenBooking(booking.id)}
+                            onClick={() => onOpenBooking(booking.id, stop.id)}
                           >
                             <TicketIcon size={14} />
                             <span>Open</span>

@@ -12,6 +12,7 @@ import {
 } from "../../api/types";
 import {
   formatLocalDateLong,
+  getBrowserTimeZone,
   formatStopSchedule,
   type TripDaySlot,
 } from "../../lib/dates";
@@ -60,6 +61,13 @@ const ROLE_LABELS: Record<string, string> = {
   viewer: "Viewer",
 };
 
+function localDateTimeInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+}
+
 export function TicketFormModal({
   mode,
   api,
@@ -86,11 +94,10 @@ export function TicketFormModal({
   const [targetBookingId, setTargetBookingId] = useState<string>(initialTargetBookingId);
   const [newBookingTitle, setNewBookingTitle] = useState("");
   const [newBookingCategory, setNewBookingCategory] = useState<StopCategory>("activity");
-  const [createdBookingId, setCreatedBookingId] = useState<string | null>(null);
-  const [selectedStopIds, setSelectedStopIds] = useState<string[]>(() => {
-    const matched = existingBookings.find((item) => item.id === initialTargetBookingId);
-    return matched ? [...matched.stopIds] : [];
-  });
+  const [selectedStopIds, setSelectedStopIds] = useState<string[]>([]);
+  const [stopId, setStopId] = useState(initialTicket?.stopId ?? "");
+  const [validFrom, setValidFrom] = useState(() => localDateTimeInput(initialTicket?.validFrom));
+  const [validUntil, setValidUntil] = useState(() => localDateTimeInput(initialTicket?.validUntil));
 
   const stopGroups = useMemo(() => {
     const groups: Array<{
@@ -121,8 +128,8 @@ export function TicketFormModal({
 
   const handleTargetBookingChange = (nextBookingId: string) => {
     setTargetBookingId(nextBookingId);
-    const matched = existingBookings.find((item) => item.id === nextBookingId);
-    setSelectedStopIds(matched ? [...matched.stopIds] : []);
+    setSelectedStopIds([]);
+    setStopId("");
   };
 
   const [label, setLabel] = useState(initialTicket?.label ?? "");
@@ -145,7 +152,6 @@ export function TicketFormModal({
   const [recipientIds, setRecipientIds] = useState<string[]>(
     () => [...(initialTicket?.recipientIds ?? [])],
   );
-  const [recipientsCustomized, setRecipientsCustomized] = useState(mode === "edit");
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -194,27 +200,11 @@ export function TicketFormModal({
   );
 
   const toggleHolder = (userId: string) => {
-    setHolderIds((prev) => {
-      const next = prev.includes(userId)
-        ? prev.filter((id) => id !== userId)
-        : [...prev, userId];
-      if (!recipientsCustomized) {
-        setRecipientIds(next);
-      }
-      return next;
-    });
+    setHolderIds((prev) => prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]);
   };
 
   const toggleRecipient = (userId: string) => {
-    setRecipientsCustomized(true);
-    setRecipientIds((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
-    );
-  };
-
-  const syncRecipientsToHolders = () => {
-    setRecipientIds([...holderIds]);
-    setRecipientsCustomized(false);
+    setRecipientIds((prev) => prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]);
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -311,7 +301,7 @@ export function TicketFormModal({
     }
 
     const creatingNewBooking =
-      mode === "create" && !createdBookingId && targetBookingId === NEW_BOOKING_SENTINEL;
+      mode === "create" && targetBookingId === NEW_BOOKING_SENTINEL;
     const trimmedNewBookingTitle = newBookingTitle.trim();
     if (creatingNewBooking && !trimmedNewBookingTitle) {
       setValidationError("Enter a title for the new booking.");
@@ -349,71 +339,35 @@ export function TicketFormModal({
       filePayload = { url: parsed.value };
     }
 
+    const fromMs = validFrom ? Date.parse(validFrom) : null;
+    const untilMs = validUntil ? Date.parse(validUntil) : null;
+    if ((fromMs !== null && Number.isNaN(fromMs)) || (untilMs !== null && Number.isNaN(untilMs))) {
+      setValidationError("Enter valid local dates and times for the validity window.");
+      return;
+    }
+    if (fromMs !== null && untilMs !== null && untilMs <= fromMs) {
+      setValidationError("Valid until must be later than valid from.");
+      return;
+    }
+
     setSaving(true);
     try {
-      let resolvedBookingId = createdBookingId ?? targetBookingId;
-      let revisionToUse = baseRevision;
-
-      if (creatingNewBooking) {
-        const previousIds = new Set(existingBookings.map((item) => item.id));
-        const bookingSnapshot = await api.createBooking(snapshot.trip.id, {
-          expectedRevision: revisionToUse,
-          title: trimmedNewBookingTitle,
-          category: newBookingCategory,
-          stopIds: uniqueStrings(selectedStopIds),
-        });
-
-        const newlyCreated =
-          bookingSnapshot.bookings?.find((item) => !previousIds.has(item.id)) ??
-          bookingSnapshot.bookings?.[bookingSnapshot.bookings.length - 1];
-        if (!newlyCreated) {
-          throw new Error("Booking was created, but its ID was not returned in the trip snapshot.");
-        }
-
-        resolvedBookingId = newlyCreated.id;
-        revisionToUse = bookingSnapshot.trip.revision;
-        setCreatedBookingId(resolvedBookingId);
-        setTargetBookingId(resolvedBookingId);
-        setBaseRevision(revisionToUse);
-        onIntermediateSnapshot?.(bookingSnapshot);
-      } else {
-        const currentBooking = existingBookings.find((item) => item.id === resolvedBookingId);
-        const normalizedStops = uniqueStrings(selectedStopIds);
-        const existingStops = uniqueStrings(currentBooking?.stopIds ?? []);
-        const stopsChanged =
-          currentBooking &&
-          (normalizedStops.length !== existingStops.length ||
-            normalizedStops.some((id) => !existingStops.includes(id)));
-        if (currentBooking && stopsChanged) {
-          const updatedBookingSnapshot = await api.updateBooking(
-            snapshot.trip.id,
-            currentBooking.id,
-            {
-              expectedRevision: revisionToUse,
-              title: currentBooking.title,
-              category: currentBooking.category,
-              stopIds: normalizedStops,
-              provider: currentBooking.provider ?? null,
-              referenceCode: currentBooking.referenceCode ?? null,
-              url: currentBooking.url ?? null,
-              notes: currentBooking.notes ?? null,
-              ...(currentBooking.start ? { start: currentBooking.start } : {}),
-              ...(currentBooking.end ? { end: currentBooking.end } : {}),
-            },
-          );
-          revisionToUse = updatedBookingSnapshot.trip.revision;
-          setBaseRevision(revisionToUse);
-          onIntermediateSnapshot?.(updatedBookingSnapshot);
-        }
-      }
-
+      const resolvedBookingId = targetBookingId;
       const filterActiveMembers = (ids: string[]) =>
         members.length > 0 ? ids.filter((id) => membersById.has(id)) : ids;
 
       const payload: WriteTicketRequest = {
-        expectedRevision: revisionToUse,
+        expectedRevision: baseRevision,
+        relevance: {
+          stopId: stopId || null,
+          validFrom: validFrom ? new Date(validFrom).toISOString() : null,
+          validUntil: validUntil ? new Date(validUntil).toISOString() : null,
+        },
+        ...(creatingNewBooking ? {
+          newBooking: { title: trimmedNewBookingTitle, category: newBookingCategory, stopIds: uniqueStrings(selectedStopIds) },
+        } : {}),
         label: trimmedLabel,
-        holderIds: uniqueStrings(filterActiveMembers(holderIds)),
+        holderIds: uniqueStrings(holderIds),
         recipientIds: uniqueStrings(filterActiveMembers(recipientIds)),
         ...filePayload,
       };
@@ -421,9 +375,12 @@ export function TicketFormModal({
       const updated =
         mode === "edit" && initialTicket
           ? await api.updateTicket(snapshot.trip.id, initialTicket.id, payload)
-          : await api.createTicket(snapshot.trip.id, resolvedBookingId, payload);
+          : await api.createTicket(snapshot.trip.id, creatingNewBooking ? null : resolvedBookingId, payload);
 
-      onSaved(updated, resolvedBookingId);
+      const bookingId = creatingNewBooking
+        ? updated.bookings?.find((item) => !existingBookings.some((booking) => booking.id === item.id))?.id
+        : resolvedBookingId;
+      onSaved(updated, bookingId ?? "");
       onClose();
     } catch (err) {
       if (isStaleRevisionError(err)) {
@@ -438,9 +395,9 @@ export function TicketFormModal({
     }
   };
 
-  const canChooseBooking = mode === "create" && !initialBookingId && !createdBookingId;
+  const canChooseBooking = mode === "create" && !initialBookingId;
   const isCreatingNewBooking =
-    mode === "create" && !createdBookingId && targetBookingId === NEW_BOOKING_SENTINEL;
+    mode === "create" && targetBookingId === NEW_BOOKING_SENTINEL;
 
   return (
     <Modal
@@ -584,10 +541,35 @@ export function TicketFormModal({
           />
         </div>
 
+        <div className="field">
+          <label htmlFor={`${formId}-event`} className="field-label">Segment or visit (optional)</label>
+          <select id={`${formId}-event`} className="select" value={stopId} onChange={(e) => setStopId(e.target.value)}>
+            <option value="">Entire booking</option>
+            {stopId && !stopGroups.some((group) => group.stops.some((stop) => stop.id === stopId)) && (
+              <option value={stopId}>Previous stop (unavailable)</option>
+            )}
+            {stopGroups.flatMap((group) => group.stops.map((stop) => (
+              <option key={stop.id} value={stop.id}>{stop.title} · {formatLocalDateLong(group.date)}</option>
+            )))}
+          </select>
+          <p className="field-hint">Saving also links this stop to the booking.</p>
+        </div>
+
+        <div className="field">
+          <label htmlFor={`${formId}-valid-from`} className="field-label">Valid from (optional)</label>
+          <input id={`${formId}-valid-from`} type="datetime-local" step="1" className="input" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${formId}-valid-until`} className="field-label">Valid until (optional)</label>
+          <input id={`${formId}-valid-until`} type="datetime-local" step="1" className="input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+          <p className="field-hint">Times use {getBrowserTimeZone()}.</p>
+        </div>
+
+        {isCreatingNewBooking && (
         <fieldset className="form-section">
           <legend className="field-label">Associated itinerary stops (optional)</legend>
           <p className="field-hint">
-            Link this ticket to one or more stops on your itinerary so it appears right on the stop.
+            Choose the stops covered by the new booking.
           </p>
           {stopGroups.length === 0 ? (
             <p className="field-hint">
@@ -634,6 +616,8 @@ export function TicketFormModal({
             </div>
           )}
         </fieldset>
+
+        )}
 
         <fieldset className="form-section">
           <legend className="field-label">
@@ -682,8 +666,7 @@ export function TicketFormModal({
           {sourceMode === "keep" && initialTicket && (
             <p className="field-hint">
               Retaining current {formatTicketMediaLabel(initialTicket)}
-              {initialTicket.sizeBytes ? ` (${formatFileSize(initialTicket.sizeBytes)})` : ""}. Only
-              label, holders, and sharing grants will change.
+              {initialTicket.sizeBytes ? ` (${formatFileSize(initialTicket.sizeBytes)})` : ""}.
             </p>
           )}
 
@@ -781,15 +764,6 @@ export function TicketFormModal({
                 <span>Who can open this ticket</span>
               </span>
             </legend>
-            {recipientsCustomized && (
-              <button
-                type="button"
-                className="btn-link"
-                onClick={syncRecipientsToHolders}
-              >
-                Match holders
-              </button>
-            )}
           </div>
           <p className="field-hint">
             Private by default. Only you and the people checked below can open this file or link

@@ -133,6 +133,7 @@ import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.components.rememberMenuBackdrop
 import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
 import app.illuc.android.ui.screens.BookingDetailSheet
+import app.illuc.android.ui.screens.TicketChoicesDialog
 import app.illuc.android.ui.screens.BookingsFilter
 import app.illuc.android.ui.screens.MapAppearanceSettings
 import app.illuc.android.ui.screens.PlaceCollectionsSheet
@@ -494,21 +495,28 @@ internal fun TripMapScreen(
         place.point()?.let { focusPoints(listOf(it)) }
     }
 
-    fun openTicketShortcut(booking: TripBooking, bookingTickets: List<TicketWithOfflineState>) {
-        val uid = session.userId
-        val preferred = bookingTickets.firstOrNull {
-            it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE && uid in it.ticket.holderIds
-        } ?: bookingTickets.firstOrNull { it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE }
-            ?: bookingTickets.singleOrNull()
+    var ticketChoiceTarget by remember(snapshot.trip.id) { mutableStateOf<Pair<String, String>?>(null) }
+
+    fun openChosenPass(booking: TripBooking, item: TicketWithOfflineState) {
+        if (item.ticket.isIssuerOnly) {
+            val url = item.ticket.url
+            if (isOnline && !url.isNullOrBlank()) {
+                openExternalWebUrl(context, url)
+            } else {
+                selectedBookingDetailId = booking.id
+            }
+        } else if (item.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE || isOnline) {
+            viewModel.openTicketViewer(item.ticket, booking)
+        } else {
+            selectedBookingDetailId = booking.id
+        }
+    }
+
+    fun openTicketShortcut(booking: TripBooking, bookingTickets: List<TicketWithOfflineState>, stopId: String) {
+        val choices = TripPlanningLogic.selectRelevantTickets(snapshot, bookingTickets, session.userId, stopId = stopId)
         when {
-            preferred != null && preferred.ticket.isIssuerOnly -> {
-                val url = preferred.ticket.url
-                if (!url.isNullOrBlank()) openExternalWebUrl(context, url)
-                else selectedBookingDetailId = booking.id
-            }
-            preferred != null && (preferred.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE || isOnline) -> {
-                viewModel.openTicketViewer(preferred.ticket, booking)
-            }
+            choices.size > 1 -> ticketChoiceTarget = booking.id to stopId
+            choices.size == 1 -> openChosenPass(booking, choices.single().ticketState)
             else -> selectedBookingDetailId = booking.id
         }
     }
@@ -542,6 +550,24 @@ internal fun TripMapScreen(
     }
     val viewportCoverage = remember(viewport, offlineReadiness.mapCoverage.compatibleRegions) {
         evaluateViewportCoverage(viewport, offlineReadiness.mapCoverage.compatibleRegions)
+    }
+
+    ticketChoiceTarget?.let { (bookingId, stopId) ->
+        val choices = TripPlanningLogic.selectRelevantTickets(
+            snapshot, ticketsByBookingId[bookingId].orEmpty(), session.userId, stopId = stopId,
+        )
+        if (choices.isNotEmpty()) {
+            TicketChoicesDialog(
+                choices = choices,
+                members = uiState.tripMembersCache,
+                isOnline = isOnline,
+                onSelect = { choice ->
+                    ticketChoiceTarget = null
+                    openChosenPass(choice.booking, choice.ticketState)
+                },
+                onDismiss = { ticketChoiceTarget = null },
+            )
+        }
     }
 
     var lastMapFilter by remember { mutableStateOf(Triple(activeTab, selectedDayDate, savedFilter)) }
@@ -1477,6 +1503,7 @@ internal fun TripMapScreen(
                 onEditBooking = { viewModel.openBookingEditor(booking = booking) },
                 onDeleteBooking = { viewModel.deleteBooking(booking) },
                 onAddTicket = { viewModel.openTicketEditor(booking = booking) },
+                onArchiveUnavailableTickets = { viewModel.archiveUnavailableTickets(booking.id) },
                 onOpenTicket = { ticketState ->
                     if (ticketState.ticket.isIssuerOnly) {
                         ticketState.ticket.url?.let { openExternalWebUrl(context, it) }
@@ -1726,7 +1753,7 @@ private fun MapSelectedItemCard(
     onMoveStopDown: (ItineraryStop) -> Unit,
     onLinkBookingForStop: (ItineraryStop) -> Unit,
     onDeleteStop: (ItineraryStop) -> Unit,
-    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>) -> Unit,
+    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>, String) -> Unit,
     onClear: () -> Unit,
     onAddSavedPlaceToDay: (SavedPlace) -> Unit,
     onEditSavedPlace: (SavedPlace) -> Unit,
@@ -1995,7 +2022,7 @@ private fun MapSelectedItemCard(
                     ) {
                         if (primaryBooking != null) {
                             IllucActionButton(
-                                onClick = { onOpenTicketShortcut(primaryBooking, bookingTickets) },
+                                onClick = { onOpenTicketShortcut(primaryBooking, bookingTickets, selectedStop.id) },
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             ) {

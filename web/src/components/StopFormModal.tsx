@@ -27,6 +27,7 @@ import {
 } from "../lib/dates";
 import {
   clearDraftBackup,
+  changedDraftFields,
   createEmptyBookingDraft,
   createEmptyStopDraft,
   loadDraftBackup,
@@ -86,6 +87,15 @@ interface StopConflictState {
   deletedOnServer: boolean;
 }
 
+interface StopDraftBackup {
+  draft: StopDraft;
+  original: StopDraft | null;
+  baseRevision: number;
+  initialLinkedBookingIds: string[];
+  linkedBookingIds: string[];
+  newBookings: BookingDraft[];
+}
+
 export function StopFormModal({
   mode,
   trip,
@@ -105,17 +115,20 @@ export function StopFormModal({
   onOpenBooking,
   onReloadLatest,
 }: StopFormModalProps) {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const formId = useId();
   const backupKey =
     mode === "edit" && initialStop
-      ? `illuc.draft.stop.${trip.id}.${initialStop.id}`
-      : `illuc.draft.stop.${trip.id}.new`;
+      ? `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.${initialStop.id}`
+      : `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.new`;
+  const [backup] = useState(() => loadDraftBackup<StopDraftBackup>(backupKey));
+  const [original, setOriginal] = useState(() => backup?.original ??
+    (initialStop ? stopToDraft(initialStop, trip.homeTimeZone ?? "") : null));
 
   const [draft, setDraft] = useState<StopDraft>(() => {
-    const restored = loadDraftBackup<StopDraft>(backupKey);
+    const restored = backup?.draft;
+    if (restored) return restored;
     const base =
-      restored ??
       (mode === "edit" && initialStop
         ? stopToDraft(initialStop, trip.homeTimeZone ?? "")
         : createEmptyStopDraft(
@@ -123,7 +136,7 @@ export function StopFormModal({
             trip.homeTimeZone ?? "",
           ));
     const withCategory =
-      mode === "create" && !restored && defaultCategory
+      mode === "create" && defaultCategory
         ? { ...base, category: defaultCategory }
         : base;
     if (!initialLocation) {
@@ -141,7 +154,8 @@ export function StopFormModal({
   });
 
   // Track which existing trip bookings are linked to this stop (separate from inline new bookings).
-  const [initialLinkedBookingIds] = useState(() => {
+  const [initialLinkedBookingIds, setInitialLinkedBookingIds] = useState(() => {
+    if (backup) return new Set(backup.initialLinkedBookingIds);
     if (mode !== "edit" || !initialStop) return new Set<string>();
     return new Set(
       tripBookings.filter((booking) => booking.stopIds.includes(initialStop.id)).map((b) => b.id),
@@ -149,9 +163,9 @@ export function StopFormModal({
   });
 
   const [linkedBookingIds, setLinkedBookingIds] = useState<Set<string>>(
-    () => new Set(initialLinkedBookingIds),
+    () => new Set(backup?.linkedBookingIds ?? initialLinkedBookingIds),
   );
-  const [newBookings, setNewBookings] = useState<BookingDraft[]>([]);
+  const [newBookings, setNewBookings] = useState<BookingDraft[]>(backup?.newBookings ?? []);
   const [visibleTickets, setVisibleTickets] = useState<Ticket[]>([]);
 
   useEffect(() => {
@@ -224,16 +238,45 @@ export function StopFormModal({
     timeZone: "UTC",
   });
 
-  const [baseRevision, setBaseRevision] = useState<number>(trip.revision);
+  const [baseRevision, setBaseRevision] = useState<number>(backup?.baseRevision ?? trip.revision);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<StopConflictState | null>(null);
+  const [conflict, setConflict] = useState<StopConflictState | null>(() =>
+    backup && backup.baseRevision !== trip.revision ? {
+      expectedRevision: backup.baseRevision,
+      currentRevision: trip.revision,
+      reloadedSnapshot: null,
+      serverStop: initialStop ?? null,
+      deletedOnServer: false,
+    } : null,
+  );
   const [saving, setSaving] = useState(false);
   const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
-    saveDraftBackup(backupKey, draft);
-  }, [backupKey, draft]);
+    const linksChanged =
+      linkedBookingIds.size !== initialLinkedBookingIds.size ||
+      [...linkedBookingIds].some((id) => !initialLinkedBookingIds.has(id));
+    const fieldsChanged = original
+      ? JSON.stringify(draft) !== JSON.stringify(original)
+      : Boolean(
+          draft.title.trim() ||
+            draft.notes.trim() ||
+            draft.location.name.trim() ||
+            draft.arrivalLocation.name.trim() ||
+            draft.start.enabled ||
+            draft.end.enabled,
+        );
+    if (!fieldsChanged && !linksChanged && newBookings.length === 0) {
+      clearDraftBackup(backupKey);
+      return;
+    }
+    saveDraftBackup<StopDraftBackup>(backupKey, {
+      draft, original, baseRevision, newBookings,
+      initialLinkedBookingIds: [...initialLinkedBookingIds],
+      linkedBookingIds: [...linkedBookingIds],
+    });
+  }, [backupKey, draft, original, baseRevision, newBookings, initialLinkedBookingIds, linkedBookingIds]);
 
   const linkedSavedPlace = useMemo(
     () => (draft.savedPlaceId ? savedPlaces.find((item) => item.id === draft.savedPlaceId) : undefined),
@@ -438,6 +481,7 @@ export function StopFormModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving || (conflict && !conflict.reloadedSnapshot)) return;
     setSubmitError(null);
 
     const parsed = parseStopDraft({ ...draft, bookings: [] });
@@ -456,7 +500,10 @@ export function StopFormModal({
     try {
       const shouldCreate = mode === "create" || Boolean(conflict?.deletedOnServer);
       const createBody = parsed.createPayload(baseRevision);
-      const updateBody = parsed.updatePayload(baseRevision);
+      const fullUpdate = parsed.updatePayload(baseRevision);
+      const updateBody = original
+        ? { ...changedDraftFields(fullUpdate, parseStopDraft({ ...original, bookings: [] }).updatePayload(baseRevision)), expectedRevision: baseRevision }
+        : fullUpdate;
       // Do not overwrite independent trip bookings via legacy stop booking lists.
       delete createBody.bookings;
       delete updateBody.bookings;
@@ -477,14 +524,13 @@ export function StopFormModal({
       );
       if (shouldCreate && createBody.start && createBody.position == null) {
         createBody.position = chronologicalInsertIndex(targetDayStops, createBody.start);
-      } else if (!shouldCreate && updateBody.start && updateBody.position == null) {
-        const startChanged =
-          updateBody.start.date !== initialStop?.start?.date ||
-          updateBody.start.time !== initialStop?.start?.time ||
-          (updateBody.start.timeZone ?? null) !== (initialStop?.start?.timeZone ?? null);
-        const dayChanged = updateBody.dayDate !== initialStop?.dayDate;
-        if (startChanged || dayChanged) {
-          updateBody.position = chronologicalInsertIndex(targetDayStops, updateBody.start);
+      } else if (!shouldCreate && (updateBody.start || updateBody.dayDate)) {
+        const latestStop = conflict?.serverStop ?? initialStop;
+        const start = updateBody.start === undefined ? latestStop?.start : updateBody.start;
+        if (start) {
+          const targetDate = updateBody.dayDate ?? latestStop?.dayDate ?? createBody.dayDate;
+          const targetStops = (days.find((d) => d.date === targetDate)?.stops ?? []).filter((s) => s.id !== initialStop?.id);
+          updateBody.position = chronologicalInsertIndex(targetStops, start);
         }
       }
       const response = shouldCreate
@@ -526,6 +572,22 @@ export function StopFormModal({
         mode === "edit" && initialStop
           ? fresh.days.flatMap((d) => d.stops).find((s) => s.id === initialStop.id) ?? null
           : null;
+      const availableBookingIds = new Set((fresh.bookings ?? []).map((item) => item.id));
+      if (matchingStop) {
+        const latestLinks = new Set(
+          (fresh.bookings ?? []).filter((item) => item.stopIds.includes(matchingStop.id)).map((item) => item.id),
+        );
+        const additions = [...linkedBookingIds].filter(
+          (id) => !initialLinkedBookingIds.has(id) && availableBookingIds.has(id),
+        );
+        const removals = new Set([...initialLinkedBookingIds].filter((id) => !linkedBookingIds.has(id)));
+        const rebased = new Set([...latestLinks, ...additions].filter((id) => !removals.has(id)));
+        setInitialLinkedBookingIds(latestLinks);
+        setLinkedBookingIds(rebased);
+      } else {
+        setInitialLinkedBookingIds(new Set());
+        setLinkedBookingIds(new Set([...linkedBookingIds].filter((id) => availableBookingIds.has(id))));
+      }
 
       setBaseRevision(fresh.trip.revision);
       setConflict((prev) =>
@@ -563,8 +625,17 @@ export function StopFormModal({
           onClose();
           return;
         }
-        setDraft(stopToDraft(matchingStop, fresh.trip.homeTimeZone ?? ""));
+        const serverDraft = stopToDraft(matchingStop, fresh.trip.homeTimeZone ?? "");
+        const serverLinks = new Set((fresh.bookings ?? []).filter((item) => item.stopIds.includes(matchingStop.id)).map((item) => item.id));
+        setDraft(serverDraft);
+        setOriginal(serverDraft);
+        setInitialLinkedBookingIds(serverLinks);
+        setLinkedBookingIds(serverLinks);
+      } else {
+        setDraft(createEmptyStopDraft(defaultDayDate || fresh.trip.startDate || getTodayIsoDate(), fresh.trip.homeTimeZone ?? ""));
+        setLinkedBookingIds(new Set());
       }
+      setNewBookings([]);
       setBaseRevision(fresh.trip.revision);
       setConflict(null);
       setFieldErrors([]);
@@ -604,7 +675,7 @@ export function StopFormModal({
     <Modal
       title={mode === "create" ? "Add stop" : "Edit stop"}
       subtitle={mode === "edit" ? trip.title : undefined}
-      onClose={handleCancel}
+      onClose={saving ? () => undefined : onClose}
       size="wide"
       footer={
         <div className="dialog-actions">
@@ -644,7 +715,7 @@ export function StopFormModal({
                   {conflict.reloadedSnapshot
                     ? conflict.deletedOnServer
                       ? `Loaded rev ${conflict.reloadedSnapshot.trip.revision}. This stop was removed on another device, so saving will add your draft back as a new stop.`
-                      : `Loaded rev ${conflict.reloadedSnapshot.trip.revision}. Your draft is safe below - save it to the latest revision, or discard it.`
+                      : `Loaded rev ${conflict.reloadedSnapshot.trip.revision}. Compare the latest stop below. Saving reapplies your changed fields and booking links.`
                     : `Your edit targeted rev ${conflict.expectedRevision ?? baseRevision}${
                         conflict.currentRevision
                           ? `, while the server is now at rev ${conflict.currentRevision}`

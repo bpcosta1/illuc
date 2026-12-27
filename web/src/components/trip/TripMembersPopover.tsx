@@ -64,12 +64,14 @@ export function TripMembersPopover({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [openRoleUserId, setOpenRoleUserId] = useState<string | null>(null);
+  const [removeCandidate, setRemoveCandidate] = useState<TripMember | null>(null);
+  const [revokeOnRemove, setRevokeOnRemove] = useState(true);
   const [transferCandidate, setTransferCandidate] = useState<TripMember | null>(null);
   const [transferring, setTransferring] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
-  const [inviteRole, setInviteRole] = useState<TripCollaboratorRole>("editor");
+  const [inviteRole, setInviteRole] = useState<TripCollaboratorRole>("viewer");
   const [inviteExpiryDays, setInviteExpiryDays] = useState(7);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [createdInvite, setCreatedInvite] = useState<CreatedTripInvitationResponse | null>(null);
@@ -127,6 +129,7 @@ export function TripMembersPopover({
     setOpenRoleUserId(null);
     setTransferCandidate(null);
     setConfirmLeave(false);
+    setRemoveCandidate(null);
     onOpenChange(false);
   }, [onOpenChange]);
 
@@ -172,7 +175,9 @@ export function TripMembersPopover({
     setBusyId(member.user.id);
     setError(null);
     try {
-      await api.removeTripMember(trip.id, member.user.id);
+      await api.removeTripMember(trip.id, member.user.id, revokeOnRemove);
+      if (revokeOnRemove) setCreatedInvite(null);
+      setRemoveCandidate(null);
       setOpenRoleUserId(null);
       flash(`Removed @${member.user.username} from ${trip.title}.`);
       await loadMembers();
@@ -457,7 +462,7 @@ export function TripMembersPopover({
                               role="menuitem"
                               className="trip-pop-item trip-pop-item--danger"
                               disabled={isBusy}
-                              onClick={() => void handleRemoveMember(member)}
+                              onClick={() => { setOpenRoleUserId(null); setRevokeOnRemove(true); setRemoveCandidate(member); }}
                             >
                               <TrashIcon size={14} />
                               <span>Remove from trip</span>
@@ -468,6 +473,20 @@ export function TripMembersPopover({
                     );
                   })}
                 </ul>
+              )}
+
+              {removeCandidate && (
+                <div className="trip-members-confirm" role="alertdialog" aria-label="Confirm member removal">
+                  <p>Remove @{removeCandidate.user.username} from {trip.title}? Their offline copies will be cleared on their next successful sync.</p>
+                  <label>
+                    <input type="checkbox" checked={revokeOnRemove} onChange={(event) => setRevokeOnRemove(event.target.checked)} />
+                    Revoke all current trip-join links
+                  </label>
+                  <div className="trip-members-confirm-actions">
+                    <button type="button" className="btn btn-secondary btn-compact" disabled={Boolean(busyId)} onClick={() => setRemoveCandidate(null)}>Cancel</button>
+                    <button type="button" className="btn btn-danger btn-compact" disabled={Boolean(busyId)} onClick={() => void handleRemoveMember(removeCandidate)}>Remove member</button>
+                  </div>
+                </div>
               )}
 
               {transferCandidate && (

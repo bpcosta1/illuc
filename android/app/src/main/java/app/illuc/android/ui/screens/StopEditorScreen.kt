@@ -337,6 +337,12 @@ fun StopEditorScreen(
             )
         }
 
+        state.latestStop?.let { latest ->
+            Text("Latest saved stop: ${latest.title} · ${latest.dayDate}", style = MaterialTheme.typography.bodyMedium)
+            latest.notes?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text("Saving reapplies your changed fields and booking links.", style = MaterialTheme.typography.bodySmall)
+        }
+
         if (!state.errorMessage.isNullOrBlank()) {
             Surface(
                 shape = RoundedCornerShape(14.dp),

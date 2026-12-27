@@ -50,4 +50,37 @@ class TicketValidationTest {
             assertFailsWith<ValidationException> { pdf.copy(contentBase64 = content).validate(false) }
         }
     }
+
+    @Test
+    fun `validate ticket validity windows with UTC and offset timestamps`() {
+        val link = request.copy(url = "https://example.org/boarding")
+        assertEquals(
+            link.url,
+            link.copy(
+                relevance = TicketRelevance(
+                    validFrom = "2027-05-14T08:00:00Z",
+                    validUntil = "2027-05-14T11:30:00+01:00",
+                ),
+            ).validate(false)?.url,
+        )
+        assertFailsWith<ValidationException> {
+            link.copy(
+                relevance = TicketRelevance(
+                    validFrom = "2027-05-14T10:00:00Z",
+                    validUntil = "2027-05-14T10:00:00Z",
+                ),
+            ).validate(false)
+        }
+        assertFailsWith<ValidationException> {
+            link.copy(
+                relevance = TicketRelevance(
+                    validFrom = "2027-05-14T10:00:00+02:00",
+                    validUntil = "2027-05-14T07:30:00Z",
+                ),
+            ).validate(false)
+        }
+        assertFailsWith<ValidationException> {
+            link.copy(relevance = TicketRelevance(validFrom = "2027-05-14 10:00")).validate(false)
+        }
+    }
 }

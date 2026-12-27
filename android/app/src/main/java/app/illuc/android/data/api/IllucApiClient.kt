@@ -281,8 +281,9 @@ class IllucApiClient(
         token: String,
         tripId: String,
         userId: String,
+        revokeInvitations: Boolean = false,
     ): ApiResult<Unit> = execute(
-        request = authorizedRequest(serverUrl, token, savedPath(tripId, "members", userId))
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "members", userId) + "?revokeInvitations=$revokeInvitations")
             .delete()
             .build(),
     ) { code, body, _ ->
@@ -834,13 +835,14 @@ class IllucApiClient(
         serverUrl: String,
         token: String,
         tripId: String,
-        bookingId: String,
+        bookingId: String?,
         requestDto: WriteTicketRequestDto,
         now: Instant = Instant.now(),
     ): ApiResult<TripSnapshot> {
         val payload = json.encodeToString(WriteTicketRequestDto.serializer(), requestDto)
+        val path = if (bookingId == null) savedPath(tripId, "tickets") else "${savedPath(tripId, "bookings", bookingId)}/tickets"
         return execute(
-            request = authorizedRequest(serverUrl, token, "${savedPath(tripId, "bookings", bookingId)}/tickets")
+            request = authorizedRequest(serverUrl, token, path)
                 .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
                 .post(payload.toRequestBody(jsonMediaType))
                 .build(),
@@ -892,6 +894,26 @@ class IllucApiClient(
             "${savedPath(tripId, "tickets", ticketId)}?expectedRevision=$expectedRevision",
         )
             .header("If-Match", "\"rev-$expectedRevision\"")
+            .delete()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) {
+            val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+            ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+        } else {
+            parseError(code, body)
+        }
+    }
+
+    suspend fun archiveUnavailableTickets(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        bookingId: String,
+        revision: Long,
+        now: Instant,
+    ): ApiResult<TripSnapshot> = execute(
+        request = authorizedRequest(serverUrl, token, "${savedPath(tripId, "bookings", bookingId)}/tickets/unavailable?expectedRevision=$revision")
             .delete()
             .build(),
     ) { code, body, etag ->

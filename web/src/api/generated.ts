@@ -908,7 +908,8 @@ export interface paths {
         };
         get: operations["listTickets"];
         put?: never;
-        post?: never;
+        /** Create a booking and its first ticket atomically. Requires newBooking. */
+        post: operations["createTicketWithBooking"];
         delete?: never;
         options?: never;
         head?: never;
@@ -926,6 +927,23 @@ export interface paths {
         put?: never;
         post: operations["createTicket"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/bookings/{bookingId}/tickets/unavailable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove passes uploaded by former members or viewers without disclosing originals (owner only) */
+        delete: operations["archiveUnavailableTickets"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1025,6 +1043,12 @@ export interface components {
             /** @enum {string} */
             mediaType?: "application/pdf" | "image/jpeg" | "image/png";
             sizeBytes?: number;
+            /** Format: uuid */
+            stopId?: string | null;
+            /** Format: date-time */
+            validFrom?: string | null;
+            /** Format: date-time */
+            validUntil?: string | null;
         };
         TicketListResponse: {
             tickets: components["schemas"]["Ticket"][];
@@ -1043,6 +1067,23 @@ export interface components {
              * @description Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original.
              */
             contentBase64?: string;
+            /** @description Omit on edit to retain the current relevance. An empty object clears it. */
+            relevance?: {
+                /**
+                 * Format: uuid
+                 * @description Adds the stop to the booking if needed.
+                 */
+                stopId?: string | null;
+                /** Format: date-time */
+                validFrom?: string | null;
+                /** Format: date-time */
+                validUntil?: string | null;
+            };
+            newBooking?: {
+                title: string;
+                category: components["schemas"]["StopCategory"];
+                stopIds: string[];
+            };
         };
         /** @enum {string} */
         MapPlaceCategory: "food" | "lodging" | "sights" | "shopping" | "transport" | "outdoors";
@@ -1404,6 +1445,7 @@ export interface components {
             createdBy: components["schemas"]["UserSummary"];
         };
         CreateTripInvitationRequest: {
+            /** @default viewer */
             role: components["schemas"]["TripCollaboratorRole"];
             expiresInDays?: number | null;
             note?: string | null;
@@ -2785,7 +2827,10 @@ export interface operations {
     };
     removeTripMember: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Revoke all outstanding trip-join links in the same transaction. */
+                revokeInvitations?: boolean;
+            };
             header?: never;
             path: {
                 tripId: components["parameters"]["TripId"];
@@ -3877,6 +3922,47 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    createTicketWithBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+            /** @description The upload limit for concurrent requests has been reached. Retry after the indicated delay. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     createTicket: {
         parameters: {
             query?: never;
@@ -3917,6 +4003,40 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
+        };
+    };
+    archiveUnavailableTickets: {
+        parameters: {
+            query?: {
+                /** @description Expected current trip revision (>= 1). Either this query parameter or the If-Match header must be provided on DELETE requests. */
+                expectedRevision?: components["parameters"]["ExpectedRevisionQuery"];
+            };
+            header?: {
+                /** @description Alternative to expectedRevision query parameter on DELETE requests (for example `"rev-3"` or `3`). */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                tripId: components["parameters"]["TripId"];
+                bookingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Booking preserved and updated trip snapshot returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
         };
     };
     updateTicket: {

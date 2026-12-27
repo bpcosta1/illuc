@@ -174,7 +174,7 @@ data class TripInvitationInfo(
 
 @Serializable
 data class CreateTripInvitationRequest(
-    val role: TripCollaboratorRole,
+    val role: TripCollaboratorRole = TripCollaboratorRole.VIEWER,
     val expiresInDays: Int? = null,
     val note: String? = null,
 )

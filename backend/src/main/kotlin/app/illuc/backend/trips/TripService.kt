@@ -491,6 +491,11 @@ class TripService(
         val tokenHash = sha256Hex(trimmed)
         val now = Instant.now(clock)
         return database.inTransaction { conn ->
+            val invitation = repository.findTripInvitationByHash(conn, tokenHash, forUpdate = false)
+                ?: throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+            if (!repository.lockTripForInvitation(conn, invitation.tripId)) {
+                throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+            }
             val record = repository.findTripInvitationByHash(conn, tokenHash, forUpdate = true)
                 ?: throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
             ensureTripInvitationUsable(record, now)
@@ -577,7 +582,7 @@ class TripService(
         }
     }
 
-    fun removeMember(tripId: UUID, actingUserId: UUID, targetUserId: UUID) {
+    fun removeMember(tripId: UUID, actingUserId: UUID, targetUserId: UUID, revokeInvitations: Boolean = false) {
         val now = Instant.now(clock)
         database.inTransaction { conn ->
             val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
@@ -591,6 +596,7 @@ class TripService(
             if (!removed) {
                 throw NotFoundException("Trip member was not found.")
             }
+            if (revokeInvitations) repository.revokeAllTripInvitations(conn, tripId, now)
             repository.bumpTripRevision(conn, tripId, now)
         }
     }

@@ -197,6 +197,9 @@ data class Ticket(
     val url: String? = null,
     val mediaType: String? = null,
     val sizeBytes: Long? = null,
+    val stopId: String? = null,
+    val validFrom: String? = null,
+    val validUntil: String? = null,
 ) {
     val hasFile: Boolean
         get() = !mediaType.isNullOrBlank()
@@ -221,6 +224,7 @@ data class TicketWithOfflineState(
     val errorMessage: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class BookingReference(
     val id: String,
     val provider: String? = null,
@@ -229,6 +233,7 @@ data class BookingReference(
     val notes: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class BookingReferenceDraft(
     val id: String? = null,
     val provider: String = "",
@@ -237,6 +242,7 @@ data class BookingReferenceDraft(
     val notes: String = "",
 )
 
+@kotlinx.serialization.Serializable
 data class ItineraryStop(
     val id: String,
     val tripId: String,
@@ -262,6 +268,7 @@ data class ItineraryDay(
     val notes: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class Trip(
     val id: String,
     val title: String,

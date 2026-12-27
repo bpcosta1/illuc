@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class IllucViewModel(
@@ -646,17 +647,33 @@ class IllucViewModel(
         }
     }
 
+    private fun tripDraftKey(tripId: String?) = "trip.${tripId ?: "new"}"
+
+    private fun stopDraftKey(tripId: String, stopId: String?) = "stop.$tripId.${stopId ?: "new"}"
+
+    private inline fun <reified T> restoreDraft(key: String): T? =
+        repository.loadPlanningDraft(key)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
+
+    private fun draftConflict(base: Long?, latest: Long): ConflictNotice? =
+        base?.takeIf { it != latest }?.let {
+            ConflictNotice("The trip changed since you started this draft.", it, latest)
+        }
+
     // --- Trip CRUD + Conflict Drafts ---
 
     fun openNewTripEditor(defaultTimeZone: String = TimeZoneCatalog.defaultDeviceTimeZoneId()) {
         _uiState.update {
-            it.copy(tripEditor = TripEditorUiState(draft = TripDraft(homeTimeZone = defaultTimeZone)))
+            it.copy(tripEditor = TripEditorUiState(
+                draft = restoreDraft<TripDraft>(tripDraftKey(null)) ?: TripDraft(homeTimeZone = defaultTimeZone),
+            ))
         }
     }
 
     fun openEditTripEditor(trip: Trip) {
         _uiState.update {
-            it.copy(tripEditor = TripEditorUiState(draft = TripDraft.fromTrip(trip)))
+            val draft = restoreDraft<TripDraft>(tripDraftKey(trip.id)) ?: TripDraft.fromTrip(trip)
+            val conflict = draftConflict(draft.baseRevision, trip.revision)
+            it.copy(tripEditor = TripEditorUiState(draft = draft, conflict = conflict, latestTrip = trip.takeIf { conflict != null }))
         }
     }
 
@@ -675,10 +692,14 @@ class IllucViewModel(
                 ),
             )
         }
+        _uiState.value.tripEditor?.draft?.let { draft ->
+            repository.savePlanningDraft(tripDraftKey(draft.tripId), Json.encodeToString(TripDraft.serializer(), draft))
+        }
     }
 
     fun saveTripDraft() {
         val editor = _uiState.value.tripEditor ?: return
+        if (editor.isSaving || editor.isReloading || editor.conflict != null) return
         val validationErrors = validateTripDraft(editor.draft)
         if (validationErrors.isNotEmpty()) {
             _uiState.update {
@@ -692,6 +713,7 @@ class IllucViewModel(
             return
         }
 
+        val sessionKey = _uiState.value.activeSession?.namespaceKey
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -711,6 +733,8 @@ class IllucViewModel(
 
             when (result) {
                 is ApiResult.Success -> {
+                    if (sessionKey != _uiState.value.activeSession?.namespaceKey) return@launch
+                    repository.savePlanningDraft(tripDraftKey(editor.draft.tripId), null)
                     val savedId = result.data.trip.id
                     selectedTripIdFlow.value = savedId
                     _uiState.update {
@@ -762,7 +786,7 @@ class IllucViewModel(
             _uiState.update {
                 it.copy(tripEditor = editor.copy(isReloading = true, errorMessage = null))
             }
-            when (val refreshed = repository.refreshTrip(tripId)) {
+            when (val refreshed = repository.refreshTrip(tripId, forceFullFetch = true)) {
                 is ApiResult.Success -> {
                     val latestTrip = when (val data = refreshed.data) {
                         is TripFetchResult.Updated -> data.snapshot.trip
@@ -779,21 +803,14 @@ class IllucViewModel(
                             )
                         } else {
                             val updatedDraft = if (keepUserDraft) {
-                                cur.draft.copy(
-                                    baseRevision = latestTrip.revision,
-                                    original = latestTrip,
-                                    destination = if (cur.draft.destination == cur.draft.original?.destination) {
-                                        latestTrip.destination
-                                    } else {
-                                        cur.draft.destination
-                                    },
-                                )
+                                cur.draft.copy(baseRevision = latestTrip.revision)
                             } else {
                                 TripDraft.fromTrip(latestTrip)
                             }
                             state.copy(
                                 tripEditor = cur.copy(
                                     draft = updatedDraft,
+                                    latestTrip = latestTrip.takeIf { keepUserDraft },
                                     isReloading = false,
                                     conflict = null,
                                     errorMessage = null,
@@ -805,6 +822,13 @@ class IllucViewModel(
                                 },
                             )
                         }
+                    }
+                    if (keepUserDraft) {
+                        _uiState.value.tripEditor?.takeIf { it.draft.tripId == tripId }?.draft?.let { draft ->
+                            repository.savePlanningDraft(tripDraftKey(tripId), Json.encodeToString(TripDraft.serializer(), draft))
+                        }
+                    } else {
+                        repository.savePlanningDraft(tripDraftKey(tripId), null)
                     }
                 }
                 is ApiResult.Failure -> {
@@ -860,17 +884,14 @@ class IllucViewModel(
             snapshot,
             _uiState.value.selectedDayFilter,
         )
+        val draft = restoreDraft<StopDraft>(stopDraftKey(snapshot.trip.id, null)) ?: StopDraft.forNew(
+            tripId = snapshot.trip.id,
+            revision = snapshot.trip.revision,
+            dayDate = resolvedDate,
+            defaultTimeZone = snapshot.trip.homeTimeZone,
+        )
         _uiState.update {
-            it.copy(
-                stopEditor = StopEditorUiState(
-                    draft = StopDraft.forNew(
-                        tripId = snapshot.trip.id,
-                        revision = snapshot.trip.revision,
-                        dayDate = resolvedDate,
-                        defaultTimeZone = snapshot.trip.homeTimeZone,
-                    ),
-                ),
-            )
+            it.copy(stopEditor = StopEditorUiState(draft = draft, conflict = draftConflict(draft.baseRevision, snapshot.trip.revision)))
         }
     }
 
@@ -879,12 +900,16 @@ class IllucViewModel(
         val linkedIds = snapshot.bookings
             .filter { stop.id in it.stopIds }
             .mapTo(mutableSetOf()) { it.id }
+        val draft = restoreDraft<StopDraft>(stopDraftKey(snapshot.trip.id, stop.id))
+            ?: StopDraft.fromStop(stop, snapshot.trip.revision, linkedIds)
+        val conflict = draftConflict(draft.baseRevision, snapshot.trip.revision)
         _uiState.update {
-            it.copy(
-                stopEditor = StopEditorUiState(
-                    draft = StopDraft.fromStop(stop, snapshot.trip.revision, linkedIds),
-                ),
-            )
+            it.copy(stopEditor = StopEditorUiState(
+                draft = draft,
+                backupStopId = stop.id,
+                conflict = conflict,
+                latestStop = stop.takeIf { conflict != null },
+            ))
         }
     }
 
@@ -903,10 +928,20 @@ class IllucViewModel(
                 ),
             )
         }
+        persistStopDraft()
+    }
+
+    private fun persistStopDraft() {
+        val editor = _uiState.value.stopEditor ?: return
+        repository.savePlanningDraft(
+            stopDraftKey(editor.draft.tripId, editor.backupStopId),
+            Json.encodeToString(StopDraft.serializer(), editor.draft),
+        )
     }
 
     fun saveStopDraft() {
         val editor = _uiState.value.stopEditor ?: return
+        if (editor.isSaving || editor.isReloading || editor.conflict != null) return
         val validationErrors = validateStopDraft(editor.draft)
         if (validationErrors.isNotEmpty()) {
             _uiState.update {
@@ -920,6 +955,7 @@ class IllucViewModel(
             return
         }
 
+        val sessionKey = _uiState.value.activeSession?.namespaceKey
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -964,6 +1000,8 @@ class IllucViewModel(
 
             when (result) {
                 is ApiResult.Success -> {
+                    if (sessionKey != _uiState.value.activeSession?.namespaceKey) return@launch
+                    repository.savePlanningDraft(stopDraftKey(draft.tripId, editor.backupStopId), null)
                     _uiState.update {
                         it.copy(
                             stopEditor = null,
@@ -1012,7 +1050,7 @@ class IllucViewModel(
             _uiState.update {
                 it.copy(stopEditor = editor.copy(isReloading = true, errorMessage = null))
             }
-            when (val refreshed = repository.refreshTrip(tripId)) {
+            when (val refreshed = repository.refreshTrip(tripId, forceFullFetch = true)) {
                 is ApiResult.Success -> {
                     val latestSnapshot = when (val data = refreshed.data) {
                         is TripFetchResult.Updated -> data.snapshot
@@ -1031,13 +1069,18 @@ class IllucViewModel(
                             val latestStop = cur.draft.stopId?.let { id ->
                                 latestSnapshot.allStops.firstOrNull { it.id == id }
                             }
-                            if (cur.draft.isEditing && latestStop == null) {
+                            val latestLinks = latestSnapshot.bookings.filter { latestStop?.id in it.stopIds }.mapTo(mutableSetOf()) { it.id }
+                            if (cur.draft.isEditing && latestStop == null && !keepUserDraft) {
+                                repository.savePlanningDraft(stopDraftKey(tripId, cur.backupStopId), null)
+                                state.copy(stopEditor = null)
+                            } else if (cur.draft.isEditing && latestStop == null) {
                                 state.copy(
                                     stopEditor = cur.copy(
                                         draft = cur.draft.copy(
                                             stopId = null,
                                             baseRevision = latestSnapshot.trip.revision,
                                             original = null,
+                                            linkedBookingIds = cur.draft.linkedBookingIds.intersect(latestSnapshot.bookings.map { it.id }.toSet()),
                                         ),
                                         isReloading = false,
                                         conflict = null,
@@ -1045,17 +1088,21 @@ class IllucViewModel(
                                     ),
                                 )
                             } else {
-                                val nextDraft = if (keepUserDraft || latestStop == null) {
-                                    cur.draft.copy(
-                                        baseRevision = latestSnapshot.trip.revision,
-                                        original = latestStop,
-                                    )
-                                } else {
-                                    StopDraft.fromStop(latestStop, latestSnapshot.trip.revision)
+                                val nextDraft = when {
+                                    keepUserDraft -> cur.draft.copy(baseRevision = latestSnapshot.trip.revision)
+                                    latestStop != null -> StopDraft.fromStop(latestStop, latestSnapshot.trip.revision, latestLinks)
+                                    else -> StopDraft.forNew(tripId, latestSnapshot.trip.revision, cur.draft.dayDate, latestSnapshot.trip.homeTimeZone)
                                 }
+                                val additions = nextDraft.linkedBookingIds - nextDraft.originalLinkedBookingIds
+                                val removals = nextDraft.originalLinkedBookingIds - nextDraft.linkedBookingIds
+                                val rebasedDraft = if (keepUserDraft && latestStop != null) nextDraft.copy(
+                                    linkedBookingIds = (latestLinks + additions) - removals,
+                                    originalLinkedBookingIds = latestLinks,
+                                ) else nextDraft
                                 state.copy(
                                     stopEditor = cur.copy(
-                                        draft = nextDraft,
+                                        draft = rebasedDraft,
+                                        latestStop = latestStop.takeIf { keepUserDraft },
                                         isReloading = false,
                                         conflict = null,
                                         errorMessage = null,
@@ -1068,6 +1115,11 @@ class IllucViewModel(
                                 )
                             }
                         }
+                    }
+                    if (keepUserDraft) {
+                        persistStopDraft()
+                    } else {
+                        repository.savePlanningDraft(stopDraftKey(tripId, editor.backupStopId), null)
                     }
                 }
                 is ApiResult.Failure -> {
@@ -1670,7 +1722,8 @@ class IllucViewModel(
                     }
                     _uiState.update { state ->
                         val updatedStopEditor = state.stopEditor?.let { se ->
-                            val nextRevision = result.data.trip.revision
+                            if (se.draft.tripId != editor.tripId) return@let se
+                            val nextRevision = if (se.draft.baseRevision == editor.baseRevision) result.data.trip.revision else se.draft.baseRevision
                             if (createdBookingId != null) {
                                 se.copy(
                                     draft = se.draft.copy(
@@ -1688,6 +1741,7 @@ class IllucViewModel(
                             toastMessage = if (editor.isEditing) "Booking updated." else "Booking added.",
                         )
                     }
+                    persistStopDraft()
                 }
                 is ApiResult.Failure -> {
                     _uiState.update { state ->
@@ -1950,7 +2004,7 @@ class IllucViewModel(
                 bookingTitle = booking?.title.orEmpty(),
                 bookingCategory = booking?.category ?: StopCategory.ACTIVITY,
                 bookingStopIds = existingStops + setOfNotNull(prelinkedStopId),
-                initialBookingStopIds = existingStops,
+                stopId = prelinkedStopId,
                 holderIds = defaultUsers,
                 recipientIds = defaultUsers,
             )
@@ -1964,7 +2018,7 @@ class IllucViewModel(
     fun updateTicketEditor(transform: (TicketEditorUiState) -> TicketEditorUiState) {
         _uiState.update { state ->
             val cur = state.ticketEditor ?: return@update state
-            state.copy(ticketEditor = transform(cur).copy(errorMessage = null))
+            state.copy(ticketEditor = transform(cur.copy(errorMessage = null)))
         }
     }
 
@@ -1998,108 +2052,30 @@ class IllucViewModel(
             return
         }
 
+        val zone = ZoneId.systemDefault()
+        fun parseValidity(text: String): java.time.Instant? {
+            if (text.isBlank()) return null
+            val local = LocalDateTime.parse(text.trim().replace(' ', 'T'))
+            val offset = zone.rules.getValidOffsets(local).firstOrNull()
+                ?: throw java.time.DateTimeException("Invalid local time")
+            return local.toInstant(offset)
+        }
+        val validity = runCatching { parseValidity(editor.validFrom) to parseValidity(editor.validUntil) }.getOrNull()
+        if (validity == null || (validity.first != null && validity.second != null && validity.first!! >= validity.second!!)) {
+            _uiState.update { it.copy(ticketEditor = editor.copy(errorMessage = "Use valid local dates and times, with the end later than the start.")) }
+            return
+        }
+
         val normalizedEditor = editor.copy(label = effectiveLabel)
+        val request = normalizedEditor.toRequest(validity.first?.toString(), validity.second?.toString())
         viewModelScope.launch {
             _uiState.update {
                 it.copy(ticketEditor = normalizedEditor.copy(isSaving = true, errorMessage = null, conflict = null))
             }
-            var targetBookingId = normalizedEditor.bookingId
-            var revision = normalizedEditor.baseRevision
-            if (targetBookingId == null) {
-                val previousIds = _uiState.value.selectedTripSnapshot?.bookings.orEmpty().mapTo(mutableSetOf()) { it.id }
-                val bookingResult = repository.createBooking(
-                    tripId = normalizedEditor.tripId,
-                    request = WriteBookingRequestDto(
-                        expectedRevision = revision,
-                        title = normalizedEditor.bookingTitle.trim(),
-                        category = normalizedEditor.bookingCategory.apiValue,
-                        stopIds = normalizedEditor.bookingStopIds.toList(),
-                    ),
-                )
-                when (bookingResult) {
-                    is ApiResult.Success -> {
-                        val created = bookingResult.data.bookings.firstOrNull { it.id !in previousIds }
-                            ?: bookingResult.data.bookings.lastOrNull { it.title == normalizedEditor.bookingTitle.trim() }
-                        if (created == null) {
-                            _uiState.update { state ->
-                                state.copy(
-                                    ticketEditor = state.ticketEditor?.copy(
-                                        isSaving = false,
-                                        errorMessage = "Booking was created, but its ID could not be resolved.",
-                                    ),
-                                )
-                            }
-                            return@launch
-                        }
-                        targetBookingId = created.id
-                        revision = bookingResult.data.trip.revision
-                        _uiState.update { state ->
-                            state.copy(
-                                ticketEditor = state.ticketEditor?.copy(
-                                    bookingId = created.id,
-                                    baseRevision = revision,
-                                    initialBookingStopIds = normalizedEditor.bookingStopIds,
-                                ),
-                            )
-                        }
-                    }
-                    is ApiResult.Failure -> {
-                        handleTicketEditorError(bookingResult.error)
-                        return@launch
-                    }
-                }
-            } else if (normalizedEditor.bookingStopIds != normalizedEditor.initialBookingStopIds) {
-                val existingBooking = _uiState.value.selectedTripSnapshot?.bookings
-                    ?.firstOrNull { it.id == targetBookingId }
-                if (existingBooking != null) {
-                    val bookingUpdateResult = repository.updateBooking(
-                        tripId = normalizedEditor.tripId,
-                        bookingId = existingBooking.id,
-                        request = WriteBookingRequestDto(
-                            expectedRevision = revision,
-                            title = existingBooking.title,
-                            category = existingBooking.category.apiValue,
-                            stopIds = normalizedEditor.bookingStopIds.toList(),
-                            provider = existingBooking.provider,
-                            referenceCode = existingBooking.referenceCode,
-                            url = existingBooking.url,
-                            notes = existingBooking.notes,
-                            start = existingBooking.start?.let { LocalMomentDto.fromDomain(it) },
-                            end = existingBooking.end?.let { LocalMomentDto.fromDomain(it) },
-                        ),
-                    )
-                    when (bookingUpdateResult) {
-                        is ApiResult.Success -> {
-                            revision = bookingUpdateResult.data.trip.revision
-                            _uiState.update { state ->
-                                state.copy(
-                                    ticketEditor = state.ticketEditor?.copy(
-                                        baseRevision = revision,
-                                        initialBookingStopIds = normalizedEditor.bookingStopIds,
-                                    ),
-                                )
-                            }
-                        }
-                        is ApiResult.Failure -> {
-                            handleTicketEditorError(bookingUpdateResult.error)
-                            return@launch
-                        }
-                    }
-                }
-            }
-
             val result = if (normalizedEditor.isEditing) {
-                repository.updateTicket(
-                    tripId = normalizedEditor.tripId,
-                    ticketId = normalizedEditor.ticketId!!,
-                    request = normalizedEditor.toRequest(revision),
-                )
+                repository.updateTicket(normalizedEditor.tripId, requireNotNull(normalizedEditor.ticketId), request)
             } else {
-                repository.createTicket(
-                    tripId = normalizedEditor.tripId,
-                    bookingId = targetBookingId,
-                    request = normalizedEditor.toRequest(revision),
-                )
+                repository.createTicket(normalizedEditor.tripId, normalizedEditor.bookingId, request)
             }
             when (result) {
                 is ApiResult.Success -> {
@@ -2129,6 +2105,16 @@ class IllucViewModel(
                 else -> state.copy(
                     ticketEditor = cur.copy(isSaving = false, errorMessage = err.userMessage),
                 )
+            }
+        }
+    }
+
+    fun archiveUnavailableTickets(bookingId: String) {
+        val snapshot = _uiState.value.selectedTripSnapshot ?: return
+        viewModelScope.launch {
+            when (val result = repository.archiveUnavailableTickets(snapshot.trip.id, bookingId, snapshot.trip.revision)) {
+                is ApiResult.Success -> showNotice("Unavailable uploads archived.")
+                is ApiResult.Failure -> showNotice(result.error.userMessage)
             }
         }
     }
@@ -2578,14 +2564,14 @@ class IllucViewModel(
         }
     }
 
-    fun removeTripMember(userId: String) {
+    fun removeTripMember(userId: String, revokeInvitations: Boolean) {
         val sheet = _uiState.value.tripMembersSheet ?: return
         viewModelScope.launch {
             _uiState.update { state ->
                 val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
                 state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
             }
-            when (val result = repository.removeTripMember(sheet.tripId, userId)) {
+            when (val result = repository.removeTripMember(sheet.tripId, userId, revokeInvitations)) {
                 is ApiResult.Success -> {
                     _uiState.update { state ->
                         val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
@@ -2593,6 +2579,8 @@ class IllucViewModel(
                             tripMembersSheet = cur.copy(
                                 isSubmitting = false,
                                 members = cur.members.filterNot { it.user.id == userId },
+                                invitations = if (revokeInvitations) emptyList() else cur.invitations,
+                                createdInvitation = if (revokeInvitations) null else cur.createdInvitation,
                                 errorMessage = null,
                             ),
                             toastMessage = "Member removed from trip.",

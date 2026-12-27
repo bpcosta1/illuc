@@ -324,7 +324,7 @@ function renderHarness(options: HarnessOptions = {}) {
   }));
 
   const createTicketMock = vi.fn(
-    async (_tripId: string, bookingId: string, payload: WriteTicketRequest) => {
+    async (_tripId: string, bookingId: string | null, payload: WriteTicketRequest) => {
       if (payload.expectedRevision !== serverSnapshot.trip.revision) {
         throw new ApiError({
           kind: "conflict",
@@ -333,9 +333,15 @@ function renderHarness(options: HarnessOptions = {}) {
           message: "Trip revision mismatch",
         });
       }
+      const booking = payload.newBooking;
+      const resolvedBookingId = bookingId ?? nextId("bk");
+      const bookings = serverSnapshot.bookings ?? [];
+      const nextBookings = booking
+        ? [...bookings, { ...booking, id: resolvedBookingId }]
+        : bookings;
       const created: Ticket = {
         id: nextId("tk"),
-        bookingId,
+        bookingId: resolvedBookingId,
         uploaderId: currentUserId,
         label: payload.label,
         holderIds: [...payload.holderIds],
@@ -349,6 +355,7 @@ function renderHarness(options: HarnessOptions = {}) {
       serverTickets = [...serverTickets, created];
       serverSnapshot = {
         ...serverSnapshot,
+        bookings: nextBookings,
         trip: { ...serverSnapshot.trip, revision: serverSnapshot.trip.revision + 1 },
       };
       return serverSnapshot;
@@ -419,6 +426,24 @@ function renderHarness(options: HarnessOptions = {}) {
     },
   );
 
+  const archiveUnavailableTicketsMock = vi.fn(
+    async (_tripId: string, _bookingId: string, expectedRevision: number) => {
+      if (expectedRevision !== serverSnapshot.trip.revision) {
+        throw new ApiError({
+          kind: "conflict",
+          status: 409,
+          code: "stale_revision",
+          message: "Trip revision mismatch",
+        });
+      }
+      serverSnapshot = {
+        ...serverSnapshot,
+        trip: { ...serverSnapshot.trip, revision: serverSnapshot.trip.revision + 1 },
+      };
+      return serverSnapshot;
+    },
+  );
+
   const getTicketFileMock = vi.fn(async (_tripId: string, ticketId: string) => {
     const ticket = serverTickets.find((t) => t.id === ticketId);
     const type = ticket?.mediaType ?? "application/pdf";
@@ -446,6 +471,7 @@ function renderHarness(options: HarnessOptions = {}) {
     createTicket: createTicketMock,
     updateTicket: updateTicketMock,
     deleteTicket: deleteTicketMock,
+    archiveUnavailableTickets: archiveUnavailableTicketsMock,
     getTicketFile: getTicketFileMock,
     listTripMembers: listTripMembersMock,
     getTripSnapshot: getTripSnapshotMock,
@@ -503,6 +529,7 @@ function renderHarness(options: HarnessOptions = {}) {
       createTicket: createTicketMock,
       updateTicket: updateTicketMock,
       deleteTicket: deleteTicketMock,
+      archiveUnavailableTickets: archiveUnavailableTicketsMock,
       getTicketFile: getTicketFileMock,
       listTripMembers: listTripMembersMock,
       getTripSnapshot: getTripSnapshotMock,
@@ -721,44 +748,35 @@ describe("TripBookingsTab", () => {
     const sharingSummary = within(dialog).getByRole("region", { name: /Sharing summary/i });
     expect(within(sharingSummary).getByText(/Private to you/i)).toBeInTheDocument();
 
-    // Selecting Ana and João as holders defaults recipients to holders and triggers group PDF warning!
     const holdersGroup = within(dialog).getByRole("group", { name: "Ticket holders" });
     await user.click(within(holdersGroup).getByLabelText(/Ana Costa/i));
     await user.click(within(holdersGroup).getByLabelText(/João Silva/i));
 
+    const recipientsGroup = within(dialog).getByRole("group", { name: "Ticket recipients" });
+    expect(within(recipientsGroup).getByLabelText(/João Silva/i)).not.toBeChecked();
+    expect(within(sharingSummary).getByText(/Private to you/i)).toBeInTheDocument();
+    await user.click(within(recipientsGroup).getByLabelText(/Sofia Viewer/i));
+
     expect(
       within(sharingSummary).getByText(/This PDF stays as one file\. Everyone with access/i),
     ).toBeInTheDocument();
-
-    // Separate recipients from holders: uncheck João in recipients and grant access to Sofia Viewer!
-    const recipientsGroup = within(dialog).getByRole("group", { name: "Ticket recipients" });
-    await user.click(within(recipientsGroup).getByLabelText(/João Silva/i));
-    await user.click(within(recipientsGroup).getByLabelText(/Sofia Viewer/i));
 
     expect(within(sharingSummary).getByText(/Sofia Viewer \(viewer\)/i)).toBeInTheDocument();
     expect(within(sharingSummary).queryByText(/João Silva/i)).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: /^Add ticket$/i }));
 
-    await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledTimes(1));
-    expect(mocks.createBooking).toHaveBeenCalledWith(
-      "trip-porto",
-      expect.objectContaining({
-        title: "Serralves Museum",
-        stopIds: ["stop-tour"],
-      }),
-    );
     await waitFor(() => expect(mocks.createTicket).toHaveBeenCalledTimes(1));
-
-    // Verify holderIds and recipientIds are sent independently and expectedRevision incremented!
+    expect(mocks.createBooking).not.toHaveBeenCalled();
     expect(mocks.createTicket).toHaveBeenCalledWith(
       "trip-porto",
-      expect.stringMatching(/^bk-/),
+      null,
       expect.objectContaining({
-        expectedRevision: 5,
+        expectedRevision: 4,
+        newBooking: expect.objectContaining({ title: "Serralves Museum", stopIds: ["stop-tour"] }),
         label: "Group Entry",
         holderIds: [ANA_ID, JOAO_ID],
-        recipientIds: [ANA_ID, SOFIA_ID],
+        recipientIds: [SOFIA_ID],
         mediaType: "application/pdf",
         contentBase64: expect.any(String),
       }),
@@ -1108,7 +1126,7 @@ describe("TripBookingsTab", () => {
     );
   });
 
-  it("handles hidden private ticket delete refusal, non-uploader editor limits, and partial booking+ticket failure recovery", async () => {
+  it("handles hidden private ticket delete refusal, non-uploader editor limits, and atomic upload retry", async () => {
     const user = userEvent.setup();
 
     // João (editor, NOT uploader of Ana's private ticket) views a booking that has a hidden ticket from Ana
@@ -1188,7 +1206,7 @@ describe("TripBookingsTab", () => {
     );
     await user.click(within(confirmDelete).getByRole("button", { name: "Cancel" }));
 
-    // Partial failure recovery: createBooking succeeds, first createTicket fails, retry does NOT duplicate booking!
+    // Failed upload leaves the booking uncreated.
     mocks.createTicket.mockRejectedValueOnce(
       new ApiError({ kind: "server", status: 500, code: "http_500", message: "Upload failed" }),
     );
@@ -1206,12 +1224,14 @@ describe("TripBookingsTab", () => {
 
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await within(quickDialog).findByText("Upload failed");
-    expect(mocks.createBooking).toHaveBeenCalledTimes(1);
+    expect(mocks.createBooking).not.toHaveBeenCalled();
+    expect(screen.queryByRole("complementary", { name: /Fado Concert/i })).not.toBeInTheDocument();
 
-    // Retry submits ONLY createTicket against the already-created booking.
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await waitFor(() => expect(mocks.createTicket).toHaveBeenCalledTimes(2));
-    expect(mocks.createBooking).toHaveBeenCalledTimes(1);
+    expect(mocks.createTicket.mock.calls[0]).toEqual(mocks.createTicket.mock.calls[1]);
+    expect(mocks.createBooking).not.toHaveBeenCalled();
+    await screen.findByRole("complementary", { name: /Fado Concert/i });
   });
 
   it("associates or updates itinerary stops directly when editing an existing ticket", async () => {
@@ -1246,28 +1266,67 @@ describe("TripBookingsTab", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
-    const stopsGroup = within(dialog).getByRole("group", { name: "Associated itinerary stops" });
-    expect(within(stopsGroup).getByLabelText(/Palácio da Bolsa/i)).toBeChecked();
-    await user.click(within(stopsGroup).getByLabelText(/Paris to Porto/i));
-
+    const segment = within(dialog).getByRole("combobox", { name: /Segment or visit/i });
+    await user.selectOptions(segment, "stop-out-flight");
     await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));
 
-    await waitFor(() => expect(mocks.updateBooking).toHaveBeenCalledTimes(1));
-    expect(mocks.updateBooking).toHaveBeenCalledWith(
-      "trip-porto",
-      "bk-bolsa",
-      expect.objectContaining({
-        expectedRevision: 4,
-        stopIds: ["stop-tour", "stop-out-flight"],
-      }),
-    );
     await waitFor(() => expect(mocks.updateTicket).toHaveBeenCalledTimes(1));
+    expect(mocks.updateBooking).not.toHaveBeenCalled();
     expect(mocks.updateTicket).toHaveBeenCalledWith(
       "trip-porto",
       "tk-edit-stops",
       expect.objectContaining({
-        expectedRevision: 5,
+        expectedRevision: 4,
+        relevance: expect.objectContaining({ stopId: "stop-out-flight" }),
       }),
+    );
+  });
+
+  it("shows a labeled chooser distinguishing originals from issuer links and lets owners archive unavailable uploads", async () => {
+    const user = userEvent.setup();
+    const { mocks } = renderHarness({
+      initialTickets: [
+        {
+          id: "tk-file",
+          bookingId: "bk-flight",
+          uploaderId: ANA_ID,
+          label: "Boarding PDF",
+          holderIds: [ANA_ID],
+          recipientIds: [ANA_ID],
+          stopId: "stop-return-flight",
+          mediaType: "application/pdf",
+          sizeBytes: 2048,
+        },
+        {
+          id: "tk-issuer",
+          bookingId: "bk-flight",
+          uploaderId: ANA_ID,
+          label: "Airline wallet link",
+          holderIds: [ANA_ID],
+          recipientIds: [ANA_ID],
+          stopId: "stop-return-flight",
+          url: "https://issuer.example/boarding",
+        },
+      ],
+    });
+
+    const nextCard = await screen.findByRole("region", { name: "My next ticket" });
+    expect(within(nextCard).getByText("2 matching tickets")).toBeInTheDocument();
+    await user.click(within(nextCard).getByRole("button", { name: "Choose ticket" }));
+
+    const chooser = await screen.findByRole("dialog", { name: "Choose ticket" });
+    expect(within(chooser).getByRole("button", { name: /Boarding PDF.*Original PDF/i })).toBeInTheDocument();
+    expect(within(chooser).getByRole("link", { name: /Airline wallet link.*Issuer link \(external\)/i })).toBeInTheDocument();
+    await user.click(within(chooser).getByRole("button", { name: /Close/i }));
+
+    await user.click(screen.getByRole("button", { name: /Lisbon to Paris/i }));
+    const detail = screen.getByRole("complementary", { name: /Booking details for Lisbon to Paris/i });
+    await user.click(within(detail).getByRole("button", { name: "Archive unavailable uploads" }));
+    const confirm = await screen.findByRole("dialog", { name: "Archive unavailable uploads?" });
+    await user.click(within(confirm).getByRole("button", { name: "Archive uploads" }));
+
+    await waitFor(() =>
+      expect(mocks.archiveUnavailableTickets).toHaveBeenCalledWith("trip-porto", "bk-flight", 4),
     );
   });
 });

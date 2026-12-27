@@ -599,6 +599,19 @@ class TripRepository {
         }
     }
 
+    fun lockTripForInvitation(conn: Connection, tripId: UUID): Boolean = conn.prepareStatement("SELECT id FROM trips WHERE id = ? FOR UPDATE").use { stmt ->
+        stmt.setObject(1, tripId)
+        stmt.executeQuery().use { it.next() }
+    }
+
+    fun revokeAllTripInvitations(conn: Connection, tripId: UUID, now: Instant) {
+        conn.prepareStatement("UPDATE trip_invitations SET revoked_at = ? WHERE trip_id = ? AND revoked_at IS NULL").use { stmt ->
+            stmt.setTimestamp(1, Timestamp.from(now))
+            stmt.setObject(2, tripId)
+            stmt.executeUpdate()
+        }
+    }
+
     fun revokeTripInvitation(
         conn: Connection,
         tripId: UUID,

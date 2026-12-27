@@ -91,7 +91,11 @@ fun Route.tripRoutes(tripService: TripService) {
                         val actingUserId = call.currentSession().userId
                         val tripId = Validation.parseUuidPathParam(call, "tripId")
                         val targetUserId = Validation.parseUuidPathParam(call, "userId")
-                        tripService.removeMember(tripId, actingUserId, targetUserId)
+                        val revoke = call.request.queryParameters["revokeInvitations"]
+                        if (revoke != null && revoke.toBooleanStrictOrNull() == null) {
+                            throw app.illuc.backend.http.BadRequestException(message = "revokeInvitations must be true or false.")
+                        }
+                        tripService.removeMember(tripId, actingUserId, targetUserId, revoke == "true")
                         call.respond(HttpStatusCode.NoContent)
                     }
                 }

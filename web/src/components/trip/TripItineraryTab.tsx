@@ -39,7 +39,7 @@ interface TripItineraryTabProps {
   onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
-  onOpenBooking?: (bookingId: string) => void;
+  onOpenBooking?: (bookingId: string, stopId?: string) => void;
   onShowOnMap: (stop: ItineraryStop) => void;
   onLocate: (stop: ItineraryStop) => void;
   onEdit: (stop: ItineraryStop) => void;

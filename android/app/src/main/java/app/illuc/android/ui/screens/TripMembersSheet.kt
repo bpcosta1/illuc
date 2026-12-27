@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +74,7 @@ fun TripMembersSheet(
     onRevokeInviteLink: (invitationId: String) -> Unit,
     onCopiedFeedback: (String) -> Unit,
     onChangeRole: (userId: String, role: TripCollaboratorRole) -> Unit,
-    onRemoveMember: (userId: String) -> Unit,
+    onRemoveMember: (userId: String, revokeInvitations: Boolean) -> Unit,
     onTransferOwnership: (userId: String) -> Unit,
     onLeaveTrip: () -> Unit,
     onDismiss: () -> Unit,
@@ -86,15 +88,26 @@ fun TripMembersSheet(
     var confirmLeave by remember { mutableStateOf(false) }
 
     pendingRemove?.let { member ->
-        ConfirmDestructiveDialog(
-            title = "Remove member?",
-            body = "Remove ${member.user.displayName} (@${member.user.username}) from \"${state.tripTitle}\"? Their saved offline copy will be cleared on their next sync.",
-            confirmLabel = "Remove",
-            onConfirm = {
-                pendingRemove = null
-                onRemoveMember(member.user.id)
+        var revokeInvitations by remember(member.user.id) { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("Remove member?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Remove ${member.user.displayName} from ${state.tripTitle}? Their offline copies will be cleared on their next successful sync.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = revokeInvitations, onCheckedChange = { revokeInvitations = it })
+                        Text("Revoke all current trip-join links")
+                    }
+                }
             },
-            onDismiss = { pendingRemove = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRemove = null
+                    onRemoveMember(member.user.id, revokeInvitations)
+                }) { Text("Remove", color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("Cancel") } },
         )
     }
 

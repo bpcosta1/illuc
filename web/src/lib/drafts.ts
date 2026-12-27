@@ -481,6 +481,15 @@ export function loadDraftBackup<T>(key: string): T | null {
   }
 }
 
+export function changedDraftFields<T extends object>(draft: T, original: T): Partial<T> {
+  const keys = Object.keys(draft) as (keyof T)[];
+  const changed: Partial<T> = {};
+  for (const key of keys) {
+    if (JSON.stringify(draft[key]) !== JSON.stringify(original[key])) changed[key] = draft[key];
+  }
+  return changed;
+}
+
 export function clearDraftBackup(key: string): void {
   try {
     window.sessionStorage.removeItem(key);

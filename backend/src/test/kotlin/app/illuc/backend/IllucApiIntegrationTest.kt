@@ -1735,8 +1735,9 @@ class IllucApiIntegrationTest {
         val bobInvite = client.post("/api/v1/trips/$tripId/invitations") {
             header(HttpHeaders.Authorization, "Bearer ${alice.token}")
             contentType(ContentType.Application.Json)
-            setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER, expiresInDays = 7))
+            setBody("""{"expiresInDays":7}""")
         }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<CreatedTripInvitationResponse>()
+        assertEquals(TripCollaboratorRole.VIEWER, bobInvite.invitation.role)
         assertTrue(bobInvite.token.startsWith("illuc_trip_"))
         assertEquals("/join/${bobInvite.token}", bobInvite.invitePath)
 
@@ -1871,24 +1872,18 @@ class IllucApiIntegrationTest {
             }.status,
         )
 
-        // Carol joins via Alice's viewer invite link, then leaves on her own.
+        // Carol joins via Alice's viewer invite link.
         assertEquals(
             HttpStatusCode.OK,
             client.post("/api/v1/trip-invitations/${bobInvite.token}/accept") {
                 header(HttpHeaders.Authorization, "Bearer ${carol.token}")
             }.status,
         )
-        // Alice revokes the invite link; Carol can no longer rejoin with it (410).
+        // Removing Carol and revoking the active links is a single write.
         assertEquals(
             HttpStatusCode.NoContent,
-            client.delete("/api/v1/trips/$tripId/invitations/${bobInvite.invitation.id}") {
+            client.delete("/api/v1/trips/$tripId/members/${carolInfo.id}?revokeInvitations=true") {
                 header(HttpHeaders.Authorization, "Bearer ${alice.token}")
-            }.status,
-        )
-        assertEquals(
-            HttpStatusCode.NoContent,
-            client.post("/api/v1/trips/$tripId/leave") {
-                header(HttpHeaders.Authorization, "Bearer ${carol.token}")
             }.status,
         )
         assertEquals(

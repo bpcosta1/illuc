@@ -492,6 +492,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration2To3,
                     IllucDatabase.migration3To4,
                     IllucDatabase.migration4To5,
+                    IllucDatabase.migration5To6,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -540,7 +541,7 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV5 = Room.databaseBuilder(context, IllucDatabase::class.java, v4Name)
-                    .addMigrations(IllucDatabase.migration4To5)
+                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6)
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -554,6 +555,52 @@ class OfflineRepositoryAndIsolationTest {
                 }
             } finally {
                 context.deleteDatabase(v4Name)
+            }
+
+            // Verify v5 -> v6 preserves existing private_tickets rows with null relevance columns.
+            val v5Name = "migration-5-to-6-test.db"
+            context.deleteDatabase(v5Name)
+            val v5File = context.getDatabasePath(v5Name)
+            try {
+                SQLiteDatabase.openOrCreateDatabase(v5File, null).use { sqlite ->
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `sync_metadata` (`namespaceKey` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`namespaceKey`))")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT, `startDate` TEXT, `endDate` TEXT, `homeTimeZone` TEXT, `revision` INTEGER NOT NULL, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `snapshotVersion` INTEGER NOT NULL, `generatedAt` TEXT NOT NULL, `lastRefreshedAtEpochMillis` INTEGER NOT NULL, `mapsSynced` INTEGER NOT NULL DEFAULT 0, `destinationJson` TEXT, `role` TEXT NOT NULL DEFAULT 'owner', `ownerJson` TEXT, `memberCount` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`namespaceKey`, `id`))")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_namespaceKey_startDate_updatedAt` ON `trips` (`namespaceKey`, `startDate`, `updatedAt`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `stops` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `dayDate` TEXT NOT NULL, `position` INTEGER NOT NULL, `category` TEXT NOT NULL, `title` TEXT NOT NULL, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, `locationName` TEXT, `locationAddress` TEXT, `locationLatitude` REAL, `locationLongitude` REAL, `arrivalLocationName` TEXT, `arrivalLocationAddress` TEXT, `arrivalLocationLatitude` REAL, `arrivalLocationLongitude` REAL, `locationMetadataJson` TEXT, `arrivalMetadataJson` TEXT, `notes` TEXT, `createdAt` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `savedPlaceId` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_stops_namespaceKey_tripId_dayDate_position` ON `stops` (`namespaceKey`, `tripId`, `dayDate`, `position`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `bookings` (`namespaceKey` TEXT NOT NULL, `id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `stopId` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `provider` TEXT, `referenceCode` TEXT NOT NULL, `url` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `id`), FOREIGN KEY(`namespaceKey`, `stopId`) REFERENCES `stops`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_stopId` ON `bookings` (`namespaceKey`, `stopId`)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_bookings_namespaceKey_tripId_stopId_sortOrder` ON `bookings` (`namespaceKey`, `tripId`, `stopId`, `sortOrder`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `map_items` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `kind` TEXT NOT NULL, `id` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `kind`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `maps_config` (`namespaceKey` TEXT NOT NULL, `payload` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`))")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trip_days` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `date` TEXT NOT NULL, `title` TEXT, `notes` TEXT, PRIMARY KEY(`namespaceKey`, `tripId`, `date`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `place_collections` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `id` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `name` TEXT NOT NULL, `placeIdsJson` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_place_collections_namespaceKey_tripId_sortOrder` ON `place_collections` (`namespaceKey`, `tripId`, `sortOrder`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trip_bookings` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `id` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `stopIdsJson` TEXT NOT NULL, `provider` TEXT, `referenceCode` TEXT, `url` TEXT, `notes` TEXT, `startDate` TEXT, `startTime` TEXT, `startTimeZone` TEXT, `endDate` TEXT, `endTime` TEXT, `endTimeZone` TEXT, PRIMARY KEY(`namespaceKey`, `tripId`, `id`), FOREIGN KEY(`namespaceKey`, `tripId`) REFERENCES `trips`(`namespaceKey`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_bookings_namespaceKey_tripId_sortOrder` ON `trip_bookings` (`namespaceKey`, `tripId`, `sortOrder`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `private_tickets` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `id` TEXT NOT NULL, `bookingId` TEXT NOT NULL, `uploaderId` TEXT NOT NULL, `label` TEXT NOT NULL, `holderIdsJson` TEXT NOT NULL, `recipientIdsJson` TEXT NOT NULL, `url` TEXT, `mediaType` TEXT, `sizeBytes` INTEGER, `localFileName` TEXT, `localVerifiedBytes` INTEGER, `localVerifiedMediaType` TEXT, PRIMARY KEY(`namespaceKey`, `tripId`, `id`))")
+                    sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_private_tickets_namespaceKey_tripId_bookingId` ON `private_tickets` (`namespaceKey`, `tripId`, `bookingId`)")
+                    sqlite.execSQL("CREATE TABLE IF NOT EXISTS `trip_members` (`namespaceKey` TEXT NOT NULL, `tripId` TEXT NOT NULL, `userId` TEXT NOT NULL, `username` TEXT NOT NULL, `displayName` TEXT NOT NULL, `role` TEXT NOT NULL, `joinedAt` TEXT NOT NULL, PRIMARY KEY(`namespaceKey`, `tripId`, `userId`))")
+                    sqlite.execSQL("INSERT INTO trips VALUES ('ns1', 'trip-v5', 'Porto v5', NULL, '2026-05-14', '2026-05-18', 'Europe/Lisbon', 7, '2026-05-01T10:00:00Z', '2026-05-01T10:00:00Z', 1, '2026-05-01T10:00:00Z', 1700000000000, 1, NULL, 'owner', NULL, 2)")
+                    sqlite.execSQL("INSERT INTO private_tickets VALUES ('ns1', 'trip-v5', 't-legacy', 'b-1', 'u-1', 'Old Pass', '[\"u-1\"]', '[\"u-1\"]', NULL, 'application/pdf', 128, 't-legacy.pdf', 128, 'application/pdf')")
+                    sqlite.version = 5
+                }
+
+                val migratedV6 = Room.databaseBuilder(context, IllucDatabase::class.java, v5Name)
+                    .addMigrations(IllucDatabase.migration5To6)
+                    .allowMainThreadQueries()
+                    .build()
+                try {
+                    val saved = migratedV6.illucDao().getPrivateTickets("ns1", "trip-v5").single()
+                    assertEquals("t-legacy", saved.id)
+                    assertNull(saved.stopId)
+                    assertNull(saved.validFrom)
+                    assertNull(saved.validUntil)
+                } finally {
+                    migratedV6.close()
+                }
+            } finally {
+                context.deleteDatabase(v5Name)
             }
         } finally {
             context.deleteDatabase(dbName)
@@ -761,10 +808,11 @@ class OfflineRepositoryAndIsolationTest {
             val localFile = File((downloaded as ApiResult.Success).data.absolutePath)
             assertTrue(localFile.exists())
 
-            // Refreshing TripSnapshot must NOT wipe private_tickets or local file!
+            // Refreshing TripSnapshot refreshes permitted tickets and preserves permitted local files.
             val singleSnap = Json.parseToJsonElement(ALL_TRIPS_SNAPSHOT_JSON).jsonObject
                 .getValue("trips").jsonArray.single().toString()
             server.enqueue(jsonResponse(200, singleSnap))
+            server.enqueue(jsonResponse(200, ticketsListJson))
             assertTrue(repo.refreshTrip("trip-1") is ApiResult.Success)
 
             // Cold-start verification reads file from disk and confirms AVAILABLE_OFFLINE

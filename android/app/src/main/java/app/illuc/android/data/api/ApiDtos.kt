@@ -428,6 +428,9 @@ data class TicketDto(
     val url: String? = null,
     val mediaType: String? = null,
     val sizeBytes: Long? = null,
+    val stopId: String? = null,
+    val validFrom: String? = null,
+    val validUntil: String? = null,
 ) {
     fun toDomain() = Ticket(
         id = id,
@@ -439,6 +442,9 @@ data class TicketDto(
         url = url,
         mediaType = mediaType,
         sizeBytes = sizeBytes,
+        stopId = stopId,
+        validFrom = validFrom,
+        validUntil = validUntil,
     )
 }
 
@@ -702,6 +708,16 @@ data class WriteBookingRequestDto(
 )
 
 @Serializable
+data class TicketRelevanceDto(
+    val stopId: String? = null,
+    val validFrom: String? = null,
+    val validUntil: String? = null,
+)
+
+@Serializable
+data class NewTicketBookingDto(val title: String, val category: String, val stopIds: List<String>)
+
+@Serializable
 data class WriteTicketRequestDto(
     val expectedRevision: Long,
     val label: String,
@@ -710,6 +726,8 @@ data class WriteTicketRequestDto(
     val url: String? = null,
     val mediaType: String? = null,
     val contentBase64: String? = null,
+    val relevance: TicketRelevanceDto? = null,
+    val newBooking: NewTicketBookingDto? = null,
 )
 
 @Serializable

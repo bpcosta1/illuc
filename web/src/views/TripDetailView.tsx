@@ -84,6 +84,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("itinerary");
   const [selectedBookingId, setSelectedBookingId] = useState<string>();
+  const [bookingStopId, setBookingStopId] = useState<string>();
   const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 960px)").matches);
@@ -304,6 +305,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
         }
         if (nextTab !== "bookings") {
           setSelectedBookingId(undefined);
+          setBookingStopId(undefined);
         }
         setWorkspaceTab(nextTab);
       });
@@ -312,9 +314,10 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   );
 
   const openBooking = useCallback(
-    (bookingId: string) => {
+    (bookingId: string, stopId?: string) => {
       navigateWithUnsavedGuard(() => {
         setSelectedBookingId(bookingId);
+        setBookingStopId(stopId);
         setWorkspaceTab("bookings");
       });
     },
@@ -1099,6 +1102,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 daySlots={daySlots}
                 canEdit={canEdit}
                 selectedBookingId={selectedBookingId}
+                selectedStopId={bookingStopId}
                 onAddTransport={(dayDate) =>
                   setStopEditor({
                     mode: "create",

@@ -7,7 +7,7 @@ import {
   matchesBookingsFilter,
   MAX_TICKET_FILE_BYTES,
   normalizeDisplayBookings,
-  pickNextRelevantTicket,
+  pickRelevantTickets,
   readAndValidateTicketFile,
   resolveBookings,
   sanitizeHttpUrl,
@@ -247,9 +247,42 @@ describe("bookingsModel", () => {
       resolved.filter((e) => matchesBookingsFilter(e, "stays", ana)).map((e) => e.booking.id),
     ).toEqual(["b-stay"]);
 
-    const next = pickNextRelevantTicket(resolved, ana);
+    const next = pickRelevantTickets(resolved, ana, Date.parse("2027-05-15T00:00:00Z"), "UTC")[0];
     expect(next?.ticket.id).toBe("t-ana");
     expect(next?.resolved.booking.id).toBe("b-ana");
+  });
+
+  it("selects outbound, visit and return passes by local instant and preserves ambiguous choices", () => {
+    const event = (id: string, date: string) => makeStop({
+      id, title: id, dayDate: date, start: { date, time: "10:00", timeZone: "Europe/Lisbon" },
+    });
+    const outbound = event("out", "2027-05-14");
+    const visit = event("tour", "2027-05-15");
+    const returning = event("return", "2027-05-18");
+    const snapshot = makeSnapshot([
+      { id: "flight", title: "Round trip", category: "flight", stopIds: [outbound.id, returning.id] },
+      { id: "museum", title: "Museum", category: "activity", stopIds: [visit.id] },
+    ], [outbound, visit, returning]);
+    const pass = (id: string, bookingId: string, extra: Partial<Ticket> = {}): Ticket => ({
+      id, bookingId, label: id, uploaderId: "joao", holderIds: ["ana"], recipientIds: ["ana"],
+      mediaType: "application/pdf", ...extra,
+    });
+    const entries = resolveBookings(normalizeDisplayBookings([], snapshot).bookings, buildStopIndex([], snapshot), [
+      pass("companion", "flight", { stopId: outbound.id, holderIds: ["joao"] }),
+      pass("restricted", "flight", { stopId: outbound.id, recipientIds: [] }),
+      pass("legacy", "flight"),
+      pass("outbound", "flight", { stopId: outbound.id, validUntil: "2027-05-14T09:00:00Z" }),
+      pass("visit", "museum", { stopId: visit.id }),
+      pass("return-file", "flight", { stopId: returning.id, validFrom: "2027-05-17T09:00:00Z" }),
+      pass("issuer", "flight", { stopId: returning.id, validFrom: "2027-05-17T09:00:00Z", mediaType: undefined, url: "https://issuer.example/pass" }),
+    ], "2027-05-14");
+    const choose = (now: string, stopId?: string) =>
+      pickRelevantTickets(entries, "ana", Date.parse(now), "Europe/Lisbon", stopId).map(({ ticket }) => ticket.id);
+
+    expect(choose("2027-05-14T08:00:00Z")).toEqual(["outbound"]);
+    expect(choose("2027-05-15T08:00:00Z")).toEqual(["visit"]);
+    expect(choose("2027-05-18T08:00:00Z", "return")).toEqual(["return-file", "issuer"]);
+    expect(choose("2027-05-18T08:00:00Z", "out")).toEqual([]);
   });
 
   it("validates ticket files for allowed MIME types, magic bytes, empty files, and 8 MiB limit", async () => {

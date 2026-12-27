@@ -40,8 +40,8 @@ Illuc uses individual user accounts with public registration disabled (`invite_o
   - **Editor**: View, save offline, edit itinerary/maps, and leave the trip.
   - **Viewer**: View itinerary/maps, save offline, calculate route previews, and leave the trip.
 - **Inviting people**:
-  - From any owned trip's **Share** modal, add existing active users by username or (as an administrator) generate a single-use time-limited invitation link (`/invite/<token>`) that creates their account and adds them directly to that trip.
-  - From **Settings > Instance**, administrators can also create standalone accounts or standalone invitation links so friends and family get their own private space.
+  - From any owned trip's **Share & members** menu, generate a revocable trip-join link (`/join/<token>`) that defaults to **Viewer** and lets existing Illuc accounts join the trip. Trip-join links do not register new user accounts. Removing a member requires confirmation and offers simultaneous revocation of all active trip-join links so a removed user cannot rejoin through an old link.
+  - From **Settings > Instance**, administrators can create new accounts or generate single-use time-limited registration invitation links (`/invite/<token>`) for people who do not yet have an Illuc account.
 
 ### Upgrading from a legacy shared-password installation
 
@@ -136,7 +136,7 @@ Existing confirmation IDs are retained when migrating stop references to trip bo
 
 PDF, JPEG and PNG originals live inside PostgreSQL. Allow 12 MiB JSON requests at the reverse proxy for uploads up to 8 MiB after decoding. Keep request bodies out of logs. Protect database backups like the tickets they contain. There is no separate uploads volume.
 
-A viewer can open a ticket shared with them. Membership alone does not grant file access. Booking fields and ordinary trip notes remain visible to the entire trip. Put a private issuer URL on the ticket itself. Removing access cannot recall files already downloaded to an offline device.
+A viewer can open a ticket shared with them. Membership and holder labels alone do not grant file access; access requires an explicit recipient grant (or being the uploader). Passes can optionally target a specific segment or visit and validity window. Booking fields and ordinary trip notes remain visible to the entire trip. Put a private issuer URL on the ticket itself. Trip owners can safely archive unavailable uploads from former members or demoted viewers without disclosing the originals while keeping the booking and its itinerary links. Offline devices purge revoked private copies on their next successful sync, though files already saved offline remain readable until the device next connects.
 
 ## Backups and restore
 

@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { computeTripDayCount, formatDateRange, getBrowserTimeZone, isValidIanaTimeZone } from "../lib/dates";
 import {
   clearDraftBackup,
+  changedDraftFields,
   createEmptyTripDraft,
   draftToCreateTripRequest,
   draftToUpdateTripRequest,
@@ -49,25 +50,32 @@ export function TripFormModal({
   onSaved,
   onReloadLatest,
 }: TripFormModalProps) {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const maps = useMapsConfig(api, mode === "create");
   const formId = useId();
-  const backupKey =
-    mode === "edit" && initialTrip ? `illuc.draft.trip.${initialTrip.id}` : "illuc.draft.trip.new";
-
-  const [draft, setDraft] = useState<TripDraft>(() => {
-    const restored = loadDraftBackup<TripDraft>(backupKey);
-    if (restored) return restored;
-    if (mode === "edit" && initialTrip) {
-      return tripToDraft(initialTrip);
-    }
-    return createEmptyTripDraft(getBrowserTimeZone());
-  });
-
-  const [baseRevision, setBaseRevision] = useState<number>(initialTrip?.revision ?? 1);
+  const backupKey = `illuc.draft.trip.${user?.id ?? "local"}.${initialTrip?.id ?? "new"}`;
+  const [backup] = useState(() => loadDraftBackup<{
+    draft: TripDraft;
+    original: TripDraft | null;
+    baseRevision: number;
+  }>(backupKey));
+  const [original, setOriginal] = useState(() =>
+    backup?.original ?? (initialTrip ? tripToDraft(initialTrip) : null),
+  );
+  const [draft, setDraft] = useState<TripDraft>(() =>
+    backup?.draft ?? original ?? createEmptyTripDraft(getBrowserTimeZone()),
+  );
+  const [baseRevision, setBaseRevision] = useState<number>(backup?.baseRevision ?? initialTrip?.revision ?? 1);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [conflict, setConflict] = useState<ConflictState | null>(() =>
+    backup && initialTrip && backup.baseRevision !== initialTrip.revision ? {
+      expectedRevision: backup.baseRevision,
+      currentRevision: initialTrip.revision,
+      message: "This trip changed since you started your draft.",
+      reloadedTrip: null,
+    } : null,
+  );
   const savedDestination = (conflict?.reloadedTrip ?? initialTrip)?.destination;
   const destination = draft.destination === undefined ? savedDestination : draft.destination;
   const zone = destination?.metadata?.timeZone;
@@ -75,8 +83,21 @@ export function TripFormModal({
   const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
-    saveDraftBackup(backupKey, draft);
-  }, [backupKey, draft]);
+    const dirty = original
+      ? JSON.stringify(draft) !== JSON.stringify(original)
+      : Boolean(
+          draft.title.trim() ||
+            draft.description.trim() ||
+            draft.startDate ||
+            draft.endDate ||
+            draft.destination,
+        );
+    if (!dirty) {
+      clearDraftBackup(backupKey);
+      return;
+    }
+    saveDraftBackup(backupKey, { draft, original, baseRevision });
+  }, [backupKey, draft, original, baseRevision]);
 
   const errorFor = (field: string): string | undefined =>
     fieldErrors.find((item) => item.field === field)?.message;
@@ -88,6 +109,7 @@ export function TripFormModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving || (conflict && !conflict.reloadedTrip)) return;
     setSubmitError(null);
 
     const validationErrors = validateTripDraft(draft);
@@ -99,12 +121,17 @@ export function TripFormModal({
     setSaving(true);
 
     try {
+      const fullUpdate = draftToUpdateTripRequest(draft, baseRevision);
+      const update = original ? {
+        ...changedDraftFields(fullUpdate, draftToUpdateTripRequest(original, baseRevision)),
+        expectedRevision: baseRevision,
+      } : fullUpdate;
       const snapshot =
         mode === "create"
           ? await api.createTrip(draftToCreateTripRequest(draft))
           : await api.updateTrip(
               initialTrip!.id,
-              draftToUpdateTripRequest(draft, baseRevision),
+              update,
             );
       clearDraftBackup(backupKey);
       onSaved(snapshot);
@@ -168,6 +195,7 @@ export function TripFormModal({
       if (fresh) {
         const nextDraft = tripToDraft(fresh.trip);
         setDraft(nextDraft);
+        setOriginal(nextDraft);
         setBaseRevision(fresh.trip.revision);
         setConflict(null);
         setFieldErrors([]);
@@ -200,7 +228,7 @@ export function TripFormModal({
           ? "Set a destination or title. Dates and time zone can be added anytime."
           : "Update your trip details. Unsaved changes stay safe if a save fails."
       }
-      onClose={handleCancel}
+      onClose={saving ? () => undefined : onClose}
       size="medium"
       footer={
         <div className="dialog-actions">

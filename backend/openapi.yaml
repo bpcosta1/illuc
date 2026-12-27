@@ -853,6 +853,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/TripId"
         - $ref: "#/components/parameters/UserId"
+        - name: revokeInvitations
+          in: query
+          description: Revoke all outstanding trip-join links in the same transaction.
+          schema: { type: boolean, default: false }
       responses:
         "204":
           description: Member removed from the trip.
@@ -1730,6 +1734,37 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+    post:
+      summary: Create a booking and its first ticket atomically. Requires newBooking.
+      tags: [Trips]
+      operationId: createTicketWithBooking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTicketRequest" }
+      responses:
+        "200":
+          description: Request succeeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: The upload limit for concurrent requests has been reached. Retry after the indicated delay.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
   /api/v1/trips/{tripId}/bookings/{bookingId}/tickets:
     post:
       tags: [Trips]
@@ -1760,6 +1795,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/bookings/{bookingId}/tickets/unavailable:
+    delete:
+      tags: [Trips]
+      operationId: archiveUnavailableTickets
+      summary: Remove passes uploaded by former members or viewers without disclosing originals (owner only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: bookingId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/ExpectedRevisionQuery"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Booking preserved and updated trip snapshot returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
   /api/v1/trips/{tripId}/tickets/{ticketId}:
@@ -2073,6 +2131,9 @@ components:
         url: { type: string, nullable: true }
         mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
         sizeBytes: { type: integer }
+        stopId: { type: string, format: uuid, nullable: true }
+        validFrom: { type: string, format: date-time, nullable: true }
+        validUntil: { type: string, format: date-time, nullable: true }
 
     TicketListResponse:
       type: object
@@ -2091,6 +2152,20 @@ components:
         url: { type: string, nullable: true }
         mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
         contentBase64: { type: string, format: byte, description: "Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original." }
+        relevance:
+          type: object
+          description: Omit on edit to retain the current relevance. An empty object clears it.
+          properties:
+            stopId: { type: string, format: uuid, nullable: true, description: "Adds the stop to the booking if needed." }
+            validFrom: { type: string, format: date-time, nullable: true }
+            validUntil: { type: string, format: date-time, nullable: true }
+        newBooking:
+          type: object
+          required: [title, category, stopIds]
+          properties:
+            title: { type: string }
+            category: { $ref: "#/components/schemas/StopCategory" }
+            stopIds: { type: array, items: { type: string, format: uuid } }
 
     MapPlaceCategory:
       type: string
@@ -2759,10 +2834,11 @@ components:
 
     CreateTripInvitationRequest:
       type: object
-      required: [role]
       properties:
         role:
-          $ref: "#/components/schemas/TripCollaboratorRole"
+          allOf:
+            - $ref: "#/components/schemas/TripCollaboratorRole"
+          default: viewer
         expiresInDays:
           type: integer
           minimum: 1

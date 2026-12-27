@@ -15,6 +15,8 @@ import {
   formatMomentInline,
   formatStopSchedule,
   getTodayIsoDate,
+  getBrowserTimeZone,
+  zonedWallClockToEpochMs,
   isoDateToUtcDate,
   parseIsoDateParts,
   type TripDaySlot,
@@ -74,6 +76,7 @@ export interface ResolvedBooking {
 export interface NextRelevantTicket {
   ticket: Ticket;
   resolved: ResolvedBooking;
+  stop?: ItineraryStop;
 }
 
 export function buildStopIndex(
@@ -336,16 +339,13 @@ export function resolveBookings(
   return resolved;
 }
 
+export function canOpenTicket(ticket: Ticket, currentUserId: string | null): boolean {
+  return Boolean(currentUserId && (ticket.uploaderId === currentUserId || ticket.recipientIds.includes(currentUserId)));
+}
+
 export function isTicketForUser(ticket: Ticket, currentUserId: string | null): boolean {
-  if (!currentUserId) return false;
-  if (ticket.holderIds.includes(currentUserId)) return true;
-  if (
-    ticket.holderIds.length === 0 &&
-    (ticket.recipientIds.includes(currentUserId) || ticket.uploaderId === currentUserId)
-  ) {
-    return true;
-  }
-  return false;
+  return canOpenTicket(ticket, currentUserId) &&
+    (ticket.holderIds.length === 0 || ticket.holderIds.includes(currentUserId!));
 }
 
 export function matchesBookingsFilter(
@@ -371,29 +371,49 @@ export function matchesBookingsFilter(
   }
 }
 
-export function pickNextRelevantTicket(
+export function pickRelevantTickets(
   entries: ResolvedBooking[],
   currentUserId: string | null,
-): NextRelevantTicket | null {
-  if (!currentUserId) return null;
+  now = Date.now(),
+  tripZone = getBrowserTimeZone(),
+  stopId?: string,
+): NextRelevantTicket[] {
+  const instant = (moment: LocalMoment | undefined | null) =>
+    moment ? zonedWallClockToEpochMs({ ...moment, timeZone: moment.timeZone || tripZone }) : null;
+  const eventWindow = (date: string, start?: LocalMoment | null, end?: LocalMoment | null) => ({
+    start: instant(start ?? { date, time: "00:00", timeZone: end?.timeZone }) ?? Number.POSITIVE_INFINITY,
+    end: instant(end ?? start ?? { date, time: "23:59", timeZone: null }) ?? Number.NEGATIVE_INFINITY,
+  });
 
-  const upcomingEntries = entries.filter(
-    (entry) => entry.bucket === "today" || entry.bucket === "upcoming",
-  );
+  const candidates = entries.flatMap((resolved) => resolved.tickets.flatMap((ticket) => {
+    if (!isTicketForUser(ticket, currentUserId)) return [];
+    if ((ticket.validFrom && now < Date.parse(ticket.validFrom)) ||
+        (ticket.validUntil && now >= Date.parse(ticket.validUntil))) return [];
+    if (stopId && ticket.stopId && ticket.stopId !== stopId) return [];
 
-  // First prefer a ticket explicitly assigned to the current user as holder.
-  for (const entry of upcomingEntries) {
-    const assigned = entry.tickets.find((ticket) => ticket.holderIds.includes(currentUserId));
-    if (assigned) return { ticket: assigned, resolved: entry };
-  }
-
-  // Fallback to an unassigned ticket the current user can open on an upcoming booking.
-  for (const entry of upcomingEntries) {
-    const fallback = entry.tickets.find((ticket) => isTicketForUser(ticket, currentUserId));
-    if (fallback) return { ticket: fallback, resolved: entry };
-  }
-
-  return null;
+    const linked = resolved.linkedStops.filter(({ stop }) => (
+      (!stopId || stop.id === stopId) && (!ticket.stopId || stop.id === ticket.stopId)
+    ));
+    const windows: Array<ReturnType<typeof eventWindow> & { stop?: ItineraryStop }> = linked.map(({ stop }) => ({ ...eventWindow(stop.dayDate, stop.start, stop.end), stop }));
+    const bookingDate = resolved.booking.start?.date ?? resolved.booking.end?.date;
+    if (windows.length === 0 && !ticket.stopId && !stopId && bookingDate) {
+      windows.push({ ...eventWindow(bookingDate, resolved.booking.start, resolved.booking.end) });
+    }
+    const next = windows.filter((window) => window.end >= now).sort((a, b) => a.start - b.start)[0];
+    if (!next) return [];
+    return [{
+      ticket,
+      resolved,
+      stop: next.stop,
+      holder: ticket.holderIds.length === 0 ? 1 : 0,
+      start: next.start,
+      specificity: ticket.stopId ? 0 : 1,
+    }];
+  }));
+  const compare = (a: typeof candidates[number], b: typeof candidates[number]) =>
+    a.holder - b.holder || a.start - b.start || a.specificity - b.specificity;
+  candidates.sort(compare);
+  return candidates.filter((candidate) => compare(candidate, candidates[0]!) === 0);
 }
 
 const weekdayShortDayMonth = new Intl.DateTimeFormat("en-GB", {

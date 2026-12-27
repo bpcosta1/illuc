@@ -128,7 +128,7 @@ internal fun TripItineraryTab(
     onMoveStopToDay: (ItineraryStop) -> Unit,
     onDeleteStop: (ItineraryStop) -> Unit,
     onLinkBookingForStop: (ItineraryStop) -> Unit,
-    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>) -> Unit,
+    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>, String) -> Unit,
     onChangeConnectionMode: (String, DayConnectionKey, RouteMode) -> Unit,
     onToggleConnectionSkip: (String, DayConnectionKey, Boolean) -> Unit,
     onCopiedFeedback: (String) -> Unit,
@@ -613,7 +613,7 @@ private fun TimelineStopItem(
     onShowOnMap: () -> Unit,
     onDirections: (PlaceLocation) -> Unit,
     onCopyAddress: (String) -> Unit,
-    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>) -> Unit,
+    onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>, String) -> Unit,
     onEdit: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -712,7 +712,7 @@ private fun TimelineStopItem(
                     if (primaryBooking != null) {
                         val hasTicket = primaryBookingTickets.isNotEmpty()
                         Surface(
-                            onClick = { onOpenTicketShortcut(primaryBooking, primaryBookingTickets) },
+                            onClick = { onOpenTicketShortcut(primaryBooking, primaryBookingTickets, stop.id) },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, colors.divider),

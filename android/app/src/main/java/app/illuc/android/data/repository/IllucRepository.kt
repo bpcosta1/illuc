@@ -111,6 +111,7 @@ class IllucRepository(
 ) {
     private val cacheJson = IllucApiClient.defaultJson()
     private val cacheMutex = Mutex()
+    private val ticketRefreshMutex = Mutex()
     private val providerBackoff = MutableStateFlow<ProviderBackoff?>(null)
 
     val activeSession: StateFlow<ActiveSession?> = sessionStore.activeSession
@@ -126,6 +127,10 @@ class IllucRepository(
     fun dismissSessionExpiredMessage() {
         _sessionExpiredMessage.value = null
     }
+
+    fun loadPlanningDraft(key: String): String? = sessionStore.loadPlanningDraft(key)
+
+    fun savePlanningDraft(key: String, payload: String?) = sessionStore.savePlanningDraft(key, payload)
 
     fun setMapAppearance(appearance: MapAppearance) = sessionStore.setMapAppearance(appearance)
 
@@ -491,6 +496,10 @@ class IllucRepository(
         return when (val result = apiClient.getAllTripsSnapshot(session.serverUrl, session.token, now)) {
             is ApiResult.Success -> {
                 persistAllSnapshots(session.namespaceKey, result.data, now.toEpochMilli())
+                for (id in dao.getTripsWithPrivateTickets(session.namespaceKey)) {
+                    if (activeSession.value != session) break
+                    refreshTripTickets(id)
+                }
                 result
             }
             is ApiResult.Failure -> {
@@ -533,6 +542,9 @@ class IllucRepository(
                             ),
                         )
                     }
+                }
+                if (activeSession.value == session && dao.getPrivateTickets(session.namespaceKey, tripId).isNotEmpty()) {
+                    refreshTripTickets(tripId)
                 }
                 result
             }
@@ -862,12 +874,12 @@ class IllucRepository(
         }
     }
 
-    suspend fun refreshTripTickets(tripId: String): ApiResult<List<Ticket>> {
-        val session = requireSession() ?: return notSignedInFailure()
-        return when (val result = apiClient.listTickets(session.serverUrl, session.token, tripId)) {
+    suspend fun refreshTripTickets(tripId: String): ApiResult<List<Ticket>> = ticketRefreshMutex.withLock {
+        val session = requireSession() ?: return@withLock notSignedInFailure()
+        when (val result = apiClient.listTickets(session.serverUrl, session.token, tripId)) {
             is ApiResult.Success -> {
-                cacheMutex.withLock {
-                    if (activeSession.value != session) return@withLock
+                cacheMutex.withLock cache@{
+                    if (activeSession.value != session) return@cache
                     val existing = dao.getPrivateTickets(session.namespaceKey, tripId).associateBy { it.id }
                     val entities = result.data.map { ticket ->
                         val prior = existing[ticket.id]
@@ -883,6 +895,9 @@ class IllucRepository(
                             url = ticket.url,
                             mediaType = ticket.mediaType,
                             sizeBytes = ticket.sizeBytes,
+                            stopId = ticket.stopId,
+                            validFrom = ticket.validFrom,
+                            validUntil = ticket.validUntil,
                             localFileName = prior?.localFileName,
                             localVerifiedBytes = prior?.localVerifiedBytes,
                             localVerifiedMediaType = prior?.localVerifiedMediaType,
@@ -914,7 +929,7 @@ class IllucRepository(
 
     suspend fun createTicket(
         tripId: String,
-        bookingId: String,
+        bookingId: String?,
         request: WriteTicketRequestDto,
     ): ApiResult<TripSnapshot> {
         val session = requireSession() ?: return notSignedInFailure()
@@ -944,6 +959,22 @@ class IllucRepository(
         return when (
             val result = apiClient.updateTicket(session.serverUrl, session.token, tripId, ticketId, request, now)
         ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                refreshTripTickets(tripId)
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun archiveUnavailableTickets(tripId: String, bookingId: String, revision: Long): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (val result = apiClient.archiveUnavailableTickets(session.serverUrl, session.token, tripId, bookingId, revision, now)) {
             is ApiResult.Success -> {
                 persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
                 refreshTripTickets(tripId)
@@ -1241,9 +1272,9 @@ class IllucRepository(
         }
     }
 
-    suspend fun removeTripMember(tripId: String, userId: String): ApiResult<Unit> {
+    suspend fun removeTripMember(tripId: String, userId: String, revokeInvitations: Boolean = false): ApiResult<Unit> {
         val session = requireSession() ?: return notSignedInFailure()
-        return when (val result = apiClient.removeTripMember(session.serverUrl, session.token, tripId, userId)) {
+        return when (val result = apiClient.removeTripMember(session.serverUrl, session.token, tripId, userId, revokeInvitations)) {
             is ApiResult.Success -> {
                 refreshTrip(tripId, forceFullFetch = true)
                 result
@@ -1718,6 +1749,9 @@ class IllucRepository(
         },
         url = url,
         mediaType = mediaType,
+        stopId = stopId,
+        validFrom = validFrom,
+        validUntil = validUntil,
         sizeBytes = sizeBytes,
     )
 

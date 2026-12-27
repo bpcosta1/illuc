@@ -13,6 +13,8 @@ import app.illuc.android.data.api.WriteBookingRequestDto
 import app.illuc.android.data.api.WriteCollectionRequestDto
 import app.illuc.android.data.api.WriteDayRequestDto
 import app.illuc.android.data.api.WriteTicketRequestDto
+import app.illuc.android.data.api.TicketRelevanceDto
+import app.illuc.android.data.api.NewTicketBookingDto
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReferenceDraft
@@ -69,6 +71,7 @@ data class SignInUiState(
     val authError: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class TripDraft(
     val tripId: String? = null,
     val baseRevision: Long? = null,
@@ -133,9 +136,11 @@ data class TripEditorUiState(
     val isReloading: Boolean = false,
     val fieldErrors: Map<String, String> = emptyMap(),
     val errorMessage: String? = null,
+    val latestTrip: Trip? = null,
     val conflict: ConflictNotice? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class StopDraft(
     val stopId: String? = null,
     val tripId: String,
@@ -347,6 +352,8 @@ data class StopEditorUiState(
     val isReloading: Boolean = false,
     val fieldErrors: Map<String, String> = emptyMap(),
     val errorMessage: String? = null,
+    val backupStopId: String? = draft.stopId,
+    val latestStop: ItineraryStop? = null,
     val conflict: ConflictNotice? = null,
 )
 
@@ -490,6 +497,10 @@ data class BookingEditorUiState(
     }
 }
 
+private fun ticketLocalDateTime(value: String): String = runCatching {
+    java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString()
+}.getOrDefault("")
+
 data class TicketEditorUiState(
     val tripId: String,
     val bookingId: String? = null,
@@ -498,7 +509,9 @@ data class TicketEditorUiState(
     val bookingTitle: String = "",
     val bookingCategory: StopCategory = StopCategory.ACTIVITY,
     val bookingStopIds: Set<String> = emptySet(),
-    val initialBookingStopIds: Set<String> = emptySet(),
+    val stopId: String? = null,
+    val validFrom: String = "",
+    val validUntil: String = "",
     val label: String = "",
     val holderIds: Set<String> = emptySet(),
     val recipientIds: Set<String> = emptySet(),
@@ -516,35 +529,19 @@ data class TicketEditorUiState(
     val isEditing: Boolean get() = ticketId != null
     val createsBooking: Boolean get() = bookingId == null && ticketId == null
 
-    fun toRequest(revision: Long = baseRevision): WriteTicketRequestDto {
+    fun toRequest(validFromInstant: String?, validUntilInstant: String?): WriteTicketRequestDto {
         val bytes = selectedFileBytes
-        val trimmedUrl = url.trim().ifEmpty { null }
-        return if (!useIssuerLink && bytes != null && selectedMediaType != null) {
-            WriteTicketRequestDto(
-                expectedRevision = revision,
-                label = label.trim(),
-                holderIds = holderIds.toList(),
-                recipientIds = recipientIds.toList(),
-                mediaType = selectedMediaType,
-                contentBase64 = Base64.getEncoder().encodeToString(bytes),
-            )
-        } else if (useIssuerLink && trimmedUrl != null) {
-            WriteTicketRequestDto(
-                expectedRevision = revision,
-                label = label.trim(),
-                holderIds = holderIds.toList(),
-                recipientIds = recipientIds.toList(),
-                url = trimmedUrl,
-            )
-        } else {
-            // Omit url/mediaType/contentBase64 on update to retain existing file or link while updating grants.
-            WriteTicketRequestDto(
-                expectedRevision = revision,
-                label = label.trim(),
-                holderIds = holderIds.toList(),
-                recipientIds = recipientIds.toList(),
-            )
-        }
+        return WriteTicketRequestDto(
+            expectedRevision = baseRevision,
+            label = label.trim(),
+            holderIds = holderIds.toList(),
+            recipientIds = recipientIds.toList(),
+            url = if (useIssuerLink) url.trim().ifEmpty { null } else null,
+            mediaType = if (useIssuerLink) null else selectedMediaType,
+            contentBase64 = if (!useIssuerLink && bytes != null) Base64.getEncoder().encodeToString(bytes) else null,
+            relevance = TicketRelevanceDto(stopId, validFromInstant, validUntilInstant),
+            newBooking = if (createsBooking) NewTicketBookingDto(bookingTitle.trim(), bookingCategory.apiValue, bookingStopIds.toList()) else null,
+        )
     }
 
     override fun equals(other: Any?): Boolean {
@@ -557,7 +554,9 @@ data class TicketEditorUiState(
             bookingTitle == other.bookingTitle &&
             bookingCategory == other.bookingCategory &&
             bookingStopIds == other.bookingStopIds &&
-            initialBookingStopIds == other.initialBookingStopIds &&
+            stopId == other.stopId &&
+            validFrom == other.validFrom &&
+            validUntil == other.validUntil &&
             label == other.label &&
             holderIds == other.holderIds &&
             recipientIds == other.recipientIds &&
@@ -599,7 +598,9 @@ data class TicketEditorUiState(
                 ticketId = ticket.id,
                 baseRevision = revision,
                 bookingStopIds = bookingStopIds,
-                initialBookingStopIds = bookingStopIds,
+                stopId = ticket.stopId,
+                validFrom = ticket.validFrom?.let(::ticketLocalDateTime).orEmpty(),
+                validUntil = ticket.validUntil?.let(::ticketLocalDateTime).orEmpty(),
                 label = ticket.label,
                 holderIds = ticket.holderIds.toSet(),
                 recipientIds = ticket.recipientIds.toSet(),
@@ -636,7 +637,7 @@ data class TripMembersSheetUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val isSubmitting: Boolean = false,
-    val inviteRole: TripCollaboratorRole = TripCollaboratorRole.EDITOR,
+    val inviteRole: TripCollaboratorRole = TripCollaboratorRole.VIEWER,
     val createdInvitation: CreatedTripInvitation? = null,
 )
 

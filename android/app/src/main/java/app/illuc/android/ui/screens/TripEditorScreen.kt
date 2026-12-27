@@ -166,6 +166,12 @@ fun TripEditorScreen(
             )
         }
 
+        state.latestTrip?.let { latest ->
+            Text("Latest saved trip: ${latest.title}", style = MaterialTheme.typography.bodyMedium)
+            latest.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text("Saving reapplies your changed fields.", style = MaterialTheme.typography.bodySmall)
+        }
+
         if (!state.errorMessage.isNullOrBlank()) {
             Surface(
                 shape = RoundedCornerShape(14.dp),

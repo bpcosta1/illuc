@@ -79,6 +79,9 @@ import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.FeaturedTicketItem
+import java.time.Instant
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import app.illuc.android.util.TripPlanningLogic
 import java.time.LocalDate
 
@@ -129,7 +132,7 @@ internal fun TripBookingsTab(
             when (activeFilter) {
                 BookingsFilter.ALL -> true
                 BookingsFilter.MINE -> ticketsByBookingId[booking.id].orEmpty().any {
-                    currentUserId.isNotBlank() && (currentUserId in it.ticket.holderIds || currentUserId in it.ticket.recipientIds || it.ticket.uploaderId == currentUserId)
+                    TripPlanningLogic.isTicketForUser(it.ticket, currentUserId)
                 }
                 BookingsFilter.TRANSPORT -> booking.category == StopCategory.FLIGHT || booking.category == StopCategory.TRANSIT
                 BookingsFilter.STAYS -> booking.category == StopCategory.LODGING
@@ -151,16 +154,27 @@ internal fun TripBookingsTab(
         sortedPast to sortedUpcoming
     }
 
-    val featuredTicket = remember(snapshot, tickets, currentUserId, activeFilter, today) {
-        val candidate = TripPlanningLogic.selectNextRelevantTicket(snapshot, tickets, currentUserId, today)
-        candidate?.takeIf { item ->
-            when (activeFilter) {
-                BookingsFilter.ALL, BookingsFilter.MINE -> true
-                BookingsFilter.TRANSPORT -> item.booking.category == StopCategory.FLIGHT || item.booking.category == StopCategory.TRANSIT
-                BookingsFilter.STAYS -> item.booking.category == StopCategory.LODGING
-                BookingsFilter.ACTIVITIES -> item.booking.category == StopCategory.ACTIVITY || item.booking.category == StopCategory.FOOD || item.booking.category == StopCategory.OTHER
-            }
+    var ticketClock by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            ticketClock = Instant.now()
         }
+    }
+    val featuredTickets = remember(snapshot, tickets, currentUserId, filteredBookings, ticketClock) {
+        val bookingIds = filteredBookings.mapTo(mutableSetOf()) { it.id }
+        TripPlanningLogic.selectRelevantTickets(snapshot, tickets.filter { it.ticket.bookingId in bookingIds }, currentUserId, ticketClock)
+    }
+    val featuredTicket = featuredTickets.singleOrNull()
+    var choosingTicket by remember { mutableStateOf(false) }
+    if (choosingTicket && featuredTickets.isNotEmpty()) {
+        TicketChoicesDialog(
+            choices = featuredTickets,
+            members = members,
+            isOnline = isOnline,
+            onSelect = { item -> choosingTicket = false; onOpenTicket(item.booking, item.ticketState) },
+            onDismiss = { choosingTicket = false },
+        )
     }
 
     fun holderSummary(ids: List<String>): String {
@@ -275,6 +289,78 @@ internal fun TripBookingsTab(
                     color = colors.secondaryText,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
+            }
+        }
+
+        if (featuredTickets.size > 1) {
+            val lead = featuredTickets.first()
+            item(key = "featured_ticket_choices") {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (colors.isDark) Color(0xFF1F232A) else Color(0xFF1A1B1E),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ConfirmationNumber,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "My next ticket",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                )
+                            }
+                            Text(
+                                text = "${featuredTickets.size} matching tickets",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.78f),
+                            )
+                        }
+                        Text(
+                            text = lead.stop?.title ?: lead.booking.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Surface(
+                            onClick = { choosingTicket = true },
+                            shape = CircleShape,
+                            color = Color.White,
+                            contentColor = Color(0xFF111111),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Choose ticket", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -437,6 +523,7 @@ private fun MyNextTicketCard(
         }
         val whenPart = listOfNotNull(dateText, item.relevantTime?.takeIf { it.isNotBlank() }).joinToString(", ")
         listOfNotNull(
+            item.stop?.title?.takeIf { it.isNotBlank() && it != item.booking.title },
             whenPart.takeIf { it.isNotBlank() },
             ticket.label.takeIf { it.isNotBlank() && it != item.booking.title },
         ).joinToString(" · ")
@@ -446,13 +533,13 @@ private fun MyNextTicketCard(
         TicketOfflineStatus.AVAILABLE_OFFLINE -> "Available offline"
         TicketOfflineStatus.NOT_DOWNLOADED -> "Not downloaded"
         TicketOfflineStatus.OUTDATED -> "Update available"
-        TicketOfflineStatus.ISSUER_ONLY -> "Issuer app only"
+        TicketOfflineStatus.ISSUER_ONLY -> if (isOnline) "Issuer link · online" else "Issuer link · offline"
         TicketOfflineStatus.DOWNLOADING -> "Downloading..."
         TicketOfflineStatus.ERROR -> "Retry download"
     }
 
     val buttonLabel = when {
-        ticket.isIssuerOnly -> "Open in issuer app"
+        ticket.isIssuerOnly -> if (isOnline) "Open issuer link" else "Reconnect for issuer link"
         status == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Open my ticket"
         status == TicketOfflineStatus.DOWNLOADING -> "Downloading..."
         else -> "Download ticket"
@@ -567,7 +654,7 @@ private fun MyNextTicketCard(
                     }
                 }
 
-                val buttonEnabled = ticket.isIssuerOnly ||
+                val buttonEnabled = (ticket.isIssuerOnly && isOnline) ||
                     status == TicketOfflineStatus.AVAILABLE_OFFLINE ||
                     (isOnline && status != TicketOfflineStatus.DOWNLOADING)
 

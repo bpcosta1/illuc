@@ -90,6 +90,9 @@ interface SessionStore {
     val autoRoutingEnabled: StateFlow<Boolean>
     val lastServerUrl: StateFlow<String>
 
+    fun loadPlanningDraft(key: String): String? = null
+    fun savePlanningDraft(key: String, payload: String?) = Unit
+
     fun saveSession(session: ActiveSession)
     fun clearSession()
     fun setThemePreference(preference: ThemePreference)
@@ -150,6 +153,22 @@ class SecureSessionStore(
     )
     override val lastServerUrl: StateFlow<String> = _lastServerUrl.asStateFlow()
 
+    private fun planningDraftKey(key: String): String? =
+        activeSession.value?.let { "planning_draft.${it.namespaceKey}.$key" }
+
+    override fun loadPlanningDraft(key: String): String? {
+        val storageKey = planningDraftKey(key) ?: return null
+        return runCatching { prefs.getString(storageKey, null)?.let(secretBox::decrypt) }.getOrNull()
+    }
+
+    override fun savePlanningDraft(key: String, payload: String?) {
+        val storageKey = planningDraftKey(key) ?: return
+        val encrypted = if (payload == null) null else runCatching { secretBox.encrypt(payload) }.getOrNull() ?: return
+        prefs.edit {
+            if (encrypted == null) remove(storageKey) else putString(storageKey, encrypted)
+        }
+    }
+
     override fun saveSession(session: ActiveSession) {
         val payload = StoredSessionPayload(
             serverUrl = session.serverUrl,
@@ -175,7 +194,10 @@ class SecureSessionStore(
     }
 
     override fun clearSession() {
-        prefs.edit { remove(KEY_SESSION_CIPHERTEXT) }
+        prefs.edit {
+            remove(KEY_SESSION_CIPHERTEXT)
+            prefs.all.keys.filter { it.startsWith("planning_draft.") }.forEach { remove(it) }
+        }
         _activeSession.value = null
     }
 
