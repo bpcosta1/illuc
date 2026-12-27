@@ -606,9 +606,9 @@ fun BookingDetailSheet(
     var confirmArchive by remember { mutableStateOf(false) }
     if (confirmArchive) {
         ConfirmDestructiveDialog(
-            title = "Archive unavailable uploads?",
+            title = "Delete unavailable uploads?",
             body = "Permanently remove uploads from former members and viewers on this booking. Its itinerary links stay in place.",
-            confirmLabel = "Archive uploads",
+            confirmLabel = "Delete uploads",
             onConfirm = { confirmArchive = false; onArchiveUnavailableTickets() },
             onDismiss = { confirmArchive = false },
         )
@@ -844,7 +844,7 @@ fun BookingDetailSheet(
             }
 
             if (snapshot.trip.role.isOwner && isOnline) {
-                TextButton(onClick = { confirmArchive = true }) { Text("Archive unavailable uploads") }
+                TextButton(onClick = { confirmArchive = true }) { Text("Delete unavailable uploads") }
             }
 
             if (tickets.isEmpty()) {

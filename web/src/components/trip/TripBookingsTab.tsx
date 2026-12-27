@@ -1552,7 +1552,7 @@ export function TripBookingsTab({
                       {tripRole === "owner" && ticketsSupported && activeBooking.sourceBooking && (
                         <button type="button" className="booking-pill-action" disabled={!online}
                           onClick={() => { setArchiveError(null); setArchiveBookingId(activeBooking.id); }}>
-                          Archive unavailable uploads
+                          Delete unavailable uploads
                         </button>
                       )}
                       {canManageBookings && ticketsSupported && (
@@ -1842,9 +1842,9 @@ export function TripBookingsTab({
 
       {archiveBookingId && (
         <ConfirmDialog
-          title="Archive unavailable uploads?"
+          title="Delete unavailable uploads?"
           message="Permanently remove uploads from former members and viewers on this booking. The booking and its itinerary links stay in place."
-          confirmLabel="Archive uploads"
+          confirmLabel="Delete uploads"
           destructive
           busy={archiving}
           error={archiveError}
@@ -1859,7 +1859,7 @@ export function TripBookingsTab({
                 setArchiveBookingId(null);
                 void fetchTickets();
               })
-              .catch((err: unknown) => setArchiveError(isApiError(err) ? err.message : "Could not archive uploads."))
+              .catch((err: unknown) => setArchiveError(isApiError(err) ? err.message : "Could not delete uploads."))
               .finally(() => setArchiving(false));
           }}
         />

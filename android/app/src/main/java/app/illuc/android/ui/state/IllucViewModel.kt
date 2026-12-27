@@ -2115,7 +2115,7 @@ class IllucViewModel(
         val snapshot = _uiState.value.selectedTripSnapshot ?: return
         viewModelScope.launch {
             when (val result = repository.archiveUnavailableTickets(snapshot.trip.id, bookingId, snapshot.trip.revision)) {
-                is ApiResult.Success -> showNotice("Unavailable uploads archived.")
+                is ApiResult.Success -> showNotice("Unavailable uploads deleted.")
                 is ApiResult.Failure -> showNotice(result.error.userMessage)
             }
         }

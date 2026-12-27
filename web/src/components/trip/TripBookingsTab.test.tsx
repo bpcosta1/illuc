@@ -1282,7 +1282,7 @@ describe("TripBookingsTab", () => {
     );
   });
 
-  it("shows a labeled chooser distinguishing originals from issuer links and lets owners archive unavailable uploads", async () => {
+  it("shows a labeled chooser distinguishing originals from issuer links and lets owners delete unavailable uploads", async () => {
     const user = userEvent.setup();
     const { mocks } = renderHarness({
       initialTickets: [
@@ -1321,9 +1321,9 @@ describe("TripBookingsTab", () => {
 
     await user.click(screen.getByRole("button", { name: /Lisbon to Paris/i }));
     const detail = screen.getByRole("complementary", { name: /Booking details for Lisbon to Paris/i });
-    await user.click(within(detail).getByRole("button", { name: "Archive unavailable uploads" }));
-    const confirm = await screen.findByRole("dialog", { name: "Archive unavailable uploads?" });
-    await user.click(within(confirm).getByRole("button", { name: "Archive uploads" }));
+    await user.click(within(detail).getByRole("button", { name: "Delete unavailable uploads" }));
+    const confirm = await screen.findByRole("dialog", { name: "Delete unavailable uploads?" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete uploads" }));
 
     await waitFor(() =>
       expect(mocks.archiveUnavailableTickets).toHaveBeenCalledWith("trip-porto", "bk-flight", 4),
