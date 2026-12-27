@@ -105,7 +105,6 @@ internal fun TripBookingsTab(
     isOnline: Boolean,
     ticketsError: String?,
     listState: LazyListState,
-    topInset: Dp = 0.dp,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onSelectFilter: (BookingsFilter) -> Unit,
@@ -115,6 +114,7 @@ internal fun TripBookingsTab(
     onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
     onDownloadTicket: (String) -> Unit,
     modifier: Modifier = Modifier,
+    topInset: Dp = 0.dp,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current

@@ -127,7 +127,6 @@ internal fun TripSavedTab(
     canEdit: Boolean,
     isOnline: Boolean,
     listState: LazyListState,
-    topInset: Dp = 0.dp,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onFilterChange: (SavedFilterSelection) -> Unit,
@@ -146,6 +145,7 @@ internal fun TripSavedTab(
     onDeleteCollection: (PlaceCollection) -> Unit,
     onCopiedFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
+    topInset: Dp = 0.dp,
 ) {
     val colors = LocalIllucColors.current
     val context = LocalContext.current

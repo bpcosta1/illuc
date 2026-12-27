@@ -113,7 +113,6 @@ internal fun TripItineraryTab(
     canEdit: Boolean,
     isMutating: Boolean,
     listState: LazyListState,
-    topInset: Dp = 0.dp,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onSelectDay: (String?) -> Unit,
@@ -132,6 +131,7 @@ internal fun TripItineraryTab(
     onToggleConnectionSkip: (String, DayConnectionKey, Boolean) -> Unit,
     onCopiedFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
+    topInset: Dp = 0.dp,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
