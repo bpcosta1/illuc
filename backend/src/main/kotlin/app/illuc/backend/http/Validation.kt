@@ -144,13 +144,12 @@ object Validation {
         raw: String,
         field: String,
         errors: MutableList<FieldError>,
-    ): LocalDate? =
-        try {
-            LocalDate.parse(raw.trim())
-        } catch (_: DateTimeParseException) {
-            errors.add(FieldError(field, "Must be an ISO calendar date (YYYY-MM-DD)."))
-            null
-        }
+    ): LocalDate? = try {
+        LocalDate.parse(raw.trim())
+    } catch (_: DateTimeParseException) {
+        errors.add(FieldError(field, "Must be an ISO calendar date (YYYY-MM-DD)."))
+        null
+    }
 
     fun parseLocalTime(
         raw: String,

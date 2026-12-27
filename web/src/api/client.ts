@@ -2,8 +2,8 @@ import type { paths } from "./generated";
 import type {
   AcceptInvitationRequest,
   AcceptInvitationResponse,
+  AcceptTripInvitationResponse,
   AddSavedPlaceToItineraryRequest,
-  AddTripMemberRequest,
   AdminCreateUserRequest,
   AdminResetPasswordRequest,
   AdminUpdateUserRequest,
@@ -12,6 +12,8 @@ import type {
   ChangePasswordRequest,
   CreateInvitationRequest,
   CreatedInvitationResponse,
+  CreateTripInvitationRequest,
+  CreatedTripInvitationResponse,
   InitialSetupRequest,
   InvitationListResponse,
   InvitationPreview,
@@ -24,6 +26,8 @@ import type {
   SavedPlaceMutation,
   SavedRouteMutation,
   TransferTripOwnershipRequest,
+  TripInvitationListResponse,
+  TripInvitationPreview,
   TripMember,
   TripMembersResponse,
   UpdateAccountRequest,
@@ -474,11 +478,47 @@ export function createApiClient(config: ApiClientConfig) {
       );
     },
 
-    addTripMember(tripId: string, payload: AddTripMemberRequest): Promise<TripMember> {
-      return requestJson<TripMember>(`/api/v1/trips/${encodeURIComponent(tripId)}/members`, {
-        method: "POST",
-        body: payload,
-      });
+    listTripInvitations(tripId: string): Promise<TripInvitationListResponse> {
+      return requestJson<TripInvitationListResponse>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/invitations`,
+      );
+    },
+
+    createTripInvitation(
+      tripId: string,
+      payload: CreateTripInvitationRequest,
+    ): Promise<CreatedTripInvitationResponse> {
+      return requestJson<CreatedTripInvitationResponse>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/invitations`,
+        {
+          method: "POST",
+          body: payload,
+        },
+      );
+    },
+
+    async revokeTripInvitation(tripId: string, invitationId: string): Promise<void> {
+      await rawRequest(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/invitations/${encodeURIComponent(invitationId)}`,
+        {
+          method: "DELETE",
+        },
+      );
+    },
+
+    previewTripInvitation(token: string): Promise<TripInvitationPreview> {
+      return requestJson<TripInvitationPreview>(
+        `/api/v1/trip-invitations/${encodeURIComponent(token)}`,
+      );
+    },
+
+    acceptTripInvitation(token: string): Promise<AcceptTripInvitationResponse> {
+      return requestJson<AcceptTripInvitationResponse>(
+        `/api/v1/trip-invitations/${encodeURIComponent(token)}/accept`,
+        {
+          method: "POST",
+        },
+      );
     },
 
     updateTripMember(

@@ -48,6 +48,40 @@ data class FeaturedTicketItem(
 object TripPlanningLogic {
 
     /**
+     * Returns the chronological insertion index for a timed stop among existing stops on the same day.
+     * Places the stop right before the first timed stop scheduled strictly after [start].
+     */
+    fun chronologicalInsertIndex(
+        existingStops: List<ItineraryStop>,
+        start: LocalMoment,
+    ): Int {
+        val index = existingStops.indexOfFirst { other ->
+            val otherStart = other.start ?: return@indexOfFirst false
+            compareLocalMoments(otherStart, start) > 0
+        }
+        return if (index >= 0) index else existingStops.size
+    }
+
+    private fun compareLocalMoments(a: LocalMoment, b: LocalMoment): Int {
+        val instantA = toInstantOrNull(a)
+        val instantB = toInstantOrNull(b)
+        if (instantA != null && instantB != null) {
+            val cmp = instantA.compareTo(instantB)
+            if (cmp != 0) return cmp
+        }
+        val dateCmp = a.date.compareTo(b.date)
+        if (dateCmp != 0) return dateCmp
+        return a.time.compareTo(b.time)
+    }
+
+    private fun toInstantOrNull(moment: LocalMoment): java.time.Instant? {
+        val tz = moment.timeZone?.takeIf { it.isNotBlank() } ?: return null
+        val date = DateTimeFormatting.parseLocalDate(moment.date) ?: return null
+        val time = DateTimeFormatting.parseLocalTime(moment.time) ?: return null
+        return runCatching { ZonedDateTime.of(date, time, ZoneId.of(tz)).toInstant() }.getOrNull()
+    }
+
+    /**
      * Detects same-day stops whose start time is earlier than a preceding timed stop in manual order.
      * Returns a map of stopId -> human-readable conflict description while preserving manual order.
      */

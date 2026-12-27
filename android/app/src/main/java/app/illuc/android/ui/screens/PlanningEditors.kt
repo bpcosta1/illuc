@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import app.illuc.android.ui.components.tripCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bed
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Church
 import androidx.compose.material.icons.rounded.CloudDone
@@ -103,7 +104,7 @@ import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.components.ConflictDraftBanner
 import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.EditorSheet
-import app.illuc.android.ui.components.GlassActionButton
+import app.illuc.android.ui.components.IllucActionButton
 import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.IllucLabeledTextField
 import app.illuc.android.ui.components.IllucTimePickerDialog
@@ -411,7 +412,7 @@ fun PlaceCollectionsSheet(
                 } else {
                     Spacer(Modifier.width(4.dp))
                 }
-                GlassActionButton(
+                IllucActionButton(
                     enabled = canEdit && isOnline && collections.isNotEmpty(),
                     onClick = { onSaveMemberships(selectedIds); onDismiss() },
                 ) {
@@ -513,7 +514,7 @@ fun AddSavedPlaceToDayDialog(
             }
         },
         confirmButton = {
-            GlassActionButton(
+            IllucActionButton(
                 enabled = isOnline && DateTimeFormatting.isValidIsoDate(selectedDay),
                 onClick = { onConfirm(selectedDay, category, copyNotes) },
             ) {
@@ -697,10 +698,25 @@ fun BookingDetailSheet(
 
             // Linked itinerary stops + discrepancy warnings
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Linked itinerary stops", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Linked itinerary stops",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (canEdit && isOnline) {
+                        TextButton(onClick = { onDismiss(); onEditBooking() }) {
+                            Text(if (linkedStops.isEmpty()) "Link to stop" else "Edit stops")
+                        }
+                    }
+                }
                 if (linkedStops.isEmpty()) {
                     Text(
-                        text = "Unscheduled reservation. Edit this booking or a stop to link it to the itinerary.",
+                        text = "Not linked to an itinerary stop yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
@@ -823,7 +839,7 @@ fun BookingDetailSheet(
                             ) {
                                 when {
                                     ticket.isIssuerOnly -> {
-                                        GlassActionButton(
+                                        IllucActionButton(
                                             onClick = { ticket.url?.let { openExternalWebUrl(context, it) } },
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp))
@@ -832,7 +848,7 @@ fun BookingDetailSheet(
                                         }
                                     }
                                     state.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE -> {
-                                        GlassActionButton(onClick = { onOpenTicket(state) }) {
+                                        IllucActionButton(onClick = { onOpenTicket(state) }) {
                                             Icon(Icons.Rounded.ConfirmationNumber, null, Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("Open ticket")
@@ -848,7 +864,7 @@ fun BookingDetailSheet(
                                         }
                                     }
                                     else -> {
-                                        GlassActionButton(
+                                        IllucActionButton(
                                             enabled = isOnline,
                                             onClick = { onDownloadTicket(ticket) },
                                         ) {
@@ -890,7 +906,7 @@ fun BookingDetailSheet(
                             color = if (tickets.isEmpty()) destructiveColor else colors.secondaryText,
                         )
                     }
-                    GlassActionButton(
+                    IllucActionButton(
                         secondary = true,
                         enabled = isOnline,
                         onClick = { onDismiss(); onEditBooking() },
@@ -1141,6 +1157,7 @@ fun BookingEditorSheet(
 @Composable
 fun TicketEditorSheet(
     state: TicketEditorUiState,
+    allStops: List<ItineraryStop>,
     members: List<TripMember>,
     currentUserId: String,
     currentUserDisplayName: String,
@@ -1267,6 +1284,60 @@ fun TicketEditorSheet(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        HorizontalDivider(color = colors.divider)
+
+        // Associate ticket with itinerary stops
+        Text("Link to itinerary stops (optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        if (allStops.isEmpty()) {
+            Text(
+                text = "No itinerary stops yet. You can save this ticket now and link it to a stop later.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+        } else {
+            Text(
+                text = "Choose which itinerary stops this ticket belongs to.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+            allStops.forEach { stop ->
+                val linked = stop.id in state.bookingStopIds
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onUpdate { cur ->
+                                val next = if (linked) cur.bookingStopIds - stop.id else cur.bookingStopIds + stop.id
+                                cur.copy(bookingStopIds = next)
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = linked,
+                        onCheckedChange = { checked ->
+                            onUpdate { cur ->
+                                val next = if (checked) cur.bookingStopIds + stop.id else cur.bookingStopIds - stop.id
+                                cur.copy(bookingStopIds = next)
+                            }
+                        },
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(stop.title, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = DateTimeFormatting.formatMapDayPill(stop.dayDate),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.secondaryText,
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = colors.divider)
+
         // File vs Issuer link toggle
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -1293,7 +1364,7 @@ fun TicketEditorSheet(
                         else -> "No file selected (PDF, JPEG, or PNG up to 8 MiB)"
                     }
                     Text(fileLabel, style = MaterialTheme.typography.bodySmall, color = colors.primaryText)
-                    GlassActionButton(
+                    IllucActionButton(
                         secondary = true,
                         onClick = {
                             pickerLauncher.launch(arrayOf("application/pdf", "image/jpeg", "image/png"))
@@ -1428,9 +1499,9 @@ fun TicketEditorSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TripInfoSheet(
+internal fun TripDetailsTab(
+    scroll: ScrollState,
     snapshot: TripSnapshot,
     isOnline: Boolean,
     autoRoutingEnabled: Boolean,
@@ -1439,119 +1510,92 @@ fun TripInfoSheet(
     onEditTrip: () -> Unit,
     onOpenMembers: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
-    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    topInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val colors = LocalIllucColors.current
     val trip = snapshot.trip
-    val canEdit = trip.role.canEdit
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp)
+            .padding(top = topInset + 6.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        TripPostcard(
+            photo = tripCover(trip.id, trip.destination?.name?.ifBlank { trip.title } ?: trip.title),
+            title = trip.title,
+            subtitle = listOfNotNull(trip.destination?.name?.takeUnless { it == trip.title },
+                DateTimeFormatting.formatDateRange(trip.startDate, trip.endDate) ?: "Dates not set").joinToString(" · "),
+            details = true,
+            onEdit = onEditTrip.takeIf { trip.role.canEdit },
+        )
+        SettingsGroup {
+            SettingsRow("Time zone", TimeZoneCatalog.formatDisplayLabel(trip.homeTimeZone), Icons.Rounded.Explore,
+                onEditTrip.takeIf { trip.role.canEdit })
+            SettingsDivider()
+            SettingsRow(if (trip.role.isOwner) "Share & members" else "Members",
+                "${trip.memberCount} · ${trip.role.label}", Icons.Rounded.Group, onOpenMembers)
+            SettingsDivider()
+            SettingsRow("Offline map", icon = Icons.Rounded.CloudDownload, onClick = onOpenOfflineMaps)
+        }
+        if (!trip.description.isNullOrBlank()) {
+            SettingsSection("Notes") {
+                Text(trip.description, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Text(trip.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            val details = listOfNotNull(
-                DateTimeFormatting.formatDateRange(trip.startDate, trip.endDate) ?: "Dates not set",
-                trip.destination?.name,
-                TimeZoneCatalog.formatDisplayLabel(trip.homeTimeZone),
-            ).joinToString(" · ")
-            Text(details, style = MaterialTheme.typography.bodyMedium, color = colors.secondaryText)
-            if (!trip.description.isNullOrBlank()) {
-                Text(trip.description, style = MaterialTheme.typography.bodyLarge)
-            }
-            Text(
-                text = "Role: ${trip.role.label} · ${trip.memberCount} ${if (trip.memberCount == 1) "member" else "members"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = if (isOnline) "Saved offline on this device" else "Offline - showing saved copy",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text(
-                            text = DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.secondaryText,
-                        )
-                    }
-                }
-            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Automatic travel estimates", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Icon(
+                    imageVector = if (isOnline) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                )
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (routingSupportedByServer) {
-                            "Sends stop coordinates to the server's routing provider to show walking times and map paths. Titles, notes, and bookings are never sent."
-                        } else {
-                            "Routing is disabled on this server. Numbered pins, copyable addresses, and external Directions remain available."
-                        },
+                        text = if (isOnline) "Saved offline on this device" else "Offline - showing saved copy",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = DateTimeFormatting.formatLastRefreshed(snapshot.lastRefreshedAt),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
                 }
-                Switch(
-                    checked = autoRoutingEnabled,
-                    onCheckedChange = onToggleAutoRouting,
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Automatic travel estimates", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(
+                    text = if (routingSupportedByServer) {
+                        "Sends stop coordinates to the server's routing provider to show walking times and map paths. Titles, notes, and bookings are never sent."
+                    } else {
+                        "Routing is disabled on this server. Numbered pins, copyable addresses, and external Directions remain available."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (canEdit) {
-                    GlassActionButton(
-                        secondary = true,
-                        onClick = { onDismiss(); onEditTrip() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Edit trip")
-                    }
-                }
-                GlassActionButton(
-                    secondary = true,
-                    onClick = { onDismiss(); onOpenMembers() },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.Group, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (trip.role.isOwner) "Share" else "Members")
-                }
-            }
-            GlassActionButton(
-                secondary = true,
-                onClick = { onDismiss(); onOpenOfflineMaps() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.CloudDone, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Offline map tiles")
+            Switch(
+                checked = autoRoutingEnabled,
+                onCheckedChange = onToggleAutoRouting,
+            )
+        }
+        if (trip.role.isOwner) {
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                Text("Delete trip", color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -1761,7 +1805,7 @@ fun PlanningMoveStopDialog(
             val canConfirm = !state.isMoving &&
                 preview.elapsedTimeError == null &&
                 (!preview.requiresBookingReview || !dayChanged || state.bookingReviewed)
-            GlassActionButton(
+            IllucActionButton(
                 onClick = onConfirm,
                 enabled = canConfirm,
                 shape = RoundedCornerShape(12.dp),

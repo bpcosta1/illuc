@@ -5,7 +5,12 @@ plugins {
 }
 
 group = "app.illuc"
-version = "0.1.0"
+val productVersion = file("../VERSION")
+version = productVersion.readText().trim()
+
+tasks.processResources {
+    from(productVersion) { rename { "illuc-version.txt" } }
+}
 
 val ktorVersion = "3.6.3"
 val flywayVersion = "13.15.0"
@@ -60,3 +65,22 @@ tasks.test {
         showStandardStreams = false
     }
 }
+
+val ktlint = configurations.create("ktlint")
+
+dependencies {
+    ktlint("com.pinterest.ktlint:ktlint-cli:1.8.0")
+}
+
+fun registerKtlint(name: String, format: Boolean) = tasks.register<JavaExec>(name) {
+    group = "verification"
+    description = if (format) "Format Kotlin sources and tests." else "Lint Kotlin sources and tests."
+    classpath = ktlint
+    mainClass.set("com.pinterest.ktlint.Main")
+    if (format) args("--format")
+    args("src/**/*.kt")
+}
+
+val ktlintCheck = registerKtlint("ktlintCheck", format = false)
+registerKtlint("ktlintFormat", format = true)
+tasks.check { dependsOn(ktlintCheck) }

@@ -156,6 +156,60 @@ data class TripMembersResponse(
     val myRole: TripRole,
     val members: List<TripMember>,
     val pendingInvitations: List<InvitationInfo> = emptyList(),
+    val tripInvitations: List<TripInvitationInfo> = emptyList(),
+)
+
+@Serializable
+data class TripInvitationInfo(
+    val id: String,
+    val role: TripCollaboratorRole,
+    val note: String? = null,
+    val expiresAt: String,
+    val revokedAt: String? = null,
+    val usesCount: Int = 0,
+    val lastUsedAt: String? = null,
+    val createdAt: String,
+    val createdBy: UserSummary,
+)
+
+@Serializable
+data class CreateTripInvitationRequest(
+    val role: TripCollaboratorRole,
+    val expiresInDays: Int? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class CreatedTripInvitationResponse(
+    val invitation: TripInvitationInfo,
+    val token: String,
+    val invitePath: String,
+)
+
+@Serializable
+data class TripInvitationListResponse(
+    val invitations: List<TripInvitationInfo>,
+)
+
+@Serializable
+data class TripInvitationPreview(
+    val valid: Boolean,
+    val tripId: String,
+    val tripTitle: String,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val role: TripCollaboratorRole,
+    val invitedBy: UserSummary,
+    val expiresAt: String,
+    val alreadyMember: Boolean,
+    val currentRole: TripRole? = null,
+)
+
+@Serializable
+data class AcceptTripInvitationResponse(
+    val tripId: String,
+    val role: TripRole,
+    val alreadyMember: Boolean,
 )
 
 @Serializable

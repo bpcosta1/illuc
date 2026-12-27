@@ -4,39 +4,102 @@ on:
   pull_request:
   push:
     branches: [main]
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing draft release tag to verify and publish (for example v0.3.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  server:
+  source:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve verification commit
+        id: revision
+        env:
+          RETRY_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$GITHUB_SHA
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 scripts/release-tags.py --tag "$RETRY_TAG" > /dev/null
+            sha=$(git rev-parse --verify "refs/tags/$RETRY_TAG^{commit}")
+            if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+              gh api --paginate "repos/$GITHUB_REPOSITORY/branches?protected=true&per_page=100" \
+                --jq '.[].name | select(startswith("release/"))' > protected-branches.txt
+              if ! git for-each-ref --contains "$sha" --format='%(refname:strip=3)' \
+                  'refs/remotes/origin/release/*' | grep -Fx -f protected-branches.txt > /dev/null; then
+                echo "$RETRY_TAG must point to a commit on main or a protected release/* branch" >&2
+                exit 1
+              fi
+            fi
+            test "$(git show "$sha:VERSION")" = "${RETRY_TAG#v}"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: source
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-      - name: Test release tagging logic and Compose file
+          cache-dependency-path: |
+            backend/**/*.gradle*
+            backend/gradle.properties
+            backend/gradle/wrapper/gradle-wrapper.properties
+      - name: Check documentation, release scripts and version metadata
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
-          docker compose --env-file /dev/null -f docker-compose.yaml config -q
-          REGIONAL_DB_PASSWORD=ci-dummy REGIONAL_READER_PASSWORD=ci-dummy REGIONAL_DATA_DIR=/tmp \
-            docker compose --env-file /dev/null -f docker-compose.yaml -f deploy/regional/compose.yaml config -q
+          version=$(cat VERSION)
+          test "$(jq -er '."."' .release-please-manifest.json)" = "$version"
+          test "$(jq -er '.version' web/package.json)" = "$version"
+          python3 scripts/release-tags.py --tag "v$version"
       - name: Test and package Ktor
         working-directory: backend
         run: ./gradlew check installDist
+      - name: Archive distribution with executable modes
+        run: tar -cf backend.tar backend/build/install/illuc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-distribution
+          path: backend.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  frontend:
+    needs: source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
       - name: Check and bundle web client
         working-directory: web
         run: |
@@ -44,195 +107,116 @@ jobs:
           bun run check
           bun run test
           bun run build
-      - name: Install Chromium for browser checks
-        working-directory: web
-        run: bunx playwright install --with-deps --only-shell chromium
-      - name: Exercise web map browser workflows
-        working-directory: web
-        run: bun run test:maps-browser
-      - name: Exercise packaged app and PostgreSQL
-        run: |
-          docker build \
-            --build-arg "REPOSITORY=${GITHUB_REPOSITORY}" \
-            -t illuc:local .
-          BROWSER_TEST=1 ./scripts/smoke.sh
-          ./scripts/smoke-regional.sh illuc:local
-      - name: Preserve tested distribution and file modes
-        if: github.event_name == 'release'
-        run: tar -cf distribution.tar backend/build/install/illuc web/dist
+      - name: Archive bundle
+        run: tar -cf frontend.tar web/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'release'
         with:
-          name: distribution
-          path: distribution.tar
-          retention-days: 2
+          name: frontend-distribution
+          path: frontend.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   android:
+    needs: source
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - name: Ensure Android SDK platform 37 and build-tools 36.0.0
-        run: |
-          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          if [[ -z "$sdk_root" ]]; then
-            echo "ANDROID_SDK_ROOT / ANDROID_HOME is not set" >&2
-            exit 1
-          fi
-          packages=()
-          if [[ ! -d "${sdk_root}/platforms/android-37.0" && ! -d "${sdk_root}/platforms/android-37" ]]; then
-            packages+=("platforms;android-37.0")
-          fi
-          if [[ ! -d "${sdk_root}/build-tools/36.0.0" ]]; then
-            packages+=("build-tools;36.0.0")
-          fi
-          if (( ${#packages[@]} > 0 )); then
-            sdkmanager="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
-            if [[ ! -x "$sdkmanager" ]]; then
-              sdkmanager=$(command -v sdkmanager || true)
-            fi
-            if [[ -z "$sdkmanager" || ! -x "$sdkmanager" ]]; then
-              echo "sdkmanager not found under $sdk_root" >&2
-              exit 1
-            fi
-            (yes || true) | "$sdkmanager" --sdk_root="$sdk_root" --licenses > /dev/null
-            "$sdkmanager" --sdk_root="$sdk_root" "${packages[@]}"
-          fi
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle.properties
+            android/gradle/libs.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Ensure Android SDK packages
+        run: ./scripts/setup-android-sdk.sh
       - name: Test, lint and assemble Android
         working-directory: android
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug
-      - name: Assemble Android release
-        if: github.event_name == 'release'
-        working-directory: android
-        run: ./gradlew assembleRelease
-      - name: Sign and verify Android release
-        if: github.event_name == 'release'
-        env:
-          ILLUC_ANDROID_KEYSTORE_BASE64: ${{ secrets.ILLUC_ANDROID_KEYSTORE_BASE64 }}
-          ILLUC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ILLUC_ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          : "${ILLUC_ANDROID_KEYSTORE_BASE64:?Android release keystore is required}"
-          : "${ILLUC_ANDROID_KEYSTORE_PASSWORD:?Android release keystore password is required}"
-          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is required}}"
-          tools="$sdk_root/build-tools/36.0.0"
-          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
-          umask 077
-          signing_dir=$(mktemp -d)
-          trap 'rm -rf "$signing_dir"' EXIT
-          printf '%s' "$ILLUC_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$signing_dir/illuc.p12"
-          "$tools/zipalign" -P 16 -c 4 "$unsigned"
-          "$tools/apksigner" sign --ks "$signing_dir/illuc.p12" --ks-type PKCS12 \
-            --ks-key-alias illuc --ks-pass env:ILLUC_ANDROID_KEYSTORE_PASSWORD \
-            --out illuc-android.apk "$unsigned"
-          "$tools/apksigner" verify --print-certs illuc-android.apk
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'release'
-        with:
-          name: android-release
-          path: illuc-android.apk
-          if-no-files-found: error
-          retention-days: 2
 
-  publish:
-    needs: [server, android]
-    if: github.event_name == 'release'
+  smoke:
+    needs: [source, backend, frontend]
     runs-on: ubuntu-latest
-    concurrency:
-      group: release-publish
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: distribution
+          name: backend-distribution
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-release
-      - name: Resolve release tags and unpack distribution
-        id: prepare
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          name: frontend-distribution
+      - name: Unpack verified distributions
         run: |
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json
-          python3 scripts/release-tags.py \
-            --tag "$RELEASE_TAG" \
-            --prerelease "$RELEASE_PRERELEASE" \
-            --existing-releases-json releases.json \
-            --image-repo "ghcr.io/${GITHUB_REPOSITORY,,}" \
-            --github-output "$GITHUB_OUTPUT"
-          tar -xf distribution.tar
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+          tar -xf backend.tar
+          tar -xf frontend.tar
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish exact multi-platform image
-        id: exact
-        env:
-          VERSION: ${{ steps.prepare.outputs.version }}
-          IMAGE_REPO: ${{ steps.prepare.outputs.image_repo }}
-          EXACT_IMAGE: ${{ steps.prepare.outputs.exact_image }}
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - name: Validate base and regional Compose configurations
         run: |
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --push \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            --build-arg "VERSION=$VERSION" \
+          docker compose --env-file /dev/null -f docker-compose.yaml config -q
+          REGIONAL_DB_PASSWORD=ci-dummy REGIONAL_READER_PASSWORD=ci-dummy REGIONAL_DATA_DIR=/tmp \
+            docker compose --env-file /dev/null -f docker-compose.yaml -f deploy/regional/compose.yaml config -q
+      - name: Install Chromium for browser checks
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps --only-shell chromium
+      - name: Exercise web map browser workflows
+        working-directory: web
+        run: bun run test:maps-browser
+      - name: Exercise packaged app and PostgreSQL
+        run: |
+          docker build \
+            --build-arg "VERSION=$(cat VERSION)" \
             --build-arg "REPOSITORY=$GITHUB_REPOSITORY" \
-            --metadata-file metadata.json \
-            -t "$EXACT_IMAGE" \
-            .
-          digest=$(jq -er '."containerimage.digest"' metadata.json)
-          docker buildx imagetools inspect "$IMAGE_REPO@$digest" > /dev/null
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Promote floating stable tags
-        if: steps.prepare.outputs.floating_tags != ''
-        env:
-          IMAGE_REPO: ${{ steps.prepare.outputs.image_repo }}
-          DIGEST: ${{ steps.exact.outputs.digest }}
-          FLOATING_TAGS: ${{ steps.prepare.outputs.floating_tags }}
-        run: |
-          tag_args=()
-          for tag in $FLOATING_TAGS; do
-            tag_args+=(-t "$IMAGE_REPO:$tag")
-          done
-          docker buildx imagetools create "${tag_args[@]}" "$IMAGE_REPO@$DIGEST"
-      - name: Attach release assets and stable version metadata
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          VERSION: ${{ steps.prepare.outputs.version }}
-          IMAGE_REPO: ${{ steps.prepare.outputs.image_repo }}
-          EXACT_IMAGE: ${{ steps.prepare.outputs.exact_image }}
-          DIGEST: ${{ steps.exact.outputs.digest }}
-          PUBLISH_VERSION_METADATA: ${{ steps.prepare.outputs.publish_version_metadata }}
-        run: |
-          out_dir=$(mktemp -d)
-          sed "s|ghcr\.io/bpcosta1/illuc|$IMAGE_REPO|g" docker-compose.yaml > "$out_dir/docker-compose.yaml"
-          sed \
-            -e "s|ghcr\.io/bpcosta1/illuc|$IMAGE_REPO|g" \
-            -e "s|^#\? *ILLUC_IMAGE=.*|ILLUC_IMAGE=$EXACT_IMAGE@$DIGEST|" \
-            -e "s|^# ILLUC_UPDATE_REPOSITORY=.*|# ILLUC_UPDATE_REPOSITORY=$GITHUB_REPOSITORY|" \
-            .env.example > "$out_dir/illuc.env.example"
-          assets=("$out_dir/docker-compose.yaml" "$out_dir/illuc.env.example" illuc-android.apk)
-          if [[ "$PUBLISH_VERSION_METADATA" == "true" ]]; then
-            jq -nc --arg version "$VERSION" '{version: $version}' > "$out_dir/illuc-version.json"
-            assets+=("$out_dir/illuc-version.json")
-          fi
-          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+            -t illuc:local .
+          BROWSER_TEST=1 ./scripts/smoke.sh
+          ./scripts/smoke-regional.sh illuc:local
+
+  edge:
+    needs: [android, smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/edge.yml
+
+  release-plan:
+    needs: [source, android, smoke]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: ./.github/workflows/release-please.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+      release_tag: ${{ inputs.release_tag || '' }}
+
+  release:
+    needs: [source, release-plan]
+    if: needs.release-plan.outputs.tag != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+      tag: ${{ needs.release-plan.outputs.tag }}
+    secrets:
+      ILLUC_ANDROID_KEYSTORE_BASE64: ${{ secrets.ILLUC_ANDROID_KEYSTORE_BASE64 }}
+      ILLUC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ILLUC_ANDROID_KEYSTORE_PASSWORD }}

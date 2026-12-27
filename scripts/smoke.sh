@@ -140,8 +140,11 @@ guest_status=$(curl -sS -H "$guest_auth" -o /dev/null -w '%{http_code}' "$api/tr
 test "$guest_status" = 404
 curl -fsS -H "$guest_auth" "$api/trips" | jq -e '.trips | length == 0' > /dev/null
 
-# Admin shares trip with guest as viewer -> guest can read, cannot edit (403).
-curl -fsS -H "$auth" --json '{"username":"guest","role":"viewer"}' "$api/trips/$trip/members" | jq -e '.role == "viewer"' > /dev/null
+# Direct add-member-by-username is disabled; owner shares trip with existing user via a trip-join link.
+direct_add_status=$(curl -sS -H "$auth" --json '{"username":"guest","role":"viewer"}' -o /dev/null -w '%{http_code}' "$api/trips/$trip/members")
+test "$direct_add_status" = 405
+trip_join_token=$(curl -fsS -H "$auth" --json '{"role":"viewer","expiresInDays":7}' "$api/trips/$trip/invitations" | jq -er '.token')
+curl -fsS -X POST -H "$guest_auth" "$api/trip-invitations/$trip_join_token/accept" | jq -e '.role == "viewer"' > /dev/null
 curl -fsS -H "$guest_auth" "$api/trips/$trip" | jq -e '.trip.role == "viewer" and .trip.memberCount == 2' > /dev/null
 viewer_edit_status=$(curl -sS -H "$guest_auth" -X PATCH --json '{"expectedRevision":5,"title":"Blocked"}' \
   -o /dev/null -w '%{http_code}' "$api/trips/$trip")

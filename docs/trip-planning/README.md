@@ -1,10 +1,8 @@
-# Illuc trip planning review
+# Trip planning design history
 
-The original review and source line references describe `f624603`. The images below are design concepts. The review draws on source inspection and desk research.
+This review records the proposals and tradeoffs at `f624603`. Code links point to that revision. The seven images are concepts. For current behavior and decisions use [Architecture](../../ARCHITECTURE.md) and [Design](../../DESIGN.md).
 
-## Implementation and verification
-
-The web and Android apps now use Itinerary, Saved and Bookings & tickets. Visits keep their own notes and can link to a saved place. Reservations survive stop deletion. Ticket holders and people allowed to open a file are separate choices. The [upgrade notes](deployment.md#ticket-storage-and-upgrades) cover migration, backups and upload limits.
+## Follow-up verification
 
 Android testing used an isolated server and emulator. After disconnecting the server and reopening the app, the saved trip and an image ticket opened locally. A 26-page PDF also opened offline with page navigation and zoom. This checks loss of server access. Before a public release, repeat the trip on a physical phone in airplane mode, test scanning at the intended display size and check routing against a live provider. Web ticket files and issuer links require a connection.
 
@@ -26,27 +24,27 @@ These two workflows should determine the navigation and the ownership of the dat
 
 Use **Map** as a view of Itinerary or Saved. Keep it alongside the list on wide screens and a single tap away on phones. Preserve the active day, collection, selection and scroll position across views. Keep members, dates, destination, description and offline management in the trip header or More. Show a visible offline status on Android. No extra Today tab.
 
-In the original design the [web tabs](../web/src/views/TripDetailView.tsx) expose Saved directly, while [Android](../android/app/src/main/java/app/illuc/android/ui/maps/TripMapScreen.kt) puts it under Map. Web also swaps between [list](../web/src/components/trip/TripItineraryTab.tsx) and [map workspace](../web/src/components/trip/TripPlanWorkspace.tsx) implementations. Use the same day, stop, note, travel estimate and ticket data in both layouts. A compact row can show less, but opening it should reveal the same actions.
+In the original design the [web tabs](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/views/TripDetailView.tsx) expose Saved directly, while [Android](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/maps/TripMapScreen.kt) puts it under Map. Web also swaps between [list](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/trip/TripItineraryTab.tsx) and [map workspace](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/trip/TripPlanWorkspace.tsx) implementations. Use the same day, stop, note, travel estimate and ticket data in both layouts. A compact row can show less, but opening it should reveal the same actions.
 
 **Add stop** should work with just a title and the selected day. Offer place search, Saved and manual entry together. Show time and note inline. Choosing transport reveals departure and arrival fields. Choosing a stay reveals check-in and checkout. Keep “Link booking” visible without requiring the user to discover the manual address form. A planned train with no reservation belongs on the timeline. Offer a Transport filter there so users can still see every journey.
 
 ## Web and Android concepts
 
-These seven static mockups follow Ana and João through a day in Porto. The map uses Illuc’s [Porcelain sample](../mockups/map-themes/base-0.png). The walking route, times and reservations are illustrative. The trip cover is decorative. Places use names, addresses and notes with no stock thumbnails.
+These seven static mockups follow Ana and João through a day in Porto. The map uses Illuc’s [Porcelain sample](../../mockups/map-themes/base-0.png). The walking route, times and reservations are illustrative. The trip cover is decorative. Places use names, addresses and notes with no stock thumbnails.
 
 ### Web
 
 **Itinerary.** Ana names the day “Old town & riverside” and adds a reminder about the walk. The meeting note belongs to São Bento Station. The numbers and walking estimates connect the timeline to the map.
 
-![Web itinerary with four numbered stops, three walking estimates, a day note and a routed map of Porto](trip-planning/web-itinerary.png)
+![Web itinerary with four numbered stops, three walking estimates, a day note and a routed map of Porto](web-itinerary.png)
 
 **Saved.** Selecting Rainy day filters the list and map together. Two places already show their scheduled visits. Ana can add either of the other two without leaving the collection.
 
-![Web Saved view showing four places in the Rainy day collection, their research notes and matching map pins](trip-planning/web-saved.png)
+![Web Saved view showing four places in the Rainy day collection, their research notes and matching map pins](web-saved.png)
 
 **Bookings & tickets.** Selecting the guided tour reveals one confirmation and two named tickets. The organizer can see who holds each file and jump back to the visit.
 
-![Web booking list beside the Palácio da Bolsa reservation with separate tickets for Ana Costa and João Silva](trip-planning/web-bookings.png)
+![Web booking list beside the Palácio da Bolsa reservation with separate tickets for Ana Costa and João Silva](web-bookings.png)
 
 ### Android
 
@@ -54,26 +52,26 @@ These seven static mockups follow Ana and João through a day in Porto. The map 
 
 | Itinerary | Map with a selected stop |
 | --- | --- |
-| ![Android itinerary with day selector, notes, walking times and a ticket shortcut](trip-planning/android-itinerary.png) | ![Android walking route with Palácio da Bolsa selected and actions for tickets and directions](trip-planning/android-map.png) |
+| ![Android itinerary with day selector, notes, walking times and a ticket shortcut](android-itinerary.png) | ![Android walking route with Palácio da Bolsa selected and actions for tickets and directions](android-map.png) |
 
 **From an idea to admission.** Saved keeps research notes close to the places. Bookings puts Ana’s next ticket and its offline status above the complete reservation list.
 
 | Saved | Bookings & tickets |
 | --- | --- |
-| ![Android Rainy day collection showing scheduled times and Add to day actions](trip-planning/android-saved.png) | ![Android Bookings screen with Ana’s offline ticket and the trip’s reservations](trip-planning/android-bookings.png) |
+| ![Android Rainy day collection showing scheduled times and Add to day actions](android-saved.png) | ![Android Bookings screen with Ana’s offline ticket and the trip’s reservations](android-bookings.png) |
 
 ## Findings in the original implementation
 
-1. **Moving a stop can lose its time or keep the wrong date.** [Web reorder](../web/src/views/TripDetailView.tsx#L323) and [Move stop](../web/src/components/MoveStopModal.tsx#L56) send null start and end. [Android](../android/app/src/main/java/app/illuc/android/ui/state/IllucViewModel.kt#L931) uses dedicated reorder and move operations. The [server move](../backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt#L580) changes [day and position](../backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt#L708) without shifting scheduled dates. The [integration test](../backend/src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt#L695) moves a timed dinner but checks only membership and order.
-2. **Deleting a stop deletes its confirmations.** The [schema](../backend/src/main/resources/db/migration/V1__initial_schema.sql) requires a stop and reference code. The [write path](../backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt#L743) deletes and reinserts the booking list. Attaching files to those child rows risks losing them on a routine edit.
-3. **“Planned” is an inference.** [Web matching](../web/src/lib/savedPlaces.ts) can equate two venues at the same coordinates or match by name alone. Adding from [Saved](../backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt#L391) copies notes once. Picking a [saved location in the stop editor](../web/src/components/StopFormModal.tsx#L490) only picks the location. The resulting notes are already independent, but the starting value depends on the path.
-4. **The map can imply a journey the traveler never planned.** [Web](../web/src/components/trip/TripPlanWorkspace.tsx#L767) and [Android](../android/app/src/main/java/app/illuc/android/ui/maps/TripMapScreen.kt#L191) can draw direct connections. [Stop-based routing](../backend/src/main/kotlin/app/illuc/backend/maps/MapService.kt#L77) resolves the primary location. After a flight that can mean starting the next walk at the departure airport.
+1. **Moving a stop can lose its time or keep the wrong date.** [Web reorder](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/views/TripDetailView.tsx#L323) and [Move stop](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/MoveStopModal.tsx#L56) send null start and end. [Android](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/state/IllucViewModel.kt#L931) uses dedicated reorder and move operations. The [server move](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt#L580) changes [day and position](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt#L708) without shifting scheduled dates. The [integration test](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt#L695) moves a timed dinner but checks only membership and order.
+2. **Deleting a stop deletes its confirmations.** The [schema](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/resources/db/migration/V1__initial_schema.sql) requires a stop and reference code. The [write path](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt#L743) deletes and reinserts the booking list. Attaching files to those child rows risks losing them on a routine edit.
+3. **“Planned” is an inference.** [Web matching](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/lib/savedPlaces.ts) can equate two venues at the same coordinates or match by name alone. Adding from [Saved](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt#L391) copies notes once. Picking a [saved location in the stop editor](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/StopFormModal.tsx#L490) only picks the location. The resulting notes are already independent, but the starting value depends on the path.
+4. **The map can imply a journey the traveler never planned.** [Web](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/trip/TripPlanWorkspace.tsx#L767) and [Android](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/maps/TripMapScreen.kt#L191) can draw direct connections. [Stop-based routing](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/maps/MapService.kt#L77) resolves the primary location. After a flight that can mean starting the next walk at the departure airport.
 
 ## Proposed model and behavior
 
 ### Days and scheduled stops
 
-Keep the existing trip, membership, revision, ordered stops and local date/time/zone values. Add optional **day details** keyed by trip and local date, with title and note. Derive day numbers. Generate empty dates from the trip range as today, merging dates with details or stops. A named rest day survives deletion of its last stop. Include it in snapshots and store it separately on Android, which currently [rebuilds days from stops](../android/app/src/main/java/app/illuc/android/data/repository/IllucRepository.kt#L968).
+Keep the existing trip, membership, revision, ordered stops and local date/time/zone values. Add optional **day details** keyed by trip and local date, with title and note. Derive day numbers. Generate empty dates from the trip range as today, merging dates with details or stops. A named rest day survives deletion of its last stop. Include it in snapshots and store it separately on Android, which currently [rebuilds days from stops](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/data/repository/IllucRepository.kt#L968).
 
 - **Reorder** changes position only. If 14:00 now precedes 10:00, flag the conflict and let the user resolve it. Keep manual order.
 - **Move to another day** leaves an untimed item untimed. For scheduled items preview the new local dates, preserving clock times, zones and overnight offsets. Offer explicit removal of times. Revalidate daylight-saving transitions and elapsed time. Require review of booked travel. Moving a plan never changes an issued reservation.
@@ -90,7 +88,7 @@ Start with flat trip collections and many-to-many membership. **All**, **Unfiled
 
 ### Travel between stops
 
-The [route contract](../backend/maps-contract.md) already returns geometry and duration per leg. [Web](../web/src/components/maps/DayRoutes.tsx) and [Android](../android/app/src/main/java/app/illuc/android/ui/maps/MapRoutesPanel.kt) place calculations in separate controls. Web requires every stop to have coordinates. Android [filters missing points](../android/app/src/main/java/app/illuc/android/ui/maps/MapGeometry.kt#L44), so it can skip a stop.
+The [route contract](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/maps-contract.md) already returns geometry and duration per leg. [Web](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/components/maps/DayRoutes.tsx) and [Android](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/maps/MapRoutesPanel.kt) place calculations in separate controls. Web requires every stop to have coordinates. Android [filters missing points](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/maps/MapGeometry.kt#L44), so it can skip a stop.
 
 - Automatically calculate the visible day when routing is enabled and online. Use the same result for the line and **12 min walk · 850 m** between rows, even with the map closed. Make walking the initial mode and let users change it per connection or skip it. Keep optimization explicit.
 - Connect the previous exit to the next entrance. For a train, walk to the departure station and resume from the arrival station. Never walk the train segment. Use explicit endpoint coordinates where stop IDs resolve the wrong end. Break at missing locations, day boundaries and overnight gaps. Resume after an arrival on its actual day.
@@ -115,11 +113,11 @@ A **ticket** is what someone opens at the gate. Give it a label, original file o
 
 ### Place photos
 
-Remove category, keyword and hash fallbacks from [web](../web/src/lib/photos.ts) and [Android](../android/app/src/main/java/app/illuc/android/ui/components/TravelPhoto.kt). Update the [design guidance](design.md) when implementing this decision. Use the space for time, title, address and notes. No empty image frame. Decorative trip covers are a separate choice.
+Remove category, keyword and hash fallbacks from [web](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/web/src/lib/photos.ts) and [Android](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/android/app/src/main/java/app/illuc/android/ui/components/TravelPhoto.kt). Update the [design guidance](../../DESIGN.md) when implementing this decision. Use the space for time, title, address and notes. No empty image frame. Decorative trip covers are a separate choice.
 
-Accurate candidates are possible without Google. [Overpass already receives tags](../backend/src/main/kotlin/app/illuc/backend/maps/OsmOverpassProvider.kt#L148). [OSM](https://wiki.openstreetmap.org/wiki/Key:wikimedia_commons) and [Geoapify Place Details](https://apidocs.geoapify.com/docs/place-details) can provide Wikimedia references. Illuc currently drops these fields. Later, opt in to an explicit Commons file or a [Wikidata image](https://www.wikidata.org/wiki/Property:P18) for the exact object. Skip ambiguous matches, category galleries, brand logos and missing [license or credit information](https://commons.wikimedia.org/wiki/Commons%3AReusing_content_outside_Wikimedia/en). Test actual coverage before enabling. Opening a trip should make no third-party image request by default.
+Accurate candidates are possible without Google. [Overpass already receives tags](https://github.com/bpcosta1/illuc/blob/f624603c2e8994c5a6c3f90e8a896fa49138663e/backend/src/main/kotlin/app/illuc/backend/maps/OsmOverpassProvider.kt#L148). [OSM](https://wiki.openstreetmap.org/wiki/Key:wikimedia_commons) and [Geoapify Place Details](https://apidocs.geoapify.com/docs/place-details) can provide Wikimedia references. Illuc currently drops these fields. Later, opt in to an explicit Commons file or a [Wikidata image](https://www.wikidata.org/wiki/Property:P18) for the exact object. Skip ambiguous matches, category galleries, brand logos and missing [license or credit information](https://commons.wikimedia.org/wiki/Commons%3AReusing_content_outside_Wikimedia/en). Test actual coverage before enabling. Opening a trip should make no third-party image request by default.
 
-## Release sequence and acceptance checks
+## Original release sequence and acceptance checks
 
 1. **Protect existing plans.** Run the same timed reorder, cross-day dinner move, overnight flight and hotel checkout on both clients. Verify dates and order after reload. Two editors should be able to recover from a stale revision without losing a draft.
 2. **Complete the planning loop.** Create an undated trip, collect ideas, set dates, name an empty rest day, repeat a visit, remove a collection and unsave a place. Verify notes and scheduled visits survive. With routing off, complete the trip manually. With routing on, verify a 13-stop day, missing pin, failed leg and train arrival. Check that the map and timeline agree.

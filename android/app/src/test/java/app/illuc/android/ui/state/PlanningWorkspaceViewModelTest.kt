@@ -126,6 +126,27 @@ class PlanningWorkspaceViewModelTest {
     }
 
     @Test
+    fun `only itinerary and saved places share map mode and switching sections keeps the day`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+        vm.selectDayFilter("2026-05-15")
+        assertEquals(TripWorkspaceTab.ITINERARY, vm.uiState.value.activeWorkspaceTab)
+        vm.setMapModeActive(true)
+        vm.selectWorkspaceTab(TripWorkspaceTab.SAVED)
+        assertTrue(vm.uiState.value.mapModeActive)
+        for (tab in listOf(TripWorkspaceTab.TRANSPORTS, TripWorkspaceTab.BOOKINGS, TripWorkspaceTab.DETAILS)) {
+            vm.selectWorkspaceTab(tab)
+            assertEquals("2026-05-15", vm.uiState.value.selectedDayFilter)
+            assertFalse(vm.uiState.value.mapModeActive)
+            vm.setMapModeActive(true)
+            assertFalse(vm.uiState.value.mapModeActive)
+            vm.selectWorkspaceTab(TripWorkspaceTab.ITINERARY)
+            assertFalse(vm.uiState.value.mapModeActive)
+            vm.setMapModeActive(true)
+        }
+    }
+
+    @Test
     fun `stop PATCH never overwrites bookings and preserves savedPlaceId on title rename`() = runTest(testDispatcher) {
         val vm = createViewModel()
         signInWithPortoTrip(vm)
@@ -189,6 +210,7 @@ class PlanningWorkspaceViewModelTest {
             it.copy(
                 bookingTitle = "Palacio da Bolsa",
                 bookingCategory = StopCategory.ACTIVITY,
+                bookingStopIds = setOf("s1"),
                 label = "Guided tour - Alice",
                 selectedFileName = "bolsa.pdf",
                 selectedMediaType = "application/pdf",
@@ -220,7 +242,9 @@ class PlanningWorkspaceViewModelTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.ticketEditor)
-        assertEquals("POST", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+        val createBookingReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", createBookingReq.method)
+        assertTrue(createBookingReq.body!!.utf8().contains("\"stopIds\":[\"s1\"]"))
         assertEquals("/api/v1/trips/trip-porto/bookings/b-new/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
         assertEquals("/api/v1/trips/trip-porto/tickets", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
         assertEquals("/api/v1/trips/trip-porto/tickets/t-new/file", server.takeRequest(5, TimeUnit.SECONDS)!!.target)
@@ -228,6 +252,120 @@ class PlanningWorkspaceViewModelTest {
         val savedTicket = vm.uiState.value.tripTickets.single()
         assertEquals("t-new", savedTicket.ticket.id)
         assertEquals(TicketOfflineStatus.AVAILABLE_OFFLINE, savedTicket.offlineStatus)
+    }
+
+    @Test
+    fun `editing a ticket can associate or change linked itinerary stops`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+
+        // Seed snapshot with booking b-new (initially unlinked) and one existing ticket
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_WITH_BOOKING_REV2))
+        vm.refreshSelectedTrip()
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        server.enqueue(
+            jsonResponse(
+                200,
+                """{"tickets":[{"id":"t-1","bookingId":"b-new","uploaderId":"u1","label":"Admission","holderIds":["u1"],"recipientIds":["u1"],"url":"https://issuer.example/pass"}]}""",
+            ),
+        )
+        vm.refreshSelectedTripTickets(autoDownloadPermitted = false)
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        val existingTicket = vm.uiState.value.tripTickets.single().ticket
+        server.enqueue(jsonResponse(200, """{"myRole":"owner","members":[{"user":{"id":"u1","username":"alice","displayName":"Alice"},"role":"owner","joinedAt":"2026-05-01T10:00:00Z"}]}"""))
+        vm.openTicketEditor(existingTicket = existingTicket)
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        // Associate stop s1 directly from the ticket editor
+        vm.updateTicketEditor { it.copy(bookingStopIds = setOf("s1")) }
+
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV3))
+        server.enqueue(
+            jsonResponse(
+                200,
+                """{"tickets":[{"id":"t-1","bookingId":"b-new","uploaderId":"u1","label":"Admission","holderIds":["u1"],"recipientIds":["u1"],"url":"https://issuer.example/pass"}]}""",
+            ),
+        )
+        vm.saveTicket()
+        advanceUntilIdle()
+
+        val updateBookingReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PUT", updateBookingReq.method)
+        assertEquals("/api/v1/trips/trip-porto/bookings/b-new", updateBookingReq.target)
+        assertTrue(updateBookingReq.body!!.utf8().contains("\"stopIds\":[\"s1\"]"))
+
+        val updateTicketReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PUT", updateTicketReq.method)
+        assertEquals("/api/v1/trips/trip-porto/tickets/t-1", updateTicketReq.target)
+        assertTrue(updateTicketReq.body!!.utf8().contains("\"expectedRevision\":3"))
+    }
+
+    @Test
+    fun `creating a timed stop sends chronological position between existing stops`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+
+        // Seed timed stops: 09:00 and 14:00 on 2026-05-15.
+        val timedSnapshot = """
+            {
+              "trip": { "id":"trip-porto", "title":"Porto", "startDate":"2026-05-15", "endDate":"2026-05-16", "homeTimeZone":"Europe/Lisbon", "revision":2, "createdAt":"2026-05-01T10:00:00Z", "updatedAt":"2026-05-02T10:00:00Z", "role":"owner", "memberCount":1 },
+              "days": [{
+                "date":"2026-05-15",
+                "stops":[
+                  {"id":"s-9","tripId":"trip-porto","dayDate":"2026-05-15","position":0,"category":"food","title":"Morning Coffee","start":{"date":"2026-05-15","time":"09:00","timeZone":"Europe/Lisbon"},"bookings":[],"createdAt":"2026-05-01T10:00:00Z","updatedAt":"2026-05-01T10:00:00Z"},
+                  {"id":"s-14","tripId":"trip-porto","dayDate":"2026-05-15","position":1,"category":"activity","title":"Afternoon Museum","start":{"date":"2026-05-15","time":"14:00","timeZone":"Europe/Lisbon"},"bookings":[],"createdAt":"2026-05-01T10:00:00Z","updatedAt":"2026-05-01T10:00:00Z"}
+                ]
+              }],
+              "bookings": [],
+              "collections": [],
+              "snapshotVersion": 1,
+              "generatedAt": "2026-05-02T10:00:00Z"
+            }
+        """.trimIndent()
+        server.enqueue(jsonResponse(200, timedSnapshot))
+        vm.refreshSelectedTrip()
+        advanceUntilIdle()
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        val dayStops = vm.uiState.value.selectedTripSnapshot!!.days.single().stops
+        assertEquals(
+            1,
+            app.illuc.android.util.TripPlanningLogic.chronologicalInsertIndex(
+                dayStops,
+                app.illuc.android.data.model.LocalMoment("2026-05-15", "11:30", "Europe/Lisbon"),
+            ),
+        )
+        assertEquals(
+            0,
+            app.illuc.android.util.TripPlanningLogic.chronologicalInsertIndex(
+                dayStops,
+                app.illuc.android.data.model.LocalMoment("2026-05-15", "08:00", "Europe/Lisbon"),
+            ),
+        )
+
+        vm.openNewStopEditor(dayDate = "2026-05-15")
+        vm.updateStopDraft {
+            it.copy(
+                title = "Midday Walk",
+                startDate = "2026-05-15",
+                startTime = "11:30",
+                startTimeZone = "Europe/Lisbon",
+            )
+        }
+        server.enqueue(jsonResponse(201, """{"stop":{"id":"s-mid","tripId":"trip-porto","dayDate":"2026-05-15","position":1,"category":"activity","title":"Midday Walk","createdAt":"2026-05-01T10:00:00Z","updatedAt":"2026-05-01T10:00:00Z"},"snapshot":$PORTO_SNAPSHOT_REV3}"""))
+        vm.saveStopDraft()
+        advanceUntilIdle()
+
+        val createReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("POST", createReq.method)
+        assertEquals("/api/v1/trips/trip-porto/stops", createReq.target)
+        assertTrue(createReq.body!!.utf8().contains("\"position\":1"))
     }
 
     @Test

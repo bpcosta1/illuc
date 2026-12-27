@@ -22,8 +22,7 @@ import java.util.UUID
 
 val SessionAttributeKey = AttributeKey<AuthenticatedSession>("illuc.session")
 
-fun ApplicationCall.currentSession(): AuthenticatedSession =
-    attributes.getOrNull(SessionAttributeKey) ?: throw UnauthorizedException()
+fun ApplicationCall.currentSession(): AuthenticatedSession = attributes.getOrNull(SessionAttributeKey) ?: throw UnauthorizedException()
 
 fun ApplicationCall.requireAdmin(): AuthenticatedSession {
     val session = currentSession()

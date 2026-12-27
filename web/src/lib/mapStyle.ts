@@ -1,10 +1,34 @@
 import catalog from "../../../assets/ui/map-appearance.json";
-import type { ExpressionSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FillExtrusionLayerSpecification,
+  StyleSpecification,
+  SymbolLayerSpecification,
+} from "maplibre-gl";
 import { isDarkMap, type BaseMap, type MapAppearance } from "./mapAppearance";
 import { labelColor, symbols, type SymbolName } from "./poiIcons";
 
 type Palette = [ground: string, building: string, water: string, park: string, street: string, major: string, edge: string, label: string];
 const palettes = catalog.palettes as Record<BaseMap, Palette>;
+
+interface BuildingTheme {
+  low: string;
+  mid: string;
+  tall: string;
+  roofLow: string;
+  roofTall: string;
+  opacity: number;
+  sky: string;
+}
+
+const buildingThemes: Record<BaseMap, BuildingTheme> = {
+  Porcelain: { low: "#e4e4e1", mid: "#d7dadf", tall: "#b8c6d4", roofLow: "#efefec", roofTall: "#dce4ec", opacity: 0.88, sky: "#e7eef3" },
+  Coast:     { low: "#eae5db", mid: "#dcdbe0", tall: "#b6c7d6", roofLow: "#f5f1e8", roofTall: "#dce6ee", opacity: 0.88, sky: "#d8ecf6" },
+  Parchment: { low: "#edd8bd", mid: "#e3caa9", tall: "#d5b794", roofLow: "#f6e7d2", roofTall: "#ead7be", opacity: 0.88, sky: "#f2e4cc" },
+  Lagoon:    { low: "#cfe1da", mid: "#bed6ce", tall: "#9fc2bd", roofLow: "#e1eee9", roofTall: "#c9e0dc", opacity: 0.78, sky: "#d0e6df" },
+  Midnight:  { low: "#2b3850", mid: "#354766", tall: "#49618a", roofLow: "#364663", roofTall: "#5c77a6", opacity: 0.9,  sky: "#0c1424" },
+  Graphite:  { low: "#363635", mid: "#444442", tall: "#595b5d", roofLow: "#434341", roofTall: "#6d7073", opacity: 0.9,  sky: "#151515" },
+};
 
 const classes: Record<SymbolName, string[]> = catalog.classes;
 
@@ -57,13 +81,83 @@ function placeLayer(settings: MapAppearance, airport = false): SymbolLayerSpecif
   };
 }
 
+function building3dLayer(base: BaseMap): FillExtrusionLayerSpecification {
+  const theme = buildingThemes[base];
+  return {
+    id: "building-3d",
+    source: "openmaptiles",
+    "source-layer": "building",
+    type: "fill-extrusion",
+    minzoom: 13,
+    filter: [
+      "all",
+      ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false],
+      ["!=", ["get", "hide_3d"], true],
+    ],
+    paint: {
+      "fill-extrusion-color": [
+        "interpolate",
+        ["linear"],
+        ["coalesce", ["get", "render_height"], 0],
+        0, theme.low,
+        40, theme.mid,
+        120, theme.tall,
+      ],
+      "fill-extrusion-roof-color": [
+        "interpolate",
+        ["linear"],
+        ["coalesce", ["get", "render_height"], 0],
+        0, theme.roofLow,
+        120, theme.roofTall,
+      ],
+      "fill-extrusion-height": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        13, 0,
+        14.2, ["coalesce", ["get", "render_height"], 8],
+      ],
+      "fill-extrusion-base": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        13, 0,
+        14.2, ["coalesce", ["get", "render_min_height"], 0],
+      ],
+      "fill-extrusion-opacity": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        13, 0,
+        13.8, theme.opacity,
+      ],
+      "fill-extrusion-vertical-gradient": true,
+    },
+  };
+}
+
 // MapLibre passes a freshly fetched style to transformStyle. Leave unrelated sources intact.
 export function styleMap(style: StyleSpecification, settings: MapAppearance) {
   if (!style.sources.openmaptiles) return style;
   const { base } = settings;
+  const dark = isDarkMap(base);
   const [ground, building, water, park, street, major, edge, label] = palettes[base];
   delete style.sprite;
-  style.layers = style.layers.filter(layer => !layer.id.startsWith("poi_") && layer.id !== "airport");
+  style.light = {
+    anchor: "viewport",
+    color: dark ? "#d8e4ff" : "#ffffff",
+    intensity: dark ? 0.55 : 0.42,
+    position: [1.15, 210, 35],
+  };
+  style.sky = {
+    "sky-color": buildingThemes[base].sky,
+    "horizon-color": ground,
+    "fog-color": ground,
+    "fog-ground-blend": 0.5,
+    "horizon-fog-blend": 0.75,
+    "sky-horizon-blend": 0.5,
+  };
+  style.layers = style.layers.filter(layer => !layer.id.startsWith("poi_") && layer.id !== "airport" && layer.id !== "building-3d");
   for (const layer of style.layers) {
     const { id } = layer;
     if (layer.type === "background") layer.paint = { "background-color": ground };
@@ -89,13 +183,16 @@ export function styleMap(style: StyleSpecification, settings: MapAppearance) {
       if (id === "highway_minor") paint["line-width"] = ["interpolate", ["linear"], ["zoom"], 10, .5, 15, base === "Lagoon" ? 5 : 3.6, 20, 20];
     }
     if (layer.type === "symbol") {
-      layer.paint = { ...layer.paint, "text-color": label, "text-halo-color": isDarkMap(base) ? ground : street };
+      layer.paint = { ...layer.paint, "text-color": label, "text-halo-color": dark ? ground : street };
       if (id.startsWith("highway_name")) {
         layer.minzoom = 14;
         layer.layout = { ...layer.layout, "text-transform": "none", "text-size": 11.5, "text-padding": 12 };
       }
     }
   }
+  const labelIndex = style.layers.findIndex(layer => layer.type === "symbol" && layer.id !== "water_name");
+  if (labelIndex >= 0) style.layers.splice(labelIndex, 0, building3dLayer(base));
+  else style.layers.push(building3dLayer(base));
   if (settings.categories.length) style.layers.push(placeLayer(settings));
   if (settings.categories.includes("Transit")) style.layers.push(placeLayer(settings, true));
   return style;

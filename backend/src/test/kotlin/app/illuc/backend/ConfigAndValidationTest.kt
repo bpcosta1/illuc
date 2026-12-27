@@ -44,7 +44,7 @@ class ConfigAndValidationTest {
         assertEquals(30L, config.sessionTtlDays)
         assertEquals(Path.of("/app/web").toAbsolutePath().normalize(), config.webDir)
         assertEquals(false, config.trustForwardedHeaders)
-        assertEquals("0.1.0-dev", config.appVersion)
+        assertEquals(Path.of("../VERSION").toFile().readText().trim() + "-dev", config.appVersion)
         assertNull(config.updateRepository)
         assertTrue(config.updateChecksEnabled)
         assertFalse(config.isUpdateCheckingEnabled)

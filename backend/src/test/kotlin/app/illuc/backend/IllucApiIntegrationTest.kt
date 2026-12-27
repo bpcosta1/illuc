@@ -33,13 +33,13 @@ import app.illuc.backend.http.ApiErrorResponse
 import app.illuc.backend.http.HealthResponse
 import app.illuc.backend.http.ServerInfoResponse
 import app.illuc.backend.itinerary.BookingReferenceInput
-import app.illuc.backend.itinerary.InlineBooking
-import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.CreateStopRequest
+import app.illuc.backend.itinerary.InlineBooking
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
+import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.WriteDayRequest
 import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
@@ -60,11 +60,15 @@ import app.illuc.backend.maps.SavedRouteMutation
 import app.illuc.backend.maps.SavedRoutes
 import app.illuc.backend.maps.WriteSavedPlaceRequest
 import app.illuc.backend.tickets.WriteTicketRequest
+import app.illuc.backend.trips.AcceptTripInvitationResponse
 import app.illuc.backend.trips.AddTripMemberRequest
 import app.illuc.backend.trips.AllTripsSnapshotResponse
+import app.illuc.backend.trips.CreateTripInvitationRequest
 import app.illuc.backend.trips.CreateTripRequest
+import app.illuc.backend.trips.CreatedTripInvitationResponse
 import app.illuc.backend.trips.StopMutationResponse
 import app.illuc.backend.trips.TransferTripOwnershipRequest
+import app.illuc.backend.trips.TripInvitationPreview
 import app.illuc.backend.trips.TripListResponse
 import app.illuc.backend.trips.TripMember
 import app.illuc.backend.trips.TripMembersResponse
@@ -72,7 +76,6 @@ import app.illuc.backend.trips.TripSnapshot
 import app.illuc.backend.trips.UpdateTripMemberRequest
 import app.illuc.backend.trips.WriteBookingRequest
 import app.illuc.backend.trips.WriteCollectionRequest
-import org.flywaydb.core.Flyway
 import app.illuc.backend.updates.GitHubRelease
 import app.illuc.backend.updates.GitHubReleaseAsset
 import app.illuc.backend.updates.ReleaseFeedClient
@@ -97,6 +100,10 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.jsonObject
+import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -107,9 +114,6 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.testcontainers.postgresql.PostgreSQLContainer
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
-import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -1002,6 +1006,7 @@ class IllucApiIntegrationTest {
         }
         assertEquals(1, fetchCount.get())
     }
+
     @Test
     fun `maps default to keyless OSM lookup with public style, durable manual pins, and disabled routing`() = withIllucApp { client ->
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/maps/config").status)
@@ -1075,9 +1080,12 @@ class IllucApiIntegrationTest {
         assertEquals(listOf(place), created.snapshot.savedPlaces)
         assertTrue(created.snapshot.days.isEmpty())
         assertEquals(place, client.get(path) { header(HttpHeaders.Authorization, bearer) }.body<SavedPlace>())
-        assertEquals(listOf(place), client.get("$base/saved-places") {
-            header(HttpHeaders.Authorization, bearer)
-        }.body<SavedPlaces>().savedPlaces)
+        assertEquals(
+            listOf(place),
+            client.get("$base/saved-places") {
+                header(HttpHeaders.Authorization, bearer)
+            }.body<SavedPlaces>().savedPlaces,
+        )
         val wrongTrip = client.get("/api/v1/trips/${other.trip.id}/saved-places/${place.id}") {
             header(HttpHeaders.Authorization, bearer)
         }
@@ -1141,22 +1149,28 @@ class IllucApiIntegrationTest {
         MapProviderFixture { exchange, query ->
             when (exchange.requestURI.path) {
                 "/v1/geocode/reverse" -> exchange.reply(200, lisbonFeature())
+
                 "/v1/routing" -> {
                     val waypoints = query.getValue("waypoints")
                     val seconds = if (waypoints.startsWith("0.0,0.0|0.0,1.0")) 15 else 30
                     exchange.reply(200, routeFixture(waypoints, seconds))
                 }
+
                 else -> exchange.reply(500)
             }
         }.use { provider ->
-            val fixtureConfig = config.copy(maps = MapConfig.fromEnv(mapOf(
-                "ILLUC_MAP_STYLE_MODE" to "disabled",
-                "ILLUC_MAP_GEOCODER" to "local",
-                "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
-                "ILLUC_MAP_PLACES" to "disabled",
-                "ILLUC_MAP_ROUTER" to "local",
-                "ILLUC_MAP_LOCAL_ROUTER_URL" to provider.url,
-            )))
+            val fixtureConfig = config.copy(
+                maps = MapConfig.fromEnv(
+                    mapOf(
+                        "ILLUC_MAP_STYLE_MODE" to "disabled",
+                        "ILLUC_MAP_GEOCODER" to "local",
+                        "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
+                        "ILLUC_MAP_PLACES" to "disabled",
+                        "ILLUC_MAP_ROUTER" to "local",
+                        "ILLUC_MAP_LOCAL_ROUTER_URL" to provider.url,
+                    ),
+                ),
+            )
             withIllucApp(fixtureConfig) { client ->
                 val bearer = "Bearer ${login(client).token}"
                 val config = client.get("/api/v1/maps/config") { header(HttpHeaders.Authorization, bearer) }.body<MapsConfig>()
@@ -1175,19 +1189,20 @@ class IllucApiIntegrationTest {
                 }.body<TripSnapshot>()
                 val base = "/api/v1/trips/${trip.trip.id}"
                 val day = "2026-10-12"
-                suspend fun createStop(revision: Long, name: String, lon: Double): StopMutationResponse =
-                    client.post("$base/stops") {
-                        header(HttpHeaders.Authorization, bearer)
-                        contentType(ContentType.Application.Json)
-                        setBody(CreateStopRequest(
+                suspend fun createStop(revision: Long, name: String, lon: Double): StopMutationResponse = client.post("$base/stops") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        CreateStopRequest(
                             expectedRevision = revision,
                             dayDate = day,
                             title = name,
                             start = if (name == "Timed") LocalMoment(day, "10:00", "Europe/Lisbon") else null,
                             location = Location(name, latitude = 0.0, longitude = lon),
                             bookings = if (name == "Booked") listOf(BookingReferenceInput(referenceCode = "PRIVATE-CODE")) else emptyList(),
-                        ))
-                    }.body()
+                        ),
+                    )
+                }.body()
 
                 val timed = createStop(1, "Timed", 3.0).stop
                 val booked = createStop(2, "Booked", 6.0).stop
@@ -1212,9 +1227,11 @@ class IllucApiIntegrationTest {
                 assertEquals(listOf(2.0, 0.0), result.route.geometry.coordinates[0][1])
                 assertEquals(listOf("Route fixture data"), result.route.attribution)
                 assertEquals(3, provider.requests.size)
-                assertTrue(provider.requests.all { (_, params) ->
-                    "apiKey" !in params && params.values.none { "PRIVATE-CODE" in it || timed.id in it || booked.id in it }
-                })
+                assertTrue(
+                    provider.requests.all { (_, params) ->
+                        "apiKey" !in params && params.values.none { "PRIVATE-CODE" in it || timed.id in it || booked.id in it }
+                    },
+                )
 
                 val savedResponse = client.post("$base/saved-routes") {
                     header(HttpHeaders.Authorization, bearer)
@@ -1231,9 +1248,12 @@ class IllucApiIntegrationTest {
                 val list = client.get("$base/saved-routes") { header(HttpHeaders.Authorization, bearer) }
                 assertEquals(listOf(saved.savedRoute), list.body<SavedRoutes>().savedRoutes)
                 val stored = "$base/saved-routes/${saved.savedRoute.id}"
-                assertEquals(saved.savedRoute, client.get(stored) {
-                    header(HttpHeaders.Authorization, bearer)
-                }.body<SavedRoute>())
+                assertEquals(
+                    saved.savedRoute,
+                    client.get(stored) {
+                        header(HttpHeaders.Authorization, bearer)
+                    }.body<SavedRoute>(),
+                )
                 val offline = client.get("/api/v1/snapshot") { header(HttpHeaders.Authorization, bearer) }
                     .body<AllTripsSnapshotResponse>().trips.single()
                 assertEquals(saved.savedRoute, offline.savedRoutes.single())
@@ -1259,17 +1279,23 @@ class IllucApiIntegrationTest {
         MapProviderFixture { exchange, query ->
             when (query["text"]) {
                 "Broken" -> exchange.reply(500, "private provider data")
+
                 "Limited" -> {
                     exchange.responseHeaders.add("Retry-After", "3")
                     exchange.reply(429, "private rate limit details")
                 }
+
                 else -> exchange.reply(200, lisbonFeature())
             }
         }.use { provider ->
-            val fixtureConfig = config.copy(maps = MapConfig.fromEnv(mapOf(
-                "ILLUC_MAP_GEOCODER" to "local",
-                "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
-            )))
+            val fixtureConfig = config.copy(
+                maps = MapConfig.fromEnv(
+                    mapOf(
+                        "ILLUC_MAP_GEOCODER" to "local",
+                        "ILLUC_MAP_LOCAL_GEOCODER_URL" to provider.url,
+                    ),
+                ),
+            )
             withIllucApp(fixtureConfig) { client ->
                 val bearer = "Bearer ${login(client).token}"
                 suspend fun search(text: String) = client.get("/api/v1/maps/geocode?q=$text") {
@@ -1695,14 +1721,51 @@ class IllucApiIntegrationTest {
             )
         }
 
-        // Alice adds Bob as viewer.
-        val addedBob = client.post("/api/v1/trips/$tripId/members") {
+        // Direct add-member-by-username is disabled (even for owner/admin).
+        assertEquals(
+            HttpStatusCode.NotFound,
+            client.post("/api/v1/trips/$tripId/members") {
+                header(HttpHeaders.Authorization, "Bearer ${alice.token}")
+                contentType(ContentType.Application.Json)
+                setBody(AddTripMemberRequest(username = "bob", role = TripCollaboratorRole.VIEWER))
+            }.status,
+        )
+
+        // Alice creates a shareable viewer invite link and Bob (an existing authenticated user) joins via that link.
+        val bobInvite = client.post("/api/v1/trips/$tripId/invitations") {
             header(HttpHeaders.Authorization, "Bearer ${alice.token}")
             contentType(ContentType.Application.Json)
-            setBody(AddTripMemberRequest(username = "bob", role = TripCollaboratorRole.VIEWER))
+            setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER, expiresInDays = 7))
+        }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<CreatedTripInvitationResponse>()
+        assertTrue(bobInvite.token.startsWith("illuc_trip_"))
+        assertEquals("/join/${bobInvite.token}", bobInvite.invitePath)
+
+        // Unauthenticated visitors cannot preview or accept a trip invite link (no registration allowed).
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/v1/trip-invitations/${bobInvite.token}").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/v1/trip-invitations/${bobInvite.token}/accept").status)
+
+        val bobPreview = client.get("/api/v1/trip-invitations/${bobInvite.token}") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+        }.body<TripInvitationPreview>()
+        assertTrue(bobPreview.valid)
+        assertEquals(tripId, bobPreview.tripId)
+        assertEquals(TripCollaboratorRole.VIEWER, bobPreview.role)
+        assertFalse(bobPreview.alreadyMember)
+
+        val bobJoined = client.post("/api/v1/trip-invitations/${bobInvite.token}/accept") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
         }
-        assertEquals(HttpStatusCode.Created, addedBob.status)
-        assertEquals(TripRole.VIEWER, addedBob.body<TripMember>().role)
+        assertEquals(HttpStatusCode.OK, bobJoined.status)
+        val bobJoinBody = bobJoined.body<AcceptTripInvitationResponse>()
+        assertEquals(TripRole.VIEWER, bobJoinBody.role)
+        assertFalse(bobJoinBody.alreadyMember)
+
+        // Re-accepting as an existing member is idempotent and does not error.
+        val bobRejoin = client.post("/api/v1/trip-invitations/${bobInvite.token}/accept") {
+            header(HttpHeaders.Authorization, "Bearer ${bob.token}")
+        }.body<AcceptTripInvitationResponse>()
+        assertTrue(bobRejoin.alreadyMember)
+        assertEquals(TripRole.VIEWER, bobRejoin.role)
 
         // Bob can read trip, snapshot, and members, and sees role=viewer & memberCount=2.
         val bobView = client.get("/api/v1/trips/$tripId") {
@@ -1718,7 +1781,7 @@ class IllucApiIntegrationTest {
         assertEquals(TripRole.VIEWER, bobMembers.myRole)
         assertEquals(2, bobMembers.members.size)
 
-        // Viewer gets 403 on all write operations (trip, stops, saved places, member management, delete).
+        // Viewer gets 403 on all write operations (trip, stops, saved places, invite links, delete).
         assertEquals(
             HttpStatusCode.Forbidden,
             client.patch("/api/v1/trips/$tripId") {
@@ -1745,10 +1808,10 @@ class IllucApiIntegrationTest {
         )
         assertEquals(
             HttpStatusCode.Forbidden,
-            client.post("/api/v1/trips/$tripId/members") {
+            client.post("/api/v1/trips/$tripId/invitations") {
                 header(HttpHeaders.Authorization, "Bearer ${bob.token}")
                 contentType(ContentType.Application.Json)
-                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.VIEWER))
+                setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER))
             }.status,
         )
         assertEquals(
@@ -1767,7 +1830,7 @@ class IllucApiIntegrationTest {
         assertEquals(HttpStatusCode.OK, promoted.status)
         assertEquals(TripRole.EDITOR, promoted.body<TripMember>().role)
 
-        // Bob (editor) can now edit trip and add stops/saved places, but still gets 403 on delete and member management.
+        // Bob (editor) can now edit trip and add stops/saved places, but still gets 403 on delete and invite creation.
         val bobEdit = client.patch("/api/v1/trips/$tripId") {
             header(HttpHeaders.Authorization, "Bearer ${bob.token}")
             contentType(ContentType.Application.Json)
@@ -1793,10 +1856,10 @@ class IllucApiIntegrationTest {
         )
         assertEquals(
             HttpStatusCode.Forbidden,
-            client.post("/api/v1/trips/$tripId/members") {
+            client.post("/api/v1/trips/$tripId/invitations") {
                 header(HttpHeaders.Authorization, "Bearer ${bob.token}")
                 contentType(ContentType.Application.Json)
-                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.EDITOR))
+                setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.EDITOR))
             }.status,
         )
 
@@ -1808,18 +1871,29 @@ class IllucApiIntegrationTest {
             }.status,
         )
 
-        // Alice adds Carol as viewer, then Carol leaves on her own.
+        // Carol joins via Alice's viewer invite link, then leaves on her own.
         assertEquals(
-            HttpStatusCode.Created,
-            client.post("/api/v1/trips/$tripId/members") {
+            HttpStatusCode.OK,
+            client.post("/api/v1/trip-invitations/${bobInvite.token}/accept") {
+                header(HttpHeaders.Authorization, "Bearer ${carol.token}")
+            }.status,
+        )
+        // Alice revokes the invite link; Carol can no longer rejoin with it (410).
+        assertEquals(
+            HttpStatusCode.NoContent,
+            client.delete("/api/v1/trips/$tripId/invitations/${bobInvite.invitation.id}") {
                 header(HttpHeaders.Authorization, "Bearer ${alice.token}")
-                contentType(ContentType.Application.Json)
-                setBody(AddTripMemberRequest(username = "carol", role = TripCollaboratorRole.VIEWER))
             }.status,
         )
         assertEquals(
             HttpStatusCode.NoContent,
             client.post("/api/v1/trips/$tripId/leave") {
+                header(HttpHeaders.Authorization, "Bearer ${carol.token}")
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Gone,
+            client.post("/api/v1/trip-invitations/${bobInvite.token}/accept") {
                 header(HttpHeaders.Authorization, "Bearer ${carol.token}")
             }.status,
         )
@@ -1895,11 +1969,11 @@ class IllucApiIntegrationTest {
                 setBody(CreateTripRequest(title = "Madeira Weekend"))
             }.body<TripSnapshot>()
 
-            // Admin2 cannot create a trip-scoped invitation for Admin1's private trip (404).
+            // Registration invitations cannot be scoped to a trip (400 validation_error).
             assertEquals(
-                HttpStatusCode.NotFound,
+                HttpStatusCode.BadRequest,
                 client.post("/api/v1/admin/invitations") {
-                    header(HttpHeaders.Authorization, "Bearer ${admin2.token}")
+                    header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
                     contentType(ContentType.Application.Json)
                     setBody(
                         CreateInvitationRequest(
@@ -1910,45 +1984,37 @@ class IllucApiIntegrationTest {
                 }.status,
             )
 
-            // Admin1 creates a trip-scoped invitation for Joao.
-            val tripInviteResp = client.post("/api/v1/admin/invitations") {
+            // Admin1 creates a global account registration invitation for Joao.
+            val regInviteResp = client.post("/api/v1/admin/invitations") {
                 header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
                 contentType(ContentType.Application.Json)
                 setBody(
                     CreateInvitationRequest(
-                        tripId = madeira.trip.id,
-                        tripRole = TripCollaboratorRole.EDITOR,
                         expiresInDays = 7,
                         note = "Invite for Joao",
                     ),
                 )
             }
-            assertEquals(HttpStatusCode.Created, tripInviteResp.status)
-            val tripInvite = tripInviteResp.body<CreatedInvitationResponse>()
+            assertEquals(HttpStatusCode.Created, regInviteResp.status)
+            val tripInvite = regInviteResp.body<CreatedInvitationResponse>()
             assertTrue(tripInvite.token.startsWith("illuc_inv_"))
             assertEquals("/invite/${tripInvite.token}", tripInvite.invitePath)
             assertEquals(InvitationStatus.PENDING, tripInvite.invitation.status)
-            assertEquals("Madeira Weekend", tripInvite.invitation.trip?.title)
+            assertNull(tripInvite.invitation.trip)
 
-            // Privacy: Admin2 listing /admin/invitations sees the invitation exists, but NOT Admin1's private trip title.
+            // Admin2 listing /admin/invitations sees the global registration invitation exists.
             val admin2Invites = client.get("/api/v1/admin/invitations") {
                 header(HttpHeaders.Authorization, "Bearer ${admin2.token}")
             }.body<InvitationListResponse>().invitations
             val seenByAdmin2 = admin2Invites.single { it.id == tripInvite.invitation.id }
             assertNull(seenByAdmin2.trip)
 
-            // Admin1 sees pending invitation in GET /trips/{tripId}/members.
-            val membersBeforeAccept = client.get("/api/v1/trips/${madeira.trip.id}/members") {
-                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
-            }.body<TripMembersResponse>()
-            assertEquals(listOf(tripInvite.invitation.id), membersBeforeAccept.pendingInvitations.map { it.id })
-
-            // Public preview returns inviter and trip info without auth.
+            // Public preview returns inviter info without auth and never exposes a trip.
             val preview = client.get("/api/v1/invitations/${tripInvite.token}").body<InvitationPreview>()
             assertTrue(preview.valid)
             assertEquals("admin1", preview.invitedBy.username)
-            assertEquals("Madeira Weekend", preview.trip?.title)
-            assertEquals(TripCollaboratorRole.EDITOR, preview.tripRole)
+            assertNull(preview.trip)
+            assertNull(preview.tripRole)
 
             // Unknown token returns 404.
             assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/invitations/illuc_inv_unknown").status)
@@ -1961,7 +2027,7 @@ class IllucApiIntegrationTest {
             assertEquals(HttpStatusCode.Conflict, dupAccept.status)
             assertEquals("username_taken", dupAccept.body<ApiErrorResponse>().code)
 
-            // Valid accept creates Joao, joins Madeira as editor, and returns bearer token + joinedTripId.
+            // Valid accept creates Joao (no trip joined yet).
             val acceptedResp = client.post("/api/v1/invitations/${tripInvite.token}/accept") {
                 contentType(ContentType.Application.Json)
                 setBody(
@@ -1977,7 +2043,24 @@ class IllucApiIntegrationTest {
             val accepted = acceptedResp.body<AcceptInvitationResponse>()
             assertEquals("joao", accepted.user.username)
             assertEquals(InstanceRole.USER, accepted.user.role)
-            assertEquals(madeira.trip.id, accepted.joinedTripId)
+            assertNull(accepted.joinedTripId)
+
+            // Now Admin1 shares Madeira via a trip-join link; Joao (existing user) accepts it to join as Editor.
+            val joinLink = client.post("/api/v1/trips/${madeira.trip.id}/invitations") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+                contentType(ContentType.Application.Json)
+                setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.EDITOR, expiresInDays = 7))
+            }.body<CreatedTripInvitationResponse>()
+            val membersBeforeJoin = client.get("/api/v1/trips/${madeira.trip.id}/members") {
+                header(HttpHeaders.Authorization, "Bearer ${admin1.token}")
+            }.body<TripMembersResponse>()
+            assertEquals(listOf(joinLink.invitation.id), membersBeforeJoin.tripInvitations.map { it.id })
+
+            val joaoJoined = client.post("/api/v1/trip-invitations/${joinLink.token}/accept") {
+                header(HttpHeaders.Authorization, "Bearer ${accepted.token}")
+            }.body<AcceptTripInvitationResponse>()
+            assertEquals(madeira.trip.id, joaoJoined.tripId)
+            assertEquals(TripRole.EDITOR, joaoJoined.role)
 
             // Joao immediately has editor access to Madeira.
             val joaoTrip = client.get("/api/v1/trips/${madeira.trip.id}") {
@@ -2043,11 +2126,14 @@ class IllucApiIntegrationTest {
         }.body<TripSnapshot>()
         val base = "/api/v1/trips/${trip.trip.id}"
 
-        // Add viewer so we can test 403 on day metadata writes.
-        client.post("$base/members") {
+        // Add viewer via trip-join invite link so we can test 403 on day metadata writes.
+        val viewerLink = client.post("$base/invitations") {
             header(HttpHeaders.Authorization, adminBearer)
             contentType(ContentType.Application.Json)
-            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+            setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER))
+        }.body<CreatedTripInvitationResponse>()
+        client.post("/api/v1/trip-invitations/${viewerLink.token}/accept") {
+            header(HttpHeaders.Authorization, viewerBearer)
         }
 
         // Viewer cannot edit day metadata (403).
@@ -2468,10 +2554,13 @@ class IllucApiIntegrationTest {
         }.body<TripSnapshot>()
         val base = "/api/v1/trips/${porto.trip.id}"
 
-        client.post("$base/members") {
+        val viewerLink = client.post("$base/invitations") {
             header(HttpHeaders.Authorization, bearer)
             contentType(ContentType.Application.Json)
-            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+            setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER))
+        }.body<CreatedTripInvitationResponse>()
+        client.post("/api/v1/trip-invitations/${viewerLink.token}/accept") {
+            header(HttpHeaders.Authorization, viewerBearer)
         }
 
         val cafeLoc = Location(
@@ -2652,9 +2741,14 @@ class IllucApiIntegrationTest {
         suspend fun add(revision: Long, changes: StopBookingChanges) = client.post(base) {
             header(HttpHeaders.Authorization, bearer)
             contentType(ContentType.Application.Json)
-            setBody(CreateStopRequest(
-                expectedRevision = revision, title = "Museum", dayDate = "2027-05-15", bookingChanges = changes,
-            ))
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = revision,
+                    title = "Museum",
+                    dayDate = "2027-05-15",
+                    bookingChanges = changes,
+                ),
+            )
         }
 
         val valid = InlineBooking(referenceCode = "ADMIT")
@@ -2696,10 +2790,13 @@ class IllucApiIntegrationTest {
         }.body<TripSnapshot>()
         val base = "/api/v1/trips/${trip.trip.id}"
 
-        client.post("$base/members") {
+        val viewerLink = client.post("$base/invitations") {
             header(HttpHeaders.Authorization, bearer)
             contentType(ContentType.Application.Json)
-            setBody(AddTripMemberRequest(username = "viewer", role = TripCollaboratorRole.VIEWER))
+            setBody(CreateTripInvitationRequest(role = TripCollaboratorRole.VIEWER))
+        }.body<CreatedTripInvitationResponse>()
+        client.post("/api/v1/trip-invitations/${viewerLink.token}/accept") {
+            header(HttpHeaders.Authorization, viewerBearer)
         }
 
         val outbound = client.post("$base/stops") {
@@ -2917,8 +3014,11 @@ class IllucApiIntegrationTest {
             contentType(ContentType.Application.Json)
             setBody(
                 WriteTicketRequest(
-                    expectedRevision = 15, label = "Boarding pass", holderIds = emptyList(),
-                    recipientIds = emptyList(), url = "https://example.org/issuer",
+                    expectedRevision = 15,
+                    label = "Boarding pass",
+                    holderIds = emptyList(),
+                    recipientIds = emptyList(),
+                    url = "https://example.org/issuer",
                 ),
             )
         }.body<TripSnapshot>()
@@ -3100,4 +3200,117 @@ class IllucApiIntegrationTest {
         }
     }
 
+    @Test
+    fun `timed stops insert and update chronologically by hour while respecting explicit manual position`() = withIllucApp { client ->
+        val token = login(client).token
+        val trip = client.post("/api/v1/trips") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(CreateTripRequest(title = "Porto Day", startDate = "2026-10-10", endDate = "2026-10-10", homeTimeZone = "Europe/Lisbon"))
+        }.body<TripSnapshot>().trip
+
+        // Add 09:00 and 14:00 stops first.
+        val morning = client.post("/api/v1/trips/${trip.id}/stops") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = 1,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.FOOD,
+                    title = "Morning coffee",
+                    start = LocalMoment("2026-10-10", "09:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>()
+
+        val afternoon = client.post("/api/v1/trips/${trip.id}/stops") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = morning.snapshot.trip.revision,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.ACTIVITY,
+                    title = "Afternoon museum",
+                    start = LocalMoment("2026-10-10", "14:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>()
+
+        // Add 11:30 stop without explicit position -> must land between 09:00 and 14:00.
+        val midday = client.post("/api/v1/trips/${trip.id}/stops") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = afternoon.snapshot.trip.revision,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.ACTIVITY,
+                    title = "Midday walk",
+                    start = LocalMoment("2026-10-10", "11:30", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>()
+
+        assertEquals(
+            listOf("Morning coffee", "Midday walk", "Afternoon museum"),
+            midday.snapshot.days.single().stops.map { it.title },
+        )
+
+        // Add 08:00 stop -> must land at position 0.
+        val early = client.post("/api/v1/trips/${trip.id}/stops") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = midday.snapshot.trip.revision,
+                    dayDate = "2026-10-10",
+                    category = StopCategory.FOOD,
+                    title = "Early bakery",
+                    start = LocalMoment("2026-10-10", "08:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>()
+
+        assertEquals(
+            listOf("Early bakery", "Morning coffee", "Midday walk", "Afternoon museum"),
+            early.snapshot.days.single().stops.map { it.title },
+        )
+
+        // Edit Afternoon museum time from 14:00 -> 10:00 -> automatically moves between 09:00 and 11:30.
+        val edited = client.patch("/api/v1/trips/${trip.id}/stops/${afternoon.stop.id}") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"expectedRevision":${early.snapshot.trip.revision},"start":{"date":"2026-10-10","time":"10:00","timeZone":"Europe/Lisbon"}}""",
+            )
+        }.body<StopMutationResponse>()
+
+        assertEquals(
+            listOf("Early bakery", "Morning coffee", "Afternoon museum", "Midday walk"),
+            edited.snapshot.days.single().stops.map { it.title },
+        )
+
+        // Explicit manual position still overrides chronological placement.
+        val manual = client.post("/api/v1/trips/${trip.id}/stops") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateStopRequest(
+                    expectedRevision = edited.snapshot.trip.revision,
+                    dayDate = "2026-10-10",
+                    position = 0,
+                    category = StopCategory.OTHER,
+                    title = "Pinned note at top",
+                    start = LocalMoment("2026-10-10", "20:00", "Europe/Lisbon"),
+                ),
+            )
+        }.body<StopMutationResponse>()
+
+        assertEquals(
+            listOf("Pinned note at top", "Early bakery", "Morning coffee", "Afternoon museum", "Midday walk"),
+            manual.snapshot.days.single().stops.map { it.title },
+        )
+    }
 }

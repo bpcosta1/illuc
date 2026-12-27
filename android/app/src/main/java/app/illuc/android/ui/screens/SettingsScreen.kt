@@ -1,6 +1,13 @@
 package app.illuc.android.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,14 +50,20 @@ import androidx.core.net.toUri
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
+import app.illuc.android.ui.components.GlassIcon
 import app.illuc.android.ui.components.IllucBrandMark
+import app.illuc.android.ui.components.IllucMotion
+import app.illuc.android.ui.components.fadeBehindTopControls
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.maps.OfflineTripStore
 import app.illuc.android.ui.maps.StoredRegion
 import app.illuc.android.ui.state.SettingsUiState
 import app.illuc.android.ui.state.IllucUiState
 import app.illuc.android.ui.state.IllucViewModel
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
+import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -110,151 +123,251 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
     val displayName = session.displayName.ifBlank { session.username }.ifBlank { "Account" }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
+    val scrollBackdrop = rememberGlassSource()
+    val reducedMotion = LocalReducedMotion.current
 
     Box(
         Modifier.fillMaxSize().background(background)
             .padding(start = insets.calculateStartPadding(layoutDirection), end = insets.calculateEndPadding(layoutDirection)),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.widthIn(max = 620.dp).fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().padding(top = insets.calculateTopPadding()).padding(start = 16.dp, top = 4.dp, bottom = 4.dp)) {
-                FilledIconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = colors.surface,
-                        contentColor = colors.primaryText,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.size(20.dp))
-                }
-            }
-
-            pageStates.SaveableStateProvider(page.name) {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-                        .padding(top = 5.dp, bottom = insets.calculateBottomPadding() + 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    Text(page.title, Modifier.semantics { heading() }, color = colors.primaryText,
-                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    when (page) {
-                        SettingsPage.Home -> {
-                            SettingsGroup {
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { page = SettingsPage.Account }.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Box(Modifier.size(44.dp).clip(CircleShape).background(colors.selected),
-                                        contentAlignment = Alignment.Center) {
-                                        Text(displayName.split(Regex("\\s+")).take(2).joinToString("") { it.take(1) }.uppercase(),
-                                            color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(displayName, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
-                                        if (session.username.isNotBlank()) SettingsCaption("@${session.username}")
-                                    }
-                                    SettingsChevron()
-                                }
-                            }
-                            SettingsSection("Preferences") {
-                                SettingsRow("Appearance", state.themePreference.label, Icons.Outlined.DarkMode) { page = SettingsPage.Appearance }
-                                SettingsDivider()
-                                SettingsRow("Map appearance", mapAppearanceSummary,
-                                    Icons.Outlined.Map) { page = SettingsPage.MapAppearance }
-                                SettingsDivider()
-                                SettingsRow("Travel estimates", if (state.autoRoutingEnabled) "On" else "Off", Icons.Outlined.Schedule) {
-                                    page = SettingsPage.Travel
-                                }
-                            }
-                            SettingsSection("Account") {
-                                val sessions = state.settings
-                                val deviceCount = sessions.sessions.size.takeIf { sessions.sessionsError == null && !sessions.isLoadingSessions }
-                                SettingsRow("Devices", deviceCount?.toString(), Icons.Outlined.Devices) { page = SettingsPage.Devices }
-                                SettingsDivider()
-                                SettingsRow("Offline maps", regions?.size?.let { if (it == 1) "1 area" else "$it areas" }, Icons.Outlined.Download) {
-                                    page = SettingsPage.OfflineMaps
-                                }
-                                SettingsDivider()
-                                SettingsRow("Server", session.serverUrl.toUri().host, Icons.Outlined.Dns) { page = SettingsPage.Server }
-                            }
-                            SettingsGroup {
-                                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { showSignOut = true },
-                                    contentAlignment = Alignment.Center) {
-                                    Text("Sign out", color = colors.primaryText, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                                IllucBrandMark(iconSize = 17.dp, textColor = colors.secondaryText)
-                            }
-                        }
-                        SettingsPage.Appearance -> {
-                            SettingsSection("App theme") {
-                                Column(Modifier.selectableGroup()) {
-                                    ThemePreference.entries.forEachIndexed { index, option ->
-                                        if (index > 0) SettingsDivider(16)
-                                        SettingsChoice(option.label, option == state.themePreference, onClick = { viewModel.setThemePreference(option) })
-                                    }
-                                }
-                            }
-                            SettingsGroup {
-                                SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
-                            }
-                            SettingsCaption("Use solid controls over artwork and maps.")
-                        }
-                        SettingsPage.MapAppearance -> MapAppearanceSettings(
-                            appearance = state.mapAppearance,
-                            mapStyleMode = mapStyleMode,
-                            onChange = viewModel::setMapAppearance,
-                        )
-                        SettingsPage.Travel -> {
-                            SettingsGroup {
-                                SettingsToggle("Automatic travel estimates", state.autoRoutingEnabled, viewModel::setAutoRoutingEnabled)
-                            }
-                            SettingsCaption("Sends stop coordinates to your server’s routing provider for walking estimates and routes. Titles, notes and bookings are never sent.")
-                        }
-                        SettingsPage.Account -> SettingsGroup {
-                            SettingsRow("Display name", displayName)
-                            if (session.username.isNotBlank()) {
-                                SettingsDivider(16)
-                                SettingsRow("Username", "@${session.username}")
-                            }
-                            SettingsDivider(16)
-                            SettingsRow("Role", session.userRole.label)
-                        }
-                        SettingsPage.Devices -> DevicesPage(state.settings, viewModel::refreshSessions, viewModel::revokeSession)
-                        SettingsPage.Server -> SettingsGroup {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SettingsCaption("Connected server")
-                                Text(session.serverUrl, color = colors.primaryText, style = MaterialTheme.typography.bodyLarge)
-                            }
-                            session.deviceName?.takeIf(String::isNotBlank)?.let { device ->
-                                SettingsDivider(16)
-                                SettingsRow("This device", device)
-                            }
-                        }
-                        SettingsPage.OfflineMaps -> {
-                            val tripTitles = state.trips.associate { it.id to it.title }
-                            OfflineMapsPage(regions, offlineError, tripTitles, deletingRegion,
-                                onReload = { scope.launch { loadRegions() } },
-                                onDelete = { region ->
-                                    deletingRegion = true
-                                    scope.launch {
-                                        try {
-                                            offlineStore.delete(region.native)
-                                            loadRegions()
-                                        } catch (_: IOException) {
-                                            offlineError = "The downloaded map could not be deleted."
-                                        } finally {
-                                            deletingRegion = false
+        Box(Modifier.widthIn(max = 620.dp).fillMaxSize()) {
+            AnimatedContent(
+                targetState = page,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .fadeBehindTopControls(64.dp, color = background)
+                    .then(scrollBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    .background(background),
+                transitionSpec = {
+                    IllucMotion.pushTransition(
+                        forward = targetState != SettingsPage.Home,
+                        reducedMotion = reducedMotion,
+                    )
+                },
+                label = "Settings page",
+            ) { currentPage ->
+                pageStates.SaveableStateProvider(currentPage.name) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                            .padding(
+                                top = insets.calculateTopPadding() + 62.dp,
+                                bottom = insets.calculateBottomPadding() + 24.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        Text(currentPage.title, Modifier.semantics { heading() }, color = colors.primaryText,
+                            style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        when (currentPage) {
+                            SettingsPage.Home -> {
+                                var query by rememberSaveable { mutableStateOf("") }
+                                OutlinedTextField(
+                                    value = query, onValueChange = { query = it }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                                    placeholder = { Text("Search settings") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                    trailingIcon = if (query.isBlank()) null else ({
+                                        IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") }
+                                    }),
+                                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surface,
+                                        unfocusedBorderColor = colors.divider),
+                                )
+                                AnimatedContent(
+                                    targetState = query.isNotBlank(),
+                                    transitionSpec = {
+                                        IllucMotion.crossfadeTransition(reducedMotion, IllucMotion.FastDurationMs)
+                                    },
+                                    label = "Settings search",
+                                ) { searching ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                        if (searching) {
+                                            val matches = SettingsPage.entries.filter { option ->
+                                                val keywords = when (option) {
+                                                    SettingsPage.Appearance -> "App theme light dark system reduce transparency"
+                                                    SettingsPage.MapAppearance -> "Map style icons density labels categories"
+                                                    SettingsPage.Account -> "Profile $displayName ${session.username}"
+                                                    SettingsPage.Devices -> "Sessions"
+                                                    SettingsPage.OfflineMaps -> "Downloads"
+                                                    SettingsPage.Server -> "Instance"
+                                                    SettingsPage.Travel -> "Automatic routing"
+                                                    SettingsPage.Home -> ""
+                                                }
+                                                option != SettingsPage.Home && "${option.title} $keywords".contains(query.trim(), true)
+                                            }
+                                            val signOut = "Sign out".contains(query.trim(), true)
+                                            if (matches.isEmpty() && !signOut) SettingsCaption("No matching settings")
+                                            else SettingsGroup {
+                                                matches.forEachIndexed { index, option ->
+                                                    if (index > 0) SettingsDivider(0)
+                                                    SettingsRow(option.title) { page = option }
+                                                }
+                                                if (signOut) SettingsRow("Sign out") { showSignOut = true }
+                                            }
+                                        } else {
+                                            SettingsGroup {
+                                                Row(
+                                                    Modifier.fillMaxWidth().clickable { page = SettingsPage.Account }.padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    Box(Modifier.size(44.dp).clip(CircleShape).background(colors.selected),
+                                                        contentAlignment = Alignment.Center) {
+                                                        Text(displayName.split(Regex("\\s+")).take(2).joinToString("") { it.take(1) }.uppercase(),
+                                                            color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                                    }
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(displayName, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                                        if (session.username.isNotBlank()) SettingsCaption("@${session.username}")
+                                                    }
+                                                    SettingsChevron()
+                                                }
+                                            }
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text("Visual preview", Modifier.padding(start = 10.dp).semantics { heading() },
+                                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    AppearanceTile("App theme", state.themePreference.label, { page = SettingsPage.Appearance }) {
+                                                        Column(Modifier.fillMaxSize().background(colors.selected).padding(10.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                            Spacer(Modifier.fillMaxWidth(0.46f).height(7.dp).background(colors.primaryText, CircleShape))
+                                                            Spacer(Modifier.fillMaxWidth(0.82f).height(6.dp).background(colors.secondaryText, CircleShape))
+                                                        }
+                                                    }
+                                                    AppearanceTile("Map style", mapAppearanceSummary, { page = SettingsPage.MapAppearance }) {
+                                                        if (mapStyleMode == "custom" || mapStyleMode == "disabled") {
+                                                            Icon(Icons.Outlined.Map, null, Modifier.size(28.dp))
+                                                        } else {
+                                                            val base = state.mapAppearance.base
+                                                            val image = remember(base) {
+                                                                context.assets.open("${base.name.lowercase()}.webp").use {
+                                                                    BitmapFactory.decodeStream(it).asImageBitmap()
+                                                                }
+                                                            }
+                                                            Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SettingsSection("Preferences") {
+                                                SettingsRow("Appearance", state.themePreference.label, Icons.Outlined.DarkMode) { page = SettingsPage.Appearance }
+                                                SettingsDivider()
+                                                SettingsRow("Map appearance", mapAppearanceSummary,
+                                                    Icons.Outlined.Map) { page = SettingsPage.MapAppearance }
+                                                SettingsDivider()
+                                                SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
+                                                SettingsDivider()
+                                                SettingsRow("Travel estimates", if (state.autoRoutingEnabled) "On" else "Off", Icons.Outlined.Schedule) {
+                                                    page = SettingsPage.Travel
+                                                }
+                                            }
+                                            SettingsSection("Account") {
+                                                val sessions = state.settings
+                                                val deviceCount = sessions.sessions.size.takeIf { sessions.sessionsError == null && !sessions.isLoadingSessions }
+                                                SettingsRow("Devices", deviceCount?.toString(), Icons.Outlined.Devices) { page = SettingsPage.Devices }
+                                                SettingsDivider()
+                                                SettingsRow("Offline maps", regions?.size?.let { if (it == 1) "1 area" else "$it areas" }, Icons.Outlined.Download) {
+                                                    page = SettingsPage.OfflineMaps
+                                                }
+                                                SettingsDivider()
+                                                SettingsRow("Server", session.serverUrl.toUri().host, Icons.Outlined.Dns) { page = SettingsPage.Server }
+                                            }
+                                            SettingsGroup {
+                                                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { showSignOut = true },
+                                                    contentAlignment = Alignment.Center) {
+                                                    Text("Sign out", color = colors.primaryText, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                                                IllucBrandMark(iconSize = 17.dp, textColor = colors.secondaryText)
+                                            }
                                         }
                                     }
-                                },
+                                }
+                            }
+                            SettingsPage.Appearance -> {
+                                SettingsSection("App theme") {
+                                    Column(Modifier.selectableGroup()) {
+                                        ThemePreference.entries.forEachIndexed { index, option ->
+                                            if (index > 0) SettingsDivider(16)
+                                            SettingsChoice(option.label, option == state.themePreference, onClick = { viewModel.setThemePreference(option) })
+                                        }
+                                    }
+                                }
+                                SettingsGroup {
+                                    SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
+                                }
+                                SettingsCaption("Use solid controls over artwork and maps.")
+                            }
+                            SettingsPage.MapAppearance -> MapAppearanceSettings(
+                                appearance = state.mapAppearance,
+                                mapStyleMode = mapStyleMode,
+                                onChange = viewModel::setMapAppearance,
                             )
+                            SettingsPage.Travel -> {
+                                SettingsGroup {
+                                    SettingsToggle("Automatic travel estimates", state.autoRoutingEnabled, viewModel::setAutoRoutingEnabled)
+                                }
+                                SettingsCaption("Sends stop coordinates to your server’s routing provider for walking estimates and routes. Titles, notes and bookings are never sent.")
+                            }
+                            SettingsPage.Account -> SettingsGroup {
+                                SettingsRow("Display name", displayName)
+                                if (session.username.isNotBlank()) {
+                                    SettingsDivider(16)
+                                    SettingsRow("Username", "@${session.username}")
+                                }
+                                SettingsDivider(16)
+                                SettingsRow("Role", session.userRole.label)
+                            }
+                            SettingsPage.Devices -> DevicesPage(state.settings, viewModel::refreshSessions, viewModel::revokeSession)
+                            SettingsPage.Server -> SettingsGroup {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    SettingsCaption("Connected server")
+                                    Text(session.serverUrl, color = colors.primaryText, style = MaterialTheme.typography.bodyLarge)
+                                }
+                                session.deviceName?.takeIf(String::isNotBlank)?.let { device ->
+                                    SettingsDivider(16)
+                                    SettingsRow("This device", device)
+                                }
+                            }
+                            SettingsPage.OfflineMaps -> {
+                                val tripTitles = state.trips.associate { it.id to it.title }
+                                OfflineMapsPage(regions, offlineError, tripTitles, deletingRegion,
+                                    onReload = { scope.launch { loadRegions() } },
+                                    onDelete = { region ->
+                                        deletingRegion = true
+                                        scope.launch {
+                                            try {
+                                                offlineStore.delete(region.native)
+                                                loadRegions()
+                                            } catch (_: IOException) {
+                                                offlineError = "The downloaded map could not be deleted."
+                                            } finally {
+                                                deletingRegion = false
+                                            }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = insets.calculateTopPadding())
+                    .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+            ) {
+                GlassIcon(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    label = "Back",
+                    backdrop = scrollBackdrop,
+                    onClick = onBack,
+                )
             }
         }
     }
@@ -451,4 +564,18 @@ internal fun SettingsCaption(text: String) {
 @Composable
 private fun SettingsChevron() {
     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = LocalIllucColors.current.secondaryText)
+}
+
+
+@Composable
+private fun RowScope.AppearanceTile(label: String, value: String, onClick: () -> Unit, preview: @Composable () -> Unit) {
+    val colors = LocalIllucColors.current
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(colors.surface)
+        .clickable(role = Role.Button, onClick = onClick).padding(11.dp)) {
+        Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center) { preview() }
+        Spacer(Modifier.height(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        SettingsCaption(value)
+    }
 }

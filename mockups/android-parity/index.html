@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc | Android concepts</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf);font-weight:100 900}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground, #222);font:14px Inter,sans-serif}
+main{max-width:820px;margin:auto}
+button,input{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0}
+button{cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px}
+button:active{opacity:.68}
+button:focus-visible,input:focus-visible{outline:3px solid #4986ee;outline-offset:-3px}
+nav,.pair,.flex,.spread,.bar,.status,.dock,.line,.row,.segment,.poi,.head,.item,.search,.actions{display:flex;align-items:center}
+nav{flex-wrap:wrap;justify-content:center;gap:4px;padding:4px 0 16px}
+nav button,.switch{font-size:13px;font-weight:550;min-height:36px;border-radius:22px;padding:0 14px}
+nav button[aria-pressed=true],nav button:hover,.switch{background:var(--secondary,#eee);color:var(--secondary-foreground,#111)}
+nav button[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor}
+.pair{gap:16px;justify-content:center}
+.slot{width:calc(50% - 8px);max-width:390px}
+.switch{display:none;margin:0 auto 10px}
+@media(max-width:599px){.slot{width:100%}.slot.hidden{display:none}.switch{display:flex}nav button{padding:0 9px}nav{padding-bottom:10px}}
+.phone{width:390px;height:820px;overflow:hidden;border-radius:35px;position:relative;background:white;color:#111;letter-spacing:-.3px;font-size:16px;border:1px solid #1113;box-shadow:0 2px 6px #0001;display:flex;flex-direction:column;isolation:isolate}
+.phone:after{content:'';position:absolute;bottom:7px;width:119px;height:4px;background:#111;border-radius:4px;left:135px;z-index:10}
+.status,.spread,.bar,.head{justify-content:space-between}
+.status{height:36px;flex:none;padding:2px 25px 0;font-size:14px;font-weight:620;letter-spacing:0;z-index:2}
+.bar{margin:0 10px;min-height:52px;font-weight:650;font-size:18px}
+.bar strong{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;letter-spacing:-.6px}
+.icon{width:48px;height:48px;border-radius:50%;flex:none}
+svg,img{display:block;flex:none}
+svg{stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+img{object-fit:cover;border-radius:14px}
+h1,h2,h3,p{margin:0}
+h1{font-size:32px;letter-spacing:-1.55px;line-height:39px}
+h2{font-size:22px;letter-spacing:-.85px}
+h3{font-size:17px;font-weight:650;letter-spacing:-.5px}
+b,strong{font-weight:650}
+small,.sub,.groupname{font-size:14px;line-height:20px;font-weight:450;color:#626267;display:block;letter-spacing:-.2px}
+small{font-size:13px}
+.head{margin:9px 20px 16px;min-height:44px}
+.flex,.actions{gap:12px}
+.scroll{flex:1;overflow:auto;scrollbar-width:none;padding:0 20px 22px}
+.pill,.primary{border-radius:100px;padding:0 17px;height:48px;background:#f1f1f3;font-size:15px;font-weight:600;white-space:nowrap}
+.primary,.black{background:#121212;color:white}
+.dates{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:2px 0 14px}
+.dates button{height:68px;flex-direction:column;gap:3px;border-radius:16px;background:#f5f5f6;font-size:13px;font-weight:500}
+.dates b{font-size:21px}
+.dates .on{background:#131313;color:#fff}
+.timeline{margin-top:6px}
+.line{position:relative;min-height:80px}
+.highlight{background:#f3f3f5;border-radius:16px}
+.line:not(:last-child):before{content:'';position:absolute;left:13px;height:100%;top:50%;border-left:1.5px dashed #bbb}
+.num{z-index:1;border-radius:50%;background:#151515;color:white;width:27px;height:27px;display:grid;place-items:center;flex:none;font-size:13px;font-weight:650}
+.grow{flex:1;min-width:0;text-align:left}
+.line>.grow{margin-left:12px;line-height:23px}
+.line small{color:#222;font-weight:550;font-variant-numeric:tabular-nums}
+.line .icon{margin-right:-12px}
+.line img,.row img{border-radius:13px}
+.dock{height:92px;flex:none;border-top:1px solid #eaeaea;padding:6px 6px 21px;background:white}
+.dock button{flex:1;height:60px;flex-direction:column;font-size:11.5px;letter-spacing:-.22px;font-weight:530;gap:3px;color:#626267}
+.dock .on{font-weight:700;color:#111}
+.dock span{width:54px;height:32px;display:grid;place-items:center;border-radius:20px}
+.dock .on span{background:#141414;color:white}
+.cover{border-radius:22px;overflow:hidden;position:relative;isolation:isolate;text-align:left;width:100%;height:234px;color:white;align-items:flex-start;justify-content:space-between;flex-direction:column;padding:17px}
+.cover img,.cover:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.cover:before{content:'';background:linear-gradient(transparent 25%,#000b);z-index:-1}
+.cover span{color:#111;background:#fffffff5;padding:7px 12px;border-radius:24px;font-size:13px;font-weight:600}
+.cover h1{margin-bottom:3px}
+.row{width:100%;gap:13px;justify-content:start;padding:15px 0}
+.row+.row,.item+.item{border-top:1px solid #eee}
+.row h3,.item h3{margin-bottom:4px}
+.section{margin:23px 0 4px;font-size:20px}
+.search{width:100%;height:48px;border-radius:16px;padding:0 15px;justify-content:flex-start;background:#f3f3f5;gap:10px;color:#5d5d63}
+.search input{min-width:0;width:100%;color:#111}
+.card{border:1px solid #e1e1e4;border-radius:20px;padding:18px;margin:12px 0 22px}
+.ticket{background:#f5f5f6;border-radius:17px;padding:15px 16px;margin-bottom:15px}
+.ticket code{font:bold 23px monospace;letter-spacing:.6px}
+.ticket .spread{border-top:1px dashed #ccc;margin-top:14px;padding-top:10px}
+.ticket .pill{background:white;height:40px}
+.settings{background:#f2f2f7}
+.group{background:white;border-radius:18px;overflow:hidden}
+.groupname{margin:24px 14px 8px;font-size:14px;font-weight:520}
+.item{padding:0 14px;min-height:55px;gap:12px;width:100%;font-weight:490;justify-content:start}
+.item>.sub{font-size:15px}
+.item>svg:last-child,.row>svg:last-child{color:#96969d}
+.tile,.avatar{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:white;flex:none}
+.avatar{border-radius:50%;height:54px;width:54px;background:linear-gradient(140deg,#9498a3,#454858);font-size:20px;font-weight:550}
+.segment{background:#e5e5ea;padding:3px;border-radius:12px}
+.segment button{flex:auto;border-radius:10px;font-size:14px;font-weight:550;height:42px}
+.segment .on{background:white;box-shadow:0 1px 5px #0002}
+.themes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px 9px}
+.themes button{display:block;font-size:13px;font-weight:500;position:relative}
+.themes img{width:100%;height:71px;margin-bottom:6px;border-radius:12px}
+.themes .on img{outline:2.5px solid #111;outline-offset:2px}
+.themes .num{position:absolute;top:5px;right:5px;width:22px;height:22px}
+.toggle{background:#ddd;width:46px;border-radius:20px;padding:3px}
+.toggle:before{content:'';display:block;background:white;width:24px;height:24px;border-radius:50%;box-shadow:0 1px 3px #0003}
+.toggle.on{background:#30b85c}
+.toggle.on:before{margin-left:auto}
+.map{position:absolute;inset:0 0 92px;background-size:auto 100%;background-position:center}
+.map:before{position:absolute;content:'';inset:0;background:linear-gradient(#fffe,transparent 23%);pointer-events:none}
+.mapbar{position:absolute;top:44px;left:14px;right:14px;gap:8px;display:flex}
+.mapbar>*,.float{background:#fff;box-shadow:0 2px 12px #0002}
+.mapbar .search{flex:1;border-radius:30px}
+.poi,.pin{position:absolute;transform:translate(-50%,-50%);min-height:48px;min-width:48px;flex-direction:column;gap:2px;font-size:12px;letter-spacing:-.15px;font-weight:700;text-shadow:0 0 3px white,0 0 3px white,1px 1px 2px white,-1px -1px 2px white}
+.poi{white-space:nowrap}.poi i{display:grid;place-items:center;width:27px;height:27px;color:white;background:var(--c);border-radius:50%;border:2px solid white;box-shadow:0 1px 3px #0002}
+.pin .num{width:34px;height:34px;border:2px solid white;text-shadow:none;box-shadow:0 2px 6px #0003;font-size:15px}
+.pin.active .num,.poi.active i{outline:6px solid #1212122b;transform:scale(1.18)}
+.sheet{position:absolute;bottom:0;left:0;right:0;padding:18px 20px;background:white;border-radius:26px 26px 0 0;box-shadow:0 -4px 20px #0001}
+.credit{position:absolute;bottom:100%;right:0;background:#fffd;padding:3px 6px;font-size:10px;margin-bottom:6px}
+.shade{position:absolute;inset:0;background:#0004;z-index:5}
+.shade .sheet{padding-bottom:35px}
+.actions>*{flex:1}
+.toast{position:absolute;z-index:9;bottom:102px;left:50%;transform:translateX(-50%);background:#222;color:white;padding:13px 18px;white-space:nowrap;border-radius:16px;font-size:14px}
+</style>
+<main>
+<nav aria-label="Screen pairs"></nav>
+<button class="switch"></button>
+<div class="pair"><div class="slot"></div><div class="slot hidden"></div></div>
+</main>
+<script>
+// Shared Illuc shapes from web/src/components/Icons.tsx and web/src/lib/poiIcons.ts.
+const icons = {
+  "Plus": "<path d=\"M12 5v14M5 12h14\" />",
+  "ArrowLeft": "<path d=\"M19 12H5M11 6l-6 6 6 6\" />",
+  "ChevronDown": "<path d=\"m6 10 6 6 6-6\" />",
+  "ChevronLeft": "<path d=\"m14 6-6 6 6 6\" />",
+  "ChevronRight": "<path d=\"m10 6 6 6-6 6\" />",
+  "FitPins": "<path d=\"M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" />",
+  "Map": "<path d=\"M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z\" /> <path d=\"M9 4v13.5M15 6.5V20\" />",
+  "List": "<path d=\"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01\" />",
+  "Route": "<circle cx=\"6\" cy=\"18\" r=\"2.5\" /> <circle cx=\"18\" cy=\"6\" r=\"2.5\" /> <path d=\"M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5\" />",
+  "Info": "<circle cx=\"12\" cy=\"12\" r=\"9\" /> <path d=\"M12 11v5M12 8h.01\" />",
+  "Calendar": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\" /> <path d=\"M16 3v4M8 3v4M3 10h18\" />",
+  "Clock": "<circle cx=\"12\" cy=\"12\" r=\"9\" /> <path d=\"M12 7v5l3 2\" />",
+  "Globe": "<circle cx=\"12\" cy=\"12\" r=\"9\" /> <path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\" />",
+  "MapPin": "<path d=\"M12 21s-6.5-5.3-6.5-11a6.5 6.5 0 1 1 13 0c0 5.7-6.5 11-6.5 11Z\" /> <circle cx=\"12\" cy=\"10\" r=\"2.2\" />",
+  "Ticket": "<path d=\"M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z\" /> <path d=\"M13 5v14\" stroke-dasharray=\"2.5 3\" />",
+  "Edit": "<path d=\"M14.5 5.5 18.5 9.5M4 20l4.2-1 10.6-10.6a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5 15.8 4 20Z\" />",
+  "Copy": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2.5\" /> <path d=\"M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9\" />",
+  "Check": "<path d=\"m5 12.5 4.5 4.5L19 7.5\" />",
+  "Sun": "<circle cx=\"12\" cy=\"12\" r=\"4\" /> <path d=\"M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\" />",
+  "Moon": "<path d=\"M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z\" />",
+  "Contrast": "<circle cx=\"12\" cy=\"12\" r=\"9\" /> <path d=\"M12 3v18M12 7l4 4M12 12l5 5\" />",
+  "LogOut": "<path d=\"M10 17l5-5-5-5M15 12H4M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3\" />",
+  "Devices": "<rect x=\"3\" y=\"5\" width=\"14\" height=\"10\" rx=\"2\" /> <path d=\"M7 19h6M10 15v4\" /> <rect x=\"15\" y=\"10\" width=\"6\" height=\"9\" rx=\"1.5\" />",
+  "Smartphone": "<rect x=\"5\" y=\"2\" width=\"14\" height=\"20\" rx=\"3\" /> <path d=\"M11 18h2\" />",
+  "Server": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"7\" rx=\"2\" /> <rect x=\"3\" y=\"14\" width=\"18\" height=\"7\" rx=\"2\" /> <path d=\"M7 6.5h.01M7 17.5h.01\" />",
+  "WifiOff": "<path d=\"M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.6M15.4 10.4a10 10 0 0 1 3.6 2.1M12 20h.01\" />",
+  "Close": "<path d=\"M6 6l12 12M18 6 6 18\" />",
+  "Search": "<circle cx=\"11\" cy=\"11\" r=\"7\" /> <path d=\"m20 20-3.8-3.8\" />",
+  "Lock": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"10\" rx=\"2.5\" /> <path d=\"M8 11V8a4 4 0 0 1 8 0v3\" />",
+  "Plane": "<path d=\"M21 16v-2l-8-5V3.8a1.3 1.3 0 0 0-2.6 0V9l-7.4 5v2l7.4-2.3V18l-2.2 1.7V21l3.5-1 3.5 1v-1.3L13 18v-4.3L21 16Z\" />",
+  "Train": "<rect x=\"6\" y=\"4\" width=\"12\" height=\"13\" rx=\"3\" /> <path d=\"M6 11h12M9 14h.01M15 14h.01M8 17l-2 3M16 17l2 3\" />",
+  "Bed": "<path d=\"M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M7 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12 7v2\" />",
+  "Utensils": "<path d=\"M6 3v7a2.5 2.5 0 0 0 2.5 2.5V21M9 3v6M12 3v7a2.5 2.5 0 0 1-3.5 2.5M17 3v18M17 3c2 1.5 2.5 4 2.5 7H17\" />",
+  "Compass": "<circle cx=\"12\" cy=\"12\" r=\"9\" /> <path d=\"m15.5 8.5-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z\" />",
+  "Bookmark": "<path d=\"M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z\" />",
+  "More": "<circle cx=\"5\" cy=\"12\" r=\"1\" /> <circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"19\" cy=\"12\" r=\"1\" />",
+  "User": "<circle cx=\"12\" cy=\"8\" r=\"4\" /> <path d=\"M5 20a7 7 0 0 1 14 0\" />",
+  "Users": "<circle cx=\"9\" cy=\"8.5\" r=\"3.5\" /> <path d=\"M3 20a6 6 0 0 1 12 0\" /> <circle cx=\"17\" cy=\"9.5\" r=\"2.5\" /> <path d=\"M16.5 14.5A5 5 0 0 1 21 19.5\" />",
+  "museum": "<path d=\"M2 9 12 3 22 9Z M5 12v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20\"/>",
+  "church": "<path d=\"M12 2v6m-2.5-4h5M7 21V12l5-4 5 4v9M7 14l-4 2v5h18v-5l-4-2M12 21v-4\"/>",
+  "camera": "<path d=\"M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0\"/>",
+  "coffee": "<path d=\"M3 8h14v5a7 7 0 0 1-14 0Z M17 9h2a3 3 0 0 1 0 6h-2M6 3v1m4-1v1m4-1v1M3 21h15\"/>",
+  "food": "<path d=\"M4 3v6a4 4 0 0 0 8 0V3M8 3v18M20 21V3q-5 3-4 11h4\"/>",
+  "tree": "<path d=\"M12 2 5 11h3l-5 6h18l-5-6h3Z M12 17v5\"/>",
+  "bus": "<path d=\"M5 18V6q0-3 3-3h8q3 0 3 3v12H5Zm0-6h14M5 7h14M8 15h.2m7.6 0h.2M7 18v3m10-3v3M2 8v3m20-3v3\"/>",
+  "books": "<path d=\"M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15\"/>",
+  "shop": "<path d=\"M5 8h14l2 13H3Z M9 10V6a3 3 0 0 1 6 0v4\"/>"
+}
+icons.Layers='<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>'
+icons.Gear='<path d="m9 4 1-2h4l1 2 2 1 2-.2 2 3.5-1.4 2v3.4l1.4 2-2 3.5-2-.2-2 1-1 2h-4l-1-2-2-1-2 .2-2-3.5 1.4-2v-3.4L3 8.3l2-3.5L7 5z"/><circle cx="12" cy="12" r="3.4"/>'
+const photos={
+  porto:'../../assets/photos/drawable-nodpi/travel_porto.webp',
+  hills:'../../assets/photos/drawable-nodpi/travel_hills.webp',
+  dolomites:'../../assets/photos/drawable-nodpi/travel_dolomites.webp',
+  kyoto:'../../assets/photos/drawable-nodpi/travel_kyoto.webp',
+  cafe:'../../assets/photos/drawable-nodpi/travel_cafe.webp',
+  station:'../../assets/photos/drawable-nodpi/travel_station.webp',
+  cathedral:'../../assets/photos/drawable-nodpi/travel_cathedral.webp',
+  hotel:'../../assets/photos/drawable-nodpi/travel_hotel.webp',
+  ribeira:'../../assets/photos/drawable-nodpi/travel_ribeira.webp',
+  trail:'../../assets/photos/drawable-nodpi/travel_trail.webp',
+}
+const bases={
+  Porcelain:'../../web/src/assets/maps/porcelain.webp',
+  Coast:'../../web/src/assets/maps/coast.webp',
+  Parchment:'../../web/src/assets/maps/parchment.webp',
+  Lagoon:'../../web/src/assets/maps/lagoon.webp',
+  Midnight:'../../web/src/assets/maps/midnight.webp',
+  Graphite:'../../web/src/assets/maps/graphite.webp'
+}
+const groups=[['Itinerary','day','map'],['Places','saved','place'],['Travel','transport','bookings'],['Trips','trips','details'],['Settings','settings','style']]
+const tabs=['day','saved','transport','bookings','details']
+const names={day:'Itinerary',map:'Map',saved:'Saved places',transport:'Transports',bookings:'Bookings',details:'Details',trips:'My trips',settings:'Settings',style:'Map appearance',place:'Place details'}
+const days=['Friday','Saturday','Sunday','Monday','Tuesday']
+const stops=[
+ [['09:00','Lisbon to Porto','Santa Apolónia','station'],['14:00','Hotel Carris','Rua do Infante','hotel']],
+ [['09:00','São Bento Station','Praça de Almeida Garrett','station'],['10:15','Porto Cathedral','Terreiro da Sé','cathedral'],['12:00','Ribeira Square','Praça da Ribeira','ribeira'],['13:30','Café do Cais','Cais da Ribeira','cafe'],['16:00','Jardim do Morro','Vila Nova de Gaia','trail']],
+ [['10:00','Douro Valley','Pinhão','hills']],
+ [],
+ [['18:00','Porto to Lisbon','Campanhã','station']]
+]
+const places=[
+ ['Livraria Lello','Rua das Carmelitas 144','books','#c13978','Shops',75,224],
+ ['Café Majestic','Rua de Santa Catarina 112','coffee','#db591e','Food',313,167],
+ ['Palácio da Bolsa','Rua de Ferreira Borges','museum','#8755c7','Sights',72,442],
+ ['Jardim da Cordoaria','Campo dos Mártires da Pátria','tree','#168566','Nature',81,327],
+ ['Bolhão','Rua de Fernandes Tomás','bus','#256ad7','Transit',184,148],
+ ['Hotel Carris','Rua do Infante','Bed','#4765a0','Hotels',78,509],
+ ['Santo Ildefonso','Praça da Batalha','church','#8755c7','Sights',291,314],
+ ['Guindalense','Escadas dos Guindais','food','#db591e','Food',314,454],
+]
+const pins=[[215,255],[210,357],[166,497],[228,485],[338,592]]
+const I=(k,n=21)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true">${icons[k]}</svg>`
+const photo=(key,w=56,h=w)=>`<img alt="" width="${w}" height="${h}" src="${photos[key]}">`
+const btn=(a,html,cls='',label='',style='')=>`<button data-a="${a}" class="${cls}" style="${style}" ${label?'aria-label="'+label+'"':''}>${html}</button>`
+const icon=(a,k,label)=>btn(a,I(k,23),'icon',label)
+const pill=(a,k,t,primary=false)=>btn(a,(k?I(k,18):'')+t,primary?'primary':'pill')
+const tile=(k,c)=>`<span class="tile" style="background:${c}">${I(k,20)}</span>`
+const bar=(t='Porto',back='trips',end=icon('members','Users','Share and members'))=>`<div class="bar">${icon(back,'ArrowLeft','Back')}<strong>${t}</strong>${end}</div>`
+const heading=(t,end='')=>`<div class="head"><h1>${t}</h1>${end}</div>`
+const section=t=>`<h2 class="section">${t}</h2>`
+const group=(label,content)=>`${label?'<div class="groupname">'+label+'</div>':''}<div class="group">${content}</div>`
+const item=(a,k,c,t,v='',end=I('ChevronRight',18))=>btn(a,`${k?tile(k,c):''}<span class="grow">${t}</span><span class="sub">${v}</span>${end}`,'item')
+const toggle=on=>`<span class="toggle ${on?'on':''}"></span>`
+const segment=(list,on,a)=>`<div class="segment">${list.map((x,i)=>btn(a+i,x,on===i?'on':'')).join('')}</div>`
+const scroll=html=>`<div class="scroll">${html}</div>`
+const status='<div class="status">9:41<svg width="61" height="16" viewBox="0 0 61 16" style="fill:currentColor;stroke:none"><path d="M1 14 14 2v12zM19 5Q27 -1 35 5L27 15Z"/><rect x="41" y="3" width="17" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="43" y="5" width="12" height="6" rx=".8"/><path d="M60 6h1v4h-1z"/></svg></div>'
+function dock(active){
+ return '<div class="dock">'+tabs.map((t,i)=>btn(t,`<span>${I(['List','Bookmark','Plane','Ticket','Info'][i],22)}</span>${i===1?'Saved':names[t]}`,active===t?'on':'',names[t])).join('')+'</div>'
+}
+function dates(d){
+ return '<div class="dates">'+days.map((day,i)=>btn('date'+i,day.slice(0,3)+'<b>'+(14+i)+'</b>',d===i?'on':'')).join('')+'</div>'
+}
+function day(s){
+ const rows=s.days[s.d].map(([time,title,addr,pic],i)=>`<div class="line ${s.highlight===i?'highlight':''}"><span class="num">${i+1}</span>${btn('pin'+i,`<div class="grow"><small>${time}</small><h3>${title}</h3><span class="sub">${addr}</span></div>${photo(pic,55)}`,'grow')}${icon('menu'+i,'More','Actions for '+title)}</div>`).join('')
+ return bar()+heading('Itinerary',pill('map','Map','Map'))+scroll(dates(s.d)+`<div class="spread"><h2>${days[s.d]}, May ${14+s.d}</h2>${pill('add','Plus','Add stop',true)}</div><div class="timeline">${rows||'<div class="card">No stops planned for this day.</div>'}</div>`)+dock('day')
+}
+function placeRow(i,a='poi'){
+ const [t,v,k,c,cat]=places[i]
+ return btn(a+i,`${tile(k,c)}<div class="grow"><h3>${t}</h3><small>${cat} · ${v}</small></div>${I('ChevronRight',18)}`,'row')
+}
+function saved(s){
+ const planned=s.saved.filter(i=>s.days.flat().some(stop=>stop[1]===places[i][0]))
+ const visible=s.saved.filter(i=>!s.filter||planned.includes(i)===(s.filter===2))
+ const filters=segment(['All '+s.saved.length,'Unplanned '+(s.saved.length-planned.length),'In itinerary '+planned.length],s.filter,'filter')
+ return bar()+heading('Saved places',pill('savedMap','Map','Map'))+scroll(`<label class="search">${I('Search')}<input placeholder="Search saved places" aria-label="Search saved places"></label>
+ <div style="margin:12px 0 6px">${filters}</div><div class="results">${visible.map(i=>placeRow(i)).join('')||'<p class="sub" style="padding:24px 0">No places in this group.</p>'}</div>
+ ${section('Routes')}${btn('route',tile('Route','#333')+'<div class="grow"><h3>Ribeira walk</h3><small>5 stops · Walking</small></div>'+I('ChevronRight',18),'row')}`)+dock('saved')
+}
+function mapView(s){
+ const p=s.place,focus=p!==null, list=s.days[s.d],pos=list.map((stop,i)=>stop[4]??pins[i%5])
+ const shift=focus?Math.max(0,places[p][6]-442):s.pin!==null?Math.max(0,(pos[s.pin]?.[1]||0)-512):0
+ const dots=places.map(([name,,k,c,cat,x,y],i)=>{
+  if(i!==p && ((s.from==='day' && list.some(stop=>stop[1]===name)) || (focus && y-shift>485)|| y-shift<118 || (s.pin!==null && y-shift>552) || (s.from==='saved'?!s.saved.includes(i):s.off.includes(cat)||i>=[3,6,8][s.density])))return ''
+  const ink=s.pack===0?'#222':c
+  return `<button aria-label="${name}" class="poi ${p===i?'active':''}" data-a="poi${i}" style="left:${x}px;top:${y}px;--c:${ink};color:${ink}"><i style="${['','','border-radius:6px','background:white;color:'+ink+';border-color:'+ink,'box-shadow:0 0 12px '+c][s.pack]}">${I(k,15)}</i>${s.labels||p===i?name:''}</button>`
+ }).join('')
+ const line=s.from==='saved'?'':`<svg width="388" height="640" style="position:absolute;top:0;pointer-events:none"><polyline points="${pos.join(' ')}" stroke="white" stroke-width="5"/><polyline points="${pos.join(' ')}" stroke="#111" stroke-width="2.8" stroke-dasharray="4 6"/></svg>`+pos.map(([x,y],i)=>`<button class="pin ${s.pin===i?'active':''}" style="left:${x}px;top:${y}px" data-a="pin${i}" aria-label="${list[i][1]}"><span class="num">${i+1}</span></button>`).join('')
+ let card=`<div class="spread"><div><h2>${s.from==='saved'?'Saved places':days[s.d]+', May '+(14+s.d)}</h2><small>${s.from==='saved'?s.saved.length+' places':list.length+' stops · Direct connections'}</small></div>${pill(s.from,'List','List',true)}</div>`
+ if(focus){
+  const [name,addr,k,c,cat]=places[p],added=s.saved.includes(p)
+  card=`<div class="flex">${tile(k,c)}<div class="grow"><small>${cat}</small><h2>${name}</h2></div>${icon('map','Close','Close place')}</div><p class="sub" style="margin:5px 0 18px">${addr}, Porto</p><div class="actions">${pill('save',added?'Check':'Bookmark',added?'Saved':'Save')}${pill('addPlace','Plus','Add to day',true)}</div>`
+ }else if(list[s.pin]){
+  const [time,name,addr,pic]=list[s.pin]
+  card=`<div class="flex">${photo(pic)}<div class="grow"><small>${time} · Stop ${s.pin+1}</small><h3>${name}</h3><small>${addr}</small></div>${icon('map','Close','Close stop')}</div>`
+ }
+ return `<div class="map" style="background-image:url(${bases[s.base]});background-position:center -${shift+62}px;background-repeat:no-repeat;background-color:#c8d4d9"><div style="position:absolute;inset:0;transform:translateY(-${shift}px)">${line}${dots}</div>
+ <div class="mapbar">${icon(s.from,'ArrowLeft','Back to list')}${btn('search',I('Search')+'Search places','search')}${icon('layers','Layers','Map appearance')}</div>
+ <div class="sheet"><span class="credit">OpenFreeMap · OpenMapTiles · © OpenStreetMap contributors</span>${card}</div></div><div style="flex:1"></div>`+dock(s.from)
+}
+function travel(book){
+ const legs=[['Fri, May 14','Lisbon','Santa Apolónia','09:00','Porto','Campanhã','11:50','AP 121'],['Tue, May 18','Porto','Campanhã','18:00','Lisbon','Santa Apolónia','20:50','AP 134']]
+ const bookings=[['Train','Lisbon to Porto','CP · Fri, May 14','T8Q4KL'],['Bed','Hotel Carris','May 14 - 18 · 4 nights','CAR-48219'],['Train','Porto to Lisbon','CP · Tue, May 18','N7J35B']]
+ const tickets=bookings.map(([k,t,d,r])=>`<div class="ticket"><div class="flex">${I(k,25)}<div><h3>${t}</h3><small>${d}</small></div></div><div class="spread"><code>${r}</code>${pill('copy'+r,'Copy','Copy')}</div></div>`).join('')
+ const journeys=legs.map(([d,a,x,t,b,y,u,n])=>`<h3>${d}</h3><div class="card"><div class="flex">${I('Train')}<b>CP · ${n}</b></div><div class="spread" style="margin:22px 0"><div><h2>${t}</h2><h3>${a}</h3><small>${x}</small></div><div><small>2h 50m</small><svg width="54" height="16"><path d="M1 8h50m-6-5 6 5-6 5"/></svg></div><div style="text-align:right"><h2>${u}</h2><h3>${b}</h3><small>${y}</small></div></div>${pill('bookings','Ticket','View booking')}</div>`).join('')
+ return bar()+heading(book?'Bookings':'Transports')+scroll(book?tickets:journeys)+dock(book?'bookings':'transport')
+}
+function trips(){
+ const row=(pic,t,d)=>btn('sample',photo(pic,62)+'<div class="grow"><h3>'+t+'</h3><small>'+d+'</small></div>'+I('ChevronRight'),'row')
+ return `<div class="bar" style="padding-left:10px"><div class="flex"><img src="../../assets/icon.svg" width="32" style="border-radius:8px" alt=""><h2>Illuc</h2></div>${icon('settings','Gear','Settings')}</div>`+heading('My trips',pill('sample','Plus','New trip',true))+scroll(btn('day',photo('porto')+'<span>Next trip</span><div><h1>Porto</h1>May 14 - 18, 2027 · 2 travelers</div>','cover')+section('Upcoming')+row('dolomites','Dolomites','July 3 - 10, 2027')+row('kyoto','Kyoto','October 8 - 19, 2027')+section('Past')+row('hills','Douro Valley','September 4 - 6, 2026'))
+}
+function details(){
+ return bar('Porto','trips','')+heading('Details',pill('edit','Edit','Edit trip'))+scroll(`<div class="cover" style="display:flex;flex-direction:column;align-items:start;height:184px;justify-content:end">${photo('porto')}<div><h1>Porto</h1>Portugal · May 14 - 18, 2027</div></div>
+ ${section('Trip information')}
+ ${item('edit','Globe','#60646b','Time zone','Europe/Lisbon')}
+ ${item('members','Users','#60646b','Share & members','2')}
+ ${item('offline','Map','#60646b','Offline map','Downloaded')}
+ ${section('Notes')}<p class="sub" style="margin-top:10px;font-size:16px;line-height:24px">Spend Saturday by the river. Take the train to Pinhão on Sunday.</p>`)+dock('details')
+}
+function settings(s){
+ return bar('','trips','')+heading('Settings')+scroll(
+ group('',btn('account','<span class="avatar">MC</span><div class="grow"><h3>Mia Costa</h3><span class="sub">@mia · Account & security</span></div>'+I('ChevronRight',18),'item','','height:84px'))+
+ group('Preferences',item('appearance','Contrast','#5856d6','Appearance','System')+item('style','Map','#249c5c','Map appearance',s.base)+item('offline','WifiOff','#1685ed','Offline maps','1 trip'))+
+ group('Account & server',item('devices','Devices','#1685ed','Devices','2 active')+item('instance','Server','#787880','Instance','illuc.example'))+
+ '<div style="height:26px"></div>'+group('',btn('signout','Sign out','item','','justify-content:center;color:#d62824')) )
+}
+function style(s){
+ return bar('Map appearance',s.returnTo,'')+scroll(`
+ <div style="position:relative;overflow:hidden;border-radius:20px;margin-top:12px;height:140px;background:center 40% / cover url(${bases[s.base]})">
+ ${places.slice(0,[1,3,5][s.density]).map(([t,,k,c,cat],i)=>s.off.includes(cat)?'':`<span class="poi" style="left:${[20,79,49,23,79][i]}%;top:${[27,27,56,78,78][i]}%;--c:${s.pack?c:'#222'};color:var(--c)"><i style="${['','','border-radius:6px','background:white;color:var(--c);border-color:var(--c)','box-shadow:0 0 12px var(--c)'][s.pack]}">${I(k,15)}</i>${s.labels?t:''}</span>`).join('')}</div>
+ <div class="groupname" style="margin:18px 0 12px">Base map</div><div class="themes">${Object.keys(bases).map(t=>btn('base'+t,`<img alt="" src="${bases[t]}">${t}${s.base===t?'<span class="num">'+I('Check',15)+'</span>':''}`,s.base===t?'on':'')).join('')}</div>
+ <div class="groupname">Place density</div>${segment(['Quiet','Balanced','Detailed'],s.density,'density')}
+ <div style="height:16px"></div>${group('',item('pack','','','Icon style',['Ink','Pop','Stamps','Outline','Glow'][s.pack])+item('labels','','','Place names','',toggle(s.labels))+item('categories','','','Categories',s.off.length?6-s.off.length+' of 6':'All'))}
+ <small style="margin:7px 12px">Applies to all trips on this device.</small>`)
+}
+function modal(s,a){
+ const list=(items,prefix,selected)=>items.map((t,i)=>item(prefix+i,'','',t,'',selected(i)?I('Check'):'')).join('')
+ let t='',body=''
+ if(a==='categories'){t='Categories';body=list(places.slice(0,6).map(p=>p[4]),'cat',i=>!s.off.includes(places[i][4]))}
+ if(a==='pack'){t='Icon style';body=list(['Ink','Pop','Stamps','Outline','Glow'],'pack',i=>s.pack===i)}
+ if(a==='appearance'){t='Appearance';body=item('noop','Contrast','#5856d6','Theme','System')+item('reduce','','','Reduce transparency','',toggle(s.reduce))}
+ if(a==='account'){t='Account';body=item('noop','User','#777','Display name','Mia Costa')+item('noop','Lock','#777','Change password')}
+ if(a==='devices'){t='Devices';body=item('noop','Smartphone','#777','Pixel 9','This phone','')+item('noop','Devices','#777','Chrome on Linux','Revoke','')}
+ if(a==='instance'){t='Instance';body=item('noop','Server','#777','illuc.example','Member','')}
+ if(a==='offline'){t='Offline maps';body=item('noop','Map','#249c5c','Porto','Downloaded',I('Check'))}
+ if(a==='members'){t='Share & members';body=item('noop','User','#777','Mia Costa','Owner','')+item('noop','User','#777','Alex Silva','Editor','')+pill('noop','Plus','Invite member',true)}
+ if(a==='edit'){t='Edit trip';body=item('noop','','','Title','Porto')+item('noop','','','Dates','May 14 - 18')+item('noop','','','Time zone','Europe/Lisbon')}
+ if(a==='signout'){t='Sign out?';body='<p style="margin:18px 0">This removes trips and booking references from this phone.</p>'+pill('close','','Cancel')}
+ if(a==='search'||a==='add'){
+  t=a==='search'?'Search places':'Add stop'
+  body=`<label class="search" style="margin:14px 0">${I('Search')}<input placeholder="Search Porto" aria-label="Search Porto"></label><div class="results">${[...new Set([...s.saved,0,1,2,3])].map(i=>placeRow(i,a==='add'?'pick':'poi')).join('')}</div>`
+ }
+ if(a==='addPlace'){t='Add to day';body=list(days.map((d,i)=>d+', May '+(14+i)),'choose',i=>i===s.d)}
+ if(a.startsWith('menu')){
+  const i=+a.slice(4)
+  t=s.days[s.d][i][1]
+  body=item('pin'+i,'Map','#555','Show on map')+item('noop','Edit','#555','Edit stop')+item('noop','Calendar','#555','Move to another day')+(i?item('up'+i,'','','Move up'):'')+(i<s.days[s.d].length-1?item('down'+i,'','','Move down'):'')+item('noop','','','<span style="color:#d62824">Delete stop</span>')
+ }
+ return `<div class="shade"><div class="sheet"><div class="spread"><h2>${t}</h2>${icon('close','Close','Close')}</div>${body}</div></div>`
+}
+const slots=[...document.querySelectorAll('.slot')]
+const nav=document.querySelector('nav'),swap=document.querySelector('.switch')
+let groupIndex=0,side=0,states=[]
+function start(i){
+ groupIndex=i;side=0
+ states=groups[i].slice(1).map(page=>({page:page==='place'?'map':page,place:page==='place'?0:null,from:'day',d:1,days:structuredClone(stops),saved:[1,2,3,5],filter:0,pin:null,base:'Porcelain',pack:1,density:1,labels:true,off:[],returnTo:'settings'}))
+ nav.innerHTML=groups.map(([t],j)=>`<button aria-pressed="${i===j}" data-group="${j}">${t}</button>`).join('')
+ slots.forEach((el,j)=>draw(j));showSide()
+}
+function showSide(){
+ slots.forEach((el,i)=>el.classList.toggle('hidden',i!==side))
+ swap.textContent='Show '+names[groups[groupIndex][2-side]]+' ↔'
+}
+function draw(i){
+ const s=states[i],page=s.page,el=slots[i]
+ const content={day,map:mapView,saved,transport:()=>travel(false),bookings:()=>travel(true),details,trips,settings,style}[page](s)
+ el.innerHTML=`<div class="phone ${['style','settings'].includes(page)?'settings':''}">${status}${content}</div>`
+ el.firstChild.style.zoom=el.clientWidth/390||1
+}
+function toast(el,t){
+ el.querySelector('.toast')?.remove()
+ const msg=document.createElement('div')
+ msg.className='toast';msg.textContent=t;el.firstChild.append(msg)
+ setTimeout(()=>msg.remove(),1700)
+}
+function act(i,a){
+ const s=states[i],el=slots[i],n=Number(a.slice(-1))
+ const open=key=>{el.querySelector('.shade')?.remove();el.firstChild.insertAdjacentHTML('beforeend',modal(s,key))}
+ const close=()=>el.querySelector('.shade')?.remove()
+ if(a==='close')return close()
+ if(a==='noop'||a==='sample')return toast(el,'Preview only')
+ if(a.startsWith('copy')){
+  navigator.clipboard?.writeText(a.slice(4)).then(()=>toast(el,'Reference copied'),()=>toast(el,a.slice(4)))
+  if(!navigator.clipboard)toast(el,a.slice(4))
+  return
+ }
+ if(a==='layers'||a==='style'){s.returnTo=s.page;s.page='style'}
+ else if(a==='map'||a==='savedMap'||a==='route'){
+  if(s.page==='saved')s.from='saved'
+  if(s.page==='day'||a==='route')s.from='day'
+  if(a==='route')s.d=1
+  if(s.page!=='style'){s.place=null;s.pin=null}
+  s.page='map'
+ }
+ else if(a in names){s.highlight=a==='day'&&s.page==='map'?s.pin:null;s.page=a;if(tabs.includes(a)){s.from=a==='saved'?'saved':'day';s.pin=null;s.place=null}}
+ else if(a.startsWith('filter'))s.filter=n
+ else if(a.startsWith('date')){s.d=n;s.highlight=null}
+ else if(a.startsWith('pin')){s.pin=n;s.place=null;s.page='map'}
+ else if(a.startsWith('poi')){s.place=n;s.pin=null;s.page='map'}
+ else if(a.startsWith('pick')){s.place=n;return open('addPlace')}
+ else if(a.startsWith('choose')){
+  s.highlight=null;s.d=n;s.days[n].push(['Any time',places[s.place][0],places[s.place][1],'porto',places[s.place].slice(-2)]);s.page='day';s.from='day';s.place=null
+  draw(i);const list=el.querySelector('.scroll');list.scrollTop=list.scrollHeight;return toast(el,'Added to '+days[n])
+ }
+ else if(a==='save'){s.saved=s.saved.includes(s.place)?s.saved.filter(x=>x!==s.place):[s.place,...s.saved]}
+ else if(a.startsWith('base'))s.base=a.slice(4)
+ else if(a.startsWith('density'))s.density=n
+ else if(a.startsWith('pack')&&a!=='pack')s.pack=n
+ else if(a==='labels')s.labels=!s.labels
+ else if(a==='reduce'){s.reduce=!s.reduce;return open('appearance')}
+ else if(/^cat\d/.test(a)){
+  const cat=places[n][4];s.off=s.off.includes(cat)?s.off.filter(x=>x!==cat):[cat,...s.off]
+  draw(i);return open('categories')
+ }
+ else if(/^(up|down)/.test(a)){const list=s.days[s.d];list.splice(n+(a.startsWith('up')?-1:1),0,list.splice(n,1)[0])}
+ else return open(a)
+ draw(i)
+}
+nav.onclick=e=>{if(e.target.dataset.group)start(+e.target.dataset.group)}
+swap.onclick=()=>{side=1-side;showSide()}
+slots.forEach((el,i)=>{
+ new ResizeObserver(()=>{if(el.firstChild&&el.clientWidth)el.firstChild.style.zoom=el.clientWidth/390}).observe(el)
+ el.onclick=e=>{
+  const a=e.target.closest('button')?.dataset.a
+  if(a)act(i,a)
+  else if(e.target.classList.contains('shade'))act(i,'close')
+ }
+ el.oninput=e=>{
+  const matches=[...el.querySelectorAll('.results .row')]
+  matches.forEach(row=>row.style.display=row.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none')
+ }
+ el.onkeydown=e=>{if(e.key==='Escape')act(i,'close')}
+})
+start(0)
+</script>
+</html>

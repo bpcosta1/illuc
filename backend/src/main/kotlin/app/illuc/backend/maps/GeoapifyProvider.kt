@@ -25,7 +25,9 @@ internal interface RoutingProvider {
 internal class GeoapifyProvider(
     private val endpoint: ProviderEndpoint,
     private val http: MapProviderHttp,
-) : GeocodingProvider, PlacesProvider, RoutingProvider {
+) : GeocodingProvider,
+    PlacesProvider,
+    RoutingProvider {
     override suspend fun search(query: String, bias: Coordinates?, limit: Int, autocomplete: Boolean): List<Location> {
         val path = if (autocomplete) "/v1/geocode/autocomplete" else "/v1/geocode/search"
         val params = mapOf(
@@ -55,6 +57,7 @@ internal class GeoapifyProvider(
                 params["filter"] = "circle:${area.center.lonLat()},${area.radiusMeters}"
                 params["bias"] = "proximity:${area.center.lonLat()}"
             }
+
             is PlaceArea.Bounds -> params["filter"] = "rect:${area.west},${area.south},${area.east},${area.north}"
         }
         query?.let { params["name"] = it }
@@ -63,8 +66,11 @@ internal class GeoapifyProvider(
 
     override suspend fun detail(sourceId: String): Location {
         val result = http.get(
-            endpoint, "/v2/place-details", mapOf("id" to sourceId, "features" to "details"),
-            cacheable = true, missing = { NotFoundException("Place details were not found.") },
+            endpoint,
+            "/v2/place-details",
+            mapOf("id" to sourceId, "features" to "details"),
+            cacheable = true,
+            missing = { NotFoundException("Place details were not found.") },
         )
         return locations(result, 1).firstOrNull() ?: throw NotFoundException("Place details were not found.")
     }
@@ -121,33 +127,32 @@ internal class GeoapifyProvider(
         )
     }
 
-    private fun locations(response: JsonObject, limit: Int): List<Location> =
-        response.features().asSequence().mapNotNull { feature ->
-            val props = feature.obj("properties") ?: throw upstreamError()
-            val point = feature.obj("geometry")?.takeIf { it.string("type") == "Point" }?.array("coordinates")
-            val lon = props.number("lon") ?: (point?.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
-            val lat = props.number("lat") ?: (point?.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
-            if (lat == null || lon == null || !Coordinates(lat, lon).isValid()) return@mapNotNull null
-            val address = safeText(props.string("formatted"), 500)
-            val name = safeText(props.string("name") ?: props.string("address_line1"), 200)
-                ?: address?.take(200) ?: return@mapNotNull null
-            val timeZone = props.obj("timezone")?.string("name")?.takeIf { it in zoneIds }
-            val category = (props.array("categories")?.lastOrNull() as? JsonPrimitive)?.content
-                ?: props.string("result_type")
-            Location(
-                name = name,
-                address = address,
-                latitude = lat,
-                longitude = lon,
-                metadata = LocationMetadata(
-                    category = safeText(category, 120),
-                    timeZone = safeText(timeZone, 100),
-                    source = endpoint.source,
-                    sourceId = safeText(props.string("place_id"), 2048, truncate = false),
-                    attribution = attribution(props),
-                ),
-            )
-        }.take(limit).toList()
+    private fun locations(response: JsonObject, limit: Int): List<Location> = response.features().asSequence().mapNotNull { feature ->
+        val props = feature.obj("properties") ?: throw upstreamError()
+        val point = feature.obj("geometry")?.takeIf { it.string("type") == "Point" }?.array("coordinates")
+        val lon = props.number("lon") ?: (point?.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
+        val lat = props.number("lat") ?: (point?.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
+        if (lat == null || lon == null || !Coordinates(lat, lon).isValid()) return@mapNotNull null
+        val address = safeText(props.string("formatted"), 500)
+        val name = safeText(props.string("name") ?: props.string("address_line1"), 200)
+            ?: address?.take(200) ?: return@mapNotNull null
+        val timeZone = props.obj("timezone")?.string("name")?.takeIf { it in zoneIds }
+        val category = (props.array("categories")?.lastOrNull() as? JsonPrimitive)?.content
+            ?: props.string("result_type")
+        Location(
+            name = name,
+            address = address,
+            latitude = lat,
+            longitude = lon,
+            metadata = LocationMetadata(
+                category = safeText(category, 120),
+                timeZone = safeText(timeZone, 100),
+                source = endpoint.source,
+                sourceId = safeText(props.string("place_id"), 2048, truncate = false),
+                attribution = attribution(props),
+            ),
+        )
+    }.take(limit).toList()
 
     private fun attribution(props: JsonObject): List<String> {
         val source = props.obj("datasource")?.string("attribution")

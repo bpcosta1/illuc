@@ -294,6 +294,43 @@ describe("SettingsView revamp", () => {
     expect(within(instancePanel).queryByText(/Provision user account/i)).not.toBeInTheDocument();
   });
 
+  it("lets the user choose their preferred directions provider in Appearance and persists it", async () => {
+    const user = userEvent.setup();
+    window.localStorage.removeItem("illuc.directionsProvider");
+    installSettingsApi();
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", "/settings");
+
+    const view = render(<App />);
+
+    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
+    const appearancePanel = screen.getByRole("tabpanel", { name: "Appearance" });
+
+    // Defaults to Google Maps
+    expect(within(appearancePanel).getByRole("button", { name: /^Google Maps/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Selecting Apple Maps persists to localStorage
+    await user.click(within(appearancePanel).getByRole("button", { name: /^Apple Maps/i }));
+    expect(within(appearancePanel).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(window.localStorage.getItem("illuc.directionsProvider")).toBe("apple");
+
+    // Survives remount
+    view.unmount();
+    render(<App />);
+    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
+    const reloadedAppearance = screen.getByRole("tabpanel", { name: "Appearance" });
+    expect(within(reloadedAppearance).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("supports keyboard navigation across the settings sidebar tabs", async () => {
     const user = userEvent.setup();
     installSettingsApi();

@@ -26,14 +26,13 @@ sealed class ApiException(
     val expectedRevision: Long? = null,
     val currentRevision: Long? = null,
 ) : RuntimeException(message) {
-    fun toResponse(): ApiErrorResponse =
-        ApiErrorResponse(
-            code = code,
-            message = message,
-            fields = fields,
-            expectedRevision = expectedRevision,
-            currentRevision = currentRevision,
-        )
+    fun toResponse(): ApiErrorResponse = ApiErrorResponse(
+        code = code,
+        message = message,
+        fields = fields,
+        expectedRevision = expectedRevision,
+        currentRevision = currentRevision,
+    )
 }
 
 class ValidationException(

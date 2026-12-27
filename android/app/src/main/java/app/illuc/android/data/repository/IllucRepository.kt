@@ -2,7 +2,7 @@ package app.illuc.android.data.repository
 
 import app.illuc.android.BuildConfig
 import app.illuc.android.data.api.AddSavedPlace
-import app.illuc.android.data.api.AddTripMemberRequestDto
+import app.illuc.android.data.api.CreateTripInvitationRequestDto
 import app.illuc.android.data.api.SaveRoute
 import app.illuc.android.data.api.WriteSavedPlace
 import app.illuc.android.data.api.MapLookup
@@ -43,6 +43,7 @@ import app.illuc.android.data.local.TripMemberCacheEntity
 import app.illuc.android.data.local.VerifiedTicketFile
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.CreatedTripInvitation
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
@@ -1136,24 +1137,39 @@ class IllucRepository(
         }
     }
 
-    suspend fun addTripMember(
+    suspend fun createTripInvitation(
         tripId: String,
-        username: String,
         role: TripCollaboratorRole,
-    ): ApiResult<TripMember> {
+        expiresInDays: Int = 7,
+    ): ApiResult<CreatedTripInvitation> {
         val session = requireSession() ?: return notSignedInFailure()
         return when (
-            val result = apiClient.addTripMember(
+            val result = apiClient.createTripInvitation(
                 session.serverUrl,
                 session.token,
                 tripId,
-                AddTripMemberRequestDto(username = username.trim(), role = role.apiValue),
+                CreateTripInvitationRequestDto(role = role.apiValue, expiresInDays = expiresInDays),
             )
         ) {
-            is ApiResult.Success -> {
-                refreshTrip(tripId, forceFullFetch = true)
+            is ApiResult.Success -> result
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
                 result
             }
+        }
+    }
+
+    suspend fun revokeTripInvitation(tripId: String, invitationId: String): ApiResult<Unit> {
+        val session = requireSession() ?: return notSignedInFailure()
+        return when (
+            val result = apiClient.revokeTripInvitation(
+                session.serverUrl,
+                session.token,
+                tripId,
+                invitationId,
+            )
+        ) {
+            is ApiResult.Success -> result
             is ApiResult.Failure -> {
                 handleAuthFailureIfNeeded(session, result.error)
                 result

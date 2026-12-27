@@ -1,5 +1,6 @@
 package app.illuc.android.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,13 +10,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +34,8 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Route
+import app.illuc.android.data.model.SavedRoute
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,12 +69,12 @@ import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ActionMenu
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
-import app.illuc.android.ui.components.GlassActionButton
-import app.illuc.android.ui.components.GlassControlSurface
+import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripPlanningLogic
 
@@ -127,14 +128,16 @@ internal fun TripSavedTab(
     searchQuery: String,
     canEdit: Boolean,
     isOnline: Boolean,
-    showMapButton: Boolean,
     listState: LazyListState,
+    topInset: Dp = 0.dp,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onFilterChange: (SavedFilterSelection) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddSavedPlace: () -> Unit,
+    onRoutes: () -> Unit,
+    onShowRoute: (SavedRoute) -> Unit,
     onEditSavedPlace: (SavedPlace) -> Unit,
     onAddPlaceToDay: (SavedPlace) -> Unit,
     onJumpToStop: (ItineraryStop) -> Unit,
@@ -209,54 +212,8 @@ internal fun TripSavedTab(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset + 24.dp),
+        contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
-        // Section header: Saved   [Map]  [+ Add]
-        item(key = "saved_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Saved",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.primaryText,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
-                if (showMapButton) {
-                    GlassControlSurface(
-                        onClick = { onOpenMap(null) },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Outlined.Map, null, tint = colors.primaryText, modifier = Modifier.size(18.dp))
-                            Text("Map", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                if (canEdit) {
-                    GlassActionButton(
-                        onClick = onAddSavedPlace,
-                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-
         // Search input matching android-saved.png
         item(key = "saved_search") {
             OutlinedTextField(
@@ -283,7 +240,7 @@ internal fun TripSavedTab(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
 
@@ -293,7 +250,7 @@ internal fun TripSavedTab(
             val plannedCount = snapshot.savedPlaces.count { it.id in linkedPlaceIds }
             val unplannedCount = snapshot.savedPlaces.size - plannedCount
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "chip_all") {
@@ -301,6 +258,20 @@ internal fun TripSavedTab(
                         label = "All ${snapshot.savedPlaces.size}",
                         active = activeFilter == SavedFilterSelection.All,
                         onClick = { onFilterChange(SavedFilterSelection.All) },
+                    )
+                }
+                item(key = "chip_unplanned") {
+                    SavedFilterPill(
+                        label = "Unplanned $unplannedCount",
+                        active = activeFilter == SavedFilterSelection.Unplanned,
+                        onClick = { onFilterChange(SavedFilterSelection.Unplanned) },
+                    )
+                }
+                item(key = "chip_planned") {
+                    SavedFilterPill(
+                        label = "In itinerary $plannedCount",
+                        active = activeFilter == SavedFilterSelection.Planned,
+                        onClick = { onFilterChange(SavedFilterSelection.Planned) },
                     )
                 }
                 items(snapshot.collections, key = { "col_${it.id}" }) { collection ->
@@ -316,20 +287,6 @@ internal fun TripSavedTab(
                         label = "$cat $count",
                         active = activeFilter == SavedFilterSelection.PlaceCategory(cat),
                         onClick = { onFilterChange(SavedFilterSelection.PlaceCategory(cat)) },
-                    )
-                }
-                item(key = "chip_planned") {
-                    SavedFilterPill(
-                        label = "Planned $plannedCount",
-                        active = activeFilter == SavedFilterSelection.Planned,
-                        onClick = { onFilterChange(SavedFilterSelection.Planned) },
-                    )
-                }
-                item(key = "chip_unplanned") {
-                    SavedFilterPill(
-                        label = "Unplanned $unplannedCount",
-                        active = activeFilter == SavedFilterSelection.Unplanned,
-                        onClick = { onFilterChange(SavedFilterSelection.Unplanned) },
                     )
                 }
                 if (snapshot.collections.isNotEmpty()) {
@@ -399,7 +356,7 @@ internal fun TripSavedTab(
                             }
                         }
                     }
-                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 20.dp))
+                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }
@@ -411,7 +368,7 @@ internal fun TripSavedTab(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -456,12 +413,22 @@ internal fun TripSavedTab(
                     onJumpToStop = onJumpToStop,
                     onLinkSuggestedStop = { stop -> onLinkSuggestedStop(stop, place) },
                     onManageCollections = { onManagePlaceCollections(place) },
-                    onShowOnMap = { onOpenMap("saved/${place.id}") },
+                    onShowOnMap = { onOpenMap(place.id) },
                     onDirections = { openExternalDirections(context, place.location, onCopiedFeedback) },
                     onRemoveFromCollection = activeCollection?.let { col -> { onRemoveFromCollection(col, place) } },
                     onUnsave = { pendingUnsave = place },
                 )
-                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 20.dp))
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+        }
+        item(key = "saved_routes") {
+            TextButton(onClick = onRoutes, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text("Saved routes · ${snapshot.savedRoutes.size}", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        items(snapshot.savedRoutes, key = { "route/${it.id}" }) { route ->
+            SettingsRow(route.name, "${route.waypoints.size} stops · ${route.mode.label}", Icons.Rounded.Route) {
+                onShowRoute(route)
             }
         }
     }
@@ -474,11 +441,22 @@ private fun SavedFilterPill(
     onClick: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    val reducedMotion = LocalReducedMotion.current
+    val bgColor by animateColorAsState(
+        targetValue = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+        label = "Saved filter bg",
+    )
+    val inkColor by animateColorAsState(
+        targetValue = if (active) colors.onAction else colors.primaryText,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+        label = "Saved filter ink",
+    )
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (active) colors.onAction else colors.primaryText,
+        color = bgColor,
+        contentColor = inkColor,
         modifier = Modifier
             .defaultMinSize(minHeight = 38.dp)
             .semantics { selected = active },
@@ -524,13 +502,12 @@ private fun SavedPlaceListRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClickRow)
-            .padding(start = 20.dp, end = 10.dp, top = 16.dp, bottom = 16.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Soft circular category icon badge (NO random stock photos!)
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.size(44.dp),
         ) {
@@ -563,7 +540,7 @@ private fun SavedPlaceListRow(
                 Box {
                     IconButton(
                         onClick = { menuOpen = true },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(Icons.Rounded.MoreHoriz, contentDescription = "Options for ${place.location.name}", tint = colors.primaryText)
                     }

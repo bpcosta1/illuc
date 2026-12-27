@@ -27,20 +27,19 @@ class Database(
         logger.info("Flyway migration finished: {} migrations applied, schema version={}", result.migrationsExecuted, result.targetSchemaVersion)
     }
 
-    fun isReady(): Boolean =
-        try {
-            dataSource.connection.use { conn ->
-                conn.prepareStatement("SELECT 1").use { stmt ->
-                    stmt.queryTimeout = 3
-                    stmt.executeQuery().use { rs ->
-                        rs.next() && rs.getInt(1) == 1
-                    }
+    fun isReady(): Boolean = try {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT 1").use { stmt ->
+                stmt.queryTimeout = 3
+                stmt.executeQuery().use { rs ->
+                    rs.next() && rs.getInt(1) == 1
                 }
             }
-        } catch (ex: Exception) {
-            logger.warn("Database readiness check failed: {}", ex.message)
-            false
         }
+    } catch (ex: Exception) {
+        logger.warn("Database readiness check failed: {}", ex.message)
+        false
+    }
 
     fun <T> inTransaction(
         isolation: Int = Connection.TRANSACTION_READ_COMMITTED,
@@ -69,8 +68,7 @@ class Database(
         }
     }
 
-    fun <T> withConnection(block: (Connection) -> T): T =
-        dataSource.connection.use(block)
+    fun <T> withConnection(block: (Connection) -> T): T = dataSource.connection.use(block)
 
     override fun close() {
         dataSource.close()

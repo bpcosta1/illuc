@@ -117,6 +117,15 @@ internal class MapAppearanceCatalog(context: Context) {
         val style = JSONObject(original)
         if (!style.getJSONObject("sources").has("openmaptiles")) return original
         style.remove("sprite")
+        val dark = appearance.base.isDark
+        style.put(
+            "light",
+            JSONObject()
+                .put("anchor", "viewport")
+                .put("color", if (dark) "#d8e4ff" else "#ffffff")
+                .put("intensity", if (dark) 0.55 else 0.42)
+                .put("position", expr(1.15, 210, 35)),
+        )
         val palette = data.getJSONObject("palettes").getJSONArray(appearance.base.name)
         val ground = palette.getString(0)
         val building = palette.getString(1)
@@ -128,10 +137,12 @@ internal class MapAppearanceCatalog(context: Context) {
         val label = palette.getString(7)
         val source = style.getJSONArray("layers")
         val layers = JSONArray()
+        var insertedBuildings3d = false
         for (index in 0 until source.length()) {
             val layer = source.getJSONObject(index)
             val id = layer.getString("id")
             val type = layer.getString("type")
+            if (id == "building-3d") continue
             if (type == "symbol" && isPoiLayer(id, layer.optString("source-layer"))) continue
             val paint = layer.optJSONObject("paint") ?: JSONObject().also { layer.put("paint", it) }
             when (type) {
@@ -171,7 +182,7 @@ internal class MapAppearanceCatalog(context: Context) {
                 }
                 "symbol" -> {
                     paint.put("text-color", label)
-                    paint.put("text-halo-color", if (appearance.base.isDark) ground else street)
+                    paint.put("text-halo-color", if (dark) ground else street)
                     if (id.startsWith("highway_name")) {
                         layer.put("minzoom", 14)
                         layer.getJSONObject("layout").put("text-transform", "none")
@@ -179,12 +190,67 @@ internal class MapAppearanceCatalog(context: Context) {
                     }
                 }
             }
+            if (!insertedBuildings3d && type == "symbol" && id != "water_name") {
+                layers.put(building3dLayer(appearance.base))
+                insertedBuildings3d = true
+            }
             layers.put(layer)
         }
+        if (!insertedBuildings3d) layers.put(building3dLayer(appearance.base))
         val enabled = symbolNames.filter { category(it) in appearance.categories }
         if (enabled.isNotEmpty()) layers.put(placeLayer(appearance, enabled))
         if (PoiCategory.Transit in appearance.categories) layers.put(placeLayer(appearance, listOf("plane"), airport = true))
         return style.put("layers", layers).toString()
+    }
+
+    private fun building3dLayer(base: BaseMap): JSONObject {
+        val (low, mid, tall, opacity) = when (base) {
+            BaseMap.Porcelain -> BuildingColors("#e4e4e1", "#d7dadf", "#b8c6d4", 0.88)
+            BaseMap.Coast -> BuildingColors("#eae5db", "#dcdbe0", "#b6c7d6", 0.88)
+            BaseMap.Parchment -> BuildingColors("#edd8bd", "#e3caa9", "#d5b794", 0.88)
+            BaseMap.Lagoon -> BuildingColors("#cfe1da", "#bed6ce", "#9fc2bd", 0.78)
+            BaseMap.Midnight -> BuildingColors("#2b3850", "#354766", "#49618a", 0.9)
+            BaseMap.Graphite -> BuildingColors("#363635", "#444442", "#595b5d", 0.9)
+        }
+        return JSONObject()
+            .put("id", "building-3d")
+            .put("type", "fill-extrusion")
+            .put("source", "openmaptiles")
+            .put("source-layer", "building")
+            .put("minzoom", 13)
+            .put(
+                "filter",
+                expr(
+                    "all",
+                    expr("match", expr("geometry-type"), expr("MultiPolygon", "Polygon"), true, false),
+                    expr("!=", expr("get", "hide_3d"), true),
+                ),
+            )
+            .put(
+                "paint",
+                JSONObject()
+                    .put(
+                        "fill-extrusion-color",
+                        expr(
+                            "interpolate",
+                            expr("linear"),
+                            expr("coalesce", expr("get", "render_height"), 0),
+                            0, low,
+                            40, mid,
+                            120, tall,
+                        ),
+                    )
+                    .put(
+                        "fill-extrusion-height",
+                        zoomStops(13, 0, 14.2, expr("coalesce", expr("get", "render_height"), 8)),
+                    )
+                    .put(
+                        "fill-extrusion-base",
+                        zoomStops(13, 0, 14.2, expr("coalesce", expr("get", "render_min_height"), 0)),
+                    )
+                    .put("fill-extrusion-opacity", zoomStops(13, 0, 13.8, opacity))
+                    .put("fill-extrusion-vertical-gradient", true),
+            )
     }
 
     private fun kindMatch(property: String, fallback: Any): JSONArray {
@@ -229,6 +295,8 @@ internal class MapAppearanceCatalog(context: Context) {
 }
 
 internal data class PreviewPlace(val x: Int, val y: Int, val symbol: String, val name: String, val tier: Int, val anchor: String)
+
+private data class BuildingColors(val low: String, val mid: String, val tall: String, val opacity: Double)
 
 private fun expr(vararg values: Any) = JSONArray(values.toList())
 

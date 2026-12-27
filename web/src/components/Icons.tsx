@@ -550,6 +550,54 @@ export function FolderIcon(props: IconProps) {
   );
 }
 
+export function SlidersIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 7h4m5 0h7M4 17h9m5 0h2" />
+      <circle cx="10.5" cy="7" r="2.5" />
+      <circle cx="15.5" cy="17" r="2.5" />
+    </BaseIcon>
+  );
+}
+
+export function ShareIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="18" cy="5" r="2.5" />
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="19" r="2.5" />
+      <path d="m8.3 10.8 7.4-4.5M8.3 13.2l7.4 4.5" />
+    </BaseIcon>
+  );
+}
+
+export function WhatsAppIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M20 11.6a8 8 0 0 1-11.9 7L4 20l1.4-4A8 8 0 1 1 20 11.6Z" />
+      <path d="M9.5 9.2c.2-.4.5-.5.8-.3l1.1.8c.2.2.2.5 0 .8l-.5.6c.5.9 1.2 1.6 2.1 2.1l.6-.5c.3-.2.6-.2.8 0l.8 1.1c.2.3.1.6-.3.8-.8.5-2 .3-3.4-.6-1.4-.9-2.5-2.1-3-3.5-.3-.8-.2-1.1 0-1.3Z" />
+    </BaseIcon>
+  );
+}
+
+export function InstagramIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+      <circle cx="12" cy="12" r="3.8" />
+      <circle cx="17.2" cy="6.8" r="0.7" fill="currentColor" />
+    </BaseIcon>
+  );
+}
+
+export function TelegramIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m21 4-3.2 15.2c-.2 1-.9 1.2-1.8.7l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1L17.4 5.5c.4-.4-.1-.6-.6-.2L5.3 12.6.6 11.1c-1-.3-1-1 .2-1.5L19.6 2.4c.9-.3 1.6.2 1.4 1.6Z" />
+    </BaseIcon>
+  );
+}
+
 export function CategoryIcon({
   category,
   size = 18,

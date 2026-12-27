@@ -65,8 +65,7 @@ internal data class WriteTicketRequest(
 
 internal data class TicketSource(val url: String?, val mediaType: String?, val content: ByteArray?)
 
-internal fun invalidTicket(field: String, message: String): Nothing =
-    throw ValidationException(listOf(FieldError(field, message)))
+internal fun invalidTicket(field: String, message: String): Nothing = throw ValidationException(listOf(FieldError(field, message)))
 
 // Check the document envelope, not just the client MIME type. Never execute or render PDFs on the server.
 private fun matchesFormat(bytes: ByteArray, mediaType: String?): Boolean {
@@ -78,7 +77,9 @@ private fun matchesFormat(bytes: ByteArray, mediaType: String?): Boolean {
     }
     val suffix = if (mediaType == "image/png") {
         byteArrayOf(73, 69, 78, 68, 0xAE.toByte(), 66, 96, 0x82.toByte())
-    } else byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+    } else {
+        byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+    }
     if (!bytes.copyOfRange(bytes.size - suffix.size, bytes.size).contentEquals(suffix)) return false
     return try {
         MemoryCacheImageInputStream(bytes.inputStream()).use { stream ->

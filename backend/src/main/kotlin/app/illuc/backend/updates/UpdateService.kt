@@ -146,16 +146,15 @@ class UpdateService(
         )
     }
 
-    private fun unavailableStatus(checkedAt: String): UpdateStatus =
-        UpdateStatus(
-            installedVersion = installedVersionNormalized,
-            latestVersion = null,
-            status = UpdateCheckStatus.UNAVAILABLE,
-            channel = channelSpec.channel,
-            pinned = channelSpec.pinned,
-            releaseUrl = null,
-            checkedAt = checkedAt,
-        )
+    private fun unavailableStatus(checkedAt: String): UpdateStatus = UpdateStatus(
+        installedVersion = installedVersionNormalized,
+        latestVersion = null,
+        status = UpdateCheckStatus.UNAVAILABLE,
+        channel = channelSpec.channel,
+        pinned = channelSpec.pinned,
+        releaseUrl = null,
+        checkedAt = checkedAt,
+    )
 
     internal data class EligibleRelease(
         val version: SemVer,
@@ -190,11 +189,10 @@ class UpdateService(
                 .maxWithOrNull(compareBy<EligibleRelease> { it.version }.thenBy { it.publishedAt })
         }
 
-        private fun hasPublishedVersionAsset(release: GitHubRelease): Boolean =
-            release.assets.any { asset ->
-                asset.name == VERSION_ASSET_NAME &&
-                    (asset.state == null || asset.state.equals("uploaded", ignoreCase = true))
-            }
+        private fun hasPublishedVersionAsset(release: GitHubRelease): Boolean = release.assets.any { asset ->
+            asset.name == VERSION_ASSET_NAME &&
+                (asset.state == null || asset.state.equals("uploaded", ignoreCase = true))
+        }
 
         private fun resolveReleaseUrl(htmlUrl: String?, repository: String, tagName: String): String {
             val candidate = htmlUrl?.trim().orEmpty()

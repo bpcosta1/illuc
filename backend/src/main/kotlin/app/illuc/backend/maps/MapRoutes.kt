@@ -86,19 +86,28 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
                 }
                 put {
                     val result = saved.writePlace(
-                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
+                        call.tripId(),
+                        call.currentSession().userId,
+                        Validation.parseUuidPathParam(call, "placeId"),
+                        call.receiveMapBody(),
                     )
                     call.respondMutation(HttpStatusCode.OK, result.snapshot, result)
                 }
                 delete {
                     val snapshot = saved.deletePlace(
-                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), Validation.parseExpectedRevisionFromDelete(call),
+                        call.tripId(),
+                        call.currentSession().userId,
+                        Validation.parseUuidPathParam(call, "placeId"),
+                        Validation.parseExpectedRevisionFromDelete(call),
                     )
                     call.respondMutation(HttpStatusCode.OK, snapshot, snapshot)
                 }
                 post("/add-to-itinerary") {
                     val result = trips.addSavedPlaceToItinerary(
-                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "placeId"), call.receiveMapBody(),
+                        call.tripId(),
+                        call.currentSession().userId,
+                        Validation.parseUuidPathParam(call, "placeId"),
+                        call.receiveMapBody(),
                     )
                     call.respondMutation(HttpStatusCode.Created, result.snapshot, result)
                 }
@@ -122,7 +131,10 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
                 }
                 delete {
                     val snapshot = saved.deleteRoute(
-                        call.tripId(), call.currentSession().userId, Validation.parseUuidPathParam(call, "routeId"), Validation.parseExpectedRevisionFromDelete(call),
+                        call.tripId(),
+                        call.currentSession().userId,
+                        Validation.parseUuidPathParam(call, "routeId"),
+                        Validation.parseExpectedRevisionFromDelete(call),
                     )
                     call.respondMutation(HttpStatusCode.OK, snapshot, snapshot)
                 }
@@ -151,7 +163,9 @@ private fun ApplicationCall.placeArea(): PlaceArea {
         val (west, south, east, north) = bounds.map { decimal(it) ?: invalidMapField(it, "All four bounds are required.") }
         if (!Coordinates(south, west).isValid() || !Coordinates(north, east).isValid() ||
             east - west <= 0 || east - west > 5 || north - south <= 0 || north - south > 5
-        ) invalidMapField("bounds", "Use valid coordinates with positive spans up to 5 degrees per axis.")
+        ) {
+            invalidMapField("bounds", "Use valid coordinates with positive spans up to 5 degrees per axis.")
+        }
         return PlaceArea.Bounds(west, south, east, north)
     }
     return PlaceArea.Circle(
@@ -169,12 +183,10 @@ private fun ApplicationCall.coordinates(lat: String, lon: String): Coordinates? 
     return requiredCoordinates(latitude, longitude, "coordinates")
 }
 
-private fun ApplicationCall.decimal(field: String): Double? =
-    query(field)?.let { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: invalidMapField(field, "Provide a finite number.") }
+private fun ApplicationCall.decimal(field: String): Double? = query(field)?.let { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: invalidMapField(field, "Provide a finite number.") }
 
-private fun ApplicationCall.integer(field: String, default: Int, max: Int): Int =
-    query(field)?.let { it.toIntOrNull()?.takeIf { value -> value in 1..max } ?: invalidMapField(field, "Must be an integer between 1 and $max.") }
-        ?: default
+private fun ApplicationCall.integer(field: String, default: Int, max: Int): Int = query(field)?.let { it.toIntOrNull()?.takeIf { value -> value in 1..max } ?: invalidMapField(field, "Must be an integer between 1 and $max.") }
+    ?: default
 
 private fun ApplicationCall.query(field: String): String? {
     val values = request.queryParameters.getAll(field) ?: return null
@@ -182,12 +194,11 @@ private fun ApplicationCall.query(field: String): String? {
     return values.single().trim()
 }
 
-private fun ApplicationCall.text(field: String, min: Int, max: Int): String? =
-    query(field)?.also {
-        if (it.length !in min..max || it.any(Char::isISOControl)) {
-            invalidMapField(field, "Provide $min to $max characters without control characters.")
-        }
+private fun ApplicationCall.text(field: String, min: Int, max: Int): String? = query(field)?.also {
+    if (it.length !in min..max || it.any(Char::isISOControl)) {
+        invalidMapField(field, "Provide $min to $max characters without control characters.")
     }
+}
 
 private fun ApplicationCall.privateMapsResponse() {
     response.header(HttpHeaders.CacheControl, "private, no-store")

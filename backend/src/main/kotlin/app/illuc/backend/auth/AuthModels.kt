@@ -11,12 +11,12 @@ enum class InstanceRole(val dbValue: String) {
     ADMIN("admin"),
 
     @SerialName("user")
-    USER("user");
+    USER("user"),
+    ;
 
     companion object {
-        fun fromDbValue(value: String): InstanceRole =
-            entries.firstOrNull { it.dbValue == value }
-                ?: throw IllegalArgumentException("Unknown instance role: $value")
+        fun fromDbValue(value: String): InstanceRole = entries.firstOrNull { it.dbValue == value }
+            ?: throw IllegalArgumentException("Unknown instance role: $value")
     }
 }
 
@@ -26,12 +26,12 @@ enum class UserStatus(val dbValue: String) {
     ACTIVE("active"),
 
     @SerialName("disabled")
-    DISABLED("disabled");
+    DISABLED("disabled"),
+    ;
 
     companion object {
-        fun fromDbValue(value: String): UserStatus =
-            entries.firstOrNull { it.dbValue == value }
-                ?: throw IllegalArgumentException("Unknown user status: $value")
+        fun fromDbValue(value: String): UserStatus = entries.firstOrNull { it.dbValue == value }
+            ?: throw IllegalArgumentException("Unknown user status: $value")
     }
 }
 
@@ -44,7 +44,8 @@ enum class TripRole(val dbValue: String) {
     EDITOR("editor"),
 
     @SerialName("viewer")
-    VIEWER("viewer");
+    VIEWER("viewer"),
+    ;
 
     val canEdit: Boolean
         get() = this == OWNER || this == EDITOR
@@ -53,9 +54,8 @@ enum class TripRole(val dbValue: String) {
         get() = this == OWNER
 
     companion object {
-        fun fromDbValue(value: String): TripRole =
-            entries.firstOrNull { it.dbValue == value }
-                ?: throw IllegalArgumentException("Unknown trip role: $value")
+        fun fromDbValue(value: String): TripRole = entries.firstOrNull { it.dbValue == value }
+            ?: throw IllegalArgumentException("Unknown trip role: $value")
     }
 }
 
@@ -65,7 +65,8 @@ enum class TripCollaboratorRole(val dbValue: String) {
     EDITOR("editor"),
 
     @SerialName("viewer")
-    VIEWER("viewer");
+    VIEWER("viewer"),
+    ;
 
     fun toTripRole(): TripRole = when (this) {
         EDITOR -> TripRole.EDITOR
@@ -73,9 +74,8 @@ enum class TripCollaboratorRole(val dbValue: String) {
     }
 
     companion object {
-        fun fromDbValue(value: String): TripCollaboratorRole =
-            entries.firstOrNull { it.dbValue == value }
-                ?: throw IllegalArgumentException("Unknown trip collaborator role: $value")
+        fun fromDbValue(value: String): TripCollaboratorRole = entries.firstOrNull { it.dbValue == value }
+            ?: throw IllegalArgumentException("Unknown trip collaborator role: $value")
     }
 }
 

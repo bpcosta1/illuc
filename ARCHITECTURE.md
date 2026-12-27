@@ -1,0 +1,36 @@
+# Illuc architecture
+
+One installation serves two independently updated clients. The server owns authorization and trip state. Android keeps a local copy so a traveler can still open the itinerary when the server is unreachable.
+
+## Runtime and code map
+
+| Boundary | Entry point | Responsibility |
+| --- | --- | --- |
+| Application | [Ktor startup](backend/src/main/kotlin/app/illuc/backend/Application.kt) | Configure services, migrate PostgreSQL, register routes and serve the web bundle from one origin. |
+| Database | [Database helpers](backend/src/main/kotlin/app/illuc/backend/db) and [Flyway migrations](backend/src/main/resources/db/migration) | Transactions, persistent records and schema evolution. |
+| Browser | [React application](web/src/App.tsx) and [API client](web/src/api/client.ts) | Views and editing state, typed requests and recovery from stale edits. |
+| Android | [Compose UI](android/app/src/main/java/app/illuc/android/ui) and [repository](android/app/src/main/java/app/illuc/android/data/repository/IllucRepository.kt) | Connect to the chosen server, refresh local data and expose it to screens. |
+| Packaging | [Dockerfile](Dockerfile) and [Compose](docker-compose.yaml) | Package the built JVM distribution and web bundle. A one-shot init service prepares credentials before the database and application start. |
+
+Kotlin keeps server and Android development in one language. The shared boundary is the [OpenAPI document](backend/openapi.yaml). Web generates [TypeScript definitions](web/src/api/generated.ts) from it. Android maintains its own [DTOs and HTTP client](android/app/src/main/java/app/illuc/android/data/api). Keep v1 changes additive where possible because an installed phone and a self-hosted server can be months apart. Discovery at `/api/v1/info` advertises supported API versions.
+
+## Follow an edit
+
+1. [Authentication](backend/src/main/kotlin/app/illuc/backend/auth) resolves the bearer session. [Trips](backend/src/main/kotlin/app/illuc/backend/trips) checks membership and role. Instance administration alone grants no access to another person's trips.
+2. The client edits a revisioned snapshot. [Itinerary validation](backend/src/main/kotlin/app/illuc/backend/itinerary) interprets dates in the traveler's local calendar. Each departure and arrival can have its own time zone and date. Reordering changes positions. Moving a scheduled stop across days must preserve overnight offsets and account for daylight-saving changes.
+3. For a revision-checked write the server locks the trip, checks the expected revision and commits related changes together. A stale write returns `409 stale_revision`. Preserve the draft while the user reloads the latest state. An omitted patch property keeps its value. Explicit null clears a nullable property.
+4. A consistent snapshot gives both clients the same ordering and references. Android reads through [Room](android/app/src/main/java/app/illuc/android/data/local) and keeps the previous copy after a failed refresh. Scope cached data to the server, account and session. Purge inaccessible data on sync and clear private state on sign-out or session revocation.
+
+## Data ownership
+
+- Day titles and notes survive removal of the final stop. A saved place can belong to multiple collections. Each visit keeps its own location and note, even after the saved place is removed.
+- A booking belongs to the trip and links to zero or more stops. Deleting a stop removes links and preserves confirmations. Stop writes can update bookings in the same transaction.
+- [Tickets](backend/src/main/kotlin/app/illuc/backend/tickets) have separate authenticated metadata and file requests. Keep originals and private issuer URLs out of shared snapshots. A holder identifies the traveler. Access requires membership and an uploader or recipient grant. Replacement rotates the ticket ID so a sync can discard obsolete copies.
+- [Maps](backend/src/main/kotlin/app/illuc/backend/maps) mediate lookup and routing. Clients fetch basemap assets directly. Manual edits and saved geometry remain usable through provider outages. See the [map contract](backend/maps-contract.md) for integrations and [operator guide](docs/deployment.md#maps-and-place-providers) for data flows.
+- [Update checks](backend/src/main/kotlin/app/illuc/backend/updates) cache stable release information for administrators. [Publication](docs/ci-cd.md) and [installation upgrades](docs/deployment.md#updating-illuc) are independent.
+
+## HTTP boundaries
+
+The [HTTP layer](backend/src/main/kotlin/app/illuc/backend/http) separates readiness, JSON errors and static files. Unknown API routes must return JSON errors. Missing assets must return 404. Browser deep links fall back to the SPA entry point. Keep immutable caching on fingerprinted assets and revalidate the entry point.
+
+See [Contributing](CONTRIBUTING.md) for checks that cross these boundaries and [Design](DESIGN.md) for the UI contract.

@@ -28,7 +28,7 @@ import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.MapLookup
 import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.PlaceLocation
-import app.illuc.android.ui.components.GlassIcon
+import app.illuc.android.ui.components.SolidIconButton
 import kotlinx.coroutines.delay
 
 @Composable
@@ -91,7 +91,7 @@ internal fun LocationSearch(
             keyboardActions = KeyboardActions(onSearch = { if (canSearch) submit() }),
             modifier = Modifier.weight(1f),
         )
-        if (onBookmarks != null) GlassIcon(Icons.Rounded.BookmarkBorder, "Saved places", onClick = onBookmarks)
+        if (onBookmarks != null) SolidIconButton(Icons.Rounded.BookmarkBorder, "Saved places", onClick = onBookmarks)
     }
     if (busy) Text("Searching…", style = MaterialTheme.typography.bodySmall)
     message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

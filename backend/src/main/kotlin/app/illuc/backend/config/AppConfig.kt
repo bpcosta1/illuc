@@ -25,7 +25,9 @@ data class AppConfig(
         get() = updateChecksEnabled && !updateRepository.isNullOrBlank()
 
     companion object {
-        val APP_VERSION = System.getenv("ILLUC_VERSION") ?: "0.1.0-dev"
+        private val developmentVersion = requireNotNull(AppConfig::class.java.getResource("/illuc-version.txt"))
+            .readText().trim() + "-dev"
+        val APP_VERSION = System.getenv("ILLUC_VERSION")?.trim().orEmpty().ifEmpty { developmentVersion }
         val SUPPORTED_API_VERSIONS = listOf("v1")
         private val REPOSITORY_REGEX = Regex("""^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$""")
 
@@ -68,7 +70,7 @@ data class AppConfig(
 
             val webDirRaw = env["WEB_DIR"]?.trim().orEmpty().ifEmpty { "/app/web" }
             val trustForwardedHeaders = env["TRUST_FORWARDED_HEADERS"]?.trim()?.equals("true", ignoreCase = true) ?: false
-            val appVersion = env["ILLUC_VERSION"]?.trim().orEmpty().ifEmpty { "0.1.0-dev" }
+            val appVersion = env["ILLUC_VERSION"]?.trim().orEmpty().ifEmpty { developmentVersion }
             val updateRepository = parseRepository(env["ILLUC_UPDATE_REPOSITORY"])
             val updateChecksEnabled = parseBoolean(
                 env["ILLUC_UPDATE_CHECKS"],

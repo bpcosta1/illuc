@@ -195,7 +195,7 @@ export function InviteView({
                 <span>
                   You are currently signed in as <strong>{user.displayName}</strong> (@{user.username}).
                   Registration invitations create a new account. Sign out first to accept this
-                  invitation on this browser, or ask the trip owner to add @{user.username} directly.
+                  invitation on this browser.
                 </span>
               </div>
               <div className="dialog-actions">

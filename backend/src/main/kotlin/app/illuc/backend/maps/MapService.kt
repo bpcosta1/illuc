@@ -52,7 +52,9 @@ internal class MapService(
         if (request.waypoints.size !in 2..12) invalidMapField("waypoints", "Provide 2 to 12 waypoints.")
         if ((request.tripId == null) != (request.expectedRevision == null) ||
             request.expectedRevision?.let { it < 1 } == true
-        ) invalidMapField("expectedRevision", "Provide a trip ID and a positive revision together.")
+        ) {
+            invalidMapField("expectedRevision", "Provide a trip ID and a positive revision together.")
+        }
 
         val stopIds = request.waypoints.mapIndexed { index, waypoint ->
             val field = "waypoints[$index]"
@@ -93,11 +95,15 @@ internal class MapService(
         val referencedStops = ids.map { stops.getValue(it.toString()) }
         val preview = if (request.optimize && canOptimize(referencedStops, stops.values, bookedStopIds)) {
             val alternative = nearestNeighborOrder(points, resolved)
-            if (alternative == order) null else try {
-                provider.route(request.mode, points, alternative).takeIf { it.durationSeconds < route.durationSeconds }
-            } catch (_: MapsException) {
-                // A failed optional candidate must not discard the ordered route.
+            if (alternative == order) {
                 null
+            } else {
+                try {
+                    provider.route(request.mode, points, alternative).takeIf { it.durationSeconds < route.durationSeconds }
+                } catch (_: MapsException) {
+                    // A failed optional candidate must not discard the ordered route.
+                    null
+                }
             }
         } else {
             null
@@ -108,8 +114,7 @@ internal class MapService(
     override fun close() = http.close()
 }
 
-private fun ItineraryStop.isRouteAnchor(bookedStopIds: Set<String> = emptySet()) =
-    start != null || end != null || bookings.isNotEmpty() || id in bookedStopIds
+private fun ItineraryStop.isRouteAnchor(bookedStopIds: Set<String> = emptySet()) = start != null || end != null || bookings.isNotEmpty() || id in bookedStopIds
 
 private fun canOptimize(
     referenced: List<ItineraryStop>,
@@ -161,9 +166,7 @@ internal fun requiredCoordinates(latitude: Double?, longitude: Double?, field: S
     }
 }
 
-internal fun parseMapUuid(value: String, field: String): UUID =
-    runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) }
-        ?: invalidMapField(field, "Must be a valid UUID.")
+internal fun parseMapUuid(value: String, field: String): UUID = runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) }
+    ?: invalidMapField(field, "Must be a valid UUID.")
 
-internal fun invalidMapField(field: String, reason: String): Nothing =
-    throw ValidationException(listOf(FieldError(field, reason)))
+internal fun invalidMapField(field: String, reason: String): Nothing = throw ValidationException(listOf(FieldError(field, reason)))

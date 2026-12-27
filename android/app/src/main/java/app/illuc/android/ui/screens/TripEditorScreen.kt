@@ -1,5 +1,6 @@
 package app.illuc.android.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.EditorSheet
 import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.IllucLabeledTextField
+import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.TimeZonePickerField
 import app.illuc.android.ui.components.TimeZonePickerSheet
 import app.illuc.android.ui.components.TimeZoneQuickPick
@@ -45,6 +47,7 @@ import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.TripDraft
 import app.illuc.android.ui.state.TripEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TimeZoneCatalog
 import app.illuc.android.util.TripPlanningLogic
@@ -65,6 +68,7 @@ fun TripEditorScreen(
     onClose: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    val reducedMotion = LocalReducedMotion.current
     val draft = state.draft
     var showDestinationSearch by remember { mutableStateOf(false) }
     var showTimeZonePicker by remember { mutableStateOf(false) }
@@ -333,17 +337,26 @@ fun TripEditorScreen(
                     }) { Text("Clear destination") }
                 }
             }
-            if (showDestinationSearch && canEditDestination && isOnline && searchCapabilities != null) {
-                LocationSearch(
-                    capabilities = searchCapabilities,
-                    lookup = onLocationLookup,
-                    onSelect = { place ->
-                        onUpdateDraft { it.copy(destination = place) }
-                        showDestinationSearch = false
-                    },
-                    bias = destination.point(),
-                )
-            } else if (destination == null && mapsCapabilities != null && searchCapabilities == null) {
+            AnimatedVisibility(
+                visible = showDestinationSearch && canEditDestination && isOnline && searchCapabilities != null,
+                enter = IllucMotion.expandEnter(reducedMotion),
+                exit = IllucMotion.collapseExit(reducedMotion),
+            ) {
+                searchCapabilities?.let { caps ->
+                    LocationSearch(
+                        capabilities = caps,
+                        lookup = onLocationLookup,
+                        onSelect = { place ->
+                            onUpdateDraft { it.copy(destination = place) }
+                            showDestinationSearch = false
+                        },
+                        bias = destination.point(),
+                    )
+                }
+            }
+            if (!(showDestinationSearch && canEditDestination && isOnline && searchCapabilities != null) &&
+                destination == null && mapsCapabilities != null && searchCapabilities == null
+            ) {
                 Text("Destination search is unavailable on this server.", style = MaterialTheme.typography.bodySmall)
             }
             state.fieldErrors.filterKeys { it == "destination" || it.startsWith("destination.") }

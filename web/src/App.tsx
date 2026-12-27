@@ -6,6 +6,7 @@ import { ThemeProvider } from "./lib/theme";
 import { InviteView } from "./views/InviteView";
 import { SignInView } from "./views/SignInView";
 import { TripDetailView } from "./views/TripDetailView";
+import { TripJoinView } from "./views/TripJoinView";
 import { SettingsView } from "./views/SettingsView";
 import { TripsView } from "./views/TripsView";
 
@@ -48,7 +49,26 @@ function AppContent() {
   }
 
   if (status === "unauthenticated") {
-    return <SignInView />;
+    return (
+      <SignInView
+        noticeBanner={
+          route.name === "join"
+            ? "Sign in with your existing Illuc account to join this trip. New accounts can only be invited from global Settings."
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (route.name === "join") {
+    return (
+      <TripJoinView
+        key={route.token}
+        token={route.token}
+        onJoined={(tripId) => navigate({ name: "trip", tripId }, { replace: true })}
+        onGoToTrips={() => navigate({ name: "trips" }, { replace: true })}
+      />
+    );
   }
 
   if (route.name === "settings") return <SettingsView onHome={() => navigate({ name: "trips" })} />;

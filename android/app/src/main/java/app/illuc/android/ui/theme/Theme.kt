@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.illuc.android.data.model.ThemePreference
 
-// Shared design tokens from docs/design.md
+// Shared design tokens from DESIGN.md
 object IllucPalette {
     val LightCanvas = Color(0xFFFFFFFF)
     val LightSurface = Color(0xFFFFFFFF)

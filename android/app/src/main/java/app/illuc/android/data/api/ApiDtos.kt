@@ -1,6 +1,7 @@
 package app.illuc.android.data.api
 
 import app.illuc.android.data.model.BookingReference
+import app.illuc.android.data.model.CreatedTripInvitation
 import app.illuc.android.data.model.HealthInfo
 import app.illuc.android.data.model.InstanceRole
 import app.illuc.android.data.model.ItineraryDay
@@ -17,6 +18,8 @@ import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripBooking
+import app.illuc.android.data.model.TripCollaboratorRole
+import app.illuc.android.data.model.TripInvitationInfo
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripRole
@@ -122,23 +125,67 @@ data class TripMemberDto(
 }
 
 @Serializable
+data class TripInvitationInfoDto(
+    val id: String,
+    val role: String,
+    val createdBy: UserSummaryDto,
+    val expiresAt: String,
+    val createdAt: String,
+    val usesCount: Int = 0,
+    val note: String? = null,
+    val revokedAt: String? = null,
+    val lastUsedAt: String? = null,
+) {
+    fun toDomain() = TripInvitationInfo(
+        id = id,
+        role = if (role.equals("viewer", ignoreCase = true)) {
+            TripCollaboratorRole.VIEWER
+        } else {
+            TripCollaboratorRole.EDITOR
+        },
+        createdBy = createdBy.toDomain(),
+        expiresAt = expiresAt,
+        createdAt = createdAt,
+        usesCount = usesCount,
+        note = note,
+        revokedAt = revokedAt,
+        lastUsedAt = lastUsedAt,
+    )
+}
+
+@Serializable
+data class CreateTripInvitationRequestDto(
+    val role: String,
+    val expiresInDays: Int = 7,
+)
+
+@Serializable
+data class CreatedTripInvitationResponseDto(
+    val invitation: TripInvitationInfoDto,
+    val token: String,
+    val invitePath: String,
+) {
+    fun toDomain() = CreatedTripInvitation(
+        invitation = invitation.toDomain(),
+        token = token,
+        invitePath = invitePath,
+    )
+}
+
+@Serializable
 data class TripMembersResponseDto(
     val tripId: String,
     val myRole: String,
     val members: List<TripMemberDto> = emptyList(),
+    val tripInvitations: List<TripInvitationInfoDto> = emptyList(),
 ) {
     fun toDomain() = TripMembersInfo(
         tripId = tripId,
         myRole = TripRole.fromApi(myRole),
         members = members.map { it.toDomain() },
+        tripInvitations = tripInvitations.map { it.toDomain() },
     )
 }
-
-@Serializable
-data class AddTripMemberRequestDto(
-    val username: String,
-    val role: String,
-)
 
 @Serializable
 data class UpdateTripMemberRequestDto(

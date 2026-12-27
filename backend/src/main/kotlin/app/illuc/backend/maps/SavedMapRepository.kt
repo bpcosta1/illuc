@@ -31,15 +31,14 @@ internal class SavedMapRepository<T>(
         }
     }
 
-    fun get(conn: Connection, tripId: UUID, id: UUID): T =
-        conn.prepareStatement("SELECT payload FROM $table WHERE trip_id = ? AND id = ?").use { stmt ->
-            stmt.setObject(1, tripId)
-            stmt.setObject(2, id)
-            stmt.executeQuery().use { rows ->
-                if (!rows.next()) throw missing()
-                AppJson.decodeFromString(serializer, rows.getString(1))
-            }
+    fun get(conn: Connection, tripId: UUID, id: UUID): T = conn.prepareStatement("SELECT payload FROM $table WHERE trip_id = ? AND id = ?").use { stmt ->
+        stmt.setObject(1, tripId)
+        stmt.setObject(2, id)
+        stmt.executeQuery().use { rows ->
+            if (!rows.next()) throw missing()
+            AppJson.decodeFromString(serializer, rows.getString(1))
         }
+    }
 
     fun insert(conn: Connection, tripId: UUID, id: UUID, now: Instant, value: T) {
         conn.prepareStatement("INSERT INTO $table (trip_id, id, created_at, payload) VALUES (?, ?, ?, ?::jsonb)").use { stmt ->

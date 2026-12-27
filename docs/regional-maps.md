@@ -1,6 +1,6 @@
 # Self-host regional maps
 
-This optional Compose overlay runs Photon for address lookup, PostGIS for place discovery, Valhalla for routing, and nginx for vector basemap assets. The gateway translates Illuc's [local provider contract](../backend/maps-contract.md#operator-configuration) to those services. The default installation needs only the root Compose file.
+This optional Compose overlay runs Photon for address lookup, PostGIS for place discovery, Valhalla for routing, and nginx for vector basemap assets. The gateway translates Illuc's [local provider contract](../backend/maps-contract.md#local-gateway) to those services. The default installation needs only the root Compose file.
 
 Run the commands below from a checkout of the Illuc repository. Keep the existing Compose project name if you are adding maps to an existing installation. The default regional PostGIS image targets `linux/amd64`. On other platforms, set `REGIONAL_POSTGIS_IMAGE` to a locally available equivalent PostgreSQL 17 image with PostGIS and the standard PostgreSQL entrypoint. You can also override `REGIONAL_VALHALLA_IMAGE` and `REGIONAL_ASSETS_IMAGE` to pin compatible images.
 
@@ -71,21 +71,19 @@ Use both Compose files for later regional `up`, `ps`, `logs`, and `down` command
 
 ## Coverage and limits
 
-- Coverage comes from the chosen Photon index, POI catalog, routing graph, and basemap. They can have different boundaries and update dates. The overlay provides no automatic downloads, data conversion, cross-dataset deduplication, or timezone lookup. Photon returns address suggestions, and discovery details apply to IDs from the regional POI catalog.
-- Places are filtered by the six supported categories and optional case-insensitive name substring. A circle spans 1–25,000 m, ordered by proximity. A bounding box can span up to five degrees on either axis and cannot cross the antimeridian. Lookup returns at most 20 results, or five for reverse geocoding.
-- Valhalla serves walking, cycling, and driving for 2–12 ordered waypoints. The gateway caps the total geometry at 30,000 positions. Valhalla's graph and costing limits also apply. The adapter returns geometry, distance, and duration. Coverage gaps can yield empty search results or a 422 from routing.
+- Coverage comes from the chosen Photon index, POI catalog, routing graph, and basemap. They can have different boundaries and update dates. Operators prepare and deduplicate the data. The overlay has no time zone lookup. Photon returns address suggestions, and discovery details apply to IDs from the regional POI catalog.
+- The gateway supports the [map query and route constraints](../backend/maps-contract.md) and filters places by category and optional case-insensitive name substring. Circle results are ordered by proximity. Valhalla's graph and costing limits also apply. Coverage gaps can yield empty search results or a 422 from routing.
 - Illuc has a four-second provider deadline. The gateway limits each HTTP upstream read to 2 MiB and configures a 2.5-second socket timeout, a two-second database connection timeout, and a 1.5-second SQL statement deadline. Start with a small region and confirm its usual routes fit these limits before expanding coverage.
-- The example style has no remote font or sprite references. A replacement must keep every asset URL on your infrastructure for local-only map traffic. The asset server delivers prebuilt tiles on demand. For optional Android offline downloads, see the [custom style build setting](deployment.md#maps-and-place-providers).
+- The example style has no remote font or sprite references. A replacement must keep every asset URL on your infrastructure for local-only map traffic. The asset server delivers prebuilt tiles on demand. For optional Android offline downloads, see the [custom style build setting](../android/MAPS.md#offline-basemaps).
 
 If the API exposes a capability but requests fail, use `docker compose -f docker-compose.yaml -f deploy/regional/compose.yaml ps` and inspect the corresponding service logs. For map asset problems, fetch `/maps/style.json` and a tile URL from the client's network. For failed lookup, verify the mounted Photon directory contains its index and check that the POI import completed. For routing, verify the graph files match the running Valhalla version and contain both endpoints.
 
 ## Integration check
 
-Build a current Illuc image using the [source build instructions](../README.md#build-from-source). Run the default and regional checks from the repository root:
+Build the image using the [integration instructions](../CONTRIBUTING.md#integration-checks). From the repository root, run the additional regional check.
 
 ```sh
-./scripts/smoke.sh illuc:local
 ./scripts/smoke-regional.sh illuc:local
 ```
 
-The regional check needs Bash, OpenSSL, curl, jq, and coreutils. It starts an isolated Compose project with the real Illuc API, gateway, PostGIS, and nginx. It imports three CSV rows, checks lookup, discovery, details, routing and attribution, and serves one generated vector tile. Photon and Valhalla use small local HTTP fixtures, so this check requires no regional datasets or Photon and Valhalla images. Set `REGIONAL_POSTGIS_IMAGE` to use an existing compatible PostGIS image. To validate a real deployment, test an address, a known discovery point, and a route within your loaded region from a signed-in client and confirm tiles come from your configured asset origin.
+The regional check starts an isolated Compose project with the real Illuc API, gateway, PostGIS, and nginx. It imports three CSV rows, checks lookup, discovery, details, routing and attribution, and serves one generated vector tile. Photon and Valhalla use small local HTTP fixtures, so this check requires no regional datasets or Photon and Valhalla images. Set `REGIONAL_POSTGIS_IMAGE` to use an existing compatible PostGIS image. To validate a real deployment, test an address, a known discovery point, and a route within your loaded region from a signed-in client and confirm tiles come from your configured asset origin.

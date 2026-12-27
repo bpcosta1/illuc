@@ -239,9 +239,15 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     }
     if (p === "/api/v1/trips/weekend/tickets" && method === "GET") return json({ tickets: [] });
     if (p === "/api/v1/trips/weekend/members") {
-      return json({ tripId: "weekend", members: ["Mia Costa", "Jo Silva", "Ana Lopes"].map((displayName, i) => ({
-        user: { displayName, username: "member" + i, id: "member" + i }, role: i ? "editor" : "owner", joinedAt: timestamp,
-      })) });
+      return json({
+        tripId: "weekend",
+        myRole: "owner",
+        members: ["Mia Costa", "Jo Silva", "Ana Lopes"].map((displayName, i) => ({
+          user: { displayName, username: "member" + i, id: "member" + i }, role: i ? "editor" : "owner", joinedAt: timestamp,
+        })),
+        pendingInvitations: [],
+        tripInvitations: [],
+      });
     }
     if (p === "/api/v1/trips") {
       if (method === "POST") {
@@ -449,8 +455,11 @@ try {
   const planner = dragging.page;
   const rows = planner.locator(".plan-stop-row");
   const gate = planner.locator("#itinerary-stop-gate .plan-stop-main");
-  await planner.locator(".member-stack").getByText("AL").waitFor({ state: "attached" });
-  assert.deepEqual(await planner.locator(".member-stack span").allTextContents(), ["MC", "JS", "AL"]);
+  await planner.locator(".trip-people-stack").getByText("AL").waitFor({ state: "attached" });
+  assert.deepEqual(
+    await planner.locator(".trip-people-stack .trip-avatar:not(.trip-avatar--add)").allTextContents(),
+    ["MC", "JS", "AL"],
+  );
   await gate.hover();
   await screenshot(planner, "stop-hover");
   await planner.mouse.down();
@@ -585,15 +594,13 @@ try {
   await map.getByRole("button", { name: "Expand Days panel" }).waitFor();
   await map.getByRole("button", { name: "Expand Days panel" }).click();
 
-  // Bookings, transport filtering, trip details and returning to the map.
-  await page.getByRole("tab", { name: /Bookings/ }).click();
+  // Tickets tab, removal of Transport filter, Trip options menu, and returning to the map.
+  await page.getByRole("tab", { name: /Tickets/ }).click();
   await page.getByText("RIVER25", { exact: true }).waitFor();
   await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
-  const transport = leftPanel.getByRole("button", { name: "Transport", exact: true });
-  await transport.click();
-  await leftPanel.getByText("No flights or transit legs on this day.").first().waitFor();
-  await transport.click();
-  await page.getByRole("button", { name: "Edit trip", exact: true }).click();
+  assert.equal(await leftPanel.getByRole("button", { name: "Transport", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Trip options", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
   await page.getByRole("button", { name: "Delete trip", exact: true }).waitFor();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await map.getByRole("button", { name: "Hide map" }).click();
@@ -663,33 +670,32 @@ try {
   await providerMap.getByText("Warsaw local style").waitFor();
   await providerLeft.getByRole("button", { name: /Day 1/ }).first().click();
   await providerLeft.getByRole("button", { name: /^Add stop on/ }).click();
+  await providerLeft.getByRole("menuitem", { name: "Activity", exact: true }).click();
   dialog = providerPage.getByRole("dialog");
-  await dialog.getByLabel("Itinerary day").click();
-  await providerPage.getByRole("grid").waitFor();
-  await screenshot(providerPage, "stop-calendar");
-  await providerPage.keyboard.press("Escape");
+  await dialog.getByLabel(/Trip day/).waitFor();
   await dialog.getByLabel("Time of stop").click();
   await screenshot(providerPage, "stop-time");
   await providerPage.getByRole("listbox", { name: "Hour" }).getByRole("option", { name: "14" }).click();
   await providerPage.getByRole("listbox", { name: "Minute" }).getByRole("option", { name: "30" }).click();
   await providerPage.getByRole("button", { name: "Set 14:30" }).click();
-  const placeInput = dialog.getByRole("combobox", { name: "Search place", exact: true });
+  const placeInput = dialog.getByRole("combobox", { name: "Place or address", exact: true });
   await placeInput.fill("Bakery");
   await dialog.getByRole("option", { name: /Old Town Bakery/ }).waitFor();
   await placeInput.press("ArrowDown");
   await screenshot(providerPage, "add-stop-search");
   await dialog.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
-  assert.equal(await dialog.getByLabel(/Stop title/).inputValue(), discovered.name);
+  assert.equal(await dialog.getByLabel(/Stop name/).inputValue(), discovered.name);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await providerLeft.getByLabel("More actions for City Museum").click();
   await providerLeft.getByRole("button", { name: "Edit", exact: true }).click();
   dialog = providerPage.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "Search place", exact: true }).fill("Bakery");
+  await dialog.getByRole("combobox", { name: "Place or address", exact: true }).fill("Bakery");
   await dialog.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
-  assert.equal(await dialog.getByLabel("Place name", { exact: true }).inputValue(), discovered.name);
-  assert.equal(await dialog.getByLabel(/Stop title/).inputValue(), "City Museum");
+  assert.equal(await dialog.getByRole("combobox", { name: "Place or address", exact: true }).inputValue(), discovered.address);
+  assert.equal(await dialog.getByLabel(/Stop name/).inputValue(), "City Museum");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
-  await providerPage.getByRole("button", { name: "Edit trip", exact: true }).click();
+  await providerPage.getByRole("button", { name: "Trip options", exact: true }).click();
+  await providerPage.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
   await providerPage.getByRole("combobox", { name: "Destination", exact: true }).fill("Bakery");
   await providerPage.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
   assert.equal(await providerPage.getByLabel(/Trip name/).inputValue(), "A weekend in Warsaw");
@@ -724,57 +730,27 @@ try {
     url.searchParams.has("latitude") && url.searchParams.has("longitude")));
   await droppedPin.getByRole("button", { name: "Close details" }).click();
 
-  await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 7 min/ }).waitFor();
-  await providerLeft.getByRole("heading", { name: "Day route" }).waitFor();
-  await providerLeft.getByRole("button", { name: "Calculate route" }).click();
-  await providerLeft.getByText("2.7 km · 21 min").waitFor();
-  assert.deepEqual(withProvider.routeRequests[0]?.waypoints.map((point) => point.stopId), ["gate", "museum", "cafe", "hotel"]);
-  assert.equal(withProvider.routeRequests[0]?.mode, "walking");
+  // Inline travel leg estimates with visible Google Maps directions and compact mode dropdown (no Calculate route section or Skip leg)
+  const firstLegBtn = providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 7 min/ });
+  await firstLegBtn.waitFor();
+  assert.equal(await providerLeft.getByRole("heading", { name: "Day route" }).count(), 0);
+  assert.equal(await providerLeft.getByRole("button", { name: "Calculate route" }).count(), 0);
+  const firstDirectionsLink = providerLeft.getByRole("link", { name: /Directions from Castle Gate to City Museum/ });
+  await firstDirectionsLink.waitFor();
+  assert((await firstDirectionsLink.getAttribute("href"))?.startsWith("https://www.google.com/maps/dir/"));
+  await firstLegBtn.click();
+  const modeMenu = providerLeft.getByRole("menu", { name: "Travel mode to City Museum" });
+  await modeMenu.waitFor();
+  assert.equal(await modeMenu.getByRole("menuitem", { name: /Skip leg/i }).count(), 0);
+  await modeMenu.getByRole("menuitemradio", { name: /Cycling/i }).click();
+  await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).waitFor();
+  await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).click();
+  await providerLeft.getByRole("menuitemradio", { name: /Driving/i }).click();
+  await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 3 min/ }).waitFor();
   await providerMap.getByRole("button", { name: "Map pin for City Museum", exact: true }).waitFor();
   await providerPage.evaluate(() => window.scrollTo(0, 0));
   await screenshot(providerPage, "maps-desktop-routed");
   if (screenshots) await providerMap.screenshot({ path: join(screenshots, "maps-route-legs.png"), animations: "disabled" });
-  await providerLeft.getByRole("button", { name: "Save route", exact: true }).click();
-  dialog = providerPage.getByRole("dialog", { name: "Save day route" });
-  await dialog.getByLabel("Route name").fill("Old Town walk");
-  await dialog.getByRole("button", { name: "Save named route" }).click();
-  await providerLeft.getByText("Saved route · Old Town walk").waitFor();
-  await providerLeft.getByRole("button", { name: "Cycling", exact: true }).click();
-  assert.equal(await providerMap.getByText("Direct connections", { exact: true }).count(), 0);
-  const releaseRoute = withProvider.delayRoute();
-  try {
-    const cyclingRequest = providerPage.waitForRequest((request) => request.url().endsWith("/api/v1/routes"));
-    await providerLeft.getByRole("button", { name: "Calculate route" }).click();
-    await cyclingRequest;
-    await providerLeft.getByText("Calculating route…", { exact: true }).waitFor();
-    await providerLeft.getByRole("button", { name: /Day 2/ }).click();
-    await providerLeft.getByRole("button", { name: /Day 1/ }).click();
-    await providerLeft.getByRole("button", { name: "Calculate route" }).click();
-    await providerLeft.getByText("2.7 km · 12 min", { exact: true }).waitFor();
-    await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).waitFor();
-  } finally {
-    releaseRoute();
-  }
-  await providerLeft.getByRole("button", { name: "Driving", exact: true }).click();
-  await providerLeft.getByRole("button", { name: "Calculate route" }).click();
-  await providerLeft.getByText("2.7 km · 8 min", { exact: true }).waitFor();
-  await providerLeft.getByRole("button", { name: "Walking", exact: true }).click();
-  await providerLeft.getByText("Saved route · Old Town walk").waitFor();
-  assert.deepEqual(withProvider.routeRequests.map(({ mode }) => mode), ["walking", "cycling", "cycling", "driving"]);
-  await providerLeft.getByRole("button", { name: "Preview faster order" }).click();
-  await providerLeft.getByText("Suggested order · 2.7 km · 16 min").waitFor();
-  assert.equal(withProvider.snapshot().days[0]?.stops[1]?.id, "museum");
-  await providerLeft.getByRole("button", { name: "Use suggested order" }).click();
-  await providerPage.getByRole("dialog").getByRole("button", { name: "Apply order" }).click();
-  assert.equal(await providerMap.getByText("Direct connections", { exact: true }).count(), 0);
-  assert.deepEqual(withProvider.snapshot().days[0]?.stops.map((stop) => stop.id), ["gate", "cafe", "museum", "hotel"]);
-
-  await providerLeft.getByRole("button", { name: "View saved route" }).click();
-  await providerLeft.getByText("Showing the route as saved.").waitFor();
-  await providerLeft.getByRole("button", { name: "Close saved route" }).click();
-  await providerLeft.getByRole("button", { name: "Delete route", exact: true }).click();
-  await providerPage.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  await providerLeft.getByRole("heading", { name: "Saved routes" }).waitFor({state:"hidden"});
 
   withProvider.limit();
   await search.fill("Limit");
@@ -837,9 +813,40 @@ try {
     return center && Math.abs(Number(center.split(",")[0]) - initialLongitude) > 0.001;
   }, initialCenter[1]!);
 
-  const detailsTab = emptyPage.getByRole("button", { name: "Edit trip", exact: true });
+  // Right-click drag tilts and rotates the map into 3D perspective; compass & 3D controls reset it.
+  await emptyPage.mouse.move(x, y);
+  await emptyPage.mouse.down({ button: "right" });
+  await emptyPage.mouse.move(x + 90, y - 90, { steps: 8 });
+  await emptyPage.waitForTimeout(200);
+  await emptyPage.mouse.up({ button: "right" });
+  await emptyPage.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>("[data-map-pitch]");
+    return el && Number(el.dataset.mapPitch) > 10 && Math.abs(Number(el.dataset.mapBearing)) > 5;
+  });
+  const resetNorthBtn = emptyMap.getByRole("button", { name: "Reset map north", exact: true });
+  await resetNorthBtn.waitFor();
+  await resetNorthBtn.click();
+  await emptyPage.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>("[data-map-bearing]");
+    return el && Math.abs(Number(el.dataset.mapBearing)) < 1;
+  });
+  await emptyMap.getByRole("button", { name: "Switch to 2D view", exact: true }).click();
+  await emptyPage.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>("[data-map-pitch]");
+    return el && Number(el.dataset.mapPitch) < 1;
+  });
+  await emptyMap.getByRole("button", { name: "Switch to 3D view", exact: true }).click();
+  await emptyPage.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>("[data-map-pitch]");
+    return el && Number(el.dataset.mapPitch) >= 45;
+  });
+
+  const openEditTrip = async () => {
+    await emptyPage.getByRole("button", { name: "Trip options", exact: true }).click();
+    await emptyPage.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
+  };
   const destination = emptyPage.getByRole("group", { name: "Destination", exact: true });
-  await detailsTab.click();
+  await openEditTrip();
   await destination.getByText(discovered.name, { exact: true }).waitFor();
   await emptyPage.getByLabel("Notes & description").fill("Look for coffee nearby");
   const saveEdit = async () => {
@@ -853,19 +860,19 @@ try {
     return request.postDataJSON() as UpdateTripRequest;
   };
   assert.equal(Object.hasOwn(await saveEdit(), "destination"), false);
-  await detailsTab.click();
+  await openEditTrip();
   await destination.getByRole("button", { name: "Clear destination", exact: true }).click();
   await emptyPage.getByRole("combobox", { name: "Destination", exact: true }).fill("Royal");
   await emptyPage.getByRole("option", { name: "Royal Łazienki Warsaw", exact: true }).click();
   assert.equal(await emptyPage.getByLabel(/Trip name/).inputValue(), "Warsaw food weekend");
   assert.deepEqual((await saveEdit()).destination, replacementDestination);
-  await detailsTab.click();
+  await openEditTrip();
   await destination.getByText(replacementDestination.name, { exact: true }).waitFor();
   await destination.getByRole("button", { name: "Clear destination", exact: true }).click();
   assert.equal((await saveEdit()).destination, null);
   await emptyPage.reload();
   await emptyPage.getByRole("heading", { name: "Warsaw food weekend", exact: true }).waitFor();
-  await detailsTab.click();
+  await openEditTrip();
   assert.equal(await destination.count(), 0);
   assert.deepEqual(emptyTrip.errors, []);
   assert.deepEqual(emptyTrip.outside, []);

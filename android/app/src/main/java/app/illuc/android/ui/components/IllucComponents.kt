@@ -1,9 +1,13 @@
 package app.illuc.android.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +62,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -72,6 +80,7 @@ import app.illuc.android.R
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReduceTransparency
+import app.illuc.android.ui.theme.LocalReducedMotion
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -142,8 +151,11 @@ internal fun Modifier.glassBackdrop(
     )
 }
 
-// Fixed toolbars have a uniform background. Scrolling content and photos supply
-// their own layer, always recorded behind the control to avoid sampling itself.
+// Liquid Glass rule (see DESIGN.md):
+// - Use glass ONLY for controls floating over a real background layer (scrolling content,
+//   maps, photos, or dimmed contextual menus) and always pass a recorded LayerBackdrop.
+// - Keep inline controls, forms, sheets, dialogs, and buttons inside glass cards opaque
+//   with IllucActionButton / SolidIconButton. Never stack glass over glass.
 @Composable
 internal fun Modifier.controlGlass(
     backdrop: LayerBackdrop?,
@@ -151,8 +163,8 @@ internal fun Modifier.controlGlass(
     tint: Color,
 ): Modifier? {
     if (!glassEnabled()) return null
-    val surface = LocalIllucColors.current.surface
-    val source = backdrop ?: rememberCanvasBackdrop { drawRect(surface) }
+    val fallback = LocalIllucColors.current.canvas
+    val source = backdrop ?: rememberCanvasBackdrop { drawRect(fallback) }
     val sheen = Brush.verticalGradient(
         0f to Color.White.copy(alpha = 0.12f),
         0.45f to Color.Transparent,
@@ -161,8 +173,32 @@ internal fun Modifier.controlGlass(
     return glassBackdrop(source, shape, tint, sheen)
 }
 
-// Apply the fade after recording the source. The lens still sees the full
-// image, while the small gaps around the dock and system gestures stay clear.
+// Apply edge fades after recording the backdrop source so the lens refracts full
+// content underneath while gaps around bars and system gestures stay legible.
+@Composable
+internal fun Modifier.fadeBehindTopControls(
+    height: Dp,
+    color: Color = LocalIllucColors.current.canvas,
+): Modifier {
+    val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    return drawWithCache {
+        val topPx = inset.toPx()
+        val endPx = topPx + height.toPx()
+        val fade = Brush.verticalGradient(
+            0f to color,
+            0.58f to color.copy(alpha = 0.78f),
+            1f to Color.Transparent,
+            startY = topPx,
+            endY = endPx,
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(color, size = size.copy(height = topPx))
+            drawRect(fade, topLeft = androidx.compose.ui.geometry.Offset(0f, topPx), size = size.copy(height = height.toPx()))
+        }
+    }
+}
+
 @Composable
 internal fun Modifier.fadeBehindControls(height: Dp): Modifier {
     val canvas = LocalIllucColors.current.canvas
@@ -182,13 +218,55 @@ internal fun Modifier.fadeBehindControls(height: Dp): Modifier {
     }
 }
 
+/**
+ * Opaque primary or secondary action button for forms, sheets, dialogs, inline sections,
+ * and actions inside floating glass cards (never nested glass).
+ */
 @Composable
-internal fun GlassActionButton(
+internal fun IllucActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     secondary: Boolean = false,
-    backdrop: LayerBackdrop? = null,
+    shape: RoundedCornerShape = CircleShape,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !LocalReducedMotion.current) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        label = "Button press",
+    )
+    Button(
+        onClick = onClick,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        enabled = enabled,
+        shape = shape,
+        contentPadding = contentPadding,
+        interactionSource = interactionSource,
+        border = if (secondary) BorderStroke(1.dp, colors.divider) else null,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (secondary) colors.surface else colors.action,
+            contentColor = if (secondary) colors.primaryText else colors.onAction,
+        ),
+        content = content,
+    )
+}
+
+/**
+ * Floating Liquid Glass primary/secondary CTA pinned above scrolling content or a map.
+ * Always pass a recorded [backdrop].
+ */
+@Composable
+internal fun GlassActionButton(
+    onClick: () -> Unit,
+    backdrop: LayerBackdrop?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    secondary: Boolean = false,
     shape: RoundedCornerShape = CircleShape,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
@@ -197,12 +275,22 @@ internal fun GlassActionButton(
     val tint = if (secondary) colors.glassSurface else colors.action.copy(alpha = 0.91f)
     val glass = if (enabled) Modifier.controlGlass(backdrop, shape, tint) else null
     val solid = if (secondary) colors.surface else colors.action
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !LocalReducedMotion.current) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        label = "Glass action press",
+    )
     Button(
         onClick = onClick,
-        modifier = if (glass != null) modifier.shadow(4.dp, shape, clip = false).then(glass) else modifier,
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(if (glass != null) Modifier.shadow(4.dp, shape, clip = false).then(glass) else Modifier),
         enabled = enabled,
         shape = shape,
         contentPadding = contentPadding,
+        interactionSource = interactionSource,
         border = if (secondary && glass == null) BorderStroke(1.dp, colors.divider) else null,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (glass != null) Color.Transparent else solid,
@@ -218,7 +306,7 @@ fun GlassControlSurface(
     shape: RoundedCornerShape = CircleShape,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     onClick: (() -> Unit)? = null,
-    backdrop: LayerBackdrop? = null,
+    backdrop: LayerBackdrop?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactive = if (onClick != null) modifier.pressAction(onClick) else modifier
@@ -473,7 +561,7 @@ fun ConflictDraftBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                GlassActionButton(
+                IllucActionButton(
                     onClick = onReloadKeepDraft,
                     enabled = !isReloading,
                     shape = RoundedCornerShape(12.dp),
@@ -483,7 +571,7 @@ fun ConflictDraftBanner(
                 ) {
                     Text("Reload & keep draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                GlassActionButton(
+                IllucActionButton(
                     secondary = true,
                     onClick = onReloadDiscardDraft,
                     enabled = !isReloading,

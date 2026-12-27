@@ -77,14 +77,6 @@ fun Route.tripRoutes(tripService: TripService) {
                     call.respond(HttpStatusCode.OK, tripService.listMembers(tripId, session.userId, session.userRole))
                 }
 
-                post {
-                    val userId = call.currentSession().userId
-                    val tripId = Validation.parseUuidPathParam(call, "tripId")
-                    val request = call.receive<AddTripMemberRequest>()
-                    val member = tripService.addMember(tripId, userId, request)
-                    call.respond(HttpStatusCode.Created, member)
-                }
-
                 route("/{userId}") {
                     patch {
                         val actingUserId = call.currentSession().userId
@@ -102,6 +94,31 @@ fun Route.tripRoutes(tripService: TripService) {
                         tripService.removeMember(tripId, actingUserId, targetUserId)
                         call.respond(HttpStatusCode.NoContent)
                     }
+                }
+            }
+
+            route("/invitations") {
+                get {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    call.response.header(HttpHeaders.CacheControl, "private, no-store")
+                    call.respond(HttpStatusCode.OK, tripService.listTripInvitations(tripId, userId))
+                }
+
+                post {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val request = call.receive<CreateTripInvitationRequest>()
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    call.respond(HttpStatusCode.Created, tripService.createTripInvitation(tripId, userId, request))
+                }
+
+                delete("/{invitationId}") {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val invitationId = Validation.parseUuidPathParam(call, "invitationId")
+                    tripService.revokeTripInvitation(tripId, userId, invitationId)
+                    call.respond(HttpStatusCode.NoContent)
                 }
             }
 
@@ -251,6 +268,22 @@ fun Route.tripRoutes(tripService: TripService) {
             }
         }
     }
+
+    route("/trip-invitations/{token}") {
+        get {
+            val userId = call.currentSession().userId
+            val token = call.parameters["token"].orEmpty()
+            call.response.header(HttpHeaders.CacheControl, "private, no-store")
+            call.respond(HttpStatusCode.OK, tripService.previewTripInvitation(token, userId))
+        }
+
+        post("/accept") {
+            val userId = call.currentSession().userId
+            val token = call.parameters["token"].orEmpty()
+            call.response.header(HttpHeaders.CacheControl, "private, no-store")
+            call.respond(HttpStatusCode.OK, tripService.acceptTripInvitation(token, userId))
+        }
+    }
 }
 
 private suspend fun respondTripSnapshot(call: ApplicationCall, tripService: TripService) {
@@ -269,11 +302,9 @@ private suspend fun respondTripSnapshot(call: ApplicationCall, tripService: Trip
     call.respond(HttpStatusCode.OK, snapshot)
 }
 
-private fun matchesRevisionEtag(headerValue: String, currentRevision: Long): Boolean {
-    return headerValue
-        .split(',')
-        .map { it.trim() }
-        .any { token ->
-            token == "*" || Validation.parseRevisionTag(token) == currentRevision
-        }
-}
+private fun matchesRevisionEtag(headerValue: String, currentRevision: Long): Boolean = headerValue
+    .split(',')
+    .map { it.trim() }
+    .any { token ->
+        token == "*" || Validation.parseRevisionTag(token) == currentRevision
+    }

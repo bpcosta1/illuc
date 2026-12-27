@@ -3,6 +3,7 @@ package app.illuc.android.data.api
 import app.illuc.android.BuildConfig
 import app.illuc.android.data.local.TicketFileValidator
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.CreatedTripInvitation
 import app.illuc.android.data.model.HealthInfo
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.PlaceLocation
@@ -215,24 +216,41 @@ class IllucApiClient(
         }
     }
 
-    suspend fun addTripMember(
+    suspend fun createTripInvitation(
         serverUrl: String,
         token: String,
         tripId: String,
-        requestDto: AddTripMemberRequestDto,
-    ): ApiResult<TripMember> {
-        val payload = json.encodeToString(AddTripMemberRequestDto.serializer(), requestDto)
+        requestDto: CreateTripInvitationRequestDto,
+    ): ApiResult<CreatedTripInvitation> {
+        val payload = json.encodeToString(CreateTripInvitationRequestDto.serializer(), requestDto)
         return execute(
-            request = authorizedRequest(serverUrl, token, savedPath(tripId, "members"))
+            request = authorizedRequest(serverUrl, token, savedPath(tripId, "invitations"))
                 .post(payload.toRequestBody(jsonMediaType))
                 .build(),
         ) { code, body, _ ->
             if (code == 201 || code == 200) {
-                val dto = json.decodeFromString(TripMemberDto.serializer(), body)
+                val dto = json.decodeFromString(CreatedTripInvitationResponseDto.serializer(), body)
                 ApiResult.Success(dto.toDomain())
             } else {
                 parseError(code, body)
             }
+        }
+    }
+
+    suspend fun revokeTripInvitation(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        invitationId: String,
+    ): ApiResult<Unit> = execute(
+        request = authorizedRequest(serverUrl, token, savedPath(tripId, "invitations", invitationId))
+            .delete()
+            .build(),
+    ) { code, body, _ ->
+        if (code == 204 || code == 200) {
+            ApiResult.Success(Unit)
+        } else {
+            parseError(code, body)
         }
     }
 

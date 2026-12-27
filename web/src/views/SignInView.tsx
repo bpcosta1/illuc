@@ -13,7 +13,7 @@ import {
   WifiOffIcon,
 } from "../components/Icons";
 
-export function SignInView() {
+export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
   const {
     signIn,
     completeSetup,
@@ -173,10 +173,10 @@ export function SignInView() {
             </div>
           </div>
 
-          {sessionNotice && !needsSetup && (
+          {(noticeBanner || sessionNotice) && !needsSetup && (
             <div className="inline-banner inline-banner--info" role="status">
               <LockIcon size={18} />
-              <span>{sessionNotice}</span>
+              <span>{noticeBanner || sessionNotice}</span>
             </div>
           )}
 

@@ -390,11 +390,79 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List owner and collaborators of a trip */
+        /** List owner, collaborators, and active trip invite links */
         get: operations["listTripMembers"];
         put?: never;
-        /** Add an existing user to a trip with editor or viewer role (owner only) */
-        post: operations["addTripMember"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active shareable trip-join invite links (owner only) */
+        get: operations["listTripInvitations"];
+        put?: never;
+        /** Create a shareable trip-join invite link for existing users (owner only) */
+        post: operations["createTripInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a trip-join invite link (owner only) */
+        delete: operations["revokeTripInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trip-invitations/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview a trip-join invite link for an authenticated existing user */
+        get: operations["previewTripInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trip-invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join a trip using a shareable trip-join invite link (authenticated existing users only) */
+        post: operations["acceptTripInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1317,6 +1385,58 @@ export interface components {
             myRole: components["schemas"]["TripRole"];
             members: components["schemas"]["TripMember"][];
             pendingInvitations: components["schemas"]["InvitationInfo"][];
+            tripInvitations?: components["schemas"]["TripInvitationInfo"][];
+        };
+        TripInvitationInfo: {
+            /** Format: uuid */
+            id: string;
+            role: components["schemas"]["TripCollaboratorRole"];
+            note?: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            usesCount: number;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: components["schemas"]["UserSummary"];
+        };
+        CreateTripInvitationRequest: {
+            role: components["schemas"]["TripCollaboratorRole"];
+            expiresInDays?: number | null;
+            note?: string | null;
+        };
+        CreatedTripInvitationResponse: {
+            invitation: components["schemas"]["TripInvitationInfo"];
+            token: string;
+            invitePath: string;
+        };
+        TripInvitationListResponse: {
+            invitations: components["schemas"]["TripInvitationInfo"][];
+        };
+        TripInvitationPreview: {
+            valid: boolean;
+            /** Format: uuid */
+            tripId: string;
+            tripTitle: string;
+            /** Format: date */
+            startDate?: string | null;
+            /** Format: date */
+            endDate?: string | null;
+            role: components["schemas"]["TripCollaboratorRole"];
+            invitedBy: components["schemas"]["UserSummary"];
+            /** Format: date-time */
+            expiresAt: string;
+            alreadyMember: boolean;
+            currentRole?: components["schemas"]["TripRole"];
+        };
+        AcceptTripInvitationResponse: {
+            /** Format: uuid */
+            tripId: string;
+            role: components["schemas"]["TripRole"];
+            alreadyMember: boolean;
         };
         AddTripMemberRequest: {
             username: string;
@@ -2501,7 +2621,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Trip owner, members, and (for admin owners) pending trip invitations. */
+            /** @description Trip owner, members, and (for owners) active trip-join invite links. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2515,7 +2635,33 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    addTripMember: {
+    listTripInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active trip-join invite links for this trip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripInvitationListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createTripInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -2526,24 +2672,115 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AddTripMemberRequest"];
+                "application/json": components["schemas"]["CreateTripInvitationRequest"];
             };
         };
         responses: {
-            /** @description Member added to the trip. */
+            /** @description Shareable trip-join invite link created. The raw token is returned only once. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TripMember"];
+                    "application/json": components["schemas"]["CreatedTripInvitationResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    revokeTripInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+                invitationId: components["parameters"]["InvitationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip invite link revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    previewTripInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip invite preview details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripInvitationPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Invite link has been revoked or expired. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    acceptTripInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Joined the trip (or already a member). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptTripInvitationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Invite link has been revoked or expired. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
         };
     };
     removeTripMember: {

@@ -63,9 +63,14 @@ sealed interface PlaceArea {
 
 @Serializable
 enum class RouteMode(val upstream: String) {
-    @SerialName("walking") WALKING("walk"),
-    @SerialName("cycling") CYCLING("bicycle"),
-    @SerialName("driving") DRIVING("drive"),
+    @SerialName("walking")
+    WALKING("walk"),
+
+    @SerialName("cycling")
+    CYCLING("bicycle"),
+
+    @SerialName("driving")
+    DRIVING("drive"),
 }
 
 @Serializable

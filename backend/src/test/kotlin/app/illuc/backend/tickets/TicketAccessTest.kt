@@ -58,8 +58,12 @@ class TicketAccessTest {
         )
         val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         val upload = WriteTicketRequest(
-            expectedRevision = 1, label = "Private pass", holderIds = listOf(owner.toString()),
-            recipientIds = listOf(viewer.toString()), mediaType = "image/png", contentBase64 = png,
+            expectedRevision = 1,
+            label = "Private pass",
+            holderIds = listOf(owner.toString()),
+            recipientIds = listOf(viewer.toString()),
+            mediaType = "image/png",
+            contentBase64 = png,
         )
         assertFailsWith<ForbiddenException> { service.write(trip, viewer, booking, upload, false) }
         assertFailsWith<ValidationException> {

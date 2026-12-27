@@ -1,0 +1,2060 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc | Android Liquid Glass UI/UX Options</title>
+<style>
+@font-face{font-family:Inter;src:url('../../assets/ui/InterVariable.ttf');font-weight:100 900;font-display:swap}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  color:var(--foreground,#18181b);
+  font:14px/1.4 Inter,var(--font-sans,system-ui,-apple-system,sans-serif);
+  -webkit-font-smoothing:antialiased;
+}
+button,input{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;user-select:none}
+button:active{transform:scale(.965)}
+button:focus-visible,input:focus-visible{outline:2.5px solid var(--ring,#3b82f6);outline-offset:2px}
+svg,img{display:block;flex:none}
+svg{stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,h4,p{margin:0}
+
+/* Outer host controls (adapts seamlessly to T3 theme variables) */
+.shell{width:100%;max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.tabs-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:var(--secondary,rgba(128,128,138,.14));padding:4px;border-radius:14px}
+.tabs-row button{
+  height:32px;padding:0 11px;border-radius:10px;font-size:12.5px;font-weight:600;
+  color:var(--muted-foreground,#666);transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap;
+}
+.tabs-row button:hover{color:var(--foreground,#111)}
+.tabs-row button[aria-pressed=true]{
+  background:var(--card,#fff);color:var(--foreground,#111);
+  box-shadow:0 1px 3px rgba(0,0,0,.12),0 0 0 1px var(--border,rgba(0,0,0,.06));
+}
+.mode-pills{display:flex;align-items:center;gap:6px}
+.chip-btn{
+  height:34px;padding:0 11px;border-radius:11px;font-size:12px;font-weight:600;
+  background:var(--secondary,rgba(128,128,138,.14));color:var(--foreground,#18181b);
+  border:1px solid var(--border,rgba(128,128,138,.2));
+}
+.chip-btn[aria-pressed=true]{background:var(--foreground,#111);color:var(--background,#fff);border-color:transparent}
+.screen-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.screen-bar button{
+  height:30px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:580;
+  color:var(--muted-foreground,#666);background:var(--secondary,rgba(128,128,138,.11));
+  transition:all .14s;
+}
+.screen-bar button:hover{color:var(--foreground,#111)}
+.screen-bar button[aria-pressed=true]{
+  background:var(--foreground,#111);color:var(--background,#fff);
+}
+.summary-strip{
+  font-size:12.5px;line-height:1.45;color:var(--muted-foreground,#555);
+  background:var(--secondary,rgba(128,128,138,.1));border-radius:12px;padding:9px 12px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+}
+.summary-strip strong{color:var(--foreground,#111)}
+
+/* Stage grid: 3-up comparison OR 2-up deep dive */
+.stage{display:grid;gap:14px;align-items:start}
+.stage.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stage.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:804px;margin:0 auto;width:100%}
+.mobile-swap{display:none;gap:5px;justify-content:center;flex-wrap:wrap}
+.mobile-swap button{
+  height:32px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;
+  background:var(--secondary,rgba(128,128,138,.14));color:var(--muted-foreground,#555);
+}
+.mobile-swap button[aria-pressed=true]{background:var(--foreground,#111);color:var(--background,#fff)}
+
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.col-head{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:0 2px;min-height:42px}
+.col-head h3{font-size:13px;font-weight:700;letter-spacing:-.02em;color:var(--foreground,#111);line-height:1.25}
+.col-head p{font-size:11.5px;color:var(--muted-foreground,#666);line-height:1.3;margin-top:2px}
+.col-head .pick-link{
+  font-size:11px;font-weight:650;padding:4px 8px;border-radius:8px;flex:none;
+  background:var(--secondary,rgba(128,128,138,.15));color:var(--foreground,#111);white-space:nowrap;
+}
+.col-head .pick-link:hover{opacity:.82}
+.phone-frame{width:100%;position:relative;overflow:hidden}
+.phone-scaler{transform-origin:top left;width:390px;height:820px}
+
+@media(max-width:560px){
+  .stage.three,.stage.two{grid-template-columns:1fr}
+  .col.mob-hidden{display:none}
+  .mobile-swap{display:flex}
+}
+
+/* =========================================================================
+   PHONE DEVICE + ILLUC DESIGN TOKENS + REAL LIQUID GLASS SYSTEM
+   ========================================================================= */
+.phone{
+  --bg:#ffffff;
+  --surface:#ffffff;
+  --surface-2:#f4f4f6;
+  --grouped-bg:#f2f2f7;
+  --grouped-card:#ffffff;
+  --ink:#111111;
+  --muted:#626268;
+  --subtle:#8e8e93;
+  --line:#e6e6ea;
+  --action:#111111;
+  --on-action:#ffffff;
+  --danger:#c81e28;
+  /* Liquid Glass (Light) - matches Android com.kyant.backdrop screenshots */
+  --glass-bg:linear-gradient(165deg,rgba(255,255,255,.78) 0%,rgba(244,244,249,.62) 52%,rgba(235,235,243,.68) 100%);
+  --glass-bg-strong:linear-gradient(165deg,rgba(255,255,255,.88) 0%,rgba(246,246,251,.74) 100%);
+  --glass-active:linear-gradient(180deg,rgba(226,227,234,.92) 0%,rgba(210,212,222,.72) 100%);
+  --glass-border:rgba(255,255,255,.86);
+  --glass-outer-ring:rgba(17,17,22,.075);
+  --glass-shadow:0 8px 24px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.06),inset 0 1.3px 0 rgba(255,255,255,.98),inset 0 -1px 0 rgba(0,0,0,.055),inset 1px 0 0 rgba(255,255,255,.65);
+  --glass-orb-shadow:0 5px 16px rgba(0,0,0,.10),0 1.5px 4px rgba(0,0,0,.06),inset 0 1.2px 0 rgba(255,255,255,.98),inset 0 -1px 0 rgba(0,0,0,.06);
+  --glass-action-bg:linear-gradient(180deg,rgba(36,36,41,.92) 0%,rgba(14,14,17,.96) 100%);
+  --glass-action-shadow:0 8px 22px rgba(0,0,0,.24),0 2px 6px rgba(0,0,0,.14),inset 0 1.1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(0,0,0,.4);
+  --glass-photo-bg:linear-gradient(155deg,rgba(255,255,255,.32),rgba(255,255,255,.14));
+  --glass-photo-border:rgba(255,255,255,.52);
+  --fade-bg:linear-gradient(to bottom,rgba(255,255,255,0) 0%,rgba(255,255,255,.78) 54%,rgba(255,255,255,.98) 100%);
+  --glass-blur:blur(20px) saturate(190%);
+
+  width:390px;height:820px;border-radius:40px;overflow:hidden;position:relative;
+  background:var(--bg);color:var(--ink);letter-spacing:-.26px;font-size:15.5px;
+  border:1.5px solid rgba(0,0,0,.14);
+  box-shadow:0 10px 30px rgba(0,0,0,.10),0 2px 8px rgba(0,0,0,.05);
+  display:flex;flex-direction:column;isolation:isolate;
+}
+.phone.dark{
+  --bg:#0e0e10;
+  --surface:#18181b;
+  --surface-2:#232328;
+  --grouped-bg:#000000;
+  --grouped-card:#1c1c1e;
+  --ink:#fafafa;
+  --muted:#a6a6b0;
+  --subtle:#787882;
+  --line:#2d2d33;
+  --action:#fafafa;
+  --on-action:#111111;
+  --danger:#ff6b6b;
+  /* Liquid Glass (Dark) - matches navigation-dark.png */
+  --glass-bg:linear-gradient(165deg,rgba(62,62,72,.68) 0%,rgba(36,36,43,.60) 55%,rgba(26,26,32,.72) 100%);
+  --glass-bg-strong:linear-gradient(165deg,rgba(66,66,76,.80) 0%,rgba(38,38,45,.74) 100%);
+  --glass-active:linear-gradient(180deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,.11) 100%);
+  --glass-border:rgba(255,255,255,.22);
+  --glass-outer-ring:rgba(255,255,255,.12);
+  --glass-shadow:0 12px 30px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.38),inset 0 1.25px 0 rgba(255,255,255,.32),inset 0 -1px 0 rgba(255,255,255,.07),inset 1px 0 0 rgba(255,255,255,.12);
+  --glass-orb-shadow:0 6px 18px rgba(0,0,0,.46),0 1.5px 4px rgba(0,0,0,.32),inset 0 1.2px 0 rgba(255,255,255,.30),inset 0 -1px 0 rgba(255,255,255,.06);
+  --glass-action-bg:linear-gradient(180deg,rgba(255,255,255,.96) 0%,rgba(232,232,239,.90) 100%);
+  --glass-action-shadow:0 8px 24px rgba(0,0,0,.48),0 2px 6px rgba(0,0,0,.30),inset 0 1.2px 0 rgba(255,255,255,1),inset 0 -1px 0 rgba(0,0,0,.10);
+  --fade-bg:linear-gradient(to bottom,rgba(14,14,16,0) 0%,rgba(14,14,16,.78) 54%,rgba(14,14,16,.98) 100%);
+  border-color:rgba(255,255,255,.16);
+}
+/* Reduce transparency live fallback */
+.phone.solid{
+  --glass-bg:var(--surface);
+  --glass-bg-strong:var(--surface);
+  --glass-active:var(--surface-2);
+  --glass-border:var(--line);
+  --glass-outer-ring:var(--line);
+  --glass-shadow:0 2px 10px rgba(0,0,0,.08);
+  --glass-orb-shadow:0 2px 6px rgba(0,0,0,.08);
+  --glass-blur:none;
+}
+.phone.grouped{background:var(--grouped-bg)}
+.phone.grouped.dark{--fade-bg:linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,.8) 58%,#000 100%)}
+.phone.grouped:not(.dark){--fade-bg:linear-gradient(to bottom,rgba(242,242,247,0) 0%,rgba(242,242,247,.8) 58%,#f2f2f7 100%)}
+
+.phone::after{
+  content:'';position:absolute;bottom:8px;left:50%;transform:translateX(-50%);
+  width:128px;height:4.5px;border-radius:99px;background:var(--ink);opacity:.85;z-index:40;pointer-events:none;
+}
+.phone.map-dark-chrome .status,.phone.map-dark-chrome .topbar.overlay .topbar-center{color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.55)}
+.phone.map-dark-chrome .topbar.overlay .topbar-center span{color:rgba(255,255,255,.82)}
+.phone.map-light-chrome .status,.phone.map-light-chrome .topbar.overlay .topbar-center{color:#111;text-shadow:0 1px 6px rgba(255,255,255,.85)}
+.phone.map-light-chrome .topbar.overlay .topbar-center span{color:rgba(17,17,22,.68)}
+
+/* Reusable Liquid Glass Primitives */
+.glass{
+  background:var(--glass-bg);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-shadow),0 0 0 .5px var(--glass-outer-ring);
+}
+.glass-strong{
+  background:var(--glass-bg-strong);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-shadow),0 0 0 .5px var(--glass-outer-ring);
+}
+.glass-orb{
+  width:42px;height:42px;border-radius:50%;flex:none;color:var(--ink);
+  background:var(--glass-bg);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-orb-shadow),0 0 0 .5px var(--glass-outer-ring);
+}
+.glass-pill{
+  height:40px;padding:0 14px;border-radius:999px;font-size:13.5px;font-weight:620;white-space:nowrap;color:var(--ink);
+  background:var(--glass-bg);
+  backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-orb-shadow),0 0 0 .5px var(--glass-outer-ring);
+}
+.glass-action{
+  height:42px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:640;white-space:nowrap;
+  background:var(--glass-action-bg);color:var(--on-action);
+  backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
+  box-shadow:var(--glass-action-shadow);
+}
+.glass-photo-pill{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:650;color:#fff;
+  background:var(--glass-photo-bg);backdrop-filter:blur(18px) saturate(190%);-webkit-backdrop-filter:blur(18px) saturate(190%);
+  border:1px solid var(--glass-photo-border);
+  box-shadow:0 4px 14px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.55);
+  text-shadow:0 1px 2px rgba(0,0,0,.25);
+}
+.glass-photo-orb{
+  display:inline-grid;place-items:center;
+  width:38px;height:38px;border-radius:50%;color:#fff;
+  background:linear-gradient(155deg,rgba(255,255,255,.36),rgba(0,0,0,.18));backdrop-filter:blur(18px) saturate(190%);-webkit-backdrop-filter:blur(18px) saturate(190%);
+  border:1px solid rgba(255,255,255,.66);
+  box-shadow:0 4px 14px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.65);
+}
+.glass-photo-orb svg{stroke-width:2.3}
+.glass-pair{
+  display:inline-flex;align-items:center;border-radius:999px;padding:2px;gap:1px;
+  background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-orb-shadow),0 0 0 .5px var(--glass-outer-ring);
+}
+.glass-pair button{width:38px;height:38px;border-radius:50%;color:var(--ink)}
+.glass-pair .sep{width:1px;height:18px;background:var(--line)}
+
+/* Status bar */
+.status{
+  height:36px;flex:none;padding:4px 24px 0;display:flex;align-items:center;justify-content:space-between;
+  font-size:13.5px;font-weight:650;letter-spacing:0;position:relative;z-index:25;pointer-events:none;
+}
+.status.overlay{position:absolute;top:0;left:0;right:0}
+
+/* Top bars inside phone */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;padding:4px 16px 8px;
+  position:relative;z-index:20;flex:none;min-height:52px;gap:10px;
+}
+.topbar.overlay{position:absolute;top:36px;left:0;right:0;padding:4px 14px 6px}
+.topbar-center{
+  position:absolute;left:50%;transform:translateX(-50%);text-align:center;
+  max-width:210px;pointer-events:none;
+}
+.topbar-center strong{display:block;font-size:17.5px;font-weight:720;letter-spacing:-.45px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar-center span{display:block;font-size:11.5px;font-weight:500;color:var(--muted);margin-top:1px}
+.topbar-title-pill{
+  padding:7px 14px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;
+  font-size:14px;font-weight:700;letter-spacing:-.3px;color:var(--ink);
+}
+.brand-row{display:flex;align-items:center;gap:9px;font-size:21px;font-weight:800;letter-spacing:-.75px}
+.brand-row img{width:32px;height:32px;border-radius:9px}
+
+/* Scroll region + bottom fade */
+.scroll{flex:1;overflow-y:auto;scrollbar-width:none;padding:0 18px 118px;position:relative}
+.scroll::-webkit-scrollbar{display:none}
+.scroll.tight-bottom{padding-bottom:96px}
+.bottom-fade{
+  position:absolute;left:0;right:0;bottom:0;height:112px;background:var(--fade-bg);
+  pointer-events:none;z-index:18;
+}
+.bottom-fade.short{height:82px}
+
+/* Typography helpers */
+.h1{font-size:30px;font-weight:760;letter-spacing:-1.2px;line-height:1.12}
+.h2{font-size:21px;font-weight:700;letter-spacing:-.65px;line-height:1.2}
+.h3{font-size:15.5px;font-weight:650;letter-spacing:-.32px;line-height:1.25}
+.sub{font-size:13px;color:var(--muted);font-weight:450;line-height:1.35}
+.micro{font-size:11.5px;color:var(--muted);font-weight:520}
+.tnum{font-variant-numeric:tabular-nums}
+.spread{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.flex{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0;text-align:left}
+
+/* Floating Liquid Glass Bottom Docks */
+.dock-wrap{
+  position:absolute;left:14px;right:14px;bottom:22px;z-index:26;
+  display:flex;align-items:center;gap:10px;pointer-events:none;
+}
+.dock-wrap>*{pointer-events:auto}
+.dock-pill{
+  flex:1;height:64px;border-radius:999px;padding:4px;display:flex;align-items:center;
+}
+.dock-pill button{
+  flex:1;height:54px;border-radius:999px;flex-direction:column;gap:2.5px;
+  font-size:10.5px;font-weight:560;letter-spacing:-.15px;color:var(--muted);
+  transition:background .15s,color .15s;min-width:0;padding:0 2px;
+}
+.dock-pill button.on{
+  background:var(--glass-active);color:var(--ink);font-weight:700;
+  box-shadow:0 2px 8px rgba(0,0,0,.08),inset 0 1px .5px rgba(255,255,255,.72);
+}
+.phone.dark .dock-pill button.on{
+  box-shadow:0 2px 10px rgba(0,0,0,.30),inset 0 1px .5px rgba(255,255,255,.32);
+}
+.dock-pill.compact{height:60px;padding:4px 5px}
+.dock-pill.compact button{height:50px;font-size:9.8px;gap:2px}
+.dock-fab{
+  width:58px;height:58px;border-radius:50%;flex:none;
+  background:var(--glass-action-bg);color:var(--on-action);
+  box-shadow:var(--glass-action-shadow);
+}
+/* Floating Glass Map toggle above Option 1 dock */
+.float-map-btn{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:96px;z-index:24;
+  height:40px;padding:0 16px;border-radius:999px;font-size:13.5px;font-weight:650;gap:7px;
+}
+
+/* Option 3: Scrollable Web Top Tabs + Centered Bottom Glass Lens */
+.web-tabs{
+  display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;
+  padding:2px 16px 10px;flex:none;position:relative;z-index:19;
+}
+.web-tabs::-webkit-scrollbar{display:none}
+.web-tabs button{
+  height:34px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;
+  color:var(--muted);background:var(--surface-2);white-space:nowrap;flex:none;gap:5px;
+  border:1px solid transparent;transition:all .15s;
+}
+.web-tabs button.on{
+  background:var(--action);color:var(--on-action);
+}
+.web-tabs .cnt{
+  font-size:11px;font-weight:650;padding:1px 6px;border-radius:999px;
+  background:rgba(128,128,138,.18);
+}
+.web-tabs button.on .cnt{background:rgba(255,255,255,.22)}
+.phone.dark .web-tabs button.on .cnt{background:rgba(0,0,0,.18)}
+.web-tabs.over-map{position:absolute;top:88px;left:0;right:0;padding:4px 14px}
+.web-tabs.over-map button{
+  background:var(--glass-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+  border-color:var(--glass-border);box-shadow:var(--glass-orb-shadow);color:var(--ink);
+}
+.web-tabs.over-map button.on{background:var(--glass-action-bg);color:var(--on-action);border-color:transparent}
+
+.lens-wrap{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:24px;z-index:26;
+  display:flex;align-items:center;gap:9px;
+}
+.lens-switch{
+  height:52px;padding:4px;border-radius:999px;display:flex;align-items:center;gap:2px;
+}
+.lens-switch button{
+  height:42px;padding:0 16px;border-radius:999px;font-size:13.5px;font-weight:640;color:var(--muted);gap:6px;
+}
+.lens-switch button.on{
+  background:var(--glass-active);color:var(--ink);font-weight:700;
+  box-shadow:0 2px 8px rgba(0,0,0,.08),inset 0 1px .5px rgba(255,255,255,.72);
+}
+.phone.dark .lens-switch button.on{
+  box-shadow:0 2px 10px rgba(0,0,0,.32),inset 0 1px .5px rgba(255,255,255,.32);
+}
+.lens-add{width:52px;height:52px;border-radius:50%;background:var(--glass-action-bg);color:var(--on-action);box-shadow:var(--glass-action-shadow)}
+
+/* Day Picker Tray (matches day.png) */
+.day-tray{
+  display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:4px;
+  border-radius:20px;background:var(--surface-2);margin:6px 0 14px;
+}
+.day-tray button{
+  height:56px;flex-direction:column;gap:1px;border-radius:16px;
+  font-size:11.5px;font-weight:520;color:var(--muted);
+}
+.day-tray button b{font-size:17px;font-weight:720;color:var(--ink);letter-spacing:-.4px}
+.day-tray button.on{
+  background:var(--action);color:var(--on-action);
+  box-shadow:0 4px 12px rgba(0,0,0,.16);
+}
+.day-tray button.on b{color:var(--on-action)}
+
+.day-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:2px 0 12px}
+.day-chips::-webkit-scrollbar{display:none}
+.day-chips button{
+  height:34px;padding:0 12px;border-radius:999px;background:var(--surface-2);
+  font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;flex:none;
+}
+.day-chips button.on{background:var(--action);color:var(--on-action)}
+
+/* Itinerary Timeline Rows */
+.timeline{margin-top:8px}
+.stop-row{
+  display:flex;align-items:center;gap:10px;position:relative;padding:10px 4px;
+  border-radius:16px;transition:background .15s;
+}
+.stop-row.hl{background:var(--surface-2);padding-left:6px;padding-right:4px}
+.stop-row:not(:last-child)::before{
+  content:'';position:absolute;left:16.5px;top:52%;height:100%;
+  border-left:1.5px dashed var(--line);z-index:0;
+}
+.stop-row.hl:not(:last-child)::before{left:18.5px}
+.stop-num{
+  width:26px;height:26px;border-radius:50%;background:var(--action);color:var(--on-action);
+  display:grid;place-items:center;font-size:12.5px;font-weight:700;flex:none;position:relative;z-index:1;
+}
+.stop-main{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;justify-content:flex-start}
+.stop-thumb{width:54px;height:54px;border-radius:13px;object-fit:cover;flex:none}
+.stop-more{width:32px;height:36px;border-radius:10px;color:var(--muted);flex:none}
+.badge-booked{
+  display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:620;
+  padding:2px 7px;border-radius:999px;background:var(--surface-2);color:var(--ink);margin-left:6px;
+}
+
+/* Option 3 Editorial Stop Cards */
+.ed-card{
+  display:flex;align-items:center;gap:11px;padding:10px 10px 10px 12px;
+  border-radius:18px;background:var(--surface);border:1px solid var(--line);
+  margin-bottom:9px;box-shadow:0 1px 3px rgba(0,0,0,.03);
+}
+.ed-card.hl{border-color:var(--ink);background:var(--surface-2)}
+
+/* Map Canvas + POIs + Numbered Pins */
+.map-stage{position:relative;flex:1;width:100%;height:100%;overflow:hidden;background:#cdd6dc}
+.map-stage.full{position:absolute;inset:0;z-index:1}
+.map-bg{
+  position:absolute;left:50%;top:0;width:620px;height:860px;object-fit:cover;
+  transform:translateX(-50%);pointer-events:none;user-select:none;
+}
+.map-top-scrim{
+  position:absolute;top:0;left:0;right:0;height:110px;
+  background:linear-gradient(to bottom,rgba(255,255,255,.52),rgba(255,255,255,0));
+  pointer-events:none;z-index:2;
+}
+.map-stage.dark-map .map-top-scrim{
+  background:linear-gradient(to bottom,rgba(10,14,22,.62),rgba(10,14,22,0));
+}
+.map-layer{position:absolute;inset:0;z-index:3;transition:transform .24s ease}
+.map-controls{
+  position:absolute;top:92px;left:14px;right:14px;z-index:16;display:flex;align-items:center;gap:8px;
+}
+.map-search{
+  flex:1;height:44px;border-radius:999px;padding:0 14px;justify-content:flex-start;gap:9px;
+  font-size:14px;color:var(--muted);
+}
+.map-right-stack{
+  position:absolute;right:14px;top:148px;z-index:16;display:flex;flex-direction:column;gap:8px;
+}
+.poi-btn{
+  position:absolute;transform:translate(-50%,-50%);flex-direction:column;gap:2px;z-index:5;
+  padding:4px;
+}
+.poi-btn .poi-lbl{
+  font-size:11px;font-weight:720;letter-spacing:-.15px;white-space:nowrap;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 1px 2px #fff;
+}
+.map-stage.dark-map .poi-btn .poi-lbl{
+  text-shadow:0 0 4px #0e1420,0 0 4px #0e1420,0 1px 2px #000;
+}
+.poi-btn.active .poi-dot{transform:scale(1.22);box-shadow:0 0 0 5px rgba(17,17,17,.22),0 3px 10px rgba(0,0,0,.25)}
+.poi-dot{
+  width:27px;height:27px;border-radius:50%;display:grid;place-items:center;
+  transition:transform .15s;box-shadow:0 2px 5px rgba(0,0,0,.22);
+}
+.pin-btn{
+  position:absolute;transform:translate(-50%,-50%);z-index:7;padding:4px;gap:5px;
+}
+.pin-btn .pin-dot{
+  width:31px;height:31px;border-radius:50%;background:#111;color:#fff;
+  border:2.2px solid #fff;display:grid;place-items:center;font-size:13.5px;font-weight:740;
+  box-shadow:0 3px 10px rgba(0,0,0,.32);transition:transform .15s;
+}
+.pin-btn.active .pin-dot{transform:scale(1.2);box-shadow:0 0 0 6px rgba(17,17,17,.22),0 4px 12px rgba(0,0,0,.36)}
+.pin-tag{
+  background:rgba(255,255,255,.92);color:#111;padding:3px 8px;border-radius:999px;
+  font-size:11.5px;font-weight:680;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.16);
+}
+.map-stage.dark-map .pin-tag{background:rgba(22,25,34,.92);color:#fff}
+.credit{
+  position:absolute;right:10px;bottom:8px;z-index:12;
+  background:rgba(255,255,255,.84);color:#222;padding:2px 6px;border-radius:6px;
+  font-size:9.5px;font-weight:520;pointer-events:none;
+}
+.map-stage.dark-map .credit{background:rgba(16,20,28,.8);color:#ddd}
+
+/* Floating Glass Map Cards (Option 1 & Option 3) */
+.map-float-card{
+  position:absolute;left:14px;right:14px;bottom:98px;z-index:20;
+  border-radius:26px;padding:15px 16px;
+}
+.map-float-card.low{bottom:88px}
+
+/* Option 2: Map-First Draggable Split Sheet */
+.split-shell{position:relative;flex:1;display:flex;flex-direction:column;overflow:hidden}
+.split-map-pane{position:relative;display:flex;flex-direction:column;overflow:hidden;transition:height .25s cubic-bezier(.22,1,.36,1);flex:none}
+.detent-bar{
+  position:absolute;left:14px;bottom:26px;z-index:18;
+  display:flex;align-items:center;padding:3px;border-radius:999px;gap:2px;
+}
+.detent-bar button{
+  height:28px;padding:0 11px;border-radius:999px;font-size:11.5px;font-weight:650;color:var(--muted);
+}
+.detent-bar button.on{
+  background:var(--glass-active);color:var(--ink);
+  box-shadow:0 1px 4px rgba(0,0,0,.10),inset 0 1px 0 rgba(255,255,255,.75);
+}
+.phone.dark .detent-bar button.on{box-shadow:0 1px 5px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3)}
+.split-sheet{
+  flex:1;min-height:0;background:var(--bg);border-radius:28px 28px 0 0;margin-top:-18px;
+  position:relative;z-index:17;display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 -8px 28px rgba(0,0,0,.14);border-top:1px solid var(--glass-border);
+}
+.sheet-grab{
+  padding:8px 0 4px;display:flex;justify-content:center;flex:none;cursor:pointer;width:100%;
+}
+.sheet-grab span{width:38px;height:4.5px;border-radius:99px;background:var(--line)}
+
+/* Saved places, Search, Segment */
+.search-box{
+  width:100%;height:42px;border-radius:14px;padding:0 13px;background:var(--surface-2);
+  display:flex;align-items:center;gap:8px;color:var(--muted);
+}
+.search-box input{flex:1;min-width:0;color:var(--ink);font-size:14px}
+.seg{
+  display:flex;padding:3px;border-radius:12px;background:var(--surface-2);gap:2px;
+}
+.seg button{
+  flex:1;height:34px;border-radius:9.5px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;
+}
+.seg button.on{
+  background:var(--surface);color:var(--ink);
+  box-shadow:0 1px 4px rgba(0,0,0,.10);
+}
+.phone.dark .seg button.on{background:#34343a}
+.place-row{
+  width:100%;display:flex;align-items:center;gap:12px;padding:12px 0;text-align:left;justify-content:flex-start;
+}
+.place-row+.place-row{border-top:1px solid var(--line)}
+.cat-tile{
+  width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;flex:none;
+}
+
+/* Transports & Bookings */
+.leg-card{
+  border-radius:20px;border:1px solid var(--line);background:var(--surface);
+  padding:15px 16px;margin:8px 0 16px;
+}
+.leg-card.pass{
+  box-shadow:0 4px 16px rgba(0,0,0,.05);
+}
+.ticket-card{
+  border-radius:20px;background:var(--surface-2);padding:15px 16px;margin-bottom:13px;
+  border:1px solid var(--line);
+}
+.ticket-code-row{
+  border-top:1.5px dashed var(--line);margin-top:13px;padding-top:11px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.ticket-code{font:700 21px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.7px}
+
+/* Trips hero & rows */
+.hero-card{
+  width:100%;border-radius:24px;overflow:hidden;border:1px solid var(--line);
+  background:var(--surface);text-align:left;display:block;
+  box-shadow:0 4px 18px rgba(0,0,0,.06);
+}
+.hero-photo-wrap{position:relative;height:186px;width:100%;overflow:hidden}
+.hero-photo-wrap img{width:100%;height:100%;object-fit:cover}
+.hero-photo-wrap.tall{height:242px}
+.hero-photo-wrap.tall::after{
+  content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.05) 35%,rgba(0,0,0,.72) 100%);
+}
+.hero-glass-footer{
+  position:absolute;left:10px;right:10px;bottom:10px;z-index:3;
+  padding:11px 14px;border-radius:18px;color:#fff;
+  background:linear-gradient(155deg,rgba(255,255,255,.24),rgba(20,20,24,.38));
+  backdrop-filter:blur(20px) saturate(185%);-webkit-backdrop-filter:blur(20px) saturate(185%);
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:0 6px 20px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.45);
+}
+.avatar-stack{display:flex;align-items:center}
+.avatar-dot{
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  font-size:10.5px;font-weight:720;border:2px solid var(--surface);margin-left:-7px;
+}
+.avatar-dot:first-child{margin-left:0}
+.trip-row{
+  width:100%;display:flex;align-items:center;gap:12px;padding:12px 0;justify-content:flex-start;text-align:left;
+}
+.trip-row+.trip-row{border-top:1px solid var(--line)}
+.trip-row img{width:62px;height:48px;border-radius:12px;object-fit:cover}
+
+/* iOS-style Settings */
+.ios-group-lbl{
+  margin:18px 14px 6px;font-size:12px;font-weight:600;text-transform:uppercase;
+  letter-spacing:.35px;color:var(--muted);
+}
+.ios-group{
+  background:var(--grouped-card);border-radius:18px;overflow:hidden;
+  border:1px solid rgba(128,128,138,.12);
+}
+.ios-row{
+  width:100%;min-height:50px;padding:10px 14px;display:flex;align-items:center;
+  justify-content:flex-start;gap:12px;text-align:left;font-size:15px;font-weight:480;
+}
+.ios-row+.ios-row{position:relative}
+.ios-row+.ios-row::before{
+  content:'';position:absolute;top:0;left:54px;right:0;height:1px;background:var(--line);
+}
+.ios-row.plain-sep+.ios-row::before{left:14px}
+.ios-icon{
+  width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;flex:none;
+}
+.ios-icon.mono{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+.ios-val{font-size:14px;color:var(--muted);font-weight:460;white-space:nowrap}
+.ios-avatar{
+  width:52px;height:52px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(140deg,#7c8290,#313542);color:#fff;font-size:18px;font-weight:680;flex:none;
+}
+.ios-toggle{
+  width:46px;height:28px;border-radius:999px;background:#d1d1d6;padding:2.5px;
+  display:flex;align-items:center;transition:background .18s;flex:none;
+}
+.phone.dark .ios-toggle{background:#3a3a3c}
+.ios-toggle::after{
+  content:'';width:23px;height:23px;border-radius:50%;background:#fff;
+  box-shadow:0 1.5px 4px rgba(0,0,0,.24);transition:transform .18s;
+}
+.ios-toggle.on{background:#34c759}
+.ios-toggle.on::after{transform:translateX(18px)}
+
+/* Map Appearance Screen */
+.map-preview-box{
+  position:relative;height:132px;border-radius:20px;overflow:hidden;margin:6px 0 14px;
+  border:1px solid var(--line);
+}
+.map-preview-box img{width:100%;height:100%;object-fit:cover;object-position:center 44%}
+.theme-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px;margin-top:8px}
+.theme-tile{flex-direction:column;gap:5px;font-size:12px;font-weight:580;position:relative;color:var(--ink)}
+.theme-tile img{width:100%;height:64px;border-radius:12px;object-fit:cover;border:1px solid var(--line)}
+.theme-tile.on img{outline:2.5px solid var(--ink);outline-offset:2px}
+.theme-check{
+  position:absolute;top:5px;right:5px;width:20px;height:20px;border-radius:50%;
+  background:var(--action);color:var(--on-action);display:grid;place-items:center;
+}
+
+/* Liquid Glass Context Menu & Modals (matches stop-menu.png!) */
+.scrim{
+  position:absolute;inset:0;background:rgba(0,0,0,.22);z-index:35;
+  display:flex;flex-direction:column;justify-content:flex-end;
+}
+.phone.dark .scrim{background:rgba(0,0,0,.48)}
+.glass-menu{
+  position:absolute;right:18px;top:310px;width:236px;border-radius:22px;padding:6px 0;z-index:36;
+  background:var(--glass-bg-strong);backdrop-filter:blur(26px) saturate(200%);-webkit-backdrop-filter:blur(26px) saturate(200%);
+  border:1px solid var(--glass-border);
+  box-shadow:0 16px 40px rgba(0,0,0,.20),0 2px 8px rgba(0,0,0,.08),inset 0 1.3px 0 rgba(255,255,255,.92);
+}
+.phone.dark .glass-menu{
+  box-shadow:0 18px 46px rgba(0,0,0,.62),inset 0 1.2px 0 rgba(255,255,255,.28);
+}
+.glass-menu button{
+  width:100%;height:44px;padding:0 16px;justify-content:space-between;
+  font-size:14.5px;font-weight:580;color:var(--ink);
+}
+.glass-menu button:hover{background:rgba(128,128,138,.12)}
+.glass-menu .menu-div{height:1px;background:var(--line);margin:4px 14px}
+.glass-menu button.danger{color:var(--danger)}
+
+.modal-sheet{
+  background:var(--surface);border-radius:28px 28px 0 0;padding:16px 18px 30px;
+  max-height:76%;overflow-y:auto;box-shadow:0 -10px 34px rgba(0,0,0,.22);
+}
+.toast{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:102px;z-index:38;
+  padding:10px 16px;border-radius:999px;font-size:13px;font-weight:620;white-space:nowrap;
+  background:var(--glass-action-bg);color:var(--on-action);box-shadow:var(--glass-action-shadow);
+}
+</style>
+</head>
+<body>
+
+<div hidden id="asset-bank">
+  <img data-k="logo" src="../../assets/icon.svg" alt="">
+  <img data-k="porto" src="../../assets/photos/drawable-nodpi/travel_porto.webp" alt="">
+  <img data-k="hills" src="../../assets/photos/drawable-nodpi/travel_hills.webp" alt="">
+  <img data-k="dolomites" src="../../assets/photos/drawable-nodpi/travel_dolomites.webp" alt="">
+  <img data-k="kyoto" src="../../assets/photos/drawable-nodpi/travel_kyoto.webp" alt="">
+  <img data-k="cafe" src="../../assets/photos/drawable-nodpi/travel_cafe.webp" alt="">
+  <img data-k="station" src="../../assets/photos/drawable-nodpi/travel_station.webp" alt="">
+  <img data-k="cathedral" src="../../assets/photos/drawable-nodpi/travel_cathedral.webp" alt="">
+  <img data-k="hotel" src="../../assets/photos/drawable-nodpi/travel_hotel.webp" alt="">
+  <img data-k="ribeira" src="../../assets/photos/drawable-nodpi/travel_ribeira.webp" alt="">
+  <img data-k="trail" src="../../assets/photos/drawable-nodpi/travel_trail.webp" alt="">
+  <img data-k="Porcelain" src="../../web/src/assets/maps/porcelain.webp" alt="">
+  <img data-k="Coast" src="../../web/src/assets/maps/coast.webp" alt="">
+  <img data-k="Parchment" src="../../web/src/assets/maps/parchment.webp" alt="">
+  <img data-k="Lagoon" src="../../web/src/assets/maps/lagoon.webp" alt="">
+  <img data-k="Midnight" src="../../web/src/assets/maps/midnight.webp" alt="">
+  <img data-k="Graphite" src="../../web/src/assets/maps/graphite.webp" alt="">
+</div>
+
+<main class="shell">
+  <div class="toolbar">
+    <div class="tabs-row" id="view-tabs" role="tablist" aria-label="Option view"></div>
+    <div class="mode-pills">
+      <button class="chip-btn" id="theme-btn" aria-pressed="false" title="Toggle Light or Dark mode"></button>
+      <button class="chip-btn" id="glass-btn" aria-pressed="false" title="Preview Reduce transparency fallback"></button>
+    </div>
+  </div>
+  <div class="screen-bar" id="screen-tabs" role="tablist" aria-label="Screens"></div>
+  <div class="summary-strip" id="summary-strip"></div>
+  <div class="mobile-swap" id="mobile-swap"></div>
+  <div class="stage three" id="stage"></div>
+</main>
+
+<script>
+const A = {};
+document.querySelectorAll('#asset-bank img').forEach(img => { A[img.dataset.k] = img.src; });
+
+const ICONS = {
+  Plus: '<path d="M12 5v14M5 12h14"/>',
+  ArrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  ArrowUpRight: '<path d="M7 17 17 7M9 7h8v8"/>',
+  ChevronLeft: '<path d="m15 6-6 6 6 6"/>',
+  ChevronRight: '<path d="m9 6 6 6-6 6"/>',
+  FitPins: '<path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5"/><circle cx="12" cy="12" r="3"/>',
+  Map: '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  List: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  Route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5"/>',
+  Info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  Calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  Globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  Ticket: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/><path d="M13 5v14" stroke-dasharray="2.5 3"/>',
+  Edit: '<path d="M14.5 5.5 18.5 9.5M4 20l4.2-1 10.6-10.6a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5 15.8 4 20Z"/>',
+  Copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/>',
+  Check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  Sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  Moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z"/>',
+  Contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7l4 4M12 12l5 5"/>',
+  Devices: '<rect x="3" y="5" width="14" height="10" rx="2"/><path d="M7 19h6M10 15v4"/><rect x="15" y="10" width="6" height="9" rx="1.5"/>',
+  Smartphone: '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>',
+  Server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/>',
+  WifiOff: '<path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.6M15.4 10.4a10 10 0 0 1 3.6 2.1M12 20h.01"/>',
+  Close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  Search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  Lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  Plane: '<path d="M21 16v-2l-8-5V3.8a1.3 1.3 0 0 0-2.6 0V9l-7.4 5v2l7.4-2.3V18l-2.2 1.7V21l3.5-1 3.5 1v-1.3L13 18v-4.3L21 16Z"/>',
+  Train: '<rect x="6" y="4" width="12" height="13" rx="3"/><path d="M6 11h12M9 14h.01M15 14h.01M8 17l-2 3M16 17l2 3"/>',
+  Bed: '<path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M7 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12 7v2"/>',
+  Bookmark: '<path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z"/>',
+  More: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  User: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  Users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.5A5 5 0 0 1 21 19.5"/>',
+  Layers: '<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+  Gear: '<path d="m9 4 1-2h4l1 2 2 1 2-.2 2 3.5-1.4 2v3.4l1.4 2-2 3.5-2-.2-2 1-1 2h-4l-1-2-2-1-2 .2-2-3.5 1.4-2v-3.4L3 8.3l2-3.5L7 5z"/><circle cx="12" cy="12" r="3.4"/>',
+  Trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>',
+  ArrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  ArrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  Sparkle: '<path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8z"/>',
+  // Web poiIcons.ts symbols
+  museum: '<path d="M2 9 12 3 22 9Z M5 12v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20"/>',
+  church: '<path d="M12 2v6m-2.5-4h5M7 21V12l5-4 5 4v9M7 14l-4 2v5h18v-5l-4-2M12 21v-4"/>',
+  coffee: '<path d="M3 8h14v5a7 7 0 0 1-14 0Z M17 9h2a3 3 0 0 1 0 6h-2M6 3v1m4-1v1m4-1v1M3 21h15"/>',
+  food: '<path d="M4 3v6a4 4 0 0 0 8 0V3M8 3v18M20 21V3q-5 3-4 11h4"/>',
+  tree: '<path d="M12 2 5 11h3l-5 6h18l-5-6h3Z M12 17v5"/>',
+  bus: '<path d="M5 18V6q0-3 3-3h8q3 0 3 3v12H5Zm0-6h14M5 7h14M8 15h.2m7.6 0h.2M7 18v3m10-3v3M2 8v3m20-3v3"/>',
+  books: '<path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>',
+  bed: '<path d="M2 5v15m20 0v-7q0-4-4-4h-6v6M2 15h20M9 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/>',
+};
+const I = (k, n = 20) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
+
+// Exact Web POI palette from web/src/lib/poiIcons.ts: [fill, lightLabel, darkLabel, stamp]
+const CAT_COLORS = {
+  Sights: ['#8755c7', '#623995', '#cda5ff', '#76444e'],
+  Food: ['#db591e', '#993708', '#ffb17a', '#a33f1c'],
+  Nature: ['#168566', '#116248', '#66e4b2', '#3e6844'],
+  Transit: ['#256ad7', '#154fa5', '#77caff', '#305c78'],
+  Shops: ['#c13978', '#982257', '#ff93c2', '#873d66'],
+  Hotels: ['#4765a0', '#344f82', '#a5baff', '#574f75'],
+};
+const BASE_MAPS = ['Porcelain', 'Coast', 'Parchment', 'Lagoon', 'Midnight', 'Graphite'];
+const ICON_PACKS = ['Ink', 'Pop', 'Stamps', 'Outline', 'Glow'];
+const DENSITIES = ['Quiet', 'Balanced', 'Detailed'];
+const CATS = ['Sights', 'Food', 'Nature', 'Transit', 'Shops', 'Hotels'];
+const isDarkMap = b => b === 'Midnight' || b === 'Graphite';
+
+const DAYS = ['Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday'];
+const INITIAL_STOPS = [
+  [['09:00', 'Lisbon to Porto', 'Santa Apolónia', 'station', ''], ['14:00', 'Hotel Carris', 'Rua do Infante', 'hotel', 'Booked']],
+  [
+    ['09:00', 'São Bento Station', 'Praça de Almeida Garrett', 'station', ''],
+    ['10:15', 'Porto Cathedral', 'Terreiro da Sé', 'cathedral', ''],
+    ['12:00', 'Ribeira Square', 'Praça da Ribeira', 'ribeira', 'Booked'],
+    ['13:30', 'Café do Cais', 'Cais da Ribeira', 'cafe', ''],
+    ['16:00', 'Jardim do Morro', 'Vila Nova de Gaia', 'trail', ''],
+  ],
+  [['10:00', 'Douro Valley', 'Pinhão', 'hills', '']],
+  [],
+  [['18:00', 'Porto to Lisbon', 'Campanhã', 'station', 'Booked']],
+];
+const PLACES = [
+  ['Livraria Lello', 'Rua das Carmelitas 144', 'books', 'Shops', 82, 248],
+  ['Café Majestic', 'Rua de Santa Catarina 112', 'coffee', 'Food', 284, 214],
+  ['Palácio da Bolsa', 'Rua de Ferreira Borges', 'museum', 'Sights', 76, 434],
+  ['Jardim da Cordoaria', 'Campo dos Mártires', 'tree', 'Nature', 86, 336],
+  ['Bolhão Metro', 'Rua de Fernandes Tomás', 'bus', 'Transit', 180, 206],
+  ['Hotel Carris', 'Rua do Infante', 'bed', 'Hotels', 88, 502],
+  ['Santo Ildefonso', 'Praça da Batalha', 'church', 'Sights', 304, 326],
+  ['Taberna Guindalense', 'Escadas dos Guindais', 'food', 'Food', 308, 448],
+];
+const STOP_PINS = [[212, 266], [206, 356], [168, 480], [234, 466], [308, 548]];
+
+const TABS = [
+  ['day', 'Itinerary', 'Itinerary', 'List'],
+  ['saved', 'Saved', 'Saved places', 'Bookmark'],
+  ['transport', 'Transports', 'Transports', 'Plane'],
+  ['bookings', 'Bookings', 'Bookings', 'Ticket'],
+  ['details', 'Details', 'Details', 'Info'],
+];
+
+const OPTIONS = [
+  {
+    id: 1,
+    name: 'Option 1: Glass Dock',
+    short: '1 · Glass Dock',
+    tagline: 'Floating 5-tab Liquid Glass capsule + floating Map pill + classic iOS Settings',
+    detail: 'Keeps your existing floating Liquid Glass bottom bar, fixes tab order to match Web, moves + Add stop inline so nothing overlaps stops, and adds a floating Glass Map toggle plus colorful iOS grouped Settings.',
+  },
+  {
+    id: 2,
+    name: 'Option 2: Map-First Sheet',
+    short: '2 · Map-First Sheet',
+    tagline: 'Live 50/50 split Map + draggable glass sheet + detached + glass orb',
+    detail: 'Mirrors Web split-view directly on a phone: Itinerary and Saved places live in a 3-detent sheet (Map / Split / List) over the live Porto map, with an iOS 26 split dock (5-tab glass pill + detached + orb).',
+  },
+  {
+    id: 3,
+    name: 'Option 3: Web Tabs + Lens',
+    short: '3 · Web Tabs + Lens',
+    tagline: 'Web-parity top pill tabs with counts + compact bottom Glass Lens',
+    detail: 'Moves the 5 Web tabs (with live counts) into a clean scrollable top strip, freeing the bottom for a tiny centered Liquid Glass [List | Map] + [+] lens and giving maps and timelines maximum height.',
+  },
+];
+
+const COMPARE_SCREENS = [
+  ['day', 'Itinerary'],
+  ['map', 'Map & POIs'],
+  ['place', 'POI Sheet'],
+  ['saved', 'Saved places'],
+  ['transport', 'Transports'],
+  ['bookings', 'Bookings'],
+  ['details', 'Details'],
+  ['trips', 'My trips'],
+  ['settings', 'Settings'],
+  ['style', 'Map theme'],
+];
+
+const PAIR_GROUPS = [
+  ['Itinerary & Map', 'day', 'map'],
+  ['Saved & POI', 'saved', 'place'],
+  ['Transports & Bookings', 'transport', 'bookings'],
+  ['Trips & Details', 'trips', 'details'],
+  ['Settings & Map theme', 'settings', 'style'],
+];
+
+const app = {
+  view: 'compare', // 'compare' | 1 | 2 | 3
+  compareScreen: 'day',
+  pairIndex: 0,
+  dark: false,
+  solid: false,
+  mobIndex: 0,
+  phones: [],
+};
+
+function makeState(optId, page) {
+  const isPlace = page === 'place';
+  const actualPage = isPlace ? 'map' : page;
+  let detent = 'split';
+  if (optId === 2 && (page === 'map' || isPlace)) detent = 'map';
+  return {
+    opt: optId,
+    page: actualPage,
+    from: 'day',
+    detent, // Option 2: 'map' | 'split' | 'list'
+    d: 1, // Saturday May 15
+    days: structuredClone(INITIAL_STOPS),
+    saved: [1, 2, 3, 5],
+    filter: 0,
+    pin: null,
+    place: isPlace ? 0 : null,
+    highlight: null,
+    base: 'Porcelain',
+    pack: 1, // Pop
+    density: 1, // Balanced
+    labels: true,
+    off: [],
+    returnTo: 'settings',
+    tripsTab: 0,
+    modal: null, // null or {type, data}
+    toast: null,
+  };
+}
+
+function rebuildPhones() {
+  if (app.view === 'compare') {
+    app.phones = [1, 2, 3].map(id => makeState(id, app.compareScreen));
+  } else {
+    const [, leftPage, rightPage] = PAIR_GROUPS[app.pairIndex];
+    app.phones = [makeState(app.view, leftPage), makeState(app.view, rightPage)];
+  }
+  if (app.mobIndex >= app.phones.length) app.mobIndex = 0;
+}
+
+const statusHTML = (overlay = false) => `
+<div class="status ${overlay ? 'overlay' : ''}">
+  <span>9:41</span>
+  <svg width="62" height="15" viewBox="0 0 62 15" style="fill:currentColor;stroke:none">
+    <path d="M1 13 13 2v11zM19 5Q27 -1 35 5L27 14Z"/>
+    <rect x="41" y="2.5" width="17" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+    <rect x="43" y="4.5" width="12.5" height="6" rx="1"/>
+    <path d="M60 5.5h1.5v4H60z"/>
+  </svg>
+</div>`;
+
+function poiStyle(cat, pack, darkMap) {
+  const [fill, lightLbl, darkLbl, stamp] = CAT_COLORS[cat];
+  const ink = darkMap ? '#fff' : '#1f2528';
+  const paper = darkMap ? '#172130' : '#fff';
+  const lbl = pack === 0 ? ink : darkMap ? darkLbl : pack === 2 ? stamp : lightLbl;
+  let dotStyle = `background:${fill};color:#fff;border:2px solid #fff`;
+  if (pack === 0) dotStyle = `background:${paper};color:${ink};border:2px solid ${ink}`;
+  if (pack === 2) dotStyle = `background:#fff6e2;color:${stamp};border:2px solid ${stamp};border-radius:7px`;
+  if (pack === 3) dotStyle = `background:${paper};color:${darkMap ? darkLbl : fill};border:2px solid ${darkMap ? darkLbl : fill}`;
+  if (pack === 4) dotStyle = `background:#172135;color:${darkLbl};border:1.8px solid ${darkLbl};box-shadow:0 0 12px ${fill}`;
+  return { dotStyle, lbl };
+}
+
+function renderTripHeader(s, overlay = false) {
+  if (s.opt === 1) {
+    return `<div class="topbar ${overlay ? 'overlay' : ''}">
+      <button class="glass-orb" data-a="trips" aria-label="Back to trips">${I('ChevronLeft', 22)}</button>
+      <div class="topbar-center"><strong>Porto</strong><span>Saved offline</span></div>
+      <div class="glass-pair">
+        <button data-a="members" aria-label="Share and members">${I('Users', 18)}</button>
+        <span class="sep"></span>
+        <button data-a="tripMenu" aria-label="Trip menu">${I('More', 18)}</button>
+      </div>
+    </div>`;
+  }
+  if (s.opt === 2) {
+    return `<div class="topbar ${overlay ? 'overlay' : ''}">
+      <button class="glass-orb" data-a="trips" aria-label="Back to trips">${I('ChevronLeft', 22)}</button>
+      <button class="glass topbar-title-pill" data-a="details"><span>Porto</span><span class="micro" style="color:inherit;opacity:.68">May 14-18</span></button>
+      <button class="glass-orb" data-a="tripMenu" aria-label="Trip options">${I('More', 20)}</button>
+    </div>`;
+  }
+  return `<div class="topbar ${overlay ? 'overlay' : ''}">
+    <button class="glass-orb" data-a="trips" aria-label="Back to trips">${I('ChevronLeft', 22)}</button>
+    <div class="topbar-center"><strong>Porto</strong><span>May 14 - 18 · Offline</span></div>
+    <div class="glass-pair">
+      <button data-a="members" aria-label="Share">${I('Users', 17)}</button>
+      <span class="sep"></span>
+      <button data-a="tripMenu" aria-label="More">${I('More', 17)}</button>
+    </div>
+  </div>`;
+}
+
+function renderWebTopTabs(s, overMap = false) {
+  const counts = { saved: s.saved.length, transport: 2, bookings: 3 };
+  const active = s.page === 'map' ? s.from : s.page;
+  return `<div class="web-tabs ${overMap ? 'over-map' : ''}">
+    ${TABS.map(([id, , full, ico]) => {
+      const c = counts[id];
+      return `<button data-a="tab:${id}" class="${active === id ? 'on' : ''}">${I(ico, 14)}<span>${full}</span>${c ? `<span class="cnt tnum">${c}</span>` : ''}</button>`;
+    }).join('')}
+  </div>`;
+}
+
+function renderBottomChrome(s) {
+  const active = s.page === 'map' ? s.from : s.page;
+  if (s.opt === 1) {
+    return `<div class="dock-wrap">
+      <div class="dock-pill glass" role="tablist">
+        ${TABS.map(([id, short, full, ico]) =>
+          `<button data-a="tab:${id}" class="${active === id ? 'on' : ''}" aria-label="${full}">${I(ico, 19)}<span>${short}</span></button>`
+        ).join('')}
+      </div>
+    </div>`;
+  }
+  if (s.opt === 2) {
+    const fabAction = active === 'saved' ? 'search' : active === 'details' ? 'edit' : 'add';
+    const fabIcon = active === 'saved' ? 'Search' : active === 'details' ? 'Edit' : 'Plus';
+    return `<div class="dock-wrap">
+      <div class="dock-pill compact glass" role="tablist">
+        ${TABS.map(([id, short, full, ico]) =>
+          `<button data-a="tab:${id}" class="${active === id ? 'on' : ''}" aria-label="${full}">${I(ico, 18)}<span>${short}</span></button>`
+        ).join('')}
+      </div>
+      <button class="dock-fab" data-a="${fabAction}" aria-label="Primary action">${I(fabIcon, 22)}</button>
+    </div>`;
+  }
+  // Option 3: Compact centered Glass Lens for Itinerary/Saved/Map; clean minimal orb on other tabs
+  if (active === 'day' || active === 'saved') {
+    const onMap = s.page === 'map';
+    return `<div class="lens-wrap">
+      <div class="lens-switch glass">
+        <button data-a="toList" class="${!onMap ? 'on' : ''}">${I('List', 16)}<span>List</span></button>
+        <button data-a="toMap" class="${onMap ? 'on' : ''}">${I('Map', 16)}<span>Map</span></button>
+      </div>
+      <button class="lens-add" data-a="${active === 'saved' ? 'search' : 'add'}" aria-label="Add">${I(active === 'saved' ? 'Search' : 'Plus', 21)}</button>
+    </div>`;
+  }
+  return '';
+}
+
+function renderMapCanvas(s, compactMode = false) {
+  const darkMap = isDarkMap(s.base);
+  const list = s.days[s.d];
+  const pos = list.map((st, i) => st[5] ?? STOP_PINS[i % STOP_PINS.length]);
+  const focus = s.place !== null;
+  const baseShift = compactMode ? 124 : 62;
+  const compactYOff = compactMode ? 62 : 0;
+  const focusShift = focus ? Math.max(0, PLACES[s.place][5] - (compactMode ? 245 : 400)) : s.pin !== null ? Math.max(0, (pos[s.pin]?.[1] || 0) - (compactMode ? 245 : 460)) : compactYOff;
+  const shift = baseShift + (compactMode ? focusShift - compactYOff : focusShift);
+
+  const poisHTML = PLACES.map(([name, , sym, cat, x, y], i) => {
+    const sy = y - focusShift;
+    if (i !== s.place) {
+      if (s.from === 'day' && list.some(st => st[1] === name)) return '';
+      if (s.from === 'saved' && !s.saved.includes(i)) return '';
+      if (s.from !== 'saved' && (s.off.includes(cat) || i >= [3, 6, 8][s.density])) return '';
+      if (compactMode && (sy < 156 || sy > 276)) return '';
+      if (!compactMode && (sy < (s.opt === 3 ? 190 : 152) || sy > (focus ? 470 : 562))) return '';
+    }
+    const { dotStyle, lbl } = poiStyle(cat, s.pack, darkMap);
+    return `<button class="poi-btn ${s.place === i ? 'active' : ''}" data-a="poi:${i}" style="left:${x}px;top:${y}px" aria-label="${name}">
+      <span class="poi-dot" style="${dotStyle}">${I(sym, 14)}</span>
+      ${s.labels || s.place === i ? `<span class="poi-lbl" style="color:${lbl}">${name}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  const routeHTML = s.from === 'saved' ? '' : `
+    <svg width="390" height="720" style="position:absolute;top:0;left:0;pointer-events:none">
+      <polyline points="${pos.join(' ')}" stroke="${darkMap ? '#0f172a' : '#ffffff'}" stroke-width="5.5"/>
+      <polyline points="${pos.join(' ')}" stroke="${darkMap ? '#fafafa' : '#111111'}" stroke-width="2.8" stroke-dasharray="5 6"/>
+    </svg>
+    ${pos.map(([x, y], i) => `
+      <button class="pin-btn ${s.pin === i ? 'active' : ''}" style="left:${x}px;top:${y}px" data-a="pin:${i}" aria-label="${list[i][1]}">
+        <span class="pin-dot">${i + 1}</span>
+        ${(!compactMode && i < 3) || (compactMode && i < 2) || s.pin === i ? `<span class="pin-tag">${list[i][1].split(' ').slice(0, 2).join(' ')}</span>` : ''}
+      </button>
+    `).join('')}`;
+
+  const creditBottom = compactMode ? 32 : s.opt === 2 ? (s.place !== null ? 248 : 186) : s.opt === 3 ? (s.place !== null ? 236 : 180) : (s.place !== null ? 248 : 190);
+  return `<div class="map-stage ${compactMode ? '' : 'full'} ${darkMap ? 'dark-map' : ''}">
+    <img class="map-bg" src="${A[s.base]}" style="top:-${shift}px" alt="">
+    <div class="map-top-scrim"></div>
+    <div class="map-layer" style="transform:translateY(-${focusShift}px)">
+      ${routeHTML}${poisHTML}
+    </div>
+    ${compactMode ? `
+      <div class="map-controls" style="top:92px">
+        <button class="glass map-search" data-a="search">${I('Search', 17)}<span>Search Porto places</span></button>
+        <button class="glass-orb" data-a="layers" aria-label="Map appearance">${I('Layers', 18)}</button>
+      </div>
+      <div class="detent-bar glass">
+        <button data-a="detent:map" class="${s.detent === 'map' ? 'on' : ''}">Map</button>
+        <button data-a="detent:split" class="${s.detent === 'split' ? 'on' : ''}">Split</button>
+        <button data-a="detent:list" class="${s.detent === 'list' ? 'on' : ''}">List</button>
+      </div>
+    ` : `
+      <div class="map-controls" style="top:${s.opt === 3 ? 136 : 92}px">
+        <button class="glass map-search" data-a="search">${I('Search', 17)}<span>Search Porto places</span></button>
+        <button class="glass-orb" data-a="layers" aria-label="Map appearance">${I('Layers', 19)}</button>
+      </div>
+      <div class="map-right-stack" style="top:${s.opt === 3 ? 192 : 148}px">
+        <button class="glass-orb" data-a="fit" aria-label="Fit stops">${I('FitPins', 18)}</button>
+      </div>
+    `}
+    <span class="credit" style="bottom:${creditBottom}px">OpenFreeMap · OpenMapTiles · © OSM</span>
+  </div>`;
+}
+
+function renderPlaceOrSummaryCard(s, inSplit = false) {
+  const list = s.days[s.d];
+  if (s.place !== null) {
+    const [name, addr, sym, cat] = PLACES[s.place];
+    const [fill] = CAT_COLORS[cat];
+    const isSaved = s.saved.includes(s.place);
+    return `<div class="${inSplit ? '' : 'map-float-card glass-strong ' + (s.opt === 3 ? 'low' : '')}">
+      <div class="flex">
+        <span class="cat-tile" style="background:${fill}">${I(sym, 18)}</span>
+        <div class="grow">
+          <div class="micro" style="color:${fill};font-weight:660">${cat}</div>
+          <div class="h3" style="font-size:17px">${name}</div>
+          <div class="sub">${addr}, Porto</div>
+        </div>
+        <button class="glass-orb" style="width:34px;height:34px" data-a="clearFocus" aria-label="Close place">${I('Close', 16)}</button>
+      </div>
+      <div class="flex" style="margin-top:12px">
+        <button class="glass-pill" style="flex:1;height:40px" data-a="toggleSave">${I(isSaved ? 'Check' : 'Bookmark', 16)}<span>${isSaved ? 'Saved' : 'Save'}</span></button>
+        <button class="glass-action" style="flex:1.25;height:40px" data-a="openAddPlace">${I('Plus', 16)}<span>Add to day</span></button>
+      </div>
+    </div>`;
+  }
+  if (s.pin !== null && list[s.pin]) {
+    const [time, title, addr, pic] = list[s.pin];
+    return `<div class="${inSplit ? '' : 'map-float-card glass-strong ' + (s.opt === 3 ? 'low' : '')}">
+      <div class="flex">
+        <img class="stop-thumb" src="${A[pic]}" alt="">
+        <div class="grow">
+          <div class="micro tnum">${time} · Stop ${s.pin + 1}</div>
+          <div class="h3">${title}</div>
+          <div class="sub">${addr}</div>
+        </div>
+        <button class="glass-orb" style="width:34px;height:34px" data-a="clearFocus" aria-label="Close stop">${I('Close', 16)}</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="map-float-card glass-strong ${s.opt === 3 ? 'low' : ''}">
+    <div class="spread">
+      <div>
+        <div class="h3" style="font-size:17px">${s.from === 'saved' ? 'Saved places' : DAYS[s.d] + ', May ' + (14 + s.d)}</div>
+        <div class="sub">${s.from === 'saved' ? s.saved.length + ' places · Tap any POI' : list.length + ' stops · ' + s.base + ' (' + ICON_PACKS[s.pack] + ')'}</div>
+      </div>
+      ${s.opt === 1 ? `<button class="glass-action" style="height:38px;padding:0 14px" data-a="toList">${I('List', 16)}<span>List</span></button>` :
+        `<button class="glass-pill" style="height:36px;padding:0 12px" data-a="layers">${I('Layers', 15)}<span>${s.base}</span></button>`}
+    </div>
+  </div>`;
+}
+
+function renderDayTray(s, compact = false) {
+  if (compact) {
+    return `<div class="day-chips">
+      <button data-a="dayAll" class="${s.d === -1 ? 'on' : ''}">All</button>
+      ${DAYS.map((d, i) => `<button data-a="date:${i}" class="${s.d === i ? 'on' : ''}">${d.slice(0, 3)} ${14 + i}</button>`).join('')}
+    </div>`;
+  }
+  return `<div class="day-tray">
+    <button data-a="date:0" class="${s.d === -1 ? 'on' : ''}"><span>All</span><b>5d</b></button>
+    ${DAYS.map((d, i) => `<button data-a="date:${i}" class="${s.d === i ? 'on' : ''}"><span>${d.slice(0, 3)}</span><b class="tnum">${14 + i}</b></button>`).join('')}
+  </div>`;
+}
+
+function renderStopsList(s, editorial = false) {
+  const list = s.days[s.d];
+  if (!list.length) {
+    return `<div class="leg-card" style="text-align:center;padding:22px 16px">
+      <div class="h3">No stops planned yet</div>
+      <div class="sub" style="margin:4px 0 12px">Tap Add stop or pick a place from the Porto map.</div>
+      <button class="glass-action" style="height:38px" data-a="add">${I('Plus', 16)}<span>Add stop</span></button>
+    </div>`;
+  }
+  if (editorial) {
+    return list.map(([time, title, addr, pic, badge], i) => `
+      <div class="ed-card ${s.highlight === i ? 'hl' : ''}">
+        <span class="stop-num">${i + 1}</span>
+        <button class="stop-main" data-a="pin:${i}">
+          <div class="grow">
+            <div class="micro tnum" style="color:var(--ink);font-weight:640">${time}${badge ? `<span class="badge-booked">${I('Ticket', 11)}${badge}</span>` : ''}</div>
+            <div class="h3" style="margin-top:1px">${title}</div>
+            <div class="sub">${addr}</div>
+          </div>
+          <img class="stop-thumb" src="${A[pic]}" alt="">
+        </button>
+        <button class="stop-more" data-a="stopMenu:${i}" aria-label="Actions for ${title}">${I('More', 18)}</button>
+      </div>`).join('');
+  }
+  return `<div class="timeline">${list.map(([time, title, addr, pic, badge], i) => `
+    <div class="stop-row ${s.highlight === i || s.pin === i ? 'hl' : ''}">
+      <span class="stop-num">${i + 1}</span>
+      <button class="stop-main" data-a="pin:${i}">
+        <div class="grow">
+          <div class="micro tnum" style="color:var(--ink);font-weight:650">${time}${badge ? `<span class="badge-booked">${I('Ticket', 11)}${badge}</span>` : ''}</div>
+          <div class="h3" style="margin-top:1px">${title}</div>
+          <div class="sub">${addr}</div>
+        </div>
+        <img class="stop-thumb" src="${A[pic]}" alt="">
+      </button>
+      <button class="stop-more" data-a="stopMenu:${i}" aria-label="Actions for ${title}">${I('More', 18)}</button>
+    </div>`).join('')}</div>`;
+}
+
+function renderSavedBody(s) {
+  const planned = s.saved.filter(i => s.days.flat().some(st => st[1] === PLACES[i][0]));
+  const visible = s.saved.filter(i => !s.filter || planned.includes(i) === (s.filter === 2));
+  return `
+    <label class="search-box" style="margin:6px 0 10px">${I('Search', 17)}<input data-search="saved" placeholder="Search saved places" aria-label="Search saved places"></label>
+    <div class="seg" style="margin-bottom:8px">
+      ${['All ' + s.saved.length, 'Unplanned ' + (s.saved.length - planned.length), 'In itinerary ' + planned.length].map((lbl, idx) =>
+        `<button data-a="filter:${idx}" class="${s.filter === idx ? 'on' : ''}">${lbl}</button>`
+      ).join('')}
+    </div>
+    <div class="results">
+      ${visible.map(i => {
+        const [name, addr, sym, cat] = PLACES[i];
+        const [fill] = CAT_COLORS[cat];
+        return `<button class="place-row" data-a="poi:${i}">
+          <span class="cat-tile" style="background:${fill}">${I(sym, 17)}</span>
+          <div class="grow"><div class="h3">${name}</div><div class="sub">${cat} · ${addr}</div></div>
+          ${I('ChevronRight', 17)}
+        </button>`;
+      }).join('') || '<div class="sub" style="padding:18px 0">No places in this group.</div>'}
+    </div>
+    <div class="h2" style="margin:18px 0 6px;font-size:18px">Saved routes</div>
+    <button class="place-row" data-a="route">
+      <span class="cat-tile" style="background:#26262b">${I('Route', 17)}</span>
+      <div class="grow"><div class="h3">Ribeira walk</div><div class="sub">5 stops · Walking · 3.4 km</div></div>
+      ${I('ChevronRight', 17)}
+    </button>`;
+}
+
+function renderItineraryOrSaved(s) {
+  const isSaved = s.page === 'saved';
+
+  // Option 2: Map-First Draggable Split Sheet!
+  if (s.opt === 2) {
+    if (s.detent === 'map') {
+      return statusHTML(true) + renderTripHeader(s, true) + renderMapCanvas(s, false) +
+        `<div class="detent-bar glass" style="bottom:${s.place !== null || s.pin !== null ? 242 : 178}px">
+          <button data-a="detent:map" class="on">Map</button>
+          <button data-a="detent:split">Split</button>
+          <button data-a="detent:list">List</button>
+        </div>` +
+        renderPlaceOrSummaryCard(s, false) + renderBottomChrome(s);
+    }
+    const mapHeight = s.detent === 'list' ? 116 : 336;
+    return statusHTML(true) + renderTripHeader(s, true) + `
+      <div class="split-shell">
+        <div class="split-map-pane" style="height:${mapHeight}px">
+          ${s.detent === 'list'
+            ? `<img class="map-bg" src="${A[s.base]}" style="top:-220px;opacity:.55" alt=""><div class="map-top-scrim"></div>`
+            : renderMapCanvas(s, true)}
+        </div>
+        <div class="split-sheet">
+          <button class="sheet-grab" data-a="cycleDetent" aria-label="Resize sheet"><span></span></button>
+          <div class="scroll" style="padding:2px 18px 108px">
+            ${s.place !== null ? `<div style="padding:4px 0 12px;border-bottom:1px solid var(--line);margin-bottom:10px">${renderPlaceOrSummaryCard(s, true)}</div>` : ''}
+            ${isSaved ? `
+              <div class="spread" style="margin-bottom:6px">
+                <div class="h2">Saved places</div>
+                ${s.detent === 'list' ? `<button class="glass-pill" style="height:32px;padding:0 11px;font-size:12px" data-a="detent:split">${I('Map', 14)}<span>Show map</span></button>` : `<span class="micro">${s.saved.length} saved</span>`}
+              </div>
+              ${renderSavedBody(s)}
+            ` : `
+              <div class="spread" style="margin-bottom:6px">
+                <div>
+                  <div class="h2">${DAYS[s.d]}, May ${14 + s.d}</div>
+                  <div class="micro">${s.days[s.d].length} stops · Tap any stop to focus map</div>
+                </div>
+                ${s.detent === 'list' ? `<button class="glass-pill" style="height:32px;padding:0 11px;font-size:12px" data-a="detent:split">${I('Map', 14)}<span>Map</span></button>` : ''}
+              </div>
+              ${renderDayTray(s, true)}
+              ${renderStopsList(s, false)}
+            `}
+          </div>
+          <div class="bottom-fade short"></div>
+        </div>
+      </div>` + renderBottomChrome(s);
+  }
+
+  // Option 1: Floating 5-tab Glass Dock + Floating Glass Map Toggle
+  if (s.opt === 1) {
+    return statusHTML() + renderTripHeader(s) + `<div class="scroll" style="padding-bottom:154px">` + (isSaved ? `
+      <div class="spread" style="margin:2px 0 8px"><h1 class="h1">Saved places</h1></div>
+      ${renderSavedBody(s)}
+    ` : `
+      <div class="spread" style="margin:2px 0 4px">
+        <span class="h3" style="font-size:16px">May 2027</span>
+        <span class="sub">5 days</span>
+      </div>
+      ${renderDayTray(s, false)}
+      <div class="spread" style="margin:2px 0 6px">
+        <h1 class="h1" style="font-size:28px">${DAYS[s.d]}</h1>
+        <button class="glass-action" style="height:38px;padding:0 14px;font-size:13.5px" data-a="add">${I('Plus', 16)}<span>Add stop</span></button>
+      </div>
+      ${renderStopsList(s, false)}
+    `) + `</div>
+      <div class="bottom-fade"></div>
+      <button class="float-map-btn glass-strong" data-a="toMap">${I('Map', 17)}<span>Map</span></button>` + renderBottomChrome(s);
+  }
+
+  // Option 3: Scrollable Web Top Tabs + Editorial Cards + Bottom Glass Lens
+  return statusHTML() + renderTripHeader(s) + renderWebTopTabs(s, false) + `<div class="scroll" style="padding-bottom:110px">` + (isSaved ? `
+    ${renderSavedBody(s)}
+  ` : `
+    ${renderDayTray(s, false)}
+    <div class="spread" style="margin:0 0 10px">
+      <div>
+        <div class="h2">${DAYS[s.d]}, May ${14 + s.d}</div>
+        <div class="micro">${s.days[s.d].length} stops · 3.4 km walking</div>
+      </div>
+      <button class="glass-pill" style="height:34px;padding:0 12px;font-size:12.5px" data-a="route">${I('Route', 14)}<span>Route</span></button>
+    </div>
+    ${renderStopsList(s, true)}
+  `) + `</div><div class="bottom-fade short"></div>` + renderBottomChrome(s);
+}
+
+function renderMapScreen(s) {
+  if (s.opt === 2) {
+    s.detent = 'map';
+    return renderItineraryOrSaved(s);
+  }
+  return statusHTML(true) +
+    renderTripHeader(s, true) +
+    (s.opt === 3 ? renderWebTopTabs(s, true) : '') +
+    renderMapCanvas(s, false) +
+    renderPlaceOrSummaryCard(s, false) +
+    renderBottomChrome(s);
+}
+
+function renderTravel(s, isBookings) {
+  const legs = [
+    ['Fri, May 14', 'CP · AP 121', '09:00', 'Lisbon', 'Santa Apolónia', '11:50', 'Porto', 'Campanhã', '2h 50m'],
+    ['Tue, May 18', 'CP · AP 134', '18:00', 'Porto', 'Campanhã', '20:50', 'Lisbon', 'Santa Apolónia', '2h 50m'],
+  ];
+  const tickets = [
+    ['Train', 'Lisbon to Porto', 'CP · Fri, May 14', 'T8Q4KL'],
+    ['Bed', 'Hotel Carris', 'May 14 - 18 · 4 nights', 'CAR-48219'],
+    ['Train', 'Porto to Lisbon', 'CP · Tue, May 18', 'N7J35B'],
+  ];
+  const body = isBookings
+    ? tickets.map(([ico, title, meta, ref]) => `
+        <div class="ticket-card">
+          <div class="flex">
+            <span class="cat-tile" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">${I(ico, 19)}</span>
+            <div class="grow"><div class="h3">${title}</div><div class="sub">${meta}</div></div>
+          </div>
+          <div class="ticket-code-row">
+            <span class="ticket-code">${ref}</span>
+            <button class="glass-pill" style="height:36px;padding:0 13px;font-size:13px" data-a="copy:${ref}">${I('Copy', 15)}<span>Copy</span></button>
+          </div>
+        </div>`).join('')
+    : legs.map(([date, op, t1, c1, st1, t2, c2, st2, dur]) => `
+        <div class="micro" style="font-weight:680;text-transform:uppercase;letter-spacing:.35px;margin-top:6px">${date}</div>
+        <div class="leg-card ${s.opt === 2 ? 'pass' : ''}">
+          <div class="spread" style="margin-bottom:14px">
+            <div class="flex" style="gap:7px">${I('Train', 18)}<strong style="font-size:14.5px">${op}</strong></div>
+            <span class="glass-pill" style="height:26px;padding:0 10px;font-size:11.5px;box-shadow:none">${dur}</span>
+          </div>
+          <div class="spread" style="margin-bottom:14px">
+            <div><div class="h2 tnum">${t1}</div><div class="h3" style="font-size:14.5px">${c1}</div><div class="micro">${st1}</div></div>
+            <svg width="56" height="16" style="color:var(--muted)"><path d="M2 8h50m-6-5 6 5-6 5"/></svg>
+            <div style="text-align:right"><div class="h2 tnum">${t2}</div><div class="h3" style="font-size:14.5px">${c2}</div><div class="micro">${st2}</div></div>
+          </div>
+          <button class="glass-pill" style="height:36px;width:100%" data-a="tab:bookings">${I('Ticket', 15)}<span>View booking reference</span></button>
+        </div>`).join('');
+
+  return statusHTML() + renderTripHeader(s) + (s.opt === 3 ? renderWebTopTabs(s, false) : '') +
+    `<div class="scroll">
+      ${s.opt !== 3 ? `<div class="spread" style="margin:2px 0 12px"><h1 class="h1">${isBookings ? 'Bookings' : 'Transports'}</h1></div>` : ''}
+      ${body}
+    </div><div class="bottom-fade ${s.opt === 3 ? 'short' : ''}"></div>` + renderBottomChrome(s);
+}
+
+function renderDetails(s) {
+  return statusHTML() + renderTripHeader(s) + (s.opt === 3 ? renderWebTopTabs(s, false) : '') +
+    `<div class="scroll">
+      <div class="hero-card" style="margin-bottom:16px">
+        <div class="hero-photo-wrap" style="height:176px">
+          <img src="${A.porto}" alt="">
+          <div style="position:absolute;inset:0;background:linear-gradient(transparent 35%,rgba(0,0,0,.72))"></div>
+          <button class="glass-photo-pill" style="position:absolute;top:12px;right:12px" data-a="edit">${I('Edit', 14)}<span>Edit trip</span></button>
+          <div style="position:absolute;left:14px;bottom:13px;color:#fff">
+            <div class="h1" style="font-size:26px">Porto</div>
+            <div style="font-size:13px;opacity:.9">Portugal · May 14 - 18, 2027</div>
+          </div>
+        </div>
+      </div>
+      <div class="ios-group">
+        <button class="ios-row" data-a="edit"><span class="ios-icon mono">${I('Globe', 16)}</span><span class="grow">Time zone</span><span class="ios-val">Europe/Lisbon</span>${I('ChevronRight', 16)}</button>
+        <button class="ios-row" data-a="members"><span class="ios-icon mono">${I('Users', 16)}</span><span class="grow">Share & members</span><span class="ios-val">2 travelers</span>${I('ChevronRight', 16)}</button>
+        <button class="ios-row" data-a="offline"><span class="ios-icon mono">${I('Map', 16)}</span><span class="grow">Offline map</span><span class="ios-val">Downloaded</span>${I('ChevronRight', 16)}</button>
+      </div>
+      <div class="ios-group-lbl">Notes</div>
+      <div class="ios-group" style="padding:14px 15px">
+        <p class="sub" style="font-size:14.5px;color:var(--ink);line-height:1.5">Spend Saturday by the river. Take the morning train to Pinhão on Sunday for the Douro Valley views.</p>
+      </div>
+      <div class="ios-group" style="margin-top:16px">
+        <button class="ios-row plain-sep" style="justify-content:center;color:var(--danger);font-weight:620" data-a="deleteTrip">Delete trip</button>
+      </div>
+    </div><div class="bottom-fade ${s.opt === 3 ? 'short' : ''}"></div>` + renderBottomChrome(s);
+}
+
+function renderTrips(s) {
+  const row = (pic, title, dates, stopsText) => `
+    <button class="trip-row" data-a="openTrip">
+      <img src="${A[pic]}" alt="">
+      <div class="grow"><div class="h3">${title}</div><div class="sub">${dates} · ${stopsText}</div></div>
+      ${I('ChevronRight', 17)}
+    </button>`;
+
+  if (s.opt === 3) {
+    // Postcard Glass Gallery
+    const card = (pic, tag, title, meta) => `
+      <button class="hero-card" style="margin-bottom:13px;border:0" data-a="openTrip">
+        <div class="hero-photo-wrap tall" style="height:208px">
+          <img src="${A[pic]}" alt="">
+          ${tag ? `<span class="glass-photo-pill" style="position:absolute;top:12px;left:12px;z-index:3">${tag}</span>` : ''}
+          <span class="glass-photo-orb" style="position:absolute;top:12px;right:12px;z-index:3">${I('ArrowUpRight', 18)}</span>
+          <div class="hero-glass-footer">
+            <div class="spread">
+              <div><div class="h2" style="color:#fff">${title}</div><div style="font-size:12.5px;opacity:.92">${meta}</div></div>
+              <div class="avatar-stack">
+                <span class="avatar-dot" style="background:#111;color:#fff;border-color:rgba(255,255,255,.4)">MC</span>
+                <span class="avatar-dot" style="background:#555;color:#fff;border-color:rgba(255,255,255,.4)">AS</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </button>`;
+    return statusHTML() + `
+      <div class="topbar">
+        <div class="brand-row"><img src="${A.logo}" alt=""><span>Illuc</span></div>
+        <button class="glass-pill" style="height:38px;padding:0 13px" data-a="settings">${I('Gear', 17)}<span>Settings</span></button>
+      </div>
+      <div class="scroll" style="padding-bottom:96px">
+        <div class="spread" style="margin:4px 0 12px"><h1 class="h1">My trips</h1><span class="sub">3 upcoming</span></div>
+        ${card('porto', 'Next trip · Offline', 'Porto', 'May 14 - 18, 2027 · 9 stops')}
+        ${card('dolomites', '', 'Dolomites', 'Jul 3 - 10, 2027 · 6 stops')}
+        ${card('kyoto', '', 'Kyoto', 'Oct 8 - 19, 2027 · 14 stops')}
+      </div>
+      <div class="bottom-fade short"></div>
+      <div class="lens-wrap">
+        <button class="glass-action" style="height:48px;padding:0 22px" data-a="noop">${I('Plus', 18)}<span>New trip</span></button>
+      </div>`;
+  }
+
+  return statusHTML() + `
+    <div class="topbar">
+      <div class="brand-row"><img src="${A.logo}" alt=""><span>Illuc</span></div>
+      <button class="glass-orb" data-a="settings" aria-label="Settings">${I('Gear', 20)}</button>
+    </div>
+    <div class="scroll" style="padding-bottom:98px">
+      <div class="spread" style="margin:2px 0 12px">
+        <h1 class="h1">My trips</h1>
+      </div>
+      <div class="seg" style="margin-bottom:14px">
+        <button data-a="tripsTab:0" class="${s.tripsTab === 0 ? 'on' : ''}">Upcoming 3</button>
+        <button data-a="tripsTab:1" class="${s.tripsTab === 1 ? 'on' : ''}">Past 1</button>
+      </div>
+      ${s.tripsTab === 0 ? `
+        <button class="hero-card" style="margin-bottom:14px" data-a="openTrip">
+          <div class="hero-photo-wrap ${s.opt === 2 ? 'tall' : ''}">
+            <img src="${A.porto}" alt="">
+            <span class="glass-photo-pill" style="position:absolute;top:12px;left:12px;z-index:3">Next trip</span>
+            <span class="glass-photo-orb" style="position:absolute;top:12px;right:12px;z-index:3">${I('ArrowUpRight', 18)}</span>
+            ${s.opt === 2 ? `
+              <div class="hero-glass-footer">
+                <div style="font-size:10.5px;font-weight:700;letter-spacing:.7px;opacity:.85">PORTUGAL · SAVED OFFLINE</div>
+                <div class="h1" style="font-size:27px;color:#fff;margin-top:2px">Porto</div>
+                <div style="font-size:13px;opacity:.92;margin-top:2px">May 14 - 18, 2027 · 2 travelers</div>
+              </div>` : ''}
+          </div>
+          ${s.opt === 1 ? `
+            <div style="padding:14px 15px">
+              <div class="micro" style="letter-spacing:.6px;font-weight:680">NEXT TRIP · PORTUGAL</div>
+              <div class="h1" style="font-size:27px;margin:2px 0 6px">Porto</div>
+              <div class="spread">
+                <div class="flex" style="gap:6px;font-size:13.5px;font-weight:580">${I('Calendar', 15)}<span>May 14 - 18, 2027</span></div>
+                <div class="avatar-stack">
+                  <span class="avatar-dot" style="background:var(--action);color:var(--on-action)">MC</span>
+                  <span class="avatar-dot" style="background:#8e8e93;color:#fff">AS</span>
+                </div>
+              </div>
+            </div>` : ''}
+        </button>
+        ${row('dolomites', 'Dolomites', 'Jul 3 - 10, 2027', '6 stops')}
+        ${row('kyoto', 'Kyoto', 'Oct 8 - 19, 2027', '14 stops')}
+      ` : row('hills', 'Douro Valley', 'Sep 4 - 6, 2026', '5 stops')}
+    </div>
+    <div class="bottom-fade short"></div>
+    <div style="position:absolute;left:18px;right:18px;bottom:24px;z-index:24">
+      <button class="glass-action" style="width:100%;height:50px" data-a="noop">${I('Plus', 19)}<span>New trip</span></button>
+    </div>`;
+}
+
+function renderSettings(s) {
+  const themeLabel = app.dark ? 'Dark' : 'Light';
+  const mapSummary = `${s.base} · ${ICON_PACKS[s.pack]}`;
+  const ico = (k, bg) => s.opt === 1
+    ? `<span class="ios-icon" style="background:${bg}">${I(k, 17)}</span>`
+    : `<span class="ios-icon mono">${I(k, 17)}</span>`;
+
+  return statusHTML() + `
+    <div class="topbar">
+      <button class="glass-orb" data-a="trips" aria-label="Back to trips">${I('ChevronLeft', 22)}</button>
+      ${s.opt === 2 ? `<div class="topbar-center"><strong>Settings</strong></div>` : ''}
+      <span style="width:42px"></span>
+    </div>
+    <div class="scroll tight-bottom">
+      ${s.opt !== 2 ? `<h1 class="h1" style="margin:0 0 12px">Settings</h1>` : `<div style="height:4px"></div>`}
+      ${s.opt === 3 ? `<label class="search-box" style="margin-bottom:14px;background:var(--grouped-card);border:1px solid var(--line)">${I('Search', 16)}<input placeholder="Search settings" aria-label="Search settings"></label>` : ''}
+
+      <div class="ios-group">
+        <button class="ios-row" style="min-height:76px" data-a="account">
+          <span class="ios-avatar">MC</span>
+          <div class="grow">
+            <div class="h3" style="font-size:17px">Mia Costa</div>
+            <div class="sub">@mia · Profile, password & security</div>
+          </div>
+          ${I('ChevronRight', 17)}
+        </button>
+      </div>
+
+      ${s.opt === 3 ? `
+        <div class="ios-group-lbl">Visual preview</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:4px">
+          <button class="ios-group" style="padding:11px;flex-direction:column;align-items:stretch;gap:7px" data-a="appearance">
+            <div style="height:56px;border-radius:10px;border:1px solid var(--line);background:${app.dark ? '#141418' : '#f7f7fa'};padding:9px;display:flex;flex-direction:column;justify-content:space-between">
+              <span style="width:46%;height:7px;border-radius:4px;background:var(--ink)"></span>
+              <span style="width:82%;height:6px;border-radius:4px;background:var(--muted);opacity:.45"></span>
+            </div>
+            <div class="spread"><span class="h3" style="font-size:13.5px">App theme</span><span class="micro">${themeLabel}</span></div>
+          </button>
+          <button class="ios-group" style="padding:11px;flex-direction:column;align-items:stretch;gap:7px" data-a="style">
+            <img src="${A[s.base]}" style="width:100%;height:56px;border-radius:10px;object-fit:cover" alt="">
+            <div class="spread"><span class="h3" style="font-size:13.5px">Map style</span><span class="micro">${s.base}</span></div>
+          </button>
+        </div>
+      ` : ''}
+
+      <div class="ios-group-lbl">Preferences</div>
+      <div class="ios-group">
+        <button class="ios-row" data-a="appearance">
+          ${ico('Contrast', '#5856d6')}
+          <span class="grow">Appearance</span>
+          <span class="ios-val">${themeLabel}</span>
+          ${I('ChevronRight', 16)}
+        </button>
+        <button class="ios-row" data-a="style">
+          ${ico('Map', '#249c5c')}
+          <div class="grow">
+            <div>Map appearance</div>
+            ${s.opt === 2 ? `<div style="display:flex;gap:5px;margin-top:6px">${['Porcelain', 'Parchment', 'Midnight'].map(b => `<img src="${A[b]}" style="width:32px;height:20px;border-radius:5px;object-fit:cover;${s.base === b ? 'outline:1.8px solid var(--ink)' : 'opacity:.75'}" alt="">`).join('')}</div>` : ''}
+          </div>
+          <span class="ios-val">${mapSummary}</span>
+          ${I('ChevronRight', 16)}
+        </button>
+        ${s.opt === 3 ? `
+          <button class="ios-row" data-a="toggleSolid">
+            ${ico('Sparkle', '#6366f1')}
+            <div class="grow"><div>Reduce transparency</div><div class="micro">Solid fallback over maps & photos</div></div>
+            <span class="ios-toggle ${app.solid ? 'on' : ''}"></span>
+          </button>
+        ` : ''}
+        <button class="ios-row" data-a="offline">
+          ${ico('WifiOff', '#007aff')}
+          <span class="grow">Offline maps</span>
+          <span class="ios-val">1 trip · 42 MB</span>
+          ${I('ChevronRight', 16)}
+        </button>
+      </div>
+
+      <div class="ios-group-lbl">Account & server</div>
+      <div class="ios-group">
+        <button class="ios-row" data-a="devices">
+          ${ico('Devices', '#0a84ff')}
+          <span class="grow">Devices</span>
+          <span class="ios-val">2 active</span>
+          ${I('ChevronRight', 16)}
+        </button>
+        <button class="ios-row" data-a="instance">
+          ${ico('Server', '#636366')}
+          <span class="grow">Instance</span>
+          <span class="ios-val">illuc.example</span>
+          ${I('ChevronRight', 16)}
+        </button>
+      </div>
+
+      <div class="ios-group" style="margin-top:18px">
+        <button class="ios-row plain-sep" style="justify-content:center;color:var(--danger);font-weight:620" data-a="signout">Sign out</button>
+      </div>
+    </div>`;
+}
+
+function renderMapAppearance(s) {
+  const darkMap = isDarkMap(s.base);
+  const samplePts = [[20, 28], [79, 26], [50, 56], [24, 78], [78, 78]];
+  const sampleCount = [2, 4, 5][s.density];
+  return statusHTML() + `
+    <div class="topbar">
+      <button class="glass-orb" data-a="backStyle" aria-label="Back">${I('ChevronLeft', 22)}</button>
+      <div class="topbar-center"><strong>Map appearance</strong></div>
+      <span style="width:42px"></span>
+    </div>
+    <div class="scroll tight-bottom">
+      <div class="map-preview-box ${darkMap ? 'dark-map' : ''}">
+        <img src="${A[s.base]}" alt="">
+        ${PLACES.slice(0, sampleCount).map(([name, , sym, cat], i) => {
+          if (s.off.includes(cat)) return '';
+          const { dotStyle, lbl } = poiStyle(cat, s.pack, darkMap);
+          return `<span class="poi-btn" style="left:${samplePts[i][0]}%;top:${samplePts[i][1]}%;pointer-events:none">
+            <span class="poi-dot" style="width:24px;height:24px;${dotStyle}">${I(sym, 13)}</span>
+            ${s.labels ? `<span class="poi-lbl" style="color:${lbl};font-size:10px">${name.split(' ')[0]}</span>` : ''}
+          </span>`;
+        }).join('')}
+      </div>
+
+      <div class="ios-group-lbl" style="margin-top:6px">Base map</div>
+      <div class="ios-group" style="padding:12px">
+        <div class="theme-grid">
+          ${BASE_MAPS.map(b => `
+            <button class="theme-tile ${s.base === b ? 'on' : ''}" data-a="base:${b}">
+              <img src="${A[b]}" alt="">
+              <span>${b}</span>
+              ${s.base === b ? `<span class="theme-check">${I('Check', 12)}</span>` : ''}
+            </button>`).join('')}
+        </div>
+      </div>
+
+      <div class="ios-group-lbl">Place density</div>
+      <div class="seg">
+        ${DENSITIES.map((d, i) => `<button data-a="density:${i}" class="${s.density === i ? 'on' : ''}">${d}</button>`).join('')}
+      </div>
+
+      <div class="ios-group" style="margin-top:14px">
+        <button class="ios-row plain-sep" data-a="openPack">
+          <span class="grow">Icon style</span>
+          <span class="ios-val">${ICON_PACKS[s.pack]}</span>
+          ${I('ChevronRight', 16)}
+        </button>
+        <button class="ios-row plain-sep" data-a="toggleLabels">
+          <span class="grow">Place names</span>
+          <span class="ios-toggle ${s.labels ? 'on' : ''}"></span>
+        </button>
+        <button class="ios-row plain-sep" data-a="openCats">
+          <span class="grow">Categories</span>
+          <span class="ios-val">${s.off.length ? (6 - s.off.length) + ' of 6' : 'All'}</span>
+          ${I('ChevronRight', 16)}
+        </button>
+      </div>
+      <div class="micro" style="margin:8px 12px 0">Applies to all trips on this device. Independent of app theme.</div>
+    </div>`;
+}
+
+function renderModal(s) {
+  if (!s.modal) return '';
+  const { type, data } = s.modal;
+  if (type === 'stopMenu') {
+    const i = data;
+    const stop = s.days[s.d][i];
+    return `<div class="scrim" data-a="closeModal" style="background:rgba(0,0,0,.14)">
+      <div class="glass-menu">
+        <button data-a="pin:${i}"><span>Show on map</span>${I('Map', 17)}</button>
+        <button data-a="noop"><span>Edit stop</span>${I('Edit', 17)}</button>
+        <button data-a="noop"><span>Move to another day</span>${I('Calendar', 17)}</button>
+        ${i > 0 ? `<button data-a="moveUp:${i}"><span>Move up</span>${I('ArrowUp', 17)}</button>` : ''}
+        ${i < s.days[s.d].length - 1 ? `<button data-a="moveDown:${i}"><span>Move down</span>${I('ArrowDown', 17)}</button>` : ''}
+        <div class="menu-div"></div>
+        <button class="danger" data-a="deleteStop:${i}"><span>Delete stop</span>${I('Trash', 17)}</button>
+      </div>
+    </div>`;
+  }
+  if (type === 'tripMenu') {
+    return `<div class="scrim" data-a="closeModal" style="background:rgba(0,0,0,.14)">
+      <div class="glass-menu" style="top:92px">
+        <button data-a="members"><span>Share & members</span>${I('Users', 17)}</button>
+        <button data-a="edit"><span>Edit trip</span>${I('Edit', 17)}</button>
+        <button data-a="layers"><span>Map appearance</span>${I('Layers', 17)}</button>
+        <button data-a="offline"><span>Offline trip map</span>${I('WifiOff', 17)}</button>
+        <div class="menu-div"></div>
+        <button class="danger" data-a="deleteTrip"><span>Delete trip</span>${I('Trash', 17)}</button>
+      </div>
+    </div>`;
+  }
+
+  let title = '', body = '';
+  if (type === 'appearance') {
+    title = 'Appearance';
+    body = `
+      <div class="seg" style="margin:12px 0 14px">
+        <button data-a="setTheme:light" class="${!app.dark ? 'on' : ''}">${I('Sun', 15)}<span>Light</span></button>
+        <button data-a="setTheme:dark" class="${app.dark ? 'on' : ''}">${I('Moon', 15)}<span>Dark</span></button>
+      </div>
+      <div class="ios-group">
+        <button class="ios-row plain-sep" data-a="toggleSolid">
+          <div class="grow"><div>Reduce transparency</div><div class="micro">Use solid surfaces over maps & photos</div></div>
+          <span class="ios-toggle ${app.solid ? 'on' : ''}"></span>
+        </button>
+      </div>`;
+  } else if (type === 'pack') {
+    title = 'Icon style';
+    body = `<div class="ios-group" style="margin-top:12px">${ICON_PACKS.map((p, i) =>
+      `<button class="ios-row plain-sep" data-a="setPack:${i}"><span class="grow">${p}</span>${s.pack === i ? I('Check', 18) : ''}</button>`
+    ).join('')}</div>`;
+  } else if (type === 'cats') {
+    title = 'POI Categories';
+    body = `<div class="ios-group" style="margin-top:12px">${CATS.map(c => {
+      const on = !s.off.includes(c);
+      return `<button class="ios-row plain-sep" data-a="toggleCat:${c}">
+        <span style="width:12px;height:12px;border-radius:50%;background:${CAT_COLORS[c][0]}"></span>
+        <span class="grow">${c}</span>
+        ${on ? I('Check', 18) : ''}
+      </button>`;
+    }).join('')}</div>`;
+  } else if (type === 'search' || type === 'add') {
+    title = type === 'search' ? 'Search places' : 'Add stop';
+    body = `
+      <label class="search-box" style="margin:12px 0">${I('Search', 17)}<input data-search="modal" placeholder="Search Porto places" aria-label="Search Porto"></label>
+      <div class="results">${PLACES.slice(0, 5).map(([name, addr, sym, cat], i) => `
+        <button class="place-row" data-a="${type === 'add' ? 'pickPlace:' + i : 'poi:' + i}">
+          <span class="cat-tile" style="background:${CAT_COLORS[cat][0]}">${I(sym, 17)}</span>
+          <div class="grow"><div class="h3">${name}</div><div class="sub">${cat} · ${addr}</div></div>
+          ${I('ChevronRight', 16)}
+        </button>`).join('')}</div>`;
+  } else if (type === 'addPlace') {
+    title = 'Add to which day?';
+    body = `<div class="ios-group" style="margin-top:12px">${DAYS.map((d, i) =>
+      `<button class="ios-row plain-sep" data-a="addToDay:${i}"><span class="grow">${d}, May ${14 + i}</span>${s.d === i ? I('Check', 18) : ''}</button>`
+    ).join('')}</div>`;
+  } else if (type === 'account') {
+    title = 'Account & security';
+    body = `<div class="ios-group" style="margin-top:12px">
+      <button class="ios-row plain-sep" data-a="noop"><span class="grow">Display name</span><span class="ios-val">Mia Costa</span></button>
+      <button class="ios-row plain-sep" data-a="noop"><span class="grow">Username</span><span class="ios-val">@mia</span></button>
+      <button class="ios-row plain-sep" data-a="noop"><span class="grow">Change password</span>${I('ChevronRight', 16)}</button>
+    </div>`;
+  } else if (type === 'devices') {
+    title = 'Active devices';
+    body = `<div class="ios-group" style="margin-top:12px">
+      <div class="ios-row plain-sep">${I('Smartphone', 18)}<div class="grow"><div>Pixel 9</div><div class="micro">This phone · Active now</div></div></div>
+      <button class="ios-row plain-sep" data-a="noop">${I('Devices', 18)}<div class="grow"><div>Chrome on Linux</div><div class="micro">Last active 2h ago</div></div><span style="color:var(--danger);font-size:13px;font-weight:620">Revoke</span></button>
+    </div>`;
+  } else if (type === 'instance') {
+    title = 'Instance';
+    body = `<div class="ios-group" style="margin-top:12px">
+      <div class="ios-row plain-sep"><span class="grow">Server</span><span class="ios-val">illuc.example</span></div>
+      <div class="ios-row plain-sep"><span class="grow">Role</span><span class="ios-val">Administrator</span></div>
+      <button class="ios-row plain-sep" data-a="noop"><span class="grow">Users & invitations</span><span class="ios-val">4 accounts</span>${I('ChevronRight', 16)}</button>
+    </div>`;
+  } else if (type === 'offline') {
+    title = 'Offline maps';
+    body = `<div class="ios-group" style="margin-top:12px">
+      <div class="ios-row plain-sep"><span class="grow">Porto · Vector pack</span><span class="ios-val">42 MB</span>${I('Check', 17)}</div>
+    </div><p class="sub" style="margin-top:10px">Cached itineraries, booking references and downloaded map packs stay available in airplane mode.</p>`;
+  } else if (type === 'members') {
+    title = 'Share & members';
+    body = `<div class="ios-group" style="margin:12px 0">
+      <div class="ios-row plain-sep"><span class="grow">Mia Costa</span><span class="ios-val">Owner</span></div>
+      <div class="ios-row plain-sep"><span class="grow">Alex Silva</span><span class="ios-val">Editor</span></div>
+    </div><button class="glass-action" style="width:100%" data-a="noop">${I('Plus', 17)}<span>Invite member</span></button>`;
+  } else if (type === 'edit') {
+    title = 'Edit trip';
+    body = `<div class="ios-group" style="margin-top:12px">
+      <div class="ios-row plain-sep"><span class="grow">Title</span><span class="ios-val">Porto</span></div>
+      <div class="ios-row plain-sep"><span class="grow">Dates</span><span class="ios-val">May 14 - 18, 2027</span></div>
+      <div class="ios-row plain-sep"><span class="grow">Time zone</span><span class="ios-val">Europe/Lisbon</span></div>
+    </div>`;
+  } else if (type === 'signout' || type === 'deleteTrip') {
+    title = type === 'signout' ? 'Sign out & clear cache?' : 'Delete Porto?';
+    body = `<p class="sub" style="margin:10px 0 16px">${type === 'signout' ? 'Signing out removes locally saved trips and booking references from this phone.' : 'This permanently removes Porto and all stops for every member.'}</p>
+      <div class="flex"><button class="glass-pill" style="flex:1" data-a="closeModal">Cancel</button>
+      <button class="glass-pill" style="flex:1;color:var(--danger)" data-a="noop">${type === 'signout' ? 'Sign out' : 'Delete'}</button></div>`;
+  }
+
+  return `<div class="scrim" data-a="closeModal">
+    <div class="modal-sheet" onclick="event.stopPropagation()">
+      <div class="spread">
+        <div class="h2">${title}</div>
+        <button class="glass-orb" style="width:34px;height:34px" data-a="closeModal" aria-label="Close">${I('Close', 16)}</button>
+      </div>
+      ${body}
+    </div>
+  </div>`;
+}
+
+function renderPhoneHTML(s) {
+  let content = '';
+  if (s.page === 'day' || s.page === 'saved') content = renderItineraryOrSaved(s);
+  else if (s.page === 'map') content = renderMapScreen(s);
+  else if (s.page === 'transport') content = renderTravel(s, false);
+  else if (s.page === 'bookings') content = renderTravel(s, true);
+  else if (s.page === 'details') content = renderDetails(s);
+  else if (s.page === 'trips') content = renderTrips(s);
+  else if (s.page === 'settings') content = renderSettings(s);
+  else if (s.page === 'style') content = renderMapAppearance(s);
+
+  const grouped = s.page === 'settings' || s.page === 'style' || s.page === 'details';
+  const hasOverlayMap = s.page === 'map' || (s.opt === 2 && (s.page === 'day' || s.page === 'saved') && s.detent !== 'list');
+  const mapChromeCls = hasOverlayMap ? (isDarkMap(s.base) ? 'map-dark-chrome' : 'map-light-chrome') : '';
+  const cls = ['phone', app.dark ? 'dark' : '', app.solid ? 'solid' : '', grouped ? 'grouped' : '', mapChromeCls].filter(Boolean).join(' ');
+  return `<div class="${cls}">
+    ${content}
+    ${renderModal(s)}
+    ${s.toast ? `<div class="toast">${s.toast}</div>` : ''}
+  </div>`;
+}
+
+function scalePhones() {
+  document.querySelectorAll('.phone-frame').forEach(frame => {
+    const w = frame.clientWidth;
+    if (!w) return;
+    const scale = Math.min(1, w / 390);
+    const scaler = frame.firstElementChild;
+    if (!scaler) return;
+    scaler.style.transform = `scale(${scale})`;
+    frame.style.height = Math.round(820 * scale) + 'px';
+  });
+}
+
+function renderAll() {
+  // Top view tabs
+  const viewTabs = document.getElementById('view-tabs');
+  viewTabs.innerHTML = [
+    ['compare', 'Compare all 3'],
+    ...OPTIONS.map(o => [o.id, o.short]),
+  ].map(([val, label]) => `<button data-view="${val}" aria-pressed="${String(app.view) === String(val)}">${label}</button>`).join('');
+
+  // Mode buttons
+  const themeBtn = document.getElementById('theme-btn');
+  themeBtn.setAttribute('aria-pressed', app.dark);
+  themeBtn.innerHTML = `${I(app.dark ? 'Moon' : 'Sun', 14)}<span>${app.dark ? 'Dark' : 'Light'}</span>`;
+  const glassBtn = document.getElementById('glass-btn');
+  glassBtn.setAttribute('aria-pressed', app.solid);
+  glassBtn.innerHTML = `${I('Sparkle', 14)}<span>${app.solid ? 'Solid fallback' : 'Liquid Glass'}</span>`;
+
+  // Screen tabs
+  const screenTabs = document.getElementById('screen-tabs');
+  if (app.view === 'compare') {
+    screenTabs.innerHTML = COMPARE_SCREENS.map(([id, lbl]) =>
+      `<button data-screen="${id}" aria-pressed="${app.compareScreen === id}">${lbl}</button>`
+    ).join('');
+  } else {
+    screenTabs.innerHTML = PAIR_GROUPS.map(([lbl], idx) =>
+      `<button data-pair="${idx}" aria-pressed="${app.pairIndex === idx}">${lbl}</button>`
+    ).join('');
+  }
+
+  // Summary strip
+  const summary = document.getElementById('summary-strip');
+  if (app.view === 'compare') {
+    summary.innerHTML = `<span><strong>All 3 options keep Liquid Glass</strong> and full Web parity (5 tabs, colored Map POIs, 6 map themes, iOS Settings). Every phone below is live and interactive - click inside any screen or switch Light / Dark mode.</span>`;
+  } else {
+    const opt = OPTIONS[app.view - 1];
+    summary.innerHTML = `<span><strong>${opt.name}:</strong> ${opt.detail}</span>`;
+  }
+
+  // Mobile swap bar
+  const mobSwap = document.getElementById('mobile-swap');
+  mobSwap.innerHTML = app.phones.map((p, idx) => {
+    const lbl = app.view === 'compare' ? OPTIONS[idx].short : PAIR_GROUPS[app.pairIndex][idx + 1].toUpperCase();
+    return `<button data-mob="${idx}" aria-pressed="${app.mobIndex === idx}">${lbl}</button>`;
+  }).join('');
+
+  // Stage
+  const stage = document.getElementById('stage');
+  stage.className = 'stage ' + (app.view === 'compare' ? 'three' : 'two');
+  stage.innerHTML = app.phones.map((s, idx) => {
+    const opt = OPTIONS[s.opt - 1];
+    const head = app.view === 'compare'
+      ? `<div class="col-head">
+          <div><h3>${opt.name}</h3><p>${opt.tagline}</p></div>
+          <button class="pick-link" data-view="${opt.id}">Zoom in</button>
+        </div>`
+      : `<div class="col-head" style="min-height:24px">
+          <h3>${{ day: 'Itinerary', map: 'Map & POIs', saved: 'Saved places', transport: 'Transports', bookings: 'Bookings', details: 'Details', trips: 'My trips', settings: 'Settings', style: 'Map appearance' }[s.page] || 'Screen'}</h3>
+          <span class="micro" style="color:var(--muted-foreground)">Interactive preview</span>
+        </div>`;
+    return `<div class="col ${idx !== app.mobIndex ? 'mob-hidden' : ''}" data-phone-idx="${idx}">
+      ${head}
+      <div class="phone-frame"><div class="phone-scaler">${renderPhoneHTML(s)}</div></div>
+    </div>`;
+  }).join('');
+
+  scalePhones();
+}
+
+function redrawPhone(idx) {
+  const col = document.querySelector(`.col[data-phone-idx="${idx}"]`);
+  if (!col) return renderAll();
+  const scaler = col.querySelector('.phone-scaler');
+  if (scaler) scaler.innerHTML = renderPhoneHTML(app.phones[idx]);
+  if (app.view !== 'compare') {
+    const titleEl = col.querySelector('.col-head h3');
+    const p = app.phones[idx].page;
+    if (titleEl) titleEl.textContent = { day: 'Itinerary', map: 'Map & POIs', saved: 'Saved places', transport: 'Transports', bookings: 'Bookings', details: 'Details', trips: 'My trips', settings: 'Settings', style: 'Map appearance' }[p] || 'Screen';
+  }
+}
+
+function showToast(idx, text) {
+  app.phones[idx].toast = text;
+  redrawPhone(idx);
+  setTimeout(() => {
+    if (app.phones[idx] && app.phones[idx].toast === text) {
+      app.phones[idx].toast = null;
+      redrawPhone(idx);
+    }
+  }, 1500);
+}
+
+function handlePhoneAction(idx, a) {
+  const s = app.phones[idx];
+  const [cmd, arg] = a.split(':');
+  if (cmd === 'closeModal') { s.modal = null; return redrawPhone(idx); }
+  if (cmd === 'noop') { s.modal = null; return showToast(idx, 'Interactive preview'); }
+  if (cmd === 'copy') {
+    navigator.clipboard?.writeText(arg).catch(() => {});
+    return showToast(idx, 'Copied ' + arg);
+  }
+  if (cmd === 'trips') { s.modal = null; s.page = 'trips'; return redrawPhone(idx); }
+  if (cmd === 'openTrip') { s.modal = null; s.page = 'day'; s.from = 'day'; return redrawPhone(idx); }
+  if (cmd === 'settings') { s.modal = null; s.page = 'settings'; return redrawPhone(idx); }
+  if (cmd === 'details') { s.modal = null; s.page = 'details'; return redrawPhone(idx); }
+  if (cmd === 'style' || cmd === 'layers') { s.modal = null; s.returnTo = s.page; s.page = 'style'; return redrawPhone(idx); }
+  if (cmd === 'backStyle') { s.page = s.returnTo || 'settings'; return redrawPhone(idx); }
+  if (cmd === 'tab') {
+    s.modal = null; s.page = arg;
+    if (arg === 'day' || arg === 'saved') {
+      s.from = arg;
+      if (s.opt === 2 && s.detent === 'map') s.detent = 'split';
+    }
+    s.pin = null; s.place = null;
+    return redrawPhone(idx);
+  }
+  if (cmd === 'toMap') {
+    s.from = s.page === 'saved' ? 'saved' : 'day';
+    s.page = 'map'; s.pin = null; s.place = null;
+    return redrawPhone(idx);
+  }
+  if (cmd === 'toList') {
+    s.page = s.from || 'day'; s.highlight = s.pin; s.place = null;
+    return redrawPhone(idx);
+  }
+  if (cmd === 'detent') {
+    s.detent = arg;
+    if (arg === 'map') s.page = 'map';
+    else if (s.page === 'map') s.page = s.from || 'day';
+    return redrawPhone(idx);
+  }
+  if (cmd === 'cycleDetent') {
+    const next = s.detent === 'split' ? 'list' : s.detent === 'list' ? 'split' : 'split';
+    s.detent = next;
+    return redrawPhone(idx);
+  }
+  if (cmd === 'date') { s.d = Number(arg); s.highlight = null; s.pin = null; return redrawPhone(idx); }
+  if (cmd === 'dayAll') { s.d = 1; return showToast(idx, 'Showing Saturday (5 stops)'); }
+  if (cmd === 'filter') { s.filter = Number(arg); return redrawPhone(idx); }
+  if (cmd === 'tripsTab') { s.tripsTab = Number(arg); return redrawPhone(idx); }
+  if (cmd === 'pin') {
+    s.modal = null; s.pin = Number(arg); s.place = null;
+    if (s.opt !== 2 || s.detent === 'list') s.page = 'map';
+    return redrawPhone(idx);
+  }
+  if (cmd === 'poi') {
+    s.modal = null; s.place = Number(arg); s.pin = null;
+    if (s.opt !== 2) s.page = 'map';
+    else if (s.detent === 'list') s.detent = 'split';
+    return redrawPhone(idx);
+  }
+  if (cmd === 'clearFocus') { s.place = null; s.pin = null; return redrawPhone(idx); }
+  if (cmd === 'toggleSave') {
+    const p = s.place;
+    const has = s.saved.includes(p);
+    s.saved = has ? s.saved.filter(x => x !== p) : [p, ...s.saved];
+    return showToast(idx, has ? 'Removed from Saved' : 'Saved to Porto');
+  }
+  if (cmd === 'openAddPlace') { s.modal = { type: 'addPlace' }; return redrawPhone(idx); }
+  if (cmd === 'pickPlace') { s.place = Number(arg); s.modal = { type: 'addPlace' }; return redrawPhone(idx); }
+  if (cmd === 'addToDay') {
+    const dayIdx = Number(arg);
+    const pl = PLACES[s.place ?? 0];
+    s.d = dayIdx;
+    s.days[dayIdx].push(['Any time', pl[0], pl[1], 'porto', '', [pl[4], pl[5]]]);
+    s.modal = null; s.place = null; s.page = 'day'; s.from = 'day';
+    if (s.opt === 2) s.detent = 'split';
+    return showToast(idx, 'Added to ' + DAYS[dayIdx]);
+  }
+  if (cmd === 'route') {
+    s.d = 1; s.from = 'day'; s.page = 'map'; s.place = null; s.pin = null;
+    if (s.opt === 2) s.detent = 'map';
+    return redrawPhone(idx);
+  }
+  if (cmd === 'fit') { s.pin = null; s.place = null; return showToast(idx, 'Fitted all 5 stops'); }
+  if (cmd === 'base') { s.base = arg; return redrawPhone(idx); }
+  if (cmd === 'density') { s.density = Number(arg); return redrawPhone(idx); }
+  if (cmd === 'toggleLabels') { s.labels = !s.labels; return redrawPhone(idx); }
+  if (cmd === 'openPack') { s.modal = { type: 'pack' }; return redrawPhone(idx); }
+  if (cmd === 'setPack') { s.pack = Number(arg); s.modal = null; return redrawPhone(idx); }
+  if (cmd === 'openCats') { s.modal = { type: 'cats' }; return redrawPhone(idx); }
+  if (cmd === 'toggleCat') {
+    s.off = s.off.includes(arg) ? s.off.filter(c => c !== arg) : [...s.off, arg];
+    return redrawPhone(idx);
+  }
+  if (cmd === 'setTheme') { app.dark = arg === 'dark'; return renderAll(); }
+  if (cmd === 'toggleSolid') { app.solid = !app.solid; return renderAll(); }
+  if (cmd === 'stopMenu') { s.modal = { type: 'stopMenu', data: Number(arg) }; return redrawPhone(idx); }
+  if (cmd === 'moveUp' || cmd === 'moveDown') {
+    const i = Number(arg), list = s.days[s.d];
+    const target = i + (cmd === 'moveUp' ? -1 : 1);
+    if (target >= 0 && target < list.length) list.splice(target, 0, list.splice(i, 1)[0]);
+    s.modal = null;
+    return redrawPhone(idx);
+  }
+  if (cmd === 'deleteStop') {
+    const i = Number(arg);
+    const removed = s.days[s.d].splice(i, 1)[0];
+    s.modal = null;
+    return showToast(idx, 'Removed ' + (removed ? removed[1] : 'stop'));
+  }
+  // Open standard modal
+  s.modal = { type: cmd, data: arg };
+  redrawPhone(idx);
+}
+
+// Global event delegation
+document.addEventListener('click', e => {
+  const viewBtn = e.target.closest('[data-view]');
+  if (viewBtn) {
+    const v = viewBtn.dataset.view;
+    app.view = v === 'compare' ? 'compare' : Number(v);
+    rebuildPhones();
+    return renderAll();
+  }
+  const scrBtn = e.target.closest('[data-screen]');
+  if (scrBtn) {
+    app.compareScreen = scrBtn.dataset.screen;
+    rebuildPhones();
+    return renderAll();
+  }
+  const pairBtn = e.target.closest('[data-pair]');
+  if (pairBtn) {
+    app.pairIndex = Number(pairBtn.dataset.pair);
+    rebuildPhones();
+    return renderAll();
+  }
+  const mobBtn = e.target.closest('[data-mob]');
+  if (mobBtn) {
+    app.mobIndex = Number(mobBtn.dataset.mob);
+    return renderAll();
+  }
+  if (e.target.closest('#theme-btn')) {
+    app.dark = !app.dark;
+    return renderAll();
+  }
+  if (e.target.closest('#glass-btn')) {
+    app.solid = !app.solid;
+    return renderAll();
+  }
+  const col = e.target.closest('.col[data-phone-idx]');
+  if (col) {
+    const actEl = e.target.closest('[data-a]');
+    if (actEl) handlePhoneAction(Number(col.dataset.phoneIdx), actEl.dataset.a);
+  }
+});
+
+document.addEventListener('input', e => {
+  if (!e.target.matches('input[data-search]')) return;
+  const col = e.target.closest('.col[data-phone-idx]');
+  if (!col) return;
+  const q = e.target.value.toLowerCase();
+  col.querySelectorAll('.results .place-row').forEach(row => {
+    row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+});
+
+new ResizeObserver(scalePhones).observe(document.getElementById('stage'));
+
+rebuildPhones();
+renderAll();
+</script>
+</body>
+</html>

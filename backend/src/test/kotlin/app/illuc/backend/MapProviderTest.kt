@@ -125,13 +125,20 @@ class MapProviderTest {
         MapProviderFixture { exchange, query ->
             when (exchange.requestURI.path) {
                 "/v1/geocode/search" -> exchange.reply(200, lisbonFeature(secret), "max-age=3")
+
                 "/v1/geocode/autocomplete" -> exchange.reply(200, lisbonFeature(), "no-store")
+
                 "/v1/geocode/reverse", "/v2/places", "/v2/place-details" -> exchange.reply(200, lisbonFeature())
+
                 "/v1/routing" -> {
                     val waypoints = query.getValue("waypoints")
-                    if (waypoints.startsWith("0.0,0.0")) exchange.reply(400, "Unroutable fixture")
-                    else exchange.reply(200, routeFixture(waypoints))
+                    if (waypoints.startsWith("0.0,0.0")) {
+                        exchange.reply(400, "Unroutable fixture")
+                    } else {
+                        exchange.reply(200, routeFixture(waypoints))
+                    }
                 }
+
                 else -> exchange.reply(500)
             }
         }.use { fixture ->
@@ -194,15 +201,20 @@ class MapProviderTest {
                     exchange.responseHeaders.add("Retry-After", "3")
                     exchange.reply(429, "private upstream response")
                 }
+
                 "error" -> exchange.reply(500, "private upstream response")
+
                 "invalid" -> exchange.reply(200, "not json")
+
                 "oversize" -> exchange.reply(200, "x".repeat(513 * 1024))
+
                 "timeout" -> {
                     exchange.sendResponseHeaders(200, 0)
                     exchange.responseBody.write('{'.code)
                     exchange.responseBody.flush()
                     Thread.sleep(1_600)
                 }
+
                 else -> exchange.reply(200, lisbonFeature())
             }
         }.use { fixture ->
@@ -245,11 +257,16 @@ class MapProviderTest {
                         exchange.responseHeaders.add("Retry-After", "4")
                         exchange.reply(429, "slow down")
                     }
+
                     "nostore" -> exchange.reply(200, photonSearchFixture(), "no-store")
+
                     "broken" -> exchange.reply(502, "upstream failure")
+
                     else -> exchange.reply(200, photonSearchFixture())
                 }
+
                 "/reverse" -> exchange.reply(200, photonReverseFixture())
+
                 else -> exchange.reply(404)
             }
         }.use { fixture ->
@@ -460,7 +477,9 @@ internal class MapTestClock : Clock() {
     override fun instant() = now
     override fun getZone(): ZoneId = ZoneOffset.UTC
     override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
-    fun advance(millis: Long) { now = now.plusMillis(millis) }
+    fun advance(millis: Long) {
+        now = now.plusMillis(millis)
+    }
 }
 
 internal class MapProviderFixture(handler: (HttpExchange, Map<String, String>) -> Unit) : AutoCloseable {

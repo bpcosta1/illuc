@@ -94,6 +94,12 @@ class UpdateServiceTest {
         assertFalse(latest.pinned)
         assertEquals(ReleaseChannelTrack.AnyStable, latest.track)
 
+        val edge = ImageChannelParser.parse("ghcr.io/example/illuc:edge")
+        assertEquals("edge", edge.channel)
+        assertFalse(edge.pinned)
+        assertTrue(ImageChannelParser.parse("ghcr.io/example/illuc:edge@sha256:abcde").pinned)
+        assertTrue(ImageChannelParser.parse("ghcr.io/example/illuc:sha-105e6e9").pinned)
+
         val implicitLatest = ImageChannelParser.parse("ghcr.io/example/illuc")
         assertEquals("latest", implicitLatest.channel)
         assertFalse(implicitLatest.pinned)
@@ -345,17 +351,17 @@ class UpdateServiceTest {
         val attempts = AtomicInteger(0)
         val thirdCheckDone = CompletableDeferred<Unit>()
         val flakyClient = object : ReleaseFeedClient {
-            override suspend fun fetchReleases(repository: String): List<GitHubRelease> {
-                return when (attempts.incrementAndGet()) {
-                    1 -> {
-                        delay(500) // triggers timeout
-                        emptyList()
-                    }
-                    2 -> throw IOException("simulated outage")
-                    else -> {
-                        thirdCheckDone.complete(Unit)
-                        listOf(release(tag = "v1.4.0"))
-                    }
+            override suspend fun fetchReleases(repository: String): List<GitHubRelease> = when (attempts.incrementAndGet()) {
+                1 -> {
+                    delay(500) // triggers timeout
+                    emptyList()
+                }
+
+                2 -> throw IOException("simulated outage")
+
+                else -> {
+                    thirdCheckDone.complete(Unit)
+                    listOf(release(tag = "v1.4.0"))
                 }
             }
         }
@@ -500,11 +506,13 @@ class UpdateServiceTest {
                         exchange.sendResponseHeaders(403, bytes.size.toLong())
                         exchange.responseBody.use { it.write(bytes) }
                     }
+
                     1 -> {
                         val bytes = "{not-valid-json".toByteArray(StandardCharsets.UTF_8)
                         exchange.sendResponseHeaders(200, bytes.size.toLong())
                         exchange.responseBody.use { it.write(bytes) }
                     }
+
                     else -> {
                         val bytes = "x".repeat(2048).toByteArray(StandardCharsets.UTF_8)
                         exchange.sendResponseHeaders(200, bytes.size.toLong())

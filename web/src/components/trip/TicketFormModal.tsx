@@ -11,6 +11,11 @@ import {
   type WriteTicketRequest,
 } from "../../api/types";
 import {
+  formatLocalDateLong,
+  formatStopSchedule,
+  type TripDaySlot,
+} from "../../lib/dates";
+import {
   AlertIcon,
   CategoryIcon,
   LockIcon,
@@ -37,6 +42,7 @@ interface TicketFormModalProps {
   mode: "create" | "edit";
   api: ApiClient;
   snapshot: TripSnapshot;
+  daySlots?: TripDaySlot[];
   members: TripMember[];
   currentUser: UserSummary | null;
   online: boolean;
@@ -58,6 +64,7 @@ export function TicketFormModal({
   mode,
   api,
   snapshot,
+  daySlots = [],
   members,
   currentUser,
   online,
@@ -72,14 +79,51 @@ export function TicketFormModal({
   const existingBookings = useMemo(() => snapshot.bookings ?? [], [snapshot.bookings]);
 
   const [baseRevision, setBaseRevision] = useState(snapshot.trip.revision);
-  const [targetBookingId, setTargetBookingId] = useState<string>(
+  const initialTargetBookingId =
     initialTicket?.bookingId ??
-      initialBookingId ??
-      (existingBookings.length > 0 ? existingBookings[0]!.id : NEW_BOOKING_SENTINEL),
-  );
+    initialBookingId ??
+    (existingBookings.length > 0 ? existingBookings[0]!.id : NEW_BOOKING_SENTINEL);
+  const [targetBookingId, setTargetBookingId] = useState<string>(initialTargetBookingId);
   const [newBookingTitle, setNewBookingTitle] = useState("");
   const [newBookingCategory, setNewBookingCategory] = useState<StopCategory>("activity");
   const [createdBookingId, setCreatedBookingId] = useState<string | null>(null);
+  const [selectedStopIds, setSelectedStopIds] = useState<string[]>(() => {
+    const matched = existingBookings.find((item) => item.id === initialTargetBookingId);
+    return matched ? [...matched.stopIds] : [];
+  });
+
+  const stopGroups = useMemo(() => {
+    const groups: Array<{
+      date: string;
+      dayNumber: number | null;
+      stops: TripDaySlot["stops"];
+    }> = [];
+    for (const slot of daySlots) {
+      if (slot.stops.length > 0) {
+        groups.push({ date: slot.date, dayNumber: slot.dayNumber, stops: slot.stops });
+      }
+    }
+    if (groups.length === 0) {
+      for (const day of snapshot.days) {
+        if (day.stops.length > 0) {
+          groups.push({ date: day.date, dayNumber: null, stops: day.stops });
+        }
+      }
+    }
+    return groups;
+  }, [daySlots, snapshot.days]);
+
+  const toggleStop = (stopId: string) => {
+    setSelectedStopIds((prev) =>
+      prev.includes(stopId) ? prev.filter((id) => id !== stopId) : [...prev, stopId],
+    );
+  };
+
+  const handleTargetBookingChange = (nextBookingId: string) => {
+    setTargetBookingId(nextBookingId);
+    const matched = existingBookings.find((item) => item.id === nextBookingId);
+    setSelectedStopIds(matched ? [...matched.stopIds] : []);
+  };
 
   const [label, setLabel] = useState(initialTicket?.label ?? "");
   const [sourceMode, setSourceMode] = useState<TicketSourceMode>(
@@ -316,7 +360,7 @@ export function TicketFormModal({
           expectedRevision: revisionToUse,
           title: trimmedNewBookingTitle,
           category: newBookingCategory,
-          stopIds: [],
+          stopIds: uniqueStrings(selectedStopIds),
         });
 
         const newlyCreated =
@@ -332,6 +376,35 @@ export function TicketFormModal({
         setTargetBookingId(resolvedBookingId);
         setBaseRevision(revisionToUse);
         onIntermediateSnapshot?.(bookingSnapshot);
+      } else {
+        const currentBooking = existingBookings.find((item) => item.id === resolvedBookingId);
+        const normalizedStops = uniqueStrings(selectedStopIds);
+        const existingStops = uniqueStrings(currentBooking?.stopIds ?? []);
+        const stopsChanged =
+          currentBooking &&
+          (normalizedStops.length !== existingStops.length ||
+            normalizedStops.some((id) => !existingStops.includes(id)));
+        if (currentBooking && stopsChanged) {
+          const updatedBookingSnapshot = await api.updateBooking(
+            snapshot.trip.id,
+            currentBooking.id,
+            {
+              expectedRevision: revisionToUse,
+              title: currentBooking.title,
+              category: currentBooking.category,
+              stopIds: normalizedStops,
+              provider: currentBooking.provider ?? null,
+              referenceCode: currentBooking.referenceCode ?? null,
+              url: currentBooking.url ?? null,
+              notes: currentBooking.notes ?? null,
+              ...(currentBooking.start ? { start: currentBooking.start } : {}),
+              ...(currentBooking.end ? { end: currentBooking.end } : {}),
+            },
+          );
+          revisionToUse = updatedBookingSnapshot.trip.revision;
+          setBaseRevision(revisionToUse);
+          onIntermediateSnapshot?.(updatedBookingSnapshot);
+        }
       }
 
       const filterActiveMembers = (ids: string[]) =>
@@ -441,7 +514,7 @@ export function TicketFormModal({
               id={`${formId}-booking`}
               className="input"
               value={targetBookingId}
-              onChange={(e) => setTargetBookingId(e.target.value)}
+              onChange={(e) => handleTargetBookingChange(e.target.value)}
             >
               {existingBookings.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -510,6 +583,57 @@ export function TicketFormModal({
             required
           />
         </div>
+
+        <fieldset className="form-section">
+          <legend className="field-label">Associated itinerary stops (optional)</legend>
+          <p className="field-hint">
+            Link this ticket to one or more stops on your itinerary so it appears right on the stop.
+          </p>
+          {stopGroups.length === 0 ? (
+            <p className="field-hint">
+              No itinerary stops yet. You can save this ticket now and link it to a stop later.
+            </p>
+          ) : (
+            <div className="booking-stop-picker" role="group" aria-label="Associated itinerary stops">
+              {stopGroups.map((group) => (
+                <div key={group.date} className="booking-stop-day-group">
+                  <span className="booking-stop-day-label">
+                    {group.dayNumber ? `Day ${group.dayNumber} · ` : ""}
+                    {formatLocalDateLong(group.date)}
+                  </span>
+                  {group.stops.map((stop) => {
+                    const checked = selectedStopIds.includes(stop.id);
+                    const schedule = formatStopSchedule(
+                      stop.dayDate,
+                      stop.start,
+                      stop.end,
+                      snapshot.trip.homeTimeZone,
+                    );
+                    const timeSummary = [schedule.startText, schedule.endText]
+                      .filter(Boolean)
+                      .join(" - ");
+                    return (
+                      <label key={stop.id} className="booking-check-item">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleStop(stop.id)}
+                        />
+                        <span className="booking-check-copy">
+                          <span className="booking-check-title">{stop.title}</span>
+                          <span className="booking-check-sub tabular">
+                            {STOP_CATEGORY_LABELS[stop.category]}
+                            {timeSummary ? ` · ${timeSummary}` : ""}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </fieldset>
 
         <fieldset className="form-section">
           <legend className="field-label">

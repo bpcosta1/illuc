@@ -82,11 +82,8 @@ export interface TripBookingsTabProps {
 }
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: BookingsFilter; label: string }> = [
-  { id: "all", label: "All bookings" },
-  { id: "mine", label: "Mine" },
-  { id: "transport", label: "Transport" },
-  { id: "stays", label: "Stays" },
-  { id: "activities", label: "Activities" },
+  { id: "all", label: "All tickets" },
+  { id: "mine", label: "For you" },
 ];
 
 function useOptionalAuth() {
@@ -883,30 +880,19 @@ export function TripBookingsTab({
   }, [filter, isLegacyMode]);
 
   return (
-    <div className="container trip-tab-page bookings-page" aria-label="Bookings view">
+    <div className="container trip-tab-page bookings-page" aria-label="Tickets view">
       <div className="bookings-header">
         <div className="bookings-header-copy">
-          <h2 className="bookings-page-title">Bookings &amp; tickets</h2>
+          <h2 className="bookings-page-title">Tickets</h2>
           <p className="meta-text tabular">
-            {allResolved.length} {allResolved.length === 1 ? "booking" : "bookings"}
+            {allResolved.length} {allResolved.length === 1 ? "ticket" : "tickets"}
             {tickets.length > 0
-              ? ` · ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`
+              ? ` · ${tickets.length} ${tickets.length === 1 ? "file" : "files"}`
               : ""}
           </p>
         </div>
 
         <div className="bookings-header-actions">
-          {effectiveCanEditStops && onAddTransport && (
-            <button
-              type="button"
-              className="bookings-secondary-pill-btn"
-              onClick={() => onAddTransport(defaultAddDayDate)}
-              disabled={!online}
-            >
-              <PlaneIcon size={16} />
-              <span>Add transport</span>
-            </button>
-          )}
           {canManageBookings && ticketsSupported && (
             <button
               type="button"
@@ -915,7 +901,7 @@ export function TripBookingsTab({
               disabled={!online}
             >
               <TicketIcon size={16} />
-              <span>New ticket</span>
+              <span>Upload ticket</span>
             </button>
           )}
           {canManageBookings && (
@@ -931,14 +917,14 @@ export function TripBookingsTab({
               disabled={!online}
             >
               <PlusIcon size={17} />
-              <span>Add booking</span>
+              <span>Add ticket</span>
             </button>
           )}
         </div>
       </div>
 
       <div className="bookings-filter-bar">
-        <div className="bookings-filter-pills" role="group" aria-label="Filter bookings">
+        <div className="bookings-filter-pills" role="group" aria-label="Filter tickets">
           {FILTER_OPTIONS.map((option) => {
             const active = filter === option.id;
             return (
@@ -1428,12 +1414,23 @@ export function TripBookingsTab({
 
               {activeEntry.linkedStops.length === 0 && !activeBooking.isLegacy && (
                 <div className="booking-linked-stops">
-                  <p className="field-hint">
-                    Not linked to an itinerary stop yet.
-                    {canManageBookings &&
-                      activeBooking.sourceBooking &&
-                      " Edit booking to link one or more stops."}
-                  </p>
+                  <p className="field-hint">Not linked to an itinerary stop yet.</p>
+                  {canManageBookings && activeBooking.sourceBooking && (
+                    <button
+                      type="button"
+                      className="booking-pill-action"
+                      disabled={!online}
+                      onClick={() =>
+                        setBookingEditor({
+                          mode: "edit",
+                          booking: activeBooking.sourceBooking!,
+                        })
+                      }
+                    >
+                      <ListIcon size={14} />
+                      <span>Link to stop</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1721,6 +1718,7 @@ export function TripBookingsTab({
           mode={ticketEditor.mode}
           api={api}
           snapshot={snapshot}
+          daySlots={daySlots}
           members={members}
           currentUser={currentUser}
           online={online}

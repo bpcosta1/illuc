@@ -1,6 +1,6 @@
 # Trip maps on Android
 
-Tap **Map** from **Itinerary** or **Saved**. The map and timeline share the selected day. If your server has no basemap or the map fails to load, use the list and enter coordinates directly. Release builds load custom basemaps over HTTPS. In **Map & tools** you can drop a pin or explore nearby places. Tap a point of interest on the map to inspect, save or schedule it without an extra lookup. Search, place details and routing each require support from the server. You can apply a suggested time zone in the stop editor.
+Tap **Map** from **Itinerary** or **Saved places**. The map and timeline share the selected day. If your server has no basemap or the map fails to load, use the list and enter coordinates directly. Release builds load custom basemaps over HTTPS. In **Map & tools** you can drop a pin or explore nearby places. Tap a point of interest on the map to inspect, save or schedule it without an extra lookup. Search, place details and routing each require support from the server. You can apply a suggested time zone in the stop editor.
 
 With routing available, the itinerary shows walking time and distance between stops. Change a connection to cycling or driving, or skip it. The map uses the same route as the timeline. Missing pins and unavailable routes leave gaps. After a train or flight, walking resumes at the arrival point when known. Turn off **Automatic travel estimates** in **Map & tools** to stop automatically sending coordinates for routing.
 

@@ -1,0 +1,35 @@
+# Illuc trip editor review
+
+Open [the interactive study](index.html) in a browser. It adapts the [earlier Porto concept](../web-editor/index.html) and the [ticket treatment in options.html](../android-parity/options.html). All travelers, tickets and schedules are fictional. Use dummy files only. Changes and file previews live in memory until reload. No application, data model, home page or settings changes are included.
+
+## What to try
+
+1. **Travel mode dropdown & Directions:** Click the `6 min · 450 m` chip between stops. It now opens a compact anchored dropdown (instead of a full modal) to switch between Walking, Cycling and Driving, right beside the Directions link.
+2. **Stop actions dropdown:** Click the `...` button on any stop. It opens a compact anchored menu with Move up, Move down (disabled at boundaries), Move to another day (inline day switcher inside the dropdown), Edit and Delete.
+3. **Trip members & social invites:** Click the overlapping traveler initials (`AS MC +`) in the top bar. The anchored popover lets you inspect members, change roles (`Editor` / `Viewer`) or remove someone, add an existing user by `@username`, and generate a shareable invite link with quick share actions for Copy link, WhatsApp, Instagram, Telegram and the system Share sheet. A small mockup-only switcher at the bottom lets you preview the trip as any member.
+4. **Directions app moved to App Settings:** Click the header `...` dropdown. `Open directions in` is no longer a per-trip setting; instead, `App settings` previews how it lives under **Settings -> Appearance** (device-wide, defaulting to Google Maps, with Apple Maps, OpenStreetMap and Waze).
+5. **Add stop & Tickets:** Click **Add stop** at the end of the timeline to open the compact category popover, pick a category, type "bolsa" or any custom address, and link a ticket. In **Tickets**, create a ticket assigned to Mia alone and use the member popover's preview switcher to check viewer visibility.
+
+## Recommended sequence
+
+| Priority | Observation in the web client | Recommendation and acceptance check |
+| --- | --- | --- |
+| First | The [workspace](../../web/src/components/trip/TripPlanWorkspace.tsx) repeats Add stop. The [trip view](../../web/src/views/TripDetailView.tsx) also has a Transport filter that can make an otherwise full day look empty. | Keep one timeline endpoint with a compact category popover. Show a dot on days with plans and a count for the selected day. Keep flights and trains in sequence. Preserve day notes and title editing in the day menu when implementing. |
+| First | [TravelLegConnector](../../web/src/components/trip/TravelLegConnector.tsx) returns early when estimates are missing. Directions can disappear even when both addresses are known. | Remove Calculate route and Skip leg. Use an anchored dropdown on the travel estimate pill for mode comparison and a separate visible Directions link. Move the preferred directions provider (Google Maps default, plus Apple Maps / OSM / Waze) into App Settings per device. Keep Directions through provider failure, preserve old skipped legs without silently rerouting, and use a journey's arrival as the next origin. |
+| First | Place lookup, saved places and manual entry compete. The day button and date picker repeat context. | Use one address field. Search saved and live results, keep typed text on blur and fill only an untouched title. Offer only trip days. Put notes last and label the audience. Show arrival details only for journeys. Preserve existing end times and display local zones when endpoints differ. |
+| First | Map actions vary with selection and several icons have no visible label. | Label Directions, Save and Add to day. Change Add to Edit for an existing visit. Keep collection management in Saved places. Align search and the zoom/fit group to one inset. Reframe on selection so the card cannot cover the target. Preserve search and route attribution in production. |
+| First | Trip member management and invitations are buried in a separate flow and not connected to the topbar member avatars. | Anchor a Trip Members popover to the header avatar stack: manage roles and removals inline, search and add existing instance users, and create/share a trip invite link (Copy, WhatsApp, Telegram, native Web Share, and copy-for-Instagram-DM since Instagram has no web compose URL). Note: align with backend invite policy (`TripShareModal.tsx` currently restricts registration links to admin owners). |
+| Before releasing Tickets | [Ticket creation](../../web/src/components/trip/TicketFormModal.tsx) can require a booking, category, holders and recipients. The header counts bookings. Creating a booking before a failed upload can leave an extra record. | Present a single Ticket with a reference, original or issuer link. Make stop association optional. Derive the icon from the linked stop. Count visible tickets. Let retries resume the original operation, without duplicate bookings. |
+| Before releasing Tickets | The [ticket service](../../backend/src/main/kotlin/app/illuc/backend/tickets/TicketService.kt) filters originals by uploader and recipients. Booking metadata and references also travel in trip snapshots. | Enforce privacy on the server for names, codes, attachments, counts, stop badges and offline copies. Never put a private code in shared notes or a shared booking reference. Verify reassignment, revocation and cached data on both clients. |
+
+### Access decision
+
+Viewers see only assigned tickets. Editors and the creator can add and assign tickets. The uploader retains management access. Editing the trip alone grants no access to someone else's private original. Assignment defaults the holder and recipient together for new tickets. Keep existing separate grants and multi-stop bookings intact. Linking or removing a stop must never change who can open the ticket.
+
+The preview switcher inside the members popover is a design aid. It filters synthetic data locally and provides no security. Live routing, issuer links, provider persistence, sync, cross-zone calculations and server errors are outside the prototype.
+
+### Place photos
+
+Use a verified venue identity. An [OpenStreetMap Wikidata tag](https://wiki.openstreetmap.org/wiki/Key:wikidata) can identify the subject and [Wikidata P18](https://www.wikidata.org/wiki/Property:P18) can suggest an image. Check the subject, file license and attribution before approving a thumbnail. Skip name-only guesses, nearby landmarks and generic trip covers. Start with a curated set, measure correct matches separately for landmarks and shops, and omit the image on uncertain matches. Avoid external lookups on trip open.
+
+The local [Palácio da Bolsa photo](bolsa.webp) is a resized copy from the earlier study, cropped in the card. [Kent Wang, Exterior of Palácio da Bolsa no Porto 23](https://commons.wikimedia.org/wiki/File:Exterior_of_Pal%C3%A1cio_da_Bolsa_no_Porto_23.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [map and font credits](../../assets/ui/PROVENANCE.md) and [icon license](../Lucide-LICENSE.txt).

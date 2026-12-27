@@ -41,7 +41,12 @@ export type AcceptInvitationResponse = components["schemas"]["AcceptInvitationRe
 
 export type TripMember = components["schemas"]["TripMember"];
 export type TripMembersResponse = components["schemas"]["TripMembersResponse"];
-export type AddTripMemberRequest = components["schemas"]["AddTripMemberRequest"];
+export type TripInvitationInfo = components["schemas"]["TripInvitationInfo"];
+export type CreateTripInvitationRequest = components["schemas"]["CreateTripInvitationRequest"];
+export type CreatedTripInvitationResponse = components["schemas"]["CreatedTripInvitationResponse"];
+export type TripInvitationListResponse = components["schemas"]["TripInvitationListResponse"];
+export type TripInvitationPreview = components["schemas"]["TripInvitationPreview"];
+export type AcceptTripInvitationResponse = components["schemas"]["AcceptTripInvitationResponse"];
 export type UpdateTripMemberRequest = components["schemas"]["UpdateTripMemberRequest"];
 export type TransferTripOwnershipRequest = components["schemas"]["TransferTripOwnershipRequest"];
 

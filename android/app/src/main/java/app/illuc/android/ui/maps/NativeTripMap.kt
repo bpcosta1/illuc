@@ -112,8 +112,8 @@ internal fun NativeTripMap(
         try {
             TileTransport.initialize(context)
             MapView(context, MapLibreMapOptions.createFromAttributes(context)
-                .textureMode(true).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(false)
-                .rotateGesturesEnabled(false))
+                .textureMode(true).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(true)
+                .rotateGesturesEnabled(true))
         } catch (_: RuntimeException) {
             null
         } catch (_: LinkageError) {
@@ -324,9 +324,18 @@ internal fun NativeTripMap(
 
 private fun MapLibreMap.visibleWithoutSheet(top: Int, bottom: Int): MapBounds? {
     if (height <= top + bottom + 24 || width <= 0) return null
-    val northwest = projection.fromScreenLocation(PointF(0f, top.toFloat())).mapPoint()
-    val southeast = projection.fromScreenLocation(PointF(width, height - bottom)).mapPoint()
-    return MapBounds(northwest.latitude, southeast.longitude, southeast.latitude, northwest.longitude)
+    val corners = listOf(
+        projection.fromScreenLocation(PointF(0f, top.toFloat())).mapPoint(),
+        projection.fromScreenLocation(PointF(width, top.toFloat())).mapPoint(),
+        projection.fromScreenLocation(PointF(0f, height - bottom)).mapPoint(),
+        projection.fromScreenLocation(PointF(width, height - bottom)).mapPoint(),
+    )
+    return MapBounds(
+        north = corners.maxOf { it.latitude },
+        east = corners.maxOf { it.longitude },
+        south = corners.minOf { it.latitude },
+        west = corners.minOf { it.longitude },
+    )
 }
 
 private fun MapLibreMap.fit(points: List<MapPoint>, top: Int, bottom: Int) {

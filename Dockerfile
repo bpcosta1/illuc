@@ -5,7 +5,7 @@ RUN install -d -o 10001 -g 10001 -m 0700 /run/illuc-secrets
 COPY backend/build/install/illuc/ ./
 COPY web/dist/ ./web/
 COPY --chmod=0755 scripts/docker-entrypoint.sh /app/docker-entrypoint.sh
-ARG VERSION=0.1.0-dev
+ARG VERSION
 ARG REPOSITORY=bpcosta1/illuc
 ENV WEB_DIR=/app/web \
     ILLUC_VERSION=$VERSION \

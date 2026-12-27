@@ -15,6 +15,7 @@ import {
   type StopScheduleConflict,
 } from "../lib/dates";
 import { buildDirectionsUrl } from "../lib/maps";
+import { useDirectionsProvider } from "../lib/theme";
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -89,7 +90,13 @@ export function StopCard({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const schedule = formatStopSchedule(stop.dayDate, stop.start, stop.end, tripZone);
   const isRouteStop = Boolean(stop.arrivalLocation);
-  const directionsUrl = buildDirectionsUrl(stop.location ?? stop.arrivalLocation, previousExit);
+  const directionsProvider = useDirectionsProvider();
+  const directionsUrl = buildDirectionsUrl(
+    stop.location ?? stop.arrivalLocation,
+    previousExit,
+    "walking",
+    directionsProvider,
+  );
 
   const primaryBookingId = linkedBookings[0]?.id ?? stop.bookings[0]?.id;
   const bookingDiscrepancies = linkedBookings
@@ -296,7 +303,9 @@ export function StopCard({
                       <strong className="location-name">{stop.location.name}</strong>
                     </div>
                   )}
-                  {stop.location.address && (
+                  {stop.location.address &&
+                    (!(isRouteStop || stop.location.name !== stop.title) ||
+                      stop.location.address.trim() !== stop.location.name.trim()) && (
                     <div className="location-address-row">
                       <span className="location-address">{stop.location.address}</span>
                       <button
@@ -335,7 +344,8 @@ export function StopCard({
                     <span className="location-tag location-tag--arrival">To</span>
                     <strong className="location-name">{stop.arrivalLocation.name}</strong>
                   </div>
-                  {stop.arrivalLocation.address && (
+                  {stop.arrivalLocation.address &&
+                    stop.arrivalLocation.address.trim() !== stop.arrivalLocation.name.trim() && (
                     <div className="location-address-row">
                       <span className="location-address">{stop.arrivalLocation.address}</span>
                       <button

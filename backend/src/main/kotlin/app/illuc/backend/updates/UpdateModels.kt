@@ -157,9 +157,9 @@ object ImageChannelParser {
             }
         }
 
-        if (tag == "latest") {
+        if (tag == "latest" || tag == "edge") {
             return ImageChannelSpec(
-                channel = "latest",
+                channel = tag,
                 pinned = hasDigest,
                 track = ReleaseChannelTrack.AnyStable,
             )

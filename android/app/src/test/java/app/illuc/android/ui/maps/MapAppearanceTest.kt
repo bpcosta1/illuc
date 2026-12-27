@@ -48,6 +48,16 @@ class MapAppearanceTest {
         assertEquals(setOf("coffee", "food"), List(categories.length(), categories::getString).toSet())
         assertFalse(layers.containsKey("airport"))
         assertFalse(layers.keys.any { it.startsWith("poi_") })
+        assertTrue(styled.has("light"))
+        val layerIds = styled.getJSONArray("layers").let { arr ->
+            List(arr.length()) { arr.getJSONObject(it).getString("id") }
+        }
+        val buildings3dIndex = layerIds.indexOf("building-3d")
+        assertTrue(buildings3dIndex > layerIds.indexOf("highway_major_inner"))
+        assertTrue(buildings3dIndex < layerIds.indexOf("highway_name_other"))
+        val buildings3d = layers.getValue("building-3d")
+        assertEquals("fill-extrusion", buildings3d.getString("type"))
+        assertEquals("building", buildings3d.getString("source-layer"))
     }
 
     @Test

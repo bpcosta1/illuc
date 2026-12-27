@@ -42,8 +42,11 @@ class TicketValidationTest {
     @Test
     fun `reject damaged or oversize documents`() {
         val pdf = request.copy(mediaType = "application/pdf")
-        for (content in listOf("!!!", Base64.getEncoder().encodeToString("%PDF-1.6\n".toByteArray()),
-            Base64.getEncoder().encodeToString(ByteArray(8 * 1024 * 1024 + 1)))) {
+        for (content in listOf(
+            "!!!",
+            Base64.getEncoder().encodeToString("%PDF-1.6\n".toByteArray()),
+            Base64.getEncoder().encodeToString(ByteArray(8 * 1024 * 1024 + 1)),
+        )) {
             assertFailsWith<ValidationException> { pdf.copy(contentBase64 = content).validate(false) }
         }
     }

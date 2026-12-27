@@ -52,8 +52,7 @@ object ItineraryValidator {
         return validated
     }
 
-    fun shiftMoment(moment: ValidatedMoment?, deltaDays: Long): ValidatedMoment? =
-        moment?.let { it.copy(date = it.date.plusDays(deltaDays)) }
+    fun shiftMoment(moment: ValidatedMoment?, deltaDays: Long): ValidatedMoment? = moment?.let { it.copy(date = it.date.plusDays(deltaDays)) }
 
     fun validateDstGap(
         moment: ValidatedMoment?,

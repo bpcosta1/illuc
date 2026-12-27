@@ -22,12 +22,11 @@ sealed interface PatchValue<out T> {
     data object Null : PatchValue<Nothing>
     data class Present<T>(val value: T) : PatchValue<T>
 
-    fun <R> mapPresent(transform: (T) -> R): PatchValue<R> =
-        when (this) {
-            Unset -> Unset
-            Null -> Null
-            is Present -> Present(transform(value))
-        }
+    fun <R> mapPresent(transform: (T) -> R): PatchValue<R> = when (this) {
+        Unset -> Unset
+        Null -> Null
+        is Present -> Present(transform(value))
+    }
 }
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -40,6 +39,7 @@ class PatchValueSerializer<T>(
     override fun serialize(encoder: Encoder, value: PatchValue<T>) {
         when (value) {
             PatchValue.Unset -> throw SerializationException("Cannot directly serialize PatchValue.Unset.")
+
             PatchValue.Null -> {
                 if (encoder is JsonEncoder) {
                     encoder.encodeJsonElement(JsonNull)
@@ -47,6 +47,7 @@ class PatchValueSerializer<T>(
                     encoder.encodeNull()
                 }
             }
+
             is PatchValue.Present -> valueSerializer.serialize(encoder, value.value)
         }
     }

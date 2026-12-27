@@ -1,0 +1,6 @@
+# GitHub supports queue: max. Remove this exception when actionlint recognizes it.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
+paths:
+  ".github/workflows/{edge,release-please,release}.yml":
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

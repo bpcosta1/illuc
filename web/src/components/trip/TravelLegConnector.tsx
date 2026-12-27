@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { ItineraryStop, RouteMode } from "../../api/types";
+import { directionsProviderLabel } from "../../lib/directions";
 import {
   buildDirectionsUrl,
   formatTravelLegLabel,
   routeModes,
   stopExitLocation,
 } from "../../lib/maps";
+import { useDirectionsProvider } from "../../lib/theme";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import {
   BikeIcon,
@@ -43,6 +45,7 @@ export function TravelLegConnector({
 }: TravelLegConnectorProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const directionsProvider = useDirectionsProvider();
 
   useEffect(() => {
     if (!open) return;
@@ -62,125 +65,107 @@ export function TravelLegConnector({
     };
   }, [open]);
 
-  if (!leg) return null;
+  const activeMode: RouteMode = !leg || leg.mode === "skip" ? "walking" : leg.mode;
+  const hasRoute = Boolean(leg && leg.mode !== "skip" && leg.route);
+  const canChangeMode = Boolean(leg && routingAvailable && autoEnabled);
 
-  const isSkipped = leg.mode === "skip";
-  const activeMode: RouteMode = leg.mode === "skip" ? "walking" : leg.mode;
-  const hasRoute = Boolean(!isSkipped && leg.route);
-  const canChangeMode = routingAvailable && autoEnabled;
+  const origin = stopExitLocation(fromStop);
+  const destination = toStop.location ?? toStop.arrivalLocation;
+  const directionsUrl =
+    origin && destination
+      ? buildDirectionsUrl(destination, origin, activeMode, directionsProvider)
+      : null;
 
-  // When routing is disabled or failed without a saved route, never invent travel times.
-  if (!hasRoute && !isSkipped && !canChangeMode) return null;
-  if (!hasRoute && !isSkipped) return null;
+  // Hide the connector only when neither an estimate nor a Directions link can be shown.
+  if (!hasRoute && !directionsUrl) return null;
 
-  const label = isSkipped
-    ? "Travel skipped"
-    : formatTravelLegLabel(activeMode, leg.route!);
-  const directionsUrl = buildDirectionsUrl(
-    toStop.location,
-    stopExitLocation(fromStop),
-    activeMode,
-  );
+  const label = hasRoute ? formatTravelLegLabel(activeMode, leg!.route!) : null;
+  const providerName = directionsProviderLabel(directionsProvider);
 
   return (
     <div
       className={`travel-leg-connector travel-leg-connector--${variant}`}
       ref={rootRef}
     >
-      {canChangeMode ? (
-        <div className="travel-leg-picker">
-          <button
-            type="button"
-            className={`travel-leg-trigger tabular ${isSkipped ? "travel-leg-trigger--skipped" : ""}`}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            aria-label={`Travel from ${fromStop.title} to ${toStop.title}: ${label}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              setOpen((prev) => !prev);
-            }}
-          >
-            {!isSkipped && <ModeIcon mode={activeMode} size={14} />}
-            <span>{label}</span>
-            <ChevronDownIcon size={13} />
-          </button>
-
-          {open && (
-            <div
-              className="travel-leg-menu"
-              role="menu"
-              aria-label={`Travel mode to ${toStop.title}`}
-              onClick={(event) => event.stopPropagation()}
+      {hasRoute && label && (
+        canChangeMode ? (
+          <div className="travel-leg-picker">
+            <button
+              type="button"
+              className="travel-leg-trigger tabular"
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-label={`Travel from ${fromStop.title} to ${toStop.title}: ${label}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen((prev) => !prev);
+              }}
             >
-              {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
-                <button
-                  key={modeOption}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={leg.mode === modeOption}
-                  className="travel-leg-menu-item"
-                  onClick={() => {
-                    onSetMode(fromStop.id, modeOption);
-                    setOpen(false);
-                  }}
-                >
-                  <ModeIcon mode={modeOption} size={15} />
-                  <span>{routeModes[modeOption]}</span>
-                  {leg.mode === modeOption && <CheckIcon size={14} className="travel-leg-check" />}
-                </button>
-              ))}
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={isSkipped}
-                className="travel-leg-menu-item"
-                onClick={() => {
-                  onSetMode(fromStop.id, "skip");
-                  setOpen(false);
-                }}
+              <ModeIcon mode={activeMode} size={14} />
+              <span>{label}</span>
+              <ChevronDownIcon size={13} />
+            </button>
+
+            {open && (
+              <div
+                className="travel-leg-menu"
+                role="menu"
+                aria-label={`Travel mode to ${toStop.title}`}
+                onClick={(event) => event.stopPropagation()}
               >
-                <span>Skip leg</span>
-                {isSkipped && <CheckIcon size={14} className="travel-leg-check" />}
-              </button>
-              {directionsUrl && (
-                <a
-                  href={directionsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  role="menuitem"
-                  className="travel-leg-menu-item travel-leg-menu-link"
-                  onClick={() => setOpen(false)}
-                >
-                  <DirectionsIcon size={15} />
-                  <span>Directions</span>
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-      ) : (
-        <span className="travel-leg-static tabular">
-          <ModeIcon mode={activeMode} size={14} />
-          <span>{label}</span>
-        </span>
+                <div className="travel-leg-menu-heading">Travel to {toStop.title}</div>
+                {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
+                  <button
+                    key={modeOption}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={activeMode === modeOption}
+                    className={`travel-leg-menu-item ${activeMode === modeOption ? "travel-leg-menu-item--active" : ""}`}
+                    onClick={() => {
+                      onSetMode(fromStop.id, modeOption);
+                      setOpen(false);
+                    }}
+                  >
+                    <ModeIcon mode={modeOption} size={15} />
+                    <span>{routeModes[modeOption]}</span>
+                    {activeMode === modeOption && (
+                      <CheckIcon size={14} className="travel-leg-check" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <span className="travel-leg-static tabular">
+            <ModeIcon mode={activeMode} size={14} />
+            <span>{label}</span>
+          </span>
+        )
       )}
 
-      {leg.shortfallMinutes != null && (
-        <span className="pill pill--sunset tabular" title="Travel takes longer than the time between these stops">
-          {leg.shortfallMinutes} min short
-        </span>
-      )}
-      {variant === "expanded" && directionsUrl && (
+      {directionsUrl && (
         <a
           href={directionsUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="travel-leg-directions-link"
-          aria-label={`Directions from ${fromStop.title} to ${toStop.title}`}
+          aria-label={`Directions from ${fromStop.title} to ${toStop.title} in ${providerName}`}
+          title={`Open in ${providerName}`}
+          onClick={(event) => event.stopPropagation()}
         >
-          <DirectionsIcon size={13} />
+          <DirectionsIcon size={14} />
           <span>Directions</span>
         </a>
+      )}
+
+      {leg?.shortfallMinutes != null && (
+        <span
+          className="pill pill--sunset tabular"
+          title="Travel takes longer than the time between these stops"
+        >
+          {leg.shortfallMinutes} min short
+        </span>
       )}
     </div>
   );

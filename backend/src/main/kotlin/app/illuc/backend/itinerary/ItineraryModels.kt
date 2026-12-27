@@ -27,8 +27,7 @@ enum class StopCategory(val dbValue: String) {
     ;
 
     companion object {
-        fun fromDbValue(value: String): StopCategory =
-            entries.firstOrNull { it.dbValue == value } ?: OTHER
+        fun fromDbValue(value: String): StopCategory = entries.firstOrNull { it.dbValue == value } ?: OTHER
     }
 }
 

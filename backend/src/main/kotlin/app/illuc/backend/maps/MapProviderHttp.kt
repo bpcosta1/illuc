@@ -160,6 +160,7 @@ internal class MapProviderHttp(
                     }
                     throw rateLimited(retry)
                 }
+
                 408, 504 -> throw upstreamTimeout()
             }
             if (missing != null && response.statusCode() in missingStatuses) throw missing()
@@ -169,10 +170,12 @@ internal class MapProviderHttp(
             } catch (_: SerializationException) {
                 throw upstreamError()
             }
-            if (useCache) cacheLifetime(response, defaultCacheSeconds(endpoint.kind))?.let { seconds ->
-                synchronized(cache) {
-                    cache[cacheKey] = CacheEntry(value, clock.millis() + seconds * 1000L)
-                    if (cache.size > MAX_CACHE_ENTRIES) cache.remove(cache.keys.first())
+            if (useCache) {
+                cacheLifetime(response, defaultCacheSeconds(endpoint.kind))?.let { seconds ->
+                    synchronized(cache) {
+                        cache[cacheKey] = CacheEntry(value, clock.millis() + seconds * 1000L)
+                        if (cache.size > MAX_CACHE_ENTRIES) cache.remove(cache.keys.first())
+                    }
                 }
             }
             return value
@@ -181,8 +184,7 @@ internal class MapProviderHttp(
         }
     }
 
-    private fun encodeParams(params: Map<String, String>): String =
-        params.entries.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, UTF_8)}" }
+    private fun encodeParams(params: Map<String, String>): String = params.entries.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, UTF_8)}" }
 
     private fun defaultCacheSeconds(kind: ProviderKind): Long = when (kind) {
         ProviderKind.OSM_PHOTON -> 600L
@@ -198,7 +200,9 @@ internal class MapProviderHttp(
         val varyingHeaders = headers.allValues("Vary").flatMap { it.lowercase().split(',') }.map { it.trim() }
         if (directives.any { it.substringBefore('=') in setOf("no-store", "no-cache", "private") } ||
             varyingHeaders.any { it !in setOf("accept", "accept-encoding") }
-        ) return null
+        ) {
+            return null
+        }
         val maxAge = listOf("max-age=", "s-maxage=").mapNotNull { directive ->
             directives.firstOrNull { it.startsWith(directive) }
                 ?.substringAfter('=')?.trim('"')?.toLongOrNull()

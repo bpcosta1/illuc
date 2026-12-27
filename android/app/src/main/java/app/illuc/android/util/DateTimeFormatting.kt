@@ -118,6 +118,18 @@ object DateTimeFormatting {
         return parsed.format(fullDayHeaderFormatter)
     }
 
+    fun formatCompactRange(startDate: String?, endDate: String?): String? {
+        val start = parseLocalDate(startDate)
+        val end = parseLocalDate(endDate)
+        if (start == null || end == null || start.year != end.year) return formatDateRange(startDate, endDate)
+        val first = start.format(shortDateFormatter)
+        return when {
+            start == end -> first
+            start.month == end.month -> "$first - ${end.dayOfMonth}"
+            else -> "$first - ${end.format(shortDateFormatter)}"
+        }
+    }
+
     fun formatDateRange(startDate: String?, endDate: String?): String? {
         val start = parseLocalDate(startDate)
         val end = parseLocalDate(endDate)

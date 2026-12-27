@@ -16,6 +16,15 @@ import java.util.TimeZone
 
 class DateTimeFormattingTest {
     @Test
+    fun `compact trip header preserves month and year boundaries`() {
+        assertEquals("May 14 - 18", DateTimeFormatting.formatCompactRange("2027-05-14", "2027-05-18"))
+        assertEquals("May 31 - Jun 1", DateTimeFormatting.formatCompactRange("2027-05-31", "2027-06-01"))
+        assertEquals("Dec 31, 2027 - Jan 1, 2028", DateTimeFormatting.formatCompactRange("2027-12-31", "2028-01-01"))
+        assertEquals("May 14", DateTimeFormatting.formatCompactRange("2027-05-14", "2027-05-14"))
+        assertEquals(null, DateTimeFormatting.formatCompactRange(null, null))
+    }
+
+    @Test
     fun `overnight flight preserves local times and time zones regardless of device time zone`() {
         val originalDefault = TimeZone.getDefault()
         try {

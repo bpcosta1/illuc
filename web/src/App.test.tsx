@@ -15,6 +15,7 @@ import type {
   SavedPlace,
   Trip,
   TripBooking,
+  TripInvitationInfo,
   TripMember,
   TripSnapshot,
   UpdateStopRequest,
@@ -24,7 +25,7 @@ import type {
   WriteCollectionRequest,
   WriteDayRequest,
 } from "./api/types";
-import { addDaysToIsoDate, diffIsoDays, isFixedScheduleStop } from "./lib/dates";
+import { addDaysToIsoDate, chronologicalInsertIndex, diffIsoDays, isFixedScheduleStop } from "./lib/dates";
 
 interface MockTripEntry {
   trip: Trip;
@@ -34,6 +35,7 @@ interface MockTripEntry {
   collections?: PlaceCollection[];
   bookings?: TripBooking[];
   members?: TripMember[];
+  tripInvitations?: Array<TripInvitationInfo & { token: string }>;
 }
 
 interface MockBackendState {
@@ -451,28 +453,116 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         const pendingInvitations = (state.invitations ?? []).filter(
           (inv) => inv.status === "pending" && inv.trip?.id === entry.trip.id,
         );
+        const tripInvitations: TripInvitationInfo[] = (entry.tripInvitations ?? []).map(
+          ({ token: _unused, ...info }) => info,
+        );
         return jsonResponse({
           tripId: entry.trip.id,
           myRole: entry.trip.role,
           members,
           pendingInvitations,
+          tripInvitations,
         });
       }
-      if (method === "POST") {
-        const target = (state.adminUsers ?? []).find(
-          (u) => u.username === String(body?.username ?? "").toLowerCase(),
+      return jsonResponse({ code: "not_found", message: "Direct member add is disabled." }, 404);
+    }
+
+    const tripInvitationsMatch = /^\/api\/v1\/trips\/([^/]+)\/invitations(?:\/([^/]+))?$/.exec(
+      url.pathname,
+    );
+    if (tripInvitationsMatch) {
+      const entry = state.trips.get(tripInvitationsMatch[1]!);
+      if (!entry) return jsonResponse({ code: "not_found", message: "Trip not found." }, 404);
+      const invitationId = tripInvitationsMatch[2];
+      if (method === "GET" && !invitationId) {
+        const invitations: TripInvitationInfo[] = (entry.tripInvitations ?? []).map(
+          ({ token: _unused, ...info }) => info,
         );
-        if (!target) return jsonResponse({ code: "user_not_found", message: "User not found." }, 404);
-        const member: TripMember = {
-          user: { id: target.id, username: target.username, displayName: target.displayName },
-          role: (body?.role as "editor" | "viewer") ?? "editor",
-          joinedAt: "2026-10-01T12:00:00Z",
-        };
-        entry.members = [...members, member];
-        entry.trip.memberCount = entry.members.length;
-        entry.trip.revision += 1;
-        return jsonResponse(member, 201);
+        return jsonResponse({ invitations });
       }
+      if (method === "POST" && !invitationId) {
+        const token = `illuc_trip_mock_${idSeq++}`;
+        const info: TripInvitationInfo = {
+          id: nextUuid(),
+          role: (body?.role as "editor" | "viewer") ?? "editor",
+          createdBy: {
+            id: state.currentUser.id,
+            username: state.currentUser.username,
+            displayName: state.currentUser.displayName,
+          },
+          expiresAt: "2026-11-01T12:00:00Z",
+          createdAt: "2026-10-01T12:00:00Z",
+          usesCount: 0,
+        };
+        entry.tripInvitations = [{ ...info, token }, ...(entry.tripInvitations ?? [])];
+        return jsonResponse({ invitation: info, token, invitePath: `/join/${token}` }, 201);
+      }
+      if (method === "DELETE" && invitationId) {
+        entry.tripInvitations = (entry.tripInvitations ?? []).filter((i) => i.id !== invitationId);
+        return new Response(null, { status: 204 });
+      }
+    }
+
+    const tripJoinPreviewMatch = /^\/api\/v1\/trip-invitations\/([^/]+)$/.exec(url.pathname);
+    if (tripJoinPreviewMatch && method === "GET") {
+      const token = tripJoinPreviewMatch[1]!;
+      for (const entry of state.trips.values()) {
+        const inv = (entry.tripInvitations ?? []).find((item) => item.token === token);
+        if (inv) {
+          const existingMember = (entry.members ?? []).find(
+            (m) => m.user.id === state.currentUser.id,
+          );
+          return jsonResponse({
+            valid: true,
+            tripId: entry.trip.id,
+            tripTitle: entry.trip.title,
+            startDate: entry.trip.startDate ?? null,
+            endDate: entry.trip.endDate ?? null,
+            role: inv.role,
+            expiresAt: inv.expiresAt,
+            invitedBy: inv.createdBy,
+            alreadyMember: Boolean(existingMember),
+            currentRole: existingMember?.role ?? null,
+          });
+        }
+      }
+      return jsonResponse({ code: "trip_invitation_not_found", message: "Invite not found." }, 404);
+    }
+
+    const tripJoinAcceptMatch = /^\/api\/v1\/trip-invitations\/([^/]+)\/accept$/.exec(url.pathname);
+    if (tripJoinAcceptMatch && method === "POST") {
+      const token = tripJoinAcceptMatch[1]!;
+      for (const entry of state.trips.values()) {
+        const inv = (entry.tripInvitations ?? []).find((item) => item.token === token);
+        if (inv) {
+          const members = entry.members ?? [];
+          const existingMember = members.find((m) => m.user.id === state.currentUser.id);
+          if (!existingMember) {
+            entry.members = [
+              ...members,
+              {
+                user: {
+                  id: state.currentUser.id,
+                  username: state.currentUser.username,
+                  displayName: state.currentUser.displayName,
+                },
+                role: inv.role,
+                joinedAt: "2026-10-01T12:00:00Z",
+              },
+            ];
+            entry.trip.role = inv.role;
+            entry.trip.memberCount = entry.members.length;
+            entry.trip.revision += 1;
+            inv.usesCount += 1;
+          }
+          return jsonResponse({
+            tripId: entry.trip.id,
+            role: existingMember?.role ?? inv.role,
+            alreadyMember: Boolean(existingMember),
+          });
+        }
+      }
+      return jsonResponse({ code: "trip_invitation_not_found", message: "Invite not found." }, 404);
     }
 
     const tripMatch = /^\/api\/v1\/trips\/([^/]+)$/.exec(url.pathname);
@@ -582,12 +672,17 @@ function installMockApi(initial?: Partial<MockBackendState>) {
           409,
         );
       }
-      const sameDay = entry.stops.filter((s) => s.dayDate === req.dayDate);
+      const sameDay = entry.stops
+        .filter((s) => s.dayDate === req.dayDate)
+        .sort((a, b) => a.position - b.position);
+      const insertAt =
+        req.position ??
+        (req.start ? chronologicalInsertIndex(sameDay, req.start) : sameDay.length);
       const stop: ItineraryStop = {
         id: nextUuid(),
         tripId: entry.trip.id,
         dayDate: req.dayDate,
-        position: req.position ?? sameDay.length,
+        position: insertAt,
         category: req.category,
         title: req.title,
         savedPlaceId: req.savedPlaceId ?? null,
@@ -614,6 +709,10 @@ function installMockApi(initial?: Partial<MockBackendState>) {
         }];
         if (draft.referenceCode) stop.bookings.push({ ...draft, id, referenceCode: draft.referenceCode });
       }
+      sameDay.splice(insertAt, 0, stop);
+      sameDay.forEach((row, pos) => {
+        row.position = pos;
+      });
       entry.stops.push(stop);
       entry.trip.revision += 1;
       return jsonResponse({ stop, snapshot: buildSnapshot(entry) }, 201, {
@@ -1048,11 +1147,12 @@ describe("Illuc web client integration flows", () => {
     // Collapse the map to edit the full day-by-day itinerary view
     await user.click(screen.getByRole("button", { name: "Hide map" }));
 
-    // Add an overnight flight on Day 1
+    // Add an overnight flight on Day 1 via the compact category menu
     await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
+    const categoryMenu = await screen.findByRole("menu", { name: /Add stop to Sat, Oct 10, 2026/i });
+    await user.click(within(categoryMenu).getByRole("menuitem", { name: /^Flight$/i }));
     const stopDialog = await screen.findByRole("dialog");
-    await user.click(within(stopDialog).getByRole("radio", { name: /Flight/i }));
-    await user.type(within(stopDialog).getByLabelText(/Stop title/i), "TP 1042 to Haneda");
+    await user.type(within(stopDialog).getByLabelText(/Stop name/i), "TP 1042 to Haneda");
 
     await user.click(within(stopDialog).getByLabelText(/Include departure time/i));
     const timeInputs = within(stopDialog).getAllByLabelText(/Local time/i);
@@ -1068,12 +1168,14 @@ describe("Illuc web client integration flows", () => {
     await user.clear(tzInputs[1]!);
     await user.type(tzInputs[1]!, "Asia/Tokyo");
 
-    await user.type(within(stopDialog).getByLabelText(/Departure place name/i), "Lisbon Airport");
-    await user.type(within(stopDialog).getByLabelText(/^Address$/i), "Terminal 1, Lisbon");
-    await user.type(within(stopDialog).getByLabelText(/Arrival place name/i), "Haneda Airport");
+    await user.type(
+      within(stopDialog).getByLabelText(/Departure place or address/i),
+      "Lisbon Airport",
+    );
+    await user.type(within(stopDialog).getByLabelText(/Arrival place or address/i), "Haneda Airport");
     await user.type(within(stopDialog).getByLabelText(/^Notes$/i), "Board at Gate 42");
 
-    await user.click(within(stopDialog).getByRole("button", { name: /Add booking/i }));
+    await user.click(within(stopDialog).getByRole("button", { name: /Add reference/i }));
     await user.type(within(stopDialog).getByLabelText(/Reference code/i), "ZX94KP");
     await user.type(within(stopDialog).getByLabelText(/Provider/i), "TAP Air Portugal");
 
@@ -1096,8 +1198,10 @@ describe("Illuc web client integration flows", () => {
 
     // Add a second stop on Day 1 so we can test non-gesture reordering
     await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
+    const secondCatMenu = await screen.findByRole("menu", { name: /Add stop to Sat, Oct 10, 2026/i });
+    await user.click(within(secondCatMenu).getByRole("menuitem", { name: /^Transit$/i }));
     const secondDialog = await screen.findByRole("dialog");
-    await user.type(within(secondDialog).getByLabelText(/Stop title/i), "Airport Express Train");
+    await user.type(within(secondDialog).getByLabelText(/Stop name/i), "Airport Express Train");
     await user.click(within(secondDialog).getByRole("button", { name: /^Add to (Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)$/i }));
 
     await screen.findByText("Airport Express Train");
@@ -1196,7 +1300,7 @@ describe("Illuc web client integration flows", () => {
     await user.click(screen.getByLabelText("More actions for Nishiki Market Lunch"));
     await user.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");
-    const titleInput = within(dialog).getByLabelText(/Stop title/i);
+    const titleInput = within(dialog).getByLabelText(/Stop name/i);
     const notesInput = within(dialog).getByLabelText(/^Notes$/i);
     await user.clear(titleInput);
     await user.type(titleInput, "Nishiki Market Tasting Walk");
@@ -1213,7 +1317,7 @@ describe("Illuc web client integration flows", () => {
 
     // Conflict recovery UI appears AND the user's draft is preserved intact!
     await within(dialog).findByText(/Itinerary changed on another device/i);
-    expect(within(dialog).getByLabelText(/Stop title/i)).toHaveValue("Nishiki Market Tasting Walk");
+    expect(within(dialog).getByLabelText(/Stop name/i)).toHaveValue("Nishiki Market Tasting Walk");
     expect(within(dialog).getByLabelText(/^Notes$/i)).toHaveValue("Try yuba and roasted chestnuts");
 
     // Reload latest & keep my draft -> shows latest server note while preserving user's draft
@@ -1221,7 +1325,7 @@ describe("Illuc web client integration flows", () => {
       within(dialog).getByRole("button", { name: /Reload latest & keep my draft/i }),
     );
     await within(dialog).findByText(/Updated from Android phone/i);
-    expect(within(dialog).getByLabelText(/Stop title/i)).toHaveValue("Nishiki Market Tasting Walk");
+    expect(within(dialog).getByLabelText(/Stop name/i)).toHaveValue("Nishiki Market Tasting Walk");
 
     // Save draft onto rev 3 -> succeeds and updates to rev 4
     await user.click(within(dialog).getByRole("button", { name: /Save my draft to rev 3/i }));
@@ -1311,9 +1415,12 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Azores Coastal Escape" });
 
-    // Edit trip button opens the Trip details modal from the header
+    // Edit trip details opens from the compact Trip options menu (which never shows a directions setting)
     expect(screen.queryByRole("tab", { name: /^Details$/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    const optionsMenu = await screen.findByRole("menu", { name: "Trip options" });
+    expect(within(optionsMenu).queryByText(/Open directions in/i)).not.toBeInTheDocument();
+    await user.click(within(optionsMenu).getByRole("menuitem", { name: /Edit trip details/i }));
     const detailsModal = await screen.findByRole("dialog", { name: /Edit trip/i });
     expect(within(detailsModal).queryByRole("button", { name: /Save changes/i })).not.toBeInTheDocument();
     expect(within(detailsModal).queryByRole("button", { name: /^Cancel$/i })).not.toBeInTheDocument();
@@ -1355,8 +1462,9 @@ describe("Illuc web client integration flows", () => {
       name: "Azores Coastal Escape with Extremely Long Destination Subtitle Across Multiple Islands",
     });
 
-    // Re-open Edit trip modal and delete trip -> returns to empty journal
-    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    // Re-open Edit trip modal from Trip options and delete trip -> returns to empty journal
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: /Edit trip details/i }));
     const reopenedModal = await screen.findByRole("dialog", { name: /Edit trip/i });
     await user.click(within(reopenedModal).getByRole("button", { name: /^Delete trip$/i }));
     const confirmDialog = await screen.findByRole("dialog", { name: /Delete trip\?/i });
@@ -1454,12 +1562,12 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Varsóvia 2026" });
 
-    // Navigation shell has 3 tabs: Itinerary, Saved, Bookings & tickets
+    // Navigation shell has 3 topbar tabs: Itinerary, Saved places, Tickets
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, "").trim());
-    expect(tabs).toEqual(["Itinerary", "Saved", "Bookings & tickets"]);
+    expect(tabs).toEqual(["Itinerary", "Saved places", "Tickets"]);
 
-    await user.click(screen.getByRole("tab", { name: /^Saved/i }));
-    expect(screen.getByRole("heading", { name: "Saved" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Saved places/i }));
+    expect(screen.getByRole("heading", { name: "Saved places" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Hide map" })).toBeVisible();
     expect(screen.getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Unplanned 1" })).toBeVisible();
@@ -1481,7 +1589,7 @@ describe("Illuc web client integration flows", () => {
       expect(screen.getByRole("button", { name: "Planned 2" })).toBeVisible();
     });
 
-    // Hiding the map collapses it across both Saved and Itinerary
+    // Hiding the map collapses it across both Saved places and Itinerary
     await user.click(screen.getByRole("button", { name: "Hide map" }));
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
@@ -1490,8 +1598,8 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
 
-    // Returning to Saved and clicking Save place re-opens the map with search focused
-    await user.click(screen.getByRole("tab", { name: /^Saved/i }));
+    // Returning to Saved places and clicking Save place re-opens the map with search focused
+    await user.click(screen.getByRole("tab", { name: /^Saved places/i }));
     await user.click(screen.getByRole("button", { name: "Save place" }));
     const mapSearch = await screen.findByRole("combobox", { name: "Search places" });
     await waitFor(() => expect(mapSearch).toHaveFocus());
@@ -1532,8 +1640,10 @@ describe("Illuc web client integration flows", () => {
     await screen.findByRole("heading", { name: "Sintra Day Trip" });
 
     await user.click(screen.getAllByRole("button", { name: /Add stop/i })[0]!);
+    const catMenu = await screen.findByRole("menu", { name: /Add stop to/i });
+    await user.click(within(catMenu).getByRole("menuitem", { name: /^Activity$/i }));
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText(/Stop title/i), "Quinta da Regaleira");
+    await user.type(within(dialog).getByLabelText(/Stop name/i), "Quinta da Regaleira");
     await user.type(within(dialog).getByLabelText(/^Notes$/i), "Bring rain jacket");
 
     // Simulate offline/network error during save
@@ -1541,7 +1651,7 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(dialog).getByRole("button", { name: /^Add to (Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)$/i }));
 
     await within(dialog).findByText(/Cannot reach the Illuc server/i);
-    expect(within(dialog).getByLabelText(/Stop title/i)).toHaveValue("Quinta da Regaleira");
+    expect(within(dialog).getByLabelText(/Stop name/i)).toHaveValue("Quinta da Regaleira");
     expect(within(dialog).getByLabelText(/^Notes$/i)).toHaveValue("Bring rain jacket");
 
     // Reconnect and retry save without retyping
@@ -1593,7 +1703,10 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(dialog).getByRole("button", { name: /Create trip/i }));
 
     await screen.findByRole("heading", { name: "Summer in Warsaw" });
-    expect(screen.getByText("Warsaw, Poland")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: /Edit trip details/i }));
+    const detailsDialog = await screen.findByRole("dialog", { name: /Edit trip/i });
+    expect(within(detailsDialog).getByLabelText(/Home time zone/i)).toHaveValue("Warsaw, Poland");
     const savedTrip = [...state.trips.values()][0]?.trip;
     expect(savedTrip?.homeTimeZone).toBe("Europe/Warsaw");
   });
@@ -1743,25 +1856,20 @@ describe("Illuc web client integration flows", () => {
     expect(screen.getByRole("button", { name: "Collapse Days panel" })).toBeInTheDocument();
 
     expect(screen.queryByRole("complementary", { name: "Places and explore" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", {name: /Routes|Explore|Expand Places panel|Refresh itinerary/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: /Routes|Explore|Expand Places panel|Refresh itinerary|Calculate route/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Transport\b/i })).not.toBeInTheDocument();
 
-    // Transport filter in Itinerary narrows to flights and transit stops only
-    await user.click(screen.getByRole("button", { name: /^Transport\b/i }));
-    expect(screen.getByText("JL 44 to Kansai")).toBeInTheDocument();
-    expect(screen.queryByText("Ramen Alley Dinner")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Transport\b/i }));
-    expect(screen.getByText("Ramen Alley Dinner")).toBeInTheDocument();
-
-    // Direct View booking shortcut on the stop opens Bookings & tickets with that booking selected
+    // Direct View booking shortcut on the stop opens Tickets with that ticket selected
     await user.click(screen.getAllByRole("button", { name: /View (booking|ticket)/i })[0]!);
-    expect(screen.getByRole("tab", { name: /Bookings & tickets/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Tickets/i })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("JAL889")).toBeInTheDocument();
     expect(screen.getAllByText("Japan Airlines").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Copy booking reference JAL889" }));
     expect(writeText).toHaveBeenCalledWith("JAL889");
 
-    // Header Edit trip button opens modal with editable description and delete trip button
-    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    // Trip options menu opens Edit trip details modal with editable description and delete trip button
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: /Edit trip details/i }));
     const editModal = await screen.findByRole("dialog", { name: /Edit trip/i });
     expect(within(editModal).getByLabelText(/Notes & description/i)).toHaveValue("Scenic autumn loop");
     expect(within(editModal).getByRole("button", { name: /^Delete trip$/i })).toBeInTheDocument();
@@ -1875,21 +1983,21 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
 
     await screen.findByRole("heading", { name: "Read Only Lisbon" });
-    expect(screen.getByText("View only")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Edit trip/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
     expect(screen.queryByRole("button", { name: /Add stop/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/More actions for Alfama Walk/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Trip details$/i }));
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Trip details$/i }));
     const detailsDialog = await screen.findByRole("dialog", { name: /Trip details/i });
     expect(within(detailsDialog).queryByRole("button", { name: /^Delete trip$/i })).not.toBeInTheDocument();
     await user.click(within(detailsDialog).getByRole("button", { name: /Close dialog/i }));
 
-    // Admin dialog from account menu
-    await user.click(screen.getByRole("button", { name: /Account menu/i }));
-    await user.click(screen.getByRole("button", {name: "Settings"}));
-    await user.click(screen.getByRole("tab", {name: "Instance"}));
-    const adminDialog = screen.getByRole("tabpanel", {name: "Instance"});
+    // Open Settings via Trip options menu
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: "Settings" }));
+    await user.click(screen.getByRole("tab", { name: "Instance" }));
+    const adminDialog = screen.getByRole("tabpanel", { name: "Instance" });
     await user.type(within(adminDialog).getByLabelText(/^Username$/i), "maria");
     await user.type(within(adminDialog).getByLabelText(/Initial password/i), "maria-pass-123");
     await user.click(within(adminDialog).getByRole("button", { name: /Create user/i }));
@@ -1900,12 +2008,89 @@ describe("Illuc web client integration flows", () => {
     await screen.findByRole("heading", { name: "My trips" });
     expect(window.location.pathname).toBe("/");
 
-    // Opening the trip and clicking the Illuc logo in the sidebar also returns home
+    // Opening the trip and clicking the Illuc logo in the topbar also returns home
     await user.click(screen.getByRole("button", { name: /Read Only Lisbon/i }));
     await screen.findByRole("heading", { name: "Read Only Lisbon" });
     await user.click(screen.getByRole("link", { name: "Illuc home" }));
     await screen.findByRole("heading", { name: "My trips" });
     expect(window.location.pathname).toBe("/");
+  });
+
+  it("shares trips only via shareable invite links (no direct username add) and requires existing user sign-in on /join/:token", async () => {
+    const user = userEvent.setup();
+    const tripId = "99990000-0000-4000-8000-000000000001";
+    const { state } = installMockApi({
+      trips: new Map([
+        [
+          tripId,
+          {
+            trip: {
+              id: tripId,
+              title: "Porto River Weekend",
+              description: "Shareable trip",
+              startDate: "2026-11-12",
+              endDate: "2026-11-15",
+              homeTimeZone: "Europe/Lisbon",
+              revision: 1,
+              createdAt: "2026-10-01T10:00:00Z",
+              updatedAt: "2026-10-01T10:00:00Z",
+              role: "owner",
+              memberCount: 1,
+            },
+            stops: [],
+          },
+        ],
+      ]),
+    });
+
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", `/trips/${tripId}`);
+    const view = render(<App />);
+    await screen.findByRole("heading", { name: "Porto River Weekend" });
+
+    // Open members popover from topbar avatar stack
+    await user.click(screen.getByRole("button", { name: /Trip members/i }));
+    const popover = await screen.findByRole("dialog", { name: "Trip members" });
+    // No username search/add input exists on the trip page
+    expect(within(popover).queryByLabelText(/username/i)).not.toBeInTheDocument();
+    expect(within(popover).queryByRole("button", { name: /Add member/i })).not.toBeInTheDocument();
+
+    // Create a shareable invite link
+    await user.click(within(popover).getByRole("button", { name: /Create link/i }));
+    await within(popover).findByText(/\/join\/illuc_trip_mock_/i);
+    expect(within(popover).getByRole("link", { name: /WhatsApp/i })).toBeVisible();
+    expect(within(popover).getByRole("button", { name: /Instagram/i })).toBeVisible();
+    expect(within(popover).getByRole("link", { name: /Telegram/i })).toBeVisible();
+
+    const createdToken = state.trips.get(tripId)!.tripInvitations![0]!.token;
+    view.unmount();
+
+    // Visiting /join/:token while signed out shows Sign in (NO registration/create-account form)
+    window.localStorage.removeItem("illuc.sessionToken");
+    state.currentUser = {
+      id: "00000000-0000-4000-8000-bbbbbbbbbbbb",
+      username: "joao",
+      displayName: "Joao",
+      role: "user",
+      status: "active",
+      createdAt: "2026-10-01T12:00:00Z",
+    };
+    state.username = "joao";
+    state.password = "joao-pass-123";
+    window.history.replaceState({}, "", `/join/${createdToken}`);
+
+    render(<App />);
+    await screen.findByText(/Sign in with your existing Illuc account to join this trip/i);
+    expect(screen.queryByRole("button", { name: /Create account/i })).not.toBeInTheDocument();
+
+    // Sign in as existing user Joao -> lands on TripJoinView -> accepts invite -> opens trip!
+    await user.type(screen.getByLabelText(/^Username$/i), "joao");
+    await user.type(screen.getByLabelText(/^Password$/i), "joao-pass-123");
+    await user.click(screen.getByRole("button", { name: /^Sign in$/i }));
+
+    await screen.findByRole("heading", { name: /Join Porto River Weekend/i });
+    await user.click(screen.getByRole("button", { name: /Join Porto River Weekend/i }));
+    await screen.findByRole("heading", { name: "Porto River Weekend" });
   });
 
   it("supports editing day titles and notes, preserves times on same-day reorder with conflict resolution, and previews cross-day moves", { timeout: 20_000 }, async () => {
@@ -2011,8 +2196,9 @@ describe("Illuc web client integration flows", () => {
       expect(moved?.start?.time).toBe("09:00");
     });
 
-    // Trip date shift preview in Edit trip modal shifts flexible stops when opted in
-    await user.click(screen.getByRole("button", { name: /Edit trip/i }));
+    // Trip date shift preview in Edit trip modal (opened from Trip options) shifts flexible stops when opted in
+    await user.click(screen.getByRole("button", { name: "Trip options" }));
+    await user.click(screen.getByRole("menuitem", { name: /Edit trip details/i }));
     const tripDialog = await screen.findByRole("dialog", { name: /Edit trip/i });
     const startInput = within(tripDialog).getByLabelText(/Start date/i);
     const endInput = within(tripDialog).getByLabelText(/End date/i);
@@ -2030,5 +2216,80 @@ describe("Illuc web client integration flows", () => {
       expect(shiftedLunch?.dayDate).toBe("2026-09-12");
       expect(shiftedLunch?.start?.date).toBe("2026-09-12");
     });
+  });
+
+  it("inserts a new timed stop chronologically between existing stops on the same day", async () => {
+    const user = userEvent.setup();
+    const tripId = "bbbb2222-2222-4222-8222-222222222222";
+    installMockApi({
+      trips: new Map([
+        [
+          tripId,
+          {
+            trip: {
+              id: tripId,
+              title: "Porto Day",
+              description: null,
+              startDate: "2026-10-10",
+              endDate: "2026-10-10",
+              homeTimeZone: "Europe/Lisbon",
+              revision: 1,
+              createdAt: "2026-08-01T10:00:00Z",
+              updatedAt: "2026-08-01T10:00:00Z",
+              role: "owner",
+              memberCount: 1,
+            },
+            stops: [
+              {
+                id: "stop-9am",
+                tripId,
+                dayDate: "2026-10-10",
+                position: 0,
+                category: "food",
+                title: "Morning Coffee",
+                start: { date: "2026-10-10", time: "09:00", timeZone: "Europe/Lisbon" },
+                bookings: [],
+                createdAt: "2026-08-01T10:00:00Z",
+                updatedAt: "2026-08-01T10:00:00Z",
+              },
+              {
+                id: "stop-2pm",
+                tripId,
+                dayDate: "2026-10-10",
+                position: 1,
+                category: "activity",
+                title: "Afternoon Museum",
+                start: { date: "2026-10-10", time: "14:00", timeZone: "Europe/Lisbon" },
+                bookings: [],
+                createdAt: "2026-08-01T10:00:00Z",
+                updatedAt: "2026-08-01T10:00:00Z",
+              },
+            ],
+          },
+        ],
+      ]),
+    });
+
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", `/trips/${tripId}`);
+    render(<App />);
+    await screen.findByRole("heading", { name: "Porto Day" });
+    await user.click(screen.getByRole("button", { name: "Hide map" }));
+
+    // Add a stop at 11:30 -> should be placed between Morning Coffee (09:00) and Afternoon Museum (14:00).
+    await user.click(screen.getByRole("button", { name: /Add stop on/i }));
+    const catMenu = await screen.findByRole("menu", { name: /Add stop to/i });
+    await user.click(within(catMenu).getByRole("menuitem", { name: /^Activity$/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Stop name/i), "Midday Walk");
+    await user.click(within(dialog).getByLabelText(/Time of stop/i));
+    await user.click(within(screen.getByRole("listbox", { name: "Hour" })).getByRole("option", { name: "11" }));
+    await user.click(within(screen.getByRole("listbox", { name: "Minute" })).getByRole("option", { name: "30" }));
+    await user.click(screen.getByRole("button", { name: "Set 11:30" }));
+    await user.click(within(dialog).getByRole("button", { name: /^Add to /i }));
+
+    await screen.findByText("Midday Walk");
+    const headings = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Morning Coffee", "Midday Walk", "Afternoon Museum"]);
   });
 });

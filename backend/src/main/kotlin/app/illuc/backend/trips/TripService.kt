@@ -7,6 +7,7 @@ import app.illuc.backend.db.Database
 import app.illuc.backend.http.BadRequestException
 import app.illuc.backend.http.ConflictException
 import app.illuc.backend.http.FieldError
+import app.illuc.backend.http.GoneException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.PatchValue
 import app.illuc.backend.http.Validation
@@ -14,8 +15,8 @@ import app.illuc.backend.http.ValidationException
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.ItineraryValidator
-import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.LocalMoment
+import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopBookingChanges
@@ -26,11 +27,16 @@ import app.illuc.backend.itinerary.ValidatedMoment
 import app.illuc.backend.itinerary.WriteDayRequest
 import app.illuc.backend.maps.AddSavedPlaceToItineraryRequest
 import app.illuc.backend.maps.SavedMapRepository
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.sql.Connection
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Base64
 import java.util.UUID
 
 class TripService(
@@ -39,13 +45,12 @@ class TripService(
     private val repository: TripRepository = TripRepository(),
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    fun listTrips(userId: UUID): TripListResponse =
-        database.inTransaction(
-            isolation = Connection.TRANSACTION_READ_COMMITTED,
-            readOnly = true,
-        ) { conn ->
-            TripListResponse(trips = repository.listTripSummaries(conn, userId))
-        }
+    fun listTrips(userId: UUID): TripListResponse = database.inTransaction(
+        isolation = Connection.TRANSACTION_READ_COMMITTED,
+        readOnly = true,
+    ) { conn ->
+        TripListResponse(trips = repository.listTripSummaries(conn, userId))
+    }
 
     fun getTripSnapshot(tripId: UUID, userId: UUID): TripSnapshot {
         val now = Instant.now(clock)
@@ -67,17 +72,16 @@ class TripService(
         }
     }
 
-    internal fun getRoutingContext(tripId: UUID, userId: UUID, includeStops: Boolean): TripRoutingContext =
-        database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
-            val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
-            val stops = if (includeStops) repository.loadTripStops(conn, tripId) else emptyList()
-            val bookedStopIds = if (includeStops) {
-                repository.listBookedStopIds(conn, tripId).mapTo(hashSetOf()) { it.toString() }
-            } else {
-                emptySet()
-            }
-            TripRoutingContext(trip.revision, stops, bookedStopIds)
+    internal fun getRoutingContext(tripId: UUID, userId: UUID, includeStops: Boolean): TripRoutingContext = database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
+        val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
+        val stops = if (includeStops) repository.loadTripStops(conn, tripId) else emptyList()
+        val bookedStopIds = if (includeStops) {
+            repository.listBookedStopIds(conn, tripId).mapTo(hashSetOf()) { it.toString() }
+        } else {
+            emptySet()
         }
+        TripRoutingContext(trip.revision, stops, bookedStopIds)
+    }
 
     fun createTrip(userId: UUID, request: CreateTripRequest): TripSnapshot {
         val errors = mutableListOf<FieldError>()
@@ -333,7 +337,7 @@ class TripService(
     fun listMembers(
         tripId: UUID,
         userId: UUID,
-        userInstanceRole: InstanceRole,
+        @Suppress("UNUSED_PARAMETER") userInstanceRole: InstanceRole,
     ): TripMembersResponse {
         val now = Instant.now(clock)
         return database.inTransaction(
@@ -342,8 +346,8 @@ class TripService(
         ) { conn ->
             val trip = repository.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
             val members = repository.listTripMembers(conn, trip)
-            val pendingInvites = if (trip.role.isOwner && userInstanceRole == InstanceRole.ADMIN && authService != null) {
-                authService.listPendingTripInvitationsForOwner(conn, userId, tripId, now)
+            val tripInvites = if (trip.role.isOwner) {
+                repository.listActiveTripInvitations(conn, tripId, now)
             } else {
                 emptyList()
             }
@@ -351,39 +355,198 @@ class TripService(
                 tripId = tripId.toString(),
                 myRole = trip.role,
                 members = members,
-                pendingInvitations = pendingInvites,
+                pendingInvitations = emptyList(),
+                tripInvitations = tripInvites,
             )
         }
     }
 
-    fun addMember(tripId: UUID, actingUserId: UUID, request: AddTripMemberRequest): TripMember {
-        val normalizedUsername = request.username.trim().lowercase()
-        if (normalizedUsername.isEmpty()) {
-            throw ValidationException(listOf(FieldError("username", "Must not be blank.")))
+    fun listTripInvitations(tripId: UUID, actingUserId: UUID): TripInvitationListResponse {
+        val now = Instant.now(clock)
+        return database.inTransaction(
+            isolation = Connection.TRANSACTION_REPEATABLE_READ,
+            readOnly = true,
+        ) { conn ->
+            repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER)
+            TripInvitationListResponse(
+                invitations = repository.listActiveTripInvitations(conn, tripId, now),
+            )
+        }
+    }
+
+    fun createTripInvitation(
+        tripId: UUID,
+        actingUserId: UUID,
+        request: CreateTripInvitationRequest,
+    ): CreatedTripInvitationResponse {
+        val errors = mutableListOf<FieldError>()
+        val expiresInDays = request.expiresInDays ?: DEFAULT_TRIP_INVITE_EXPIRY_DAYS
+        if (expiresInDays !in 1..MAX_TRIP_INVITE_EXPIRY_DAYS) {
+            errors.add(FieldError("expiresInDays", "Must be between 1 and $MAX_TRIP_INVITE_EXPIRY_DAYS days."))
+        }
+        val note = Validation.normalizeOptionalText(request.note, "note", 200, errors)
+        if (errors.isNotEmpty()) {
+            throw ValidationException(errors)
         }
 
         val now = Instant.now(clock)
-        return database.inTransaction { conn ->
-            val trip = repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
-            val target = repository.findActiveUserByUsername(conn, normalizedUsername)
-                ?: throw NotFoundException("Active user '$normalizedUsername' was not found.", code = "user_not_found")
-            val targetId = UUID.fromString(target.id)
+        val expiresAt = now.plus(expiresInDays.toLong(), ChronoUnit.DAYS)
+        val invitationId = UUID.randomUUID()
+        val token = generateTripInviteToken()
+        val tokenHash = sha256Hex(token)
 
-            if (targetId == trip.ownerId || repository.isTripCollaborator(conn, tripId, targetId)) {
-                throw ConflictException(
-                    code = "already_member",
-                    message = "User '@${target.username}' is already a member of this trip.",
-                )
-            }
-
-            repository.insertTripMember(conn, tripId, targetId, request.role, actingUserId, now)
-            repository.bumpTripRevision(conn, tripId, now)
-            TripMember(
-                user = target,
-                role = request.role.toTripRole(),
-                joinedAt = now.toString(),
+        val info = database.inTransaction { conn ->
+            repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            val creator = repository.findUserSummary(conn, actingUserId)
+                ?: throw NotFoundException("User was not found.")
+            repository.insertTripInvitation(
+                conn = conn,
+                id = invitationId,
+                tripId = tripId,
+                tokenHash = tokenHash,
+                createdByUserId = actingUserId,
+                role = request.role,
+                note = note,
+                expiresAt = expiresAt,
+                now = now,
+            )
+            TripInvitationInfo(
+                id = invitationId.toString(),
+                role = request.role,
+                note = note,
+                expiresAt = expiresAt.toString(),
+                revokedAt = null,
+                usesCount = 0,
+                lastUsedAt = null,
+                createdAt = now.toString(),
+                createdBy = creator,
             )
         }
+
+        return CreatedTripInvitationResponse(
+            invitation = info,
+            token = token,
+            invitePath = "/join/$token",
+        )
+    }
+
+    fun revokeTripInvitation(
+        tripId: UUID,
+        actingUserId: UUID,
+        invitationId: UUID,
+    ) {
+        val now = Instant.now(clock)
+        database.inTransaction { conn ->
+            repository.requireTripAccess(conn, tripId, actingUserId, minRole = TripRole.OWNER, forUpdate = true)
+            val state = repository.findTripInvitationState(conn, tripId, invitationId)
+                ?: throw NotFoundException("Trip invitation '$invitationId' was not found.")
+            if (state.second) {
+                throw ConflictException(
+                    code = "trip_invitation_already_revoked",
+                    message = "This trip invite link has already been revoked.",
+                )
+            }
+            repository.revokeTripInvitation(conn, tripId, invitationId, now)
+        }
+    }
+
+    fun previewTripInvitation(token: String, userId: UUID): TripInvitationPreview {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) {
+            throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+        }
+        val tokenHash = sha256Hex(trimmed)
+        val now = Instant.now(clock)
+        return database.inTransaction(
+            isolation = Connection.TRANSACTION_REPEATABLE_READ,
+            readOnly = true,
+        ) { conn ->
+            val record = repository.findTripInvitationByHash(conn, tokenHash, forUpdate = false)
+                ?: throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+            ensureTripInvitationUsable(record, now)
+            val existingRole = when {
+                record.tripOwnerId == userId -> TripRole.OWNER
+                else -> repository.findTripCollaboratorRole(conn, record.tripId, userId)
+            }
+            TripInvitationPreview(
+                valid = true,
+                tripId = record.tripId.toString(),
+                tripTitle = record.tripTitle,
+                startDate = record.tripStartDate?.toString(),
+                endDate = record.tripEndDate?.toString(),
+                role = record.role,
+                invitedBy = record.createdBy,
+                expiresAt = record.expiresAt.toString(),
+                alreadyMember = existingRole != null,
+                currentRole = existingRole,
+            )
+        }
+    }
+
+    fun acceptTripInvitation(token: String, userId: UUID): AcceptTripInvitationResponse {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) {
+            throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+        }
+        val tokenHash = sha256Hex(trimmed)
+        val now = Instant.now(clock)
+        return database.inTransaction { conn ->
+            val record = repository.findTripInvitationByHash(conn, tokenHash, forUpdate = true)
+                ?: throw NotFoundException("Trip invitation was not found.", code = "trip_invitation_not_found")
+            ensureTripInvitationUsable(record, now)
+            val existingRole = when {
+                record.tripOwnerId == userId -> TripRole.OWNER
+                else -> repository.findTripCollaboratorRole(conn, record.tripId, userId)
+            }
+            if (existingRole != null) {
+                return@inTransaction AcceptTripInvitationResponse(
+                    tripId = record.tripId.toString(),
+                    role = existingRole,
+                    alreadyMember = true,
+                )
+            }
+            repository.insertTripMember(
+                conn = conn,
+                tripId = record.tripId,
+                userId = userId,
+                role = record.role,
+                addedByUserId = UUID.fromString(record.createdBy.id),
+                now = now,
+            )
+            repository.incrementTripInvitationUse(conn, record.id, now)
+            repository.bumpTripRevision(conn, record.tripId, now)
+            AcceptTripInvitationResponse(
+                tripId = record.tripId.toString(),
+                role = record.role.toTripRole(),
+                alreadyMember = false,
+            )
+        }
+    }
+
+    private fun ensureTripInvitationUsable(record: TripRepository.TripInvitationRecord, now: Instant) {
+        if (record.revokedAt != null) {
+            throw GoneException(
+                code = "trip_invitation_revoked",
+                message = "This trip invite link has been revoked.",
+            )
+        }
+        if (!record.expiresAt.isAfter(now)) {
+            throw GoneException(
+                code = "trip_invitation_expired",
+                message = "This trip invite link has expired.",
+            )
+        }
+    }
+
+    private fun generateTripInviteToken(): String {
+        val bytes = ByteArray(24)
+        tripInviteRandom.nextBytes(bytes)
+        return "illuc_trip_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    private fun sha256Hex(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     fun updateMemberRole(
@@ -717,8 +880,11 @@ class TripService(
         if (placeIds.isEmpty()) return
         val existing = repository.findExistingSavedPlaceIds(conn, tripId, placeIds)
         val missingErrors = placeIds.mapIndexedNotNull { index, id ->
-            if (id in existing) null
-            else FieldError("$field[$index]", "Saved place '$id' was not found in this trip.")
+            if (id in existing) {
+                null
+            } else {
+                FieldError("$field[$index]", "Saved place '$id' was not found in this trip.")
+            }
         }
         if (missingErrors.isNotEmpty()) {
             throw ValidationException(missingErrors)
@@ -734,8 +900,11 @@ class TripService(
         if (stopIds.isEmpty()) return
         val existing = repository.findExistingStopIds(conn, tripId, stopIds)
         val missingErrors = stopIds.mapIndexedNotNull { index, id ->
-            if (id in existing) null
-            else FieldError("$field[$index]", "Stop '$id' was not found in this trip.")
+            if (id in existing) {
+                null
+            } else {
+                FieldError("$field[$index]", "Stop '$id' was not found in this trip.")
+            }
         }
         if (missingErrors.isNotEmpty()) {
             throw ValidationException(missingErrors)
@@ -745,9 +914,16 @@ class TripService(
     // --- Stops ---
 
     private fun applyBookingChanges(
-        conn: Connection, tripId: UUID, stopId: UUID, changes: StopBookingChanges?,
-        hasLegacyBookings: Boolean, title: String, category: StopCategory,
-        start: ValidatedMoment?, end: ValidatedMoment?, now: Instant,
+        conn: Connection,
+        tripId: UUID,
+        stopId: UUID,
+        changes: StopBookingChanges?,
+        hasLegacyBookings: Boolean,
+        title: String,
+        category: StopCategory,
+        start: ValidatedMoment?,
+        end: ValidatedMoment?,
+        now: Instant,
     ) {
         if (changes == null) return
         val errors = mutableListOf<FieldError>()
@@ -851,8 +1027,10 @@ class TripService(
             )
         }
         val stopId = UUID.randomUUID()
-        val dayIds = repository.listStopIdsForDay(conn, tripId, dayDate)
-        val targetIndex = request.position ?: dayIds.size
+        val dayStops = repository.listStopRecordsForDay(conn, tripId, dayDate)
+        val dayIds = dayStops.mapTo(mutableListOf()) { it.id }
+        val targetIndex = request.position
+            ?: if (start != null) chronologicalInsertIndex(dayStops, start) else dayIds.size
         if (targetIndex > dayIds.size) {
             throw ValidationException(
                 listOf(FieldError("position", "Must be between 0 and ${dayIds.size} for day $dayDate.")),
@@ -916,7 +1094,9 @@ class TripService(
             }
             val requestedPosition: Int? = when (val patch = request.position) {
                 PatchValue.Unset -> null
+
                 PatchValue.Null -> null
+
                 is PatchValue.Present -> {
                     if (patch.value < 0) {
                         errors.add(FieldError("position", "Must be >= 0."))
@@ -941,12 +1121,16 @@ class TripService(
                 previous: ValidatedMoment?,
                 field: String,
             ): ValidatedMoment? = when (patch) {
-                PatchValue.Unset -> if (delta == 0L) previous else {
+                PatchValue.Unset -> if (delta == 0L) {
+                    previous
+                } else {
                     ItineraryValidator.shiftMoment(previous, delta).also {
                         ItineraryValidator.validateDstGap(it, field, errors)
                     }
                 }
+
                 PatchValue.Null -> null
+
                 is PatchValue.Present -> ItineraryValidator.validateMoment(patch.value, field, errors)
             }
             val start = patchedMoment(request.start, existing.start, "start")
@@ -955,13 +1139,17 @@ class TripService(
 
             val location = when (val patch = request.location) {
                 PatchValue.Unset -> existing.location
+
                 PatchValue.Null -> null
+
                 is PatchValue.Present -> ItineraryValidator.validateLocation(patch.value, "location", errors)
                     ?.withExistingMetadata(existing.location)
             }
             val arrivalLocation = when (val patch = request.arrivalLocation) {
                 PatchValue.Unset -> existing.arrivalLocation
+
                 PatchValue.Null -> null
+
                 is PatchValue.Present -> ItineraryValidator.validateLocation(patch.value, "arrivalLocation", errors)
                     ?.withExistingMetadata(existing.arrivalLocation)
             }
@@ -995,10 +1183,14 @@ class TripService(
                     }
                     targetPlaceId
                 }
+
                 PatchValue.Null -> null
+
                 PatchValue.Unset -> when (request.location) {
                     PatchValue.Unset -> existing.savedPlaceId
+
                     PatchValue.Null -> null
+
                     is PatchValue.Present -> {
                         if (location != null && ItineraryValidator.isSameVenue(location, existing.location)) {
                             existing.savedPlaceId
@@ -1031,14 +1223,27 @@ class TripService(
                 conn, tripId, stopId, request.bookingChanges, validatedBookings != null, title, category, start, end, now,
             )
 
-            if (targetDayDate != existing.dayDate || (requestedPosition != null && requestedPosition != existing.position)) {
+            val startChanged = start != existing.start
+            val effectiveTargetPosition: Int? = when {
+                requestedPosition != null -> requestedPosition
+
+                start != null && (targetDayDate != existing.dayDate || startChanged) -> {
+                    val targetStops = repository.listStopRecordsForDay(conn, tripId, targetDayDate)
+                        .filterNot { it.id == stopId }
+                    chronologicalInsertIndex(targetStops, start)
+                }
+
+                else -> null
+            }
+
+            if (targetDayDate != existing.dayDate || (effectiveTargetPosition != null && effectiveTargetPosition != existing.position)) {
                 relocateStop(
                     conn = conn,
                     tripId = tripId,
                     stopId = stopId,
                     sourceDayDate = existing.dayDate,
                     targetDayDate = targetDayDate,
-                    targetPosition = requestedPosition,
+                    targetPosition = effectiveTargetPosition,
                     positionFieldName = "position",
                     now = now,
                 )
@@ -1089,13 +1294,21 @@ class TripService(
                 existing.start to existing.end
             }
 
+            val effectiveMovePosition = request.targetPosition ?: if (newStart != null && targetDayDate != existing.dayDate) {
+                val targetStops = repository.listStopRecordsForDay(conn, tripId, targetDayDate)
+                    .filterNot { it.id == stopId }
+                chronologicalInsertIndex(targetStops, newStart)
+            } else {
+                null
+            }
+
             relocateStop(
                 conn = conn,
                 tripId = tripId,
                 stopId = stopId,
                 sourceDayDate = existing.dayDate,
                 targetDayDate = targetDayDate,
-                targetPosition = request.targetPosition,
+                targetPosition = effectiveMovePosition,
                 positionFieldName = "targetPosition",
                 now = now,
             )
@@ -1173,6 +1386,31 @@ class TripService(
         }
     }
 
+    private fun chronologicalInsertIndex(
+        existingStops: List<StopRecord>,
+        start: ValidatedMoment,
+    ): Int {
+        val index = existingStops.indexOfFirst { other ->
+            val otherStart = other.start ?: return@indexOfFirst false
+            compareValidatedMoments(otherStart, start) > 0
+        }
+        return if (index >= 0) index else existingStops.size
+    }
+
+    private fun compareValidatedMoments(a: ValidatedMoment, b: ValidatedMoment): Int {
+        val zoneA = a.timeZone
+        val zoneB = b.timeZone
+        if (zoneA != null && zoneB != null) {
+            val instantA = ZonedDateTime.of(a.date, a.time, ZoneId.of(zoneA)).toInstant()
+            val instantB = ZonedDateTime.of(b.date, b.time, ZoneId.of(zoneB)).toInstant()
+            val cmp = instantA.compareTo(instantB)
+            if (cmp != 0) return cmp
+        }
+        val dateCmp = a.date.compareTo(b.date)
+        if (dateCmp != 0) return dateCmp
+        return a.time.compareTo(b.time)
+    }
+
     private fun ValidatedLocation.withExistingMetadata(previous: ValidatedLocation?): ValidatedLocation {
         if (metadata != null || previous?.metadata == null) return this
         val samePin = latitude != null && latitude == previous.latitude && longitude == previous.longitude
@@ -1217,15 +1455,17 @@ class TripService(
         }
     }
 
-    private fun findStopInSnapshot(snapshot: TripSnapshot, stopId: UUID) =
-        snapshot.days
-            .asSequence()
-            .flatMap { it.stops.asSequence() }
-            .firstOrNull { it.id == stopId.toString() }
-            ?: throw IllegalStateException("Stop '$stopId' missing from freshly loaded snapshot.")
+    private fun findStopInSnapshot(snapshot: TripSnapshot, stopId: UUID) = snapshot.days
+        .asSequence()
+        .flatMap { it.stops.asSequence() }
+        .firstOrNull { it.id == stopId.toString() }
+        ?: throw IllegalStateException("Stop '$stopId' missing from freshly loaded snapshot.")
     companion object {
+        private const val DEFAULT_TRIP_INVITE_EXPIRY_DAYS = 7
+        private const val MAX_TRIP_INVITE_EXPIRY_DAYS = 30
         private const val MAX_COLLECTION_PLACES = 500
         private const val MAX_STOPS_PER_BOOKING = 200
+        private val tripInviteRandom = SecureRandom()
         private val FIXED_SHIFT_CATEGORIES = setOf(
             StopCategory.FLIGHT,
             StopCategory.TRANSIT,

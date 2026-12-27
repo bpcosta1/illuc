@@ -47,8 +47,12 @@ class OpenApiContractTest {
             "/api/v1/snapshot" to setOf("GET"),
             "/api/v1/trips" to setOf("GET", "POST"),
             "/api/v1/trips/{tripId}" to setOf("GET", "PATCH", "DELETE"),
-            "/api/v1/trips/{tripId}/members" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}/members" to setOf("GET"),
             "/api/v1/trips/{tripId}/members/{userId}" to setOf("PATCH", "DELETE"),
+            "/api/v1/trips/{tripId}/invitations" to setOf("GET", "POST"),
+            "/api/v1/trips/{tripId}/invitations/{invitationId}" to setOf("DELETE"),
+            "/api/v1/trip-invitations/{token}" to setOf("GET"),
+            "/api/v1/trip-invitations/{token}/accept" to setOf("POST"),
             "/api/v1/trips/{tripId}/transfer-ownership" to setOf("POST"),
             "/api/v1/trips/{tripId}/leave" to setOf("POST"),
             "/api/v1/trips/{tripId}/snapshot" to setOf("GET"),
@@ -103,6 +107,11 @@ class OpenApiContractTest {
         assertTrue(api.paths["/api/v1/admin/invitations"]!!.post.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trips"]!!.get.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trips/{tripId}/members"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/invitations"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/invitations"]!!.post.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trips/{tripId}/invitations/{invitationId}"]!!.delete.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trip-invitations/{token}"]!!.get.security.any { it.containsKey("bearerAuth") })
+        assertTrue(api.paths["/api/v1/trip-invitations/{token}/accept"]!!.post.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/snapshot"]!!.get.security.any { it.containsKey("bearerAuth") })
 
         val updateSchema = api.components.schemas["UpdateStatus"]

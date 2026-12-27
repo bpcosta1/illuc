@@ -1,5 +1,7 @@
 package app.illuc.android.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
@@ -63,10 +63,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -80,21 +82,20 @@ import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteMode
-import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ActionMenu
-import app.illuc.android.ui.components.GlassActionButton
-import app.illuc.android.ui.components.GlassControlSurface
+import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
-import app.illuc.android.ui.components.controlGlass
+import app.illuc.android.ui.components.pressAction
 import app.illuc.android.ui.maps.DayConnectionKey
 import app.illuc.android.ui.maps.DayRouteState
 import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripPlanningLogic
@@ -105,18 +106,18 @@ internal fun TripItineraryTab(
     snapshot: TripSnapshot,
     days: List<ItineraryDay>,
     selectedDayDate: String?,
-    transportOnly: Boolean,
+    transportStops: List<ItineraryStop>?,
     selectedStopId: String?,
     dayRouteState: DayRouteState?,
     tickets: List<TicketWithOfflineState>,
     canEdit: Boolean,
     isMutating: Boolean,
-    showMapButton: Boolean,
     listState: LazyListState,
+    topInset: Dp = 0.dp,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onSelectDay: (String?) -> Unit,
-    onToggleTransportOnly: (Boolean) -> Unit,
+    onRoute: () -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddStop: (String?) -> Unit,
     onEditDay: (ItineraryDay) -> Unit,
@@ -134,6 +135,7 @@ internal fun TripItineraryTab(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalIllucColors.current
+    val reducedMotion = LocalReducedMotion.current
     val context = LocalContext.current
     val effectiveBookings = remember(snapshot) { TripPlanningLogic.effectiveBookingsForTrip(snapshot) }
     val ticketsByBookingId = remember(tickets) { tickets.groupBy { it.ticket.bookingId } }
@@ -147,234 +149,57 @@ internal fun TripItineraryTab(
     val timeConflicts = remember(activeDay?.stops) {
         activeDay?.stops?.let { TripPlanningLogic.findSameDayTimeConflicts(it) }.orEmpty()
     }
-    val transportStops = remember(snapshot) {
-        snapshot.allStops.filter { it.category == StopCategory.FLIGHT || it.category == StopCategory.TRANSIT }
-    }
-
-    val dayRowState = rememberLazyListState()
-    LaunchedEffect(selectedDayDate, days) {
-        val idx = days.indexOfFirst { it.date == selectedDayDate }
-        if (idx >= 0 && dayRowState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
-            dayRowState.scrollToItem(idx)
-        }
-    }
-
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset + 24.dp),
+        contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
-        // Section header: Itinerary   [Map]  [+ Add stop]
-        item(key = "itinerary_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Itinerary",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.primaryText,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (showMapButton) {
-                    GlassControlSurface(
-                        onClick = { onOpenMap(selectedStopId) },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Map,
-                                contentDescription = null,
-                                tint = colors.primaryText,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "Map",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.primaryText,
-                            )
-                        }
-                    }
-                }
-                if (canEdit) {
-                    GlassActionButton(
-                        onClick = { onAddStop(activeDay?.date) },
-                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Add stop",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Day selector cards matching android-itinerary.png (+ Transport & All filters)
-        if (days.isNotEmpty()) {
+        if (transportStops == null && days.isNotEmpty()) {
             item(key = "day_cards") {
-                LazyRow(
-                    state = dayRowState,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(days, key = { it.date }) { day ->
-                        val active = !transportOnly && selectedDayDate == day.date
-                        val (weekday, dayNum) = DateTimeFormatting.formatDayChipWeekdayAndNumber(day.date)
-                        val shape = RoundedCornerShape(18.dp)
-                        val glass = if (active) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
-                        Surface(
-                            onClick = {
-                                onToggleTransportOnly(false)
-                                onSelectDay(day.date)
-                            },
-                            shape = shape,
-                            color = if (active) {
-                                if (glass == null) colors.action else Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (active) colors.onAction else colors.primaryText,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 64.dp, minHeight = 72.dp)
-                                .semantics { selected = active }
-                                .then(glass ?: Modifier),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = weekday,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) colors.onAction.copy(alpha = 0.88f) else colors.secondaryText,
-                                )
-                                Text(
-                                    text = dayNum,
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontSize = 21.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = if (active) colors.onAction else colors.primaryText,
-                                )
-                            }
-                        }
+                val dayRowState = rememberLazyListState()
+                LaunchedEffect(selectedDayDate, days) {
+                    val idx = days.indexOfFirst { it.date == selectedDayDate } + 1
+                    if (dayRowState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
+                        if (reducedMotion) dayRowState.scrollToItem(idx)
+                        else dayRowState.animateScrollToItem(idx)
                     }
-                    item(key = "all_days_card") {
-                        val active = !transportOnly && selectedDayDate == null
-                        val shape = RoundedCornerShape(18.dp)
-                        val glass = if (active) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
-                        Surface(
-                            onClick = {
-                                onToggleTransportOnly(false)
-                                onSelectDay(null)
-                            },
-                            shape = shape,
-                            color = if (active) {
-                                if (glass == null) colors.action else Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (active) colors.onAction else colors.primaryText,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 64.dp, minHeight = 72.dp)
-                                .semantics { selected = active }
-                                .then(glass ?: Modifier),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                }
+
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(4.dp)) {
+                    val width = ((maxWidth - 10.dp) / 6).coerceAtLeast(48.dp)
+                    LazyRow(state = dayRowState, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(days.size + 1) { index ->
+                            val date = days.getOrNull(index - 1)?.date
+                            val active = selectedDayDate == date
+                            val (weekday, number) = if (date == null) "All" to "${days.size}d"
+                                else DateTimeFormatting.formatDayChipWeekdayAndNumber(date)
+                            val bgColor by animateColorAsState(
+                                targetValue = if (active) colors.action else Color.Transparent,
+                                animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+                                label = "Day chip bg",
+                            )
+                            val ink by animateColorAsState(
+                                targetValue = if (active) colors.onAction else colors.primaryText,
+                                animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+                                label = "Day chip ink",
+                            )
+                            Column(Modifier.defaultMinSize(minWidth = width, minHeight = 56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(bgColor)
+                                .clickable { onSelectDay(date) }.semantics { selected = active }.padding(4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Text(
-                                    text = "All",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) colors.onAction.copy(alpha = 0.88f) else colors.secondaryText,
-                                )
-                                Text(
-                                    text = "${days.size}d",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    }
-                    item(key = "transport_filter_card") {
-                        val shape = RoundedCornerShape(18.dp)
-                        val glass = if (transportOnly) Modifier.controlGlass(null, shape, colors.action.copy(alpha = 0.93f)) else null
-                        Surface(
-                            onClick = { onToggleTransportOnly(!transportOnly) },
-                            shape = shape,
-                            color = if (transportOnly) {
-                                if (glass == null) colors.action else Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (transportOnly) colors.onAction else colors.primaryText,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 76.dp, minHeight = 72.dp)
-                                .semantics { selected = transportOnly }
-                                .then(glass ?: Modifier),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.DirectionsTransit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = if (transportStops.isNotEmpty()) "Transit ${transportStops.size}" else "Transit",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                verticalArrangement = Arrangement.Center) {
+                                Text(weekday, fontSize = 12.sp, lineHeight = 16.sp,
+                                    color = if (active) ink else colors.secondaryText)
+                                Text(number, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink)
                             }
                         }
                     }
                 }
             }
         }
-
-        if (transportOnly) {
-            item(key = "transport_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "All journeys",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "Planned flights and transit across the trip",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.secondaryText,
-                        )
-                    }
-                    TextButton(onClick = { onToggleTransportOnly(false) }) { Text("Show day") }
-                }
-            }
+        if (transportStops != null) {
             if (transportStops.isEmpty()) {
                 item(key = "transport_empty") {
                     Text(
@@ -391,7 +216,6 @@ internal fun TripItineraryTab(
                         stop = stop,
                         number = index + 1,
                         showDateTag = true,
-                        showDottedLineBelow = index < transportStops.lastIndex,
                         selected = selectedStopId == stop.id,
                         conflictNote = null,
                         linkedBookings = stopBookings,
@@ -424,6 +248,7 @@ internal fun TripItineraryTab(
             item(key = "day_meta_${activeDay.date}") {
                 DayMetadataHeader(
                     day = activeDay,
+                    onRoute = onRoute,
                     canEdit = canEdit,
                     onEditDay = { onEditDay(activeDay) },
                 )
@@ -513,7 +338,6 @@ internal fun TripItineraryTab(
                 itemsIndexed(activeDay.stops, key = { _, stop -> stop.id }) { index, stop ->
                     val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
                     val nextStop = activeDay.stops.getOrNull(index + 1)
-                    val showDottedLine = index < activeDay.stops.lastIndex
                     val connectorSlot: (@Composable () -> Unit)? = if (nextStop != null) {
                         val connKey = DayConnectionKey(stop.id, nextStop.id)
                         val exitPoint = DayRoutingEngine.stopExitPoint(stop, activeDay.date)
@@ -543,7 +367,6 @@ internal fun TripItineraryTab(
                             stop = stop,
                             number = index + 1,
                             showDateTag = false,
-                            showDottedLineBelow = showDottedLine,
                             selected = selectedStopId == stop.id,
                             conflictNote = timeConflicts[stop.id],
                             linkedBookings = stopBookings,
@@ -631,7 +454,6 @@ internal fun TripItineraryTab(
                                 stop = stop,
                                 number = idx + 1,
                                 showDateTag = false,
-                                showDottedLineBelow = idx < day.stops.lastIndex,
                                 selected = selectedStopId == stop.id,
                                 conflictNote = null,
                                 linkedBookings = stopBookings,
@@ -670,12 +492,13 @@ private fun DayMetadataHeader(
     day: ItineraryDay,
     canEdit: Boolean,
     onEditDay: () -> Unit,
+    onRoute: (() -> Unit)? = null,
 ) {
     val colors = LocalIllucColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
@@ -684,13 +507,31 @@ private fun DayMetadataHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = day.title?.takeIf { it.isNotBlank() } ?: DateTimeFormatting.formatMapDayPill(day.date),
+                text = day.title?.takeIf { it.isNotBlank() } ?: DateTimeFormatting.formatDayHeader(day.date),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.primaryText,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
             )
+            if (onRoute != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.surface,
+                    contentColor = colors.primaryText,
+                    border = BorderStroke(1.dp, colors.divider),
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).pressAction(onRoute),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Rounded.Route, null, Modifier.size(16.dp))
+                        Text("Route", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
             if (canEdit) {
                 IconButton(
                     onClick = onEditDay,
@@ -712,13 +553,11 @@ private fun DayMetadataHeader(
                 color = colors.secondaryText,
                 modifier = Modifier.padding(end = 8.dp),
             )
-        } else if (canEdit && day.title.isNullOrBlank()) {
-            Text(
-                text = "Tap the pencil to name this day or add a reminder.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
-            )
         }
+        Text(listOfNotNull(
+            DateTimeFormatting.formatDayHeader(day.date).takeIf { !day.title.isNullOrBlank() },
+            if (day.stops.size == 1) "1 stop" else "${day.stops.size} stops",
+        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
     }
 }
 
@@ -760,7 +599,6 @@ private fun TimelineStopItem(
     stop: ItineraryStop,
     number: Int,
     showDateTag: Boolean,
-    showDottedLineBelow: Boolean,
     selected: Boolean,
     conflictNote: String?,
     linkedBookings: List<TripBooking>,
@@ -785,7 +623,7 @@ private fun TimelineStopItem(
     inlineConnector: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalIllucColors.current
-    val dividerColor = colors.divider
+    val reducedMotion = LocalReducedMotion.current
     var menuOpen by remember(stop.id) { mutableStateOf(false) }
 
     val schedule = remember(stop, tripHomeTimeZone) {
@@ -797,7 +635,7 @@ private fun TimelineStopItem(
             schedule != null -> listOfNotNull(schedule.primary, schedule.dayOffsetBadge).joinToString(" ")
             else -> stop.category.label
         }
-        if (showDateTag) "${DateTimeFormatting.formatMapDayPill(stop.dayDate)} · $base" else base
+        if (showDateTag) DateTimeFormatting.formatFullDayHeader(stop.dayDate) ?: stop.dayDate else base
     }
     val primaryBooking = remember(linkedBookings, ticketsByBookingId) {
         linkedBookings.firstOrNull { !ticketsByBookingId[it.id].isNullOrEmpty() } ?: linkedBookings.firstOrNull()
@@ -814,37 +652,31 @@ private fun TimelineStopItem(
     }
     val directionsTarget = stop.location ?: stop.arrivalLocation
 
+    val shape = RoundedCornerShape(18.dp)
+    val cardBg by animateColorAsState(
+        targetValue = if (selected) colors.selected else colors.surface,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+        label = "Stop card bg",
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (selected) colors.primaryText else colors.divider,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+        label = "Stop card border",
+    )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .drawBehind {
-                if (showDottedLineBelow) {
-                    val lineX = 36.dp.toPx()
-                    val startY = 44.dp.toPx()
-                    val endY = size.height
-                    if (endY > startY) {
-                        drawLine(
-                            color = dividerColor,
-                            start = Offset(lineX, startY),
-                            end = Offset(lineX, endY),
-                            strokeWidth = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx())),
-                        )
-                    }
-                }
-            }
-            .padding(start = 20.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(shape).background(cardBg)
+            .border(1.dp, cardBorder, shape)
+            .clickable(onClick = onSelect).padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Numbered circular stop badge
-        Surface(
+        if (!showDateTag) Surface(
             shape = CircleShape,
             color = colors.action,
             contentColor = colors.onAction,
             modifier = Modifier
                 .padding(top = 2.dp)
-                .size(32.dp),
+                .size(26.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
@@ -855,13 +687,13 @@ private fun TimelineStopItem(
             }
         }
 
-        Spacer(Modifier.width(14.dp))
+        if (!showDateTag) Spacer(Modifier.width(11.dp))
 
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            // Top metadata row: Time + optional [View ticket] pill + [...] menu
+            // Keep the overflow menu centered alongside the full card.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -874,7 +706,7 @@ private fun TimelineStopItem(
                 ) {
                     Text(
                         text = timeText,
-                        style = TabularTimeStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                        style = TabularTimeStyle.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
                         color = colors.primaryText,
                     )
                     if (primaryBooking != null) {
@@ -906,56 +738,33 @@ private fun TimelineStopItem(
                         }
                     }
                 }
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        enabled = actionsEnabled,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreHoriz,
-                            contentDescription = "Stop options for ${stop.title}",
-                            tint = colors.primaryText,
-                        )
-                    }
-                    ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
-                        if (stop.location.point() != null || stop.arrivalLocation.point() != null) {
-                            MenuAction("Show on map", Icons.Outlined.Map) { menuOpen = false; onShowOnMap() }
-                        }
-                        if (directionsTarget != null) {
-                            MenuAction("Directions", Icons.Rounded.Navigation) {
-                                menuOpen = false
-                                onDirections(directionsTarget)
+            }
+
+            if (showDateTag) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(stop.start to stop.location, stop.end to stop.arrivalLocation).forEachIndexed { index, (moment, location) ->
+                        if (index == 1) Text("→", color = colors.secondaryText)
+                        Column(Modifier.weight(1f), horizontalAlignment = if (index == 0) Alignment.Start else Alignment.End) {
+                            Text(moment?.time ?: "TBD", style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                            Text(location?.name ?: if (index == 0) "Departure" else "Arrival",
+                                style = MaterialTheme.typography.labelLarge)
+                            moment?.let {
+                                Text(listOfNotNull(DateTimeFormatting.formatDayHeader(it.date), it.timeZone ?: tripHomeTimeZone)
+                                    .joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                             }
-                            val copyable = directionsTarget.address?.takeIf { it.isNotBlank() } ?: directionsTarget.name
-                            if (copyable.isNotBlank()) {
-                                MenuAction("Copy address", Icons.Rounded.ContentCopy) {
-                                    menuOpen = false
-                                    onCopyAddress(copyable)
-                                }
-                            }
-                        }
-                        if (canEdit) {
-                            MenuAction("Edit stop", Icons.Outlined.Edit) { menuOpen = false; onEdit() }
-                            MenuAction("Link booking", Icons.Rounded.Link) { menuOpen = false; onLinkBooking() }
-                            MenuAction("Move to another day", Icons.Outlined.CalendarMonth) { menuOpen = false; onMoveToDay() }
-                            MenuAction("Move up", Icons.Rounded.ArrowUpward, canMoveUp) { menuOpen = false; onMoveUp() }
-                            MenuAction("Move down", Icons.Rounded.ArrowDownward, canMoveDown) { menuOpen = false; onMoveDown() }
-                            MenuAction("Delete stop", Icons.Rounded.DeleteOutline, destructive = true) { menuOpen = false; onDelete() }
                         }
                     }
                 }
             }
-
-            // Title (no random stock photo!)
             Text(
                 text = stop.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                 color = colors.primaryText,
             )
 
             // Address / route subtitle
-            if (!addressLine.isNullOrBlank()) {
+            if (!showDateTag && !addressLine.isNullOrBlank()) {
                 Text(
                     text = addressLine,
                     style = MaterialTheme.typography.bodyMedium,
@@ -965,7 +774,6 @@ private fun TimelineStopItem(
                 )
             }
 
-            // Visit note inline (matching android-itinerary.png: pencil icon + note)
             if (!stop.notes.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.padding(top = 4.dp),
@@ -1005,36 +813,79 @@ private fun TimelineStopItem(
             }
 
             // Expanded quick actions when row is tapped
-            if (selected && directionsTarget != null) {
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(
-                        onClick = { onDirections(directionsTarget) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            AnimatedVisibility(
+                visible = selected && directionsTarget != null,
+                enter = IllucMotion.expandEnter(reducedMotion),
+                exit = IllucMotion.collapseExit(reducedMotion),
+            ) {
+                directionsTarget?.let { target ->
+                    FlowRow(
+                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Navigation, null, Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Directions")
-                    }
-                    if (directionsTarget.point() != null) {
                         TextButton(
-                            onClick = onShowOnMap,
+                            onClick = { onDirections(target) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text("Show on map")
+                            Icon(Icons.Rounded.Navigation, null, Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Directions")
+                        }
+                        if (target.point() != null) {
+                            TextButton(
+                                onClick = onShowOnMap,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text("Show on map")
+                            }
                         }
                     }
                 }
             }
 
-            // Inline travel estimate row between stops
-            if (inlineConnector != null) {
-                Spacer(Modifier.height(6.dp))
-                inlineConnector()
+        }
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                enabled = actionsEnabled,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Stop options for ${stop.title}",
+                    tint = colors.primaryText,
+                )
+            }
+            ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
+                if (stop.location.point() != null || stop.arrivalLocation.point() != null) {
+                    MenuAction("Show on map", Icons.Outlined.Map) { menuOpen = false; onShowOnMap() }
+                }
+                if (directionsTarget != null) {
+                    MenuAction("Directions", Icons.Rounded.Navigation) {
+                        menuOpen = false
+                        onDirections(directionsTarget)
+                    }
+                    val copyable = directionsTarget.address?.takeIf { it.isNotBlank() } ?: directionsTarget.name
+                    if (copyable.isNotBlank()) {
+                        MenuAction("Copy address", Icons.Rounded.ContentCopy) {
+                            menuOpen = false
+                            onCopyAddress(copyable)
+                        }
+                    }
+                }
+                if (canEdit) {
+                    MenuAction("Edit stop", Icons.Outlined.Edit) { menuOpen = false; onEdit() }
+                    MenuAction("Link booking", Icons.Rounded.Link) { menuOpen = false; onLinkBooking() }
+                    MenuAction("Move to another day", Icons.Outlined.CalendarMonth) { menuOpen = false; onMoveToDay() }
+                    MenuAction("Move up", Icons.Rounded.ArrowUpward, canMoveUp) { menuOpen = false; onMoveUp() }
+                    MenuAction("Move down", Icons.Rounded.ArrowDownward, canMoveDown) { menuOpen = false; onMoveDown() }
+                    MenuAction("Delete stop", Icons.Rounded.DeleteOutline, destructive = true) { menuOpen = false; onDelete() }
+                }
             }
         }
+    }
+    if (inlineConnector != null) {
+        Box(Modifier.padding(start = 54.dp, end = 16.dp)) { inlineConnector() }
     }
 }
 

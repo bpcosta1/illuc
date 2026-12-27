@@ -26,8 +26,7 @@ class MapConfig private constructor(
         const val OSM_PHOTON_BASE_URL = "https://photon.komoot.io"
         const val OSM_OVERPASS_BASE_URL = "https://overpass-api.de"
 
-        fun fromEnv(env: Map<String, String> = System.getenv()): MapConfig =
-            fromEnv(env, OSM_PHOTON_BASE_URL, OSM_OVERPASS_BASE_URL)
+        fun fromEnv(env: Map<String, String> = System.getenv()): MapConfig = fromEnv(env, OSM_PHOTON_BASE_URL, OSM_OVERPASS_BASE_URL)
 
         internal fun fromEnv(
             env: Map<String, String>,
@@ -46,17 +45,21 @@ class MapConfig private constructor(
                 }
                 return when (env["ILLUC_MAP_$capability"]?.trim() ?: defaultProvider) {
                     "disabled" -> null
+
                     "osm" -> if (osmKind != null && osmBaseUrl != null) {
                         ProviderEndpoint(osmBaseUrl, osmKind)
                     } else {
                         error("ILLUC_MAP_$capability must be geoapify, local, or disabled.")
                     }
+
                     "geoapify" -> key?.let { ProviderEndpoint("https://api.geoapify.com", ProviderKind.GEOAPIFY, it) }
+
                     "local" -> {
                         val name = "ILLUC_MAP_LOCAL_${capability}_URL"
                         val uri = parseUrl(env[name], name, relativeAllowed = false)
                         ProviderEndpoint(uri.toASCIIString().trimEnd('/'), ProviderKind.LOCAL)
                     }
+
                     else -> if (osmKind != null) {
                         error("ILLUC_MAP_$capability must be osm, geoapify, local, or disabled.")
                     } else {
@@ -71,7 +74,9 @@ class MapConfig private constructor(
                     url = OPENFREEMAP_STYLE,
                     attribution = listOf("OpenFreeMap", "© OpenMapTiles", "© OpenStreetMap contributors"),
                 )
+
                 "disabled" -> MapStyle(mode = "disabled")
+
                 "custom" -> {
                     val url = parseUrl(env["ILLUC_MAP_STYLE_URL"], "ILLUC_MAP_STYLE_URL", relativeAllowed = true)
                     val attribution = env["ILLUC_MAP_STYLE_ATTRIBUTION"]?.trim().orEmpty()
@@ -83,6 +88,7 @@ class MapConfig private constructor(
                     }
                     MapStyle(mode = "custom", url = url.toASCIIString(), attribution = listOf(attribution))
                 }
+
                 else -> error("ILLUC_MAP_STYLE_MODE must be openfreemap, custom, or disabled.")
             }
             return MapConfig(
@@ -102,9 +108,10 @@ class MapConfig private constructor(
             val relative = relativeAllowed && uri.scheme == null && uri.rawAuthority == null &&
                 value.startsWith('/') && !value.startsWith("//")
             val absolute = uri.scheme in setOf("https", "http") && uri.host != null
-            require((relative || absolute) && value.length <= 2048 &&
-                !uri.path.orEmpty().startsWith("//") && '\\' !in uri.path.orEmpty() &&
-                uri.path.orEmpty().none(Char::isISOControl)
+            require(
+                (relative || absolute) && value.length <= 2048 &&
+                    !uri.path.orEmpty().startsWith("//") && '\\' !in uri.path.orEmpty() &&
+                    uri.path.orEmpty().none(Char::isISOControl),
             ) { "$name must be a valid HTTP(S) URL or an allowed same-origin path." }
             return uri
         }

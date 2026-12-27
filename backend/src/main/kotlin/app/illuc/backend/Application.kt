@@ -24,8 +24,8 @@ import app.illuc.backend.updates.GitHubReleaseFeedClient
 import app.illuc.backend.updates.ReleaseFeedClient
 import app.illuc.backend.updates.UpdateService
 import app.illuc.backend.updates.updateRoutes
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStarted

@@ -1,0 +1,201 @@
+<!doctype html><html lang="en"><title>Illuc v1 concepts</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+*{box-sizing:border-box}body{margin:0;color-scheme:dark;font:14px/1.39 Inter,system-ui,sans-serif;letter-spacing:-.2px;color:var(--foreground,#eee)}main{max-width:712px;margin:auto}section{margin:0 0 18px}article{background:#191919;color:#fafafa;border:1px solid #383838;border-radius:22px;padding:19px;min-width:0}h2,h3,p{margin:0}h2{font-size:21px;letter-spacing:-.8px}h3{font-size:16px;letter-spacing:-.45px}small,.sub{display:block;color:#bcbcbc;font-size:13px;font-weight:450;margin-top:3px}b{font-weight:630}.row,.pill,.ico,.bar,.pin{display:flex;align-items:center;gap:11px}.row{min-height:49px}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,328px),1fr));gap:14px}.end{margin-left:auto}.pill,.ico,.pin{flex-shrink:0;justify-content:center;gap:7px;background:#303030;border-radius:30px;font-weight:600;white-space:nowrap;font-size:13px}.ico{height:39px;width:39px;border-radius:13px}.pill{padding:10px 15px}.big{padding:14px;font-size:14px;margin-top:14px}.white{background:#fafafa;color:#161616}.line{border-top:1px solid #393939;margin:12px 0}.field{background:#292929;border-radius:13px;padding:12px;margin:6px 0 13px}.field .row{min-height:22px}.field small{margin:0 0 6px}.slots{display:grid;grid-template-columns:1fr 1fr;gap:9px}.map{position:relative;overflow:hidden;border-radius:21px;color:#181818}.float{position:absolute;background:#fffefef7;box-shadow:0 3px 14px #27354a25;border-radius:30px;padding:5px;left:13px;top:13px;gap:5px}.float .pill{background:#f3f3f3;padding:9px 13px}.pin{background:#155ad2;color:white;width:26px;height:26px;font-size:13px}.orange{background:#c2450c}.tab{padding:14px 0 12px;color:#bbb;font-weight:550}.active{color:white;border-bottom:2px solid white}.muted{color:#bbb}.note{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;font-weight:650;margin:3px 0 10px;color:var(--muted-foreground,#909090)}.tag{display:inline-flex;align-items:center;gap:5px}.timeline{border-left:2px dotted #626262;margin-left:17px;padding:7px 0 7px 20px}.handle{width:37px;height:4px;background:#666;border-radius:4px;margin:-8px auto 13px}.stack{display:flex;flex-direction:column;justify-content:space-between}.tiny{font-size:12px}.bar{flex-wrap:wrap}svg{flex-shrink:0} @media(max-width:550px){.float{zoom:.68;left:7px;top:7px}#city>svg{width:100%!important;margin:24px 0 42px}.wide{display:none}.nav{justify-content:space-between}.nav .bar{order:3;flex-basis:100%;justify-content:space-around}.nav .end{margin:0}.nav{flex-wrap:wrap}.row{gap:8px}article{padding:15px}.pill{padding:10px 12px}} @media(prefers-color-scheme:light){.note{color:#626262}}</style><main><section>
+<div class="note">01 / Compare days · illustrative map</div>
+<div class="map">
+<div id="city"></div>
+<div class="bar float">
+<div class="pill" style="background:#e5efff;color:#124ba9"><span class="pin">2</span>Sat 15 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg></div>
+<div class="pill" style="background:#fff0df;color:#a33905"><span class="pin orange">3</span>Sun 16 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg></div>
+<div class="pill">Days <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div></div>
+<div class="pill float" style="left:auto;right:13px;width:47px;height:47px">2D</div>
+<div class="float pill" style="top:auto;bottom:15px;width:112px;left:auto;right:13px;padding:12px"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6"/></svg> Explore</div></div></section>
+<section>
+<div class="note">02 / Place search and add menu</div>
+<div class="pair">
+<article>
+
+<div class="field row" style="margin-top:0"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6"/></svg> <b>Tower</b><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span></div>
+
+<div class="row"><b class="tag"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> New York City <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></b><span class="end sub">3 matches</span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></div>
+<div><b>Trump Tower</b><small>Midtown · Fifth Avenue</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></div>
+<div><b>Central Park Tower</b><small>Midtown · West 57th Street</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></div>
+<div><b>Steinway Tower</b><small>Midtown · West 57th Street</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="line"></div>
+<div class="row"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6"/></svg> Search anywhere <span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div></article>
+
+<article>
+<div class="handle"></div><h2>Add to Sat, May 15</h2><small>Day 2 · Midtown</small>
+<div class="line"></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M16 8l-2 6-6 2 2-6z"/></svg></div>
+<div><b>Activity</b><small>Sight, event or free time</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v6q0 3 3 3t3-3V3M7 3v18M19 21V3q-5 4-4 11h4"/></svg></div>
+<div><b>Food & drink</b><small>Meal, café or bar</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="line"></div><small>For this trip</small>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19V5m20 14v-7q0-3-3-3h-7v6M2 15h20M6 11h2q2 0 2-2T8 7H6q-2 0-2 2t2 2"/></svg></div>
+<div><b>Stay</b><small>Check-in and checkout</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V6q0-4 7-4t7 4v10q0 2-2 2H7q-2 0-2-2M5 11h14M5 6h14M8 15h.5m7 0h.5M9 18l-3 4m9-4 3 4"/></svg></div>
+<div><b>Transportation</b><small>Flight, train, ferry and more</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div></article></div></section>
+<section>
+<div class="note">03 / Stay and morning directions</div>
+<div class="pair">
+<article>
+<div class="handle"></div>
+<div class="row"><h2>Add stay</h2><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span></div>
+
+<div class="field"><small>Property</small>
+<div class="row"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19V5m20 14v-7q0-3-3-3h-7v6M2 15h20M6 11h2q2 0 2-2T8 7H6q-2 0-2 2t2 2"/></svg> <b>Arlo Midtown</b> <span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></div></div>
+
+<div class="slots">
+<div class="field"><small>Check-in</small><b>Fri, May 14</b>
+<div style="margin-top:9px">15:00</div></div>
+<div class="field"><small>Checkout</small><b>Tue, May 18</b>
+<div style="margin-top:9px">11:00</div></div></div>
+<b>4 nights · New York time</b><small>Start here May 15 to 18. You can change the starting point for any day.</small>
+
+<div class="pill big white">Save stay</div></article>
+
+<article>
+<div class="row"><span class="pin">2</span><h2>Sat, May 15</h2><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.2M12 12h.2M19 12h.2"/></svg></span></div>
+<div class="line"></div>
+
+<div class="row">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19V5m20 14v-7q0-3-3-3h-7v6M2 15h20M6 11h2q2 0 2-2T8 7H6q-2 0-2 2t2 2"/></svg></div>
+<div><small>Start from</small><h3>Arlo Midtown</h3></div><b class="end">Change</b></div>
+
+<div class="row timeline"><span class="sub">16 min walk</span><span class="end pill white"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 10-10 10L2 12zM9 15v-4h7m-2-2 2 2-2 2"/></svg> Directions</span></div>
+
+<div class="row">
+<div class="pin" style="margin:0 6px">1</div>
+<div><small>09:30 - 10:15</small><h3>Bryant Park</h3></div><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.2M12 12h.2M19 12h.2"/></svg></span></div>
+
+<div class="row timeline"><span class="sub">8 min walk</span><span class="end tag"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 10-10 10L2 12zM9 15v-4h7m-2-2 2 2-2 2"/></svg> Directions</span></div>
+
+<div class="row">
+<div class="pin" style="margin:0 6px">2</div>
+<div><small>10:30 · Reserved</small><h3>Grand Central tour</h3></div><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3"/></svg></span></div></article></div></section>
+<section>
+<div class="note">04 / Trip navigation and bookings</div>
+<article style="padding:8px 18px">
+<div class="row nav"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg> <h3>New York City</h3>
+<div class="bar end" style="gap:22px"><b class="tab">Plan</b><b class="tab">Saved</b><b class="tab active">Bookings</b></div>
+<div class="end tag" style="gap:18px"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20q0-5 7-5t7 5M17 5q6 3 0 6m1 4q4 1 4 5"/></svg> <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.2M12 12h.2M19 12h.2"/></svg></div></div></article>
+
+<article style="margin-top:12px">
+<div class="row"><h2>Bookings</h2><span class="pill end white"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg> Add</span></div>
+<small>Today · Tue, May 18</small>
+
+<div class="row field" style="margin:11px 0 16px">
+<div class="wide"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l7-1 1-5q1-3 2 0l1 5 7 3v2l-7-1-1 5 2 2v1l-3-1-3 1v-1l2-2-1-5-7 1z"/></svg></div>
+<div><h3>JFK → Lisbon</h3><small>22:35 · TP208 · Your boarding pass</small></div>
+<div class="end pill white"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3"/></svg> Open</div></div>
+<b>Earlier this trip</b>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19V5m20 14v-7q0-3-3-3h-7v6M2 15h20M6 11h2q2 0 2-2T8 7H6q-2 0-2 2t2 2"/></svg></div>
+<div><b>Arlo Midtown</b><small>May 14 - 18 · Checked out</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3"/></svg></div>
+<div><b>Grand Central tour</b><small>Sat, May 15 · 10:30</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l7-1 1-5q1-3 2 0l1 5 7 3v2l-7-1-1 5 2 2v1l-3-1-3 1v-1l2-2-1-5-7 1z"/></svg></div>
+<div><b>Lisbon → JFK</b><small>Fri, May 14 · TP209</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div></article></section>
+<section>
+<div class="note">05 / Transportation and Android offline status</div>
+<div class="pair">
+<article>
+<div class="handle"></div><h2>Transportation</h2>
+<div class="row" style="margin:10px 0"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l7-1 1-5q1-3 2 0l1 5 7 3v2l-7-1-1 5 2 2v1l-3-1-3 1v-1l2-2-1-5-7 1z"/></svg> <b>Flight</b> <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div>
+
+<div class="field"><small>From · Tue, May 18</small>
+<div class="row"><b>New York JFK</b><span class="end">22:35 EDT</span></div></div>
+
+<div class="field"><small>To · Wed, May 19</small>
+<div class="row"><b>Lisbon LIS</b><span class="end">10:30 WEST</span></div></div>
+
+<div class="row"><span>Show on itinerary</span>
+<div class="end" style="background:#555;border-radius:20px;padding:3px;width:44px">
+<div style="background:white;width:19px;height:19px;border-radius:20px"></div></div></div>
+<div class="pill big white">Save to bookings</div></article>
+
+<article>
+<div class="handle"></div><h2>Available offline</h2><small>New York City · Updated 2 min ago</small>
+<div class="line"></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M16 8l-2 6-6 2 2-6z"/></svg></div>
+<div><b>Itinerary</b><small>All 5 days saved</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3"/></svg></div>
+<div><b>Your passes</b><small>2 of 3 files saved</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="row" style="min-height:65px">
+<div class="ico"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg></div>
+<div><b>Manhattan map</b><small>Includes 12 stops · Excludes JFK</small></div><span class="end muted"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></div>
+
+<div class="line"></div><small>Live search, new routes and issuer links need a connection.</small>
+<div class="pill big white">Download remaining pass</div></article></div></section>
+<section>
+<div class="note">06 / Discover and check the schedule</div>
+<div class="pair">
+<article>
+<div class="handle"></div><small>Explore · Midtown</small>
+<div class="row"><h2>Museum of Modern Art</h2><span class="end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span></div>
+<div class="sub">Art museum · 11 W 53rd St</div>
+<div class="line"></div>
+<div class="row"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 10-10 10L2 12zM9 15v-4h7m-2-2 2 2-2 2"/></svg> <b>12 min walk from Grand Central</b></div>
+<div class="slots">
+<div class="pill big"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4q0-1 1-1h10q1 0 1 1v17l-6-4z"/></svg> Save</div>
+<div class="pill big white"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg> Add to day</div></div></article>
+
+<article>
+<div class="handle"></div><small>Sat, May 15 · Insert before lunch</small>
+<div class="row"><h2>Allow more time</h2></div>
+<div class="sub">Leave MoMA at 12:45</div>
+<div class="sub">18 min walk · Arrive at 13:03</div>
+<div class="line"></div><b>Lunch is booked for 13:00</b>
+<div class="row"><span class="sub">Keep anyway</span><span class="pill white end"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2"/></svg> Edit visit</span></div></article></div></section></main><script>document.getElementById("city").innerHTML=(()=>{
+let s='',blue='#155ad2',orange='#c2450c',p=(x,y)=>[349+x*(1+y*.00077)-y*.32,181+y*.64],poly=(pts,c)=>s+='<polygon points="'+pts.join(' ')+'" fill="'+c+'"/>',box=(x,y,w,d,h,c)=>{let a=[p(x,y),p(x+w,y),p(x+w,y+d),p(x,y+d)],b=a.map(([x,y])=>[x,y-h]);poly([a[3],a[2],b[2],b[3]],h>35?'#a1b7c3':'#d6dad9');poly([a[1],a[2],b[2],b[1]],'#c5ccc9');poly(b,c||'#f1f0eb')},path=(pts,c,w)=>s+='<polyline stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="'+c+'" stroke-width="'+w+'" points="'+pts.join(' ')+'"/>',label=(x,y,t,size=13,c='#465964')=>s+='<text x="'+x+'" y="'+y+'" text-anchor="middle" fill="'+c+'" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke" font-size="'+size+'" font-weight="650">'+t+'</text>'
+for(let j=-7;j<=5;j++)for(let i=-6;i<=6;i++){
+let x=i*122+8,y=j*54+6
+if((i===0||i===-1)&&j<-1)continue
+box(x,y,106,42,0,'#f1e6d9')
+for(let k=0;k<4;k++)for(let l=0;l<2;l++)box(x+3+25*k,y+2+l*19,22,17,Math.abs((i*71+j*23+l*12+k*7)%14)+2)
+}
+box(-114,-400,228,286,0,'#b3ddba')
+for(let i=0;i<5;i++)path([p(-114,-318+i*48),p(-44,-340+i*49),p(45,-307+i*44),p(114,-328+i*51)],'#e8f4dc',2)
+s+='<ellipse cx="469" cy="82" rx="33" ry="11" fill="#86c8dd" transform="rotate(-18 469 82)"/>'
+for(let [x,y,h] of [[-207,-63,69],[-170,-70,96],[63,-48,66],[193,34,81],[308,187,86],[-270,203,50],[-80,140,62]]){
+box(x,y,27,19,h*.7,'#ebf2f4');box(x+4,y+2,19,15,h,'#eff7fa')
+for(let k=6;k<h-4;k+=6){let [a,b]=p(x+5,y+17);path([[a,b-k],[a+16,b-k]],'#c1d0d5',1)}
+}
+let route=(pts,c)=>{path(pts,'white',9);path(pts,c,5)}
+route([p(-244,162),p(-244,162),p(-244,54),p(-122,54),p(-122,-108),p(-61,-108)],blue)
+route([p(244,216),p(122,216),p(122,108),p(0,108),p(0,0),p(122,0),p(122,-108)],orange)
+for(let [x,y,n,c] of [[-244,162,1,blue],[-122,54,2,blue],[-61,-108,3,blue],[213,216,1,orange],[0,108,2,orange],[122,-108,3,orange]]){
+let [a,b]=p(x,y);s+='<circle cx="'+a+'" cy="'+b+'" r="14" fill="'+c+'" stroke="#fff" stroke-width="3"/><text x="'+a+'" y="'+(b+5)+'" text-anchor="middle" font-weight="750" font-size="14" fill="white">'+n+'</text>'
+}
+label(381,81,'Central Park',15,'#367953');label(337,152,'The Plaza');label(554,139,'Grand Army Plaza');label(171,247,'Carnegie Hall');label(490,269,'MoMA');label(178,318,'MIDTOWN',15,'#758693')
+return '<svg viewBox="0 0 712 364" style="width:100%;display:block;background:#fcfbf7;font-family:Inter,Arial">'+s.replace(/(\d+\.\d{2})\d+/g,'$1')+'</svg>'
+})()</script></html>

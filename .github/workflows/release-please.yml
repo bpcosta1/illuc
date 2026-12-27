@@ -1,0 +1,45 @@
+name: Prepare release
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      release_tag:
+        type: string
+    outputs:
+      tag:
+        value: ${{ jobs.plan.outputs.tag }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: illuc-release-please
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+    steps:
+      - if: github.event_name == 'push'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          target-branch: main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find a draft for the verified commit
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag=${RETRY_TAG:-v$(cat VERSION)}
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          ./scripts/release-draft.sh "$tag" releases.json "${{ github.event_name == 'workflow_dispatch' }}"

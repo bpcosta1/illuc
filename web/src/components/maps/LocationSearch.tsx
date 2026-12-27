@@ -22,6 +22,9 @@ export function LocationSearch({
   shortcut = false,
   savedPlaces = [],
   onSelectSaved,
+  allowCustomInput = false,
+  value,
+  onValueChange,
 }: {
   api: IllucApiClient;
   capabilities?: MapsConfig["capabilities"];
@@ -34,6 +37,9 @@ export function LocationSearch({
   savedPlaces?: SavedPlace[];
   onSelectSaved?: (id: string) => void;
   onSelect: (location: PinnedLocation) => void;
+  allowCustomInput?: boolean;
+  value?: string;
+  onValueChange?: (next: string) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -64,7 +70,13 @@ export function LocationSearch({
   useEffect(() => {
     if (active >= 0) document.getElementById(id + "-" + active)?.scrollIntoView?.({ block: "nearest" });
   }, [active, id]);
-  const [query, setQuery] = useState("");
+  const [internalQuery, setInternalQuery] = useState("");
+  const isControlled = allowCustomInput && value !== undefined;
+  const query = isControlled ? value : internalQuery;
+  const setQuery = (next: string) => {
+    if (!isControlled) setInternalQuery(next);
+    onValueChange?.(next);
+  };
   const [committed, setCommitted] = useState<{ query: string }>();
   const [state, setState] = useState<SearchState>();
   const [longitude, latitude] = bias ?? [];
@@ -94,7 +106,7 @@ export function LocationSearch({
   }, [api, text, committed, committedQuery, latitude, longitude, autocomplete, geocoding]);
 
   const provider = autocomplete || geocoding;
-  if (!provider && !savedPlaces.length) return null;
+  if (!provider && !savedPlaces.length && !allowCustomInput) return null;
   const matches = savedPlaces.filter(({ location }) =>
     [location.name, location.address].some(value => value?.toLowerCase().includes(text.toLowerCase())));
   const options: {location: PinnedLocation; savedId?: string}[] = [
@@ -102,7 +114,9 @@ export function LocationSearch({
     ...(state?.results ?? []).map(location => ({ location })),
   ];
   const pending = !state && text.length >= 2 && (committed || autocomplete);
-  const status = pending ? "Searching…" : state?.status || (!provider && !matches.length ? "No saved places found." : "");
+  const status = pending
+    ? "Searching..."
+    : state?.status || (!provider && !matches.length && !allowCustomInput ? "No saved places found." : "");
   const expanded = open && Boolean(options.length || status);
   const attribution = Array.from(new Set(options.flatMap(({ location }) => location.metadata?.attribution ?? [])));
 
@@ -117,7 +131,14 @@ export function LocationSearch({
     if (!option) return;
     if (option.savedId && onSelectSaved) onSelectSaved(option.savedId);
     else onSelect(option.location);
-    clear();
+    if (allowCustomInput) {
+      setActive(-1);
+      setState(undefined);
+      setCommitted(undefined);
+      setQuery(option.location.address || option.location.name);
+    } else {
+      clear();
+    }
     setOpen(false);
   }
   function search() {
@@ -142,7 +163,13 @@ export function LocationSearch({
           type="text" className="input" autoComplete="off" maxLength={160} aria-controls={id + "-results"}
           placeholder={placeholder ?? (provider ? "Search for a place or address" : "Search saved places")} value={query}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
-          onChange={event => { clear(); setQuery(event.target.value); setOpen(true); }}
+          onChange={event => {
+            setActive(-1);
+            setState(undefined);
+            setCommitted(undefined);
+            setQuery(event.target.value);
+            setOpen(true);
+          }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {

@@ -19,11 +19,9 @@ internal class SavedMapsService(
     private val maps: MapService,
     private val trips: TripRepository = TripRepository(),
 ) {
-    fun listPlaces(tripId: UUID, userId: UUID): SavedPlaces =
-        SavedPlaces(read(tripId, userId) { SavedMapRepository.places.loadByTrip(it, listOf(tripId))[tripId].orEmpty() })
+    fun listPlaces(tripId: UUID, userId: UUID): SavedPlaces = SavedPlaces(read(tripId, userId) { SavedMapRepository.places.loadByTrip(it, listOf(tripId))[tripId].orEmpty() })
 
-    fun getPlace(tripId: UUID, userId: UUID, id: UUID): SavedPlace =
-        read(tripId, userId) { SavedMapRepository.places.get(it, tripId, id) }
+    fun getPlace(tripId: UUID, userId: UUID, id: UUID): SavedPlace = read(tripId, userId) { SavedMapRepository.places.get(it, tripId, id) }
 
     fun writePlace(tripId: UUID, userId: UUID, id: UUID?, request: WriteSavedPlaceRequest): SavedPlaceMutation {
         val errors = mutableListOf<FieldError>()
@@ -45,21 +43,21 @@ internal class SavedMapsService(
                 createdAt = existing?.createdAt ?: now.toString(),
                 updatedAt = now.toString(),
             )
-            if (existing == null) SavedMapRepository.places.insert(conn, tripId, placeId, now, saved)
-            else SavedMapRepository.places.replace(conn, tripId, placeId, saved)
+            if (existing == null) {
+                SavedMapRepository.places.insert(conn, tripId, placeId, now, saved)
+            } else {
+                SavedMapRepository.places.replace(conn, tripId, placeId, saved)
+            }
             saved
         }
         return SavedPlaceMutation(place, snapshot)
     }
 
-    fun deletePlace(tripId: UUID, userId: UUID, id: UUID, revision: Long): TripSnapshot =
-        write(tripId, userId, revision) { conn, _ -> SavedMapRepository.places.delete(conn, tripId, id) }.second
+    fun deletePlace(tripId: UUID, userId: UUID, id: UUID, revision: Long): TripSnapshot = write(tripId, userId, revision) { conn, _ -> SavedMapRepository.places.delete(conn, tripId, id) }.second
 
-    fun listRoutes(tripId: UUID, userId: UUID): SavedRoutes =
-        SavedRoutes(read(tripId, userId) { SavedMapRepository.routes.loadByTrip(it, listOf(tripId))[tripId].orEmpty() })
+    fun listRoutes(tripId: UUID, userId: UUID): SavedRoutes = SavedRoutes(read(tripId, userId) { SavedMapRepository.routes.loadByTrip(it, listOf(tripId))[tripId].orEmpty() })
 
-    fun getRoute(tripId: UUID, userId: UUID, id: UUID): SavedRoute =
-        read(tripId, userId) { SavedMapRepository.routes.get(it, tripId, id) }
+    fun getRoute(tripId: UUID, userId: UUID, id: UUID): SavedRoute = read(tripId, userId) { SavedMapRepository.routes.get(it, tripId, id) }
 
     suspend fun saveRoute(tripId: UUID, userId: UUID, request: SaveRouteRequest, sessionId: UUID): SavedRouteMutation {
         val errors = mutableListOf<FieldError>()
@@ -98,14 +96,12 @@ internal class SavedMapsService(
         return SavedRouteMutation(saved, snapshot)
     }
 
-    fun deleteRoute(tripId: UUID, userId: UUID, id: UUID, revision: Long): TripSnapshot =
-        write(tripId, userId, revision) { conn, _ -> SavedMapRepository.routes.delete(conn, tripId, id) }.second
+    fun deleteRoute(tripId: UUID, userId: UUID, id: UUID, revision: Long): TripSnapshot = write(tripId, userId, revision) { conn, _ -> SavedMapRepository.routes.delete(conn, tripId, id) }.second
 
-    private fun <T> read(tripId: UUID, userId: UUID, block: (Connection) -> T): T =
-        database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
-            trips.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
-            block(conn)
-        }
+    private fun <T> read(tripId: UUID, userId: UUID, block: (Connection) -> T): T = database.inTransaction(isolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { conn ->
+        trips.requireTripAccess(conn, tripId, userId, minRole = TripRole.VIEWER)
+        block(conn)
+    }
 
     private fun <T> write(tripId: UUID, userId: UUID, revision: Long, block: (Connection, Instant) -> T): Pair<T, TripSnapshot> {
         val errors = mutableListOf<FieldError>()

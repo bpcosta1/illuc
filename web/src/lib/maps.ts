@@ -2,6 +2,7 @@ import type { TripDaySlot } from "./dates";
 import { useEffect, useRef, useState } from "react";
 import { isApiError, type IllucApiClient } from "../api/client";
 import type { ItineraryStop, Location, MapPlaceCategory, MapsConfig, RouteLeg, RouteMode, SavedRoute } from "../api/types";
+import { readDirectionsProvider, type DirectionsProvider } from "./directions";
 
 export const EXPLORE_CATEGORIES: Record<MapPlaceCategory, string> = {
   sights: "Sights",
@@ -169,6 +170,30 @@ const osmEngineByMode: Record<RouteMode, string> = {
   driving: "fossgis_osrm_car",
 };
 
+const googleModeByRoute: Record<RouteMode, string> = {
+  walking: "walking",
+  cycling: "bicycling",
+  driving: "driving",
+};
+
+const appleModeByRoute: Record<RouteMode, string> = {
+  walking: "walking",
+  cycling: "cycling",
+  driving: "driving",
+};
+
+function locationQuery(location?: Location | null): string | null {
+  if (!location) return null;
+  const coords = coordinates(location);
+  if (coords) return `${coords[1]},${coords[0]}`;
+  const address = location.address?.trim();
+  const name = location.name?.trim();
+  if (name && address && !address.toLowerCase().includes(name.toLowerCase())) {
+    return `${name}, ${address}`;
+  }
+  return address || name || null;
+}
+
 /**
  * Builds an external directions link using only coordinates or address/place name.
  * Never includes stop titles, visit notes, or booking details.
@@ -177,21 +202,50 @@ export function buildDirectionsUrl(
   destination?: Location | null,
   origin?: Location | null,
   mode: RouteMode = "walking",
+  provider: DirectionsProvider = readDirectionsProvider(),
 ): string | null {
   if (!destination) return null;
   const destCoords = coordinates(destination);
   const originCoords = coordinates(origin);
+  const destQuery = locationQuery(destination);
+  const originQuery = locationQuery(origin);
+  if (!destQuery) return null;
 
-  if (destCoords && originCoords) {
-    const engine = osmEngineByMode[mode];
-    return `https://www.openstreetmap.org/directions?engine=${engine}&route=${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}`;
+  if (provider === "apple") {
+    const params = new URLSearchParams({
+      destination: destQuery,
+      mode: appleModeByRoute[mode],
+    });
+    if (originQuery) params.set("source", originQuery);
+    return `https://maps.apple.com/directions?${params.toString()}`;
   }
-  if (destCoords) {
-    return `https://www.openstreetmap.org/directions?to=${destCoords[1]},${destCoords[0]}`;
+
+  if (provider === "osm") {
+    if (destCoords && originCoords) {
+      const engine = osmEngineByMode[mode];
+      return `https://www.openstreetmap.org/directions?engine=${engine}&route=${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}`;
+    }
+    if (destCoords) {
+      return `https://www.openstreetmap.org/directions?to=${destCoords[1]},${destCoords[0]}`;
+    }
+    return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(destQuery)}`;
   }
-  const query = destination.address?.trim() || destination.name?.trim();
-  if (!query) return null;
-  return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(query)}`;
+
+  if (provider === "waze") {
+    if (destCoords) {
+      return `https://waze.com/ul?ll=${destCoords[1]},${destCoords[0]}&navigate=yes`;
+    }
+    return `https://waze.com/ul?q=${encodeURIComponent(destQuery)}&navigate=yes`;
+  }
+
+  // Default: Google Maps
+  const params = new URLSearchParams({
+    api: "1",
+    destination: destQuery,
+    travelmode: googleModeByRoute[mode],
+  });
+  if (originQuery) params.set("origin", originQuery);
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
 export function stopExitLocation(stop?: ItineraryStop | null): Location | null {

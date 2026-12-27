@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { useStopDrag } from "./useStopDrag";
 import iconUrl from "@assets/icon.svg";
-import type { ItineraryStop, MapsConfig, RouteMode, TripBooking } from "../../api/types";
+import type { ItineraryStop, MapsConfig, RouteMode, StopCategory, TripBooking } from "../../api/types";
 import {
   buildDayContinuations,
   findDayScheduleConflicts,
@@ -11,8 +11,9 @@ import {
 } from "../../lib/dates";
 import { coordinates, dayColors, stopExitLocation } from "../../lib/maps";
 import type { TravelLeg } from "../../lib/useDayTravel";
-import { EditIcon, PlaneIcon, PlusIcon } from "../Icons";
+import { EditIcon } from "../Icons";
 import { StopCard } from "../StopCard";
+import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
 import { Attribution } from "../maps/Attribution";
 import { TravelLegConnector } from "./TravelLegConnector";
@@ -26,8 +27,6 @@ interface TripItineraryTabProps {
   autoTravelEnabled?: boolean;
   onSetTravelMode?: (fromStopId: string, mode: RouteMode | "skip") => void;
   onToggleAutoTravel?: () => void;
-  transportOnly?: boolean;
-  onTransportOnlyChange?: (next: boolean) => void;
   onReorder: (stop: ItineraryStop, position: number, day: string) => void;
   activeSelectedDay: string;
   totalStops: number;
@@ -37,7 +36,7 @@ interface TripItineraryTabProps {
   selectedStopId?: string;
   mapsConfig?: MapsConfig;
   onSelectDay: (day: string) => void;
-  onAddStop: (dayDate: string) => void;
+  onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
   onOpenBooking?: (bookingId: string) => void;
@@ -59,8 +58,6 @@ export function TripItineraryTab({
   autoTravelEnabled = true,
   onSetTravelMode,
   onToggleAutoTravel,
-  transportOnly = false,
-  onTransportOnlyChange,
   onReorder,
   activeSelectedDay: committedDay,
   totalStops,
@@ -82,7 +79,7 @@ export function TripItineraryTab({
   onMoveDay,
   onDelete,
 }: TripItineraryTabProps) {
-  const { drag, begin } = useStopDrag(canEdit && !busy && !transportOnly, revision, onReorder);
+  const { drag, begin } = useStopDrag(canEdit && !busy, revision, onReorder);
   const activeSelectedDay = drag?.preview ?? committedDay;
   const visibleSlots =
     activeSelectedDay === "all"
@@ -95,18 +92,6 @@ export function TripItineraryTab({
   const routingAvailable = Boolean(mapsConfig?.capabilities.routing);
 
   const continuationsByDate = useMemo(() => buildDayContinuations(daySlots), [daySlots]);
-
-  const transportCount = useMemo(
-    () =>
-      daySlots.reduce(
-        (sum, slot) =>
-          sum +
-          slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
-            .length,
-        0,
-      ),
-    [daySlots],
-  );
 
   const bookingsByStopId = useMemo(() => {
     const map = new Map<string, TripBooking[]>();
@@ -134,30 +119,6 @@ export function TripItineraryTab({
             {daySlots.length} {daySlots.length === 1 ? "day" : "days"} · {totalStops}{" "}
             {totalStops === 1 ? "stop" : "stops"}
           </p>
-        </div>
-        <div className="trip-tab-toolbar-actions">
-          {onTransportOnlyChange && daySlots.length > 0 && (
-            <button
-              type="button"
-              className={`saved-filter-pill ${transportOnly ? "saved-filter-pill--active" : ""}`}
-              aria-pressed={transportOnly}
-              onClick={() => onTransportOnlyChange(!transportOnly)}
-            >
-              <PlaneIcon size={14} />
-              <span>Transport{transportCount > 0 ? ` (${transportCount})` : ""}</span>
-            </button>
-          )}
-          {canEdit && daySlots.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-primary btn-compact"
-              aria-label={visibleSlots.length === 1 ? `Add stop on ${formatLocalDateLong(visibleSlots[0]!.date)}` : undefined}
-              onClick={() => onAddStop(visibleSlots.length === 1 ? visibleSlots[0]!.date : defaultAddDayDate)}
-            >
-              <PlusIcon size={17} />
-              <span>Add stop</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -210,14 +171,10 @@ export function TripItineraryTab({
               : "No itinerary stops have been added to this trip yet."}
           </p>
           {canEdit && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onAddStop(defaultAddDayDate)}
-            >
-              <PlusIcon size={18} />
-              <span>Add stop</span>
-            </button>
+            <AddStopCategoryButton
+              disabled={busy}
+              onSelectCategory={(category) => onAddStop(defaultAddDayDate, category)}
+            />
           )}
         </div>
       ) : (
@@ -226,13 +183,9 @@ export function TripItineraryTab({
             const color = dayColors[daySlots.indexOf(slot) % dayColors.length];
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
             const longDate = formatLocalDateLong(slot.date);
-            const displayedStops = transportOnly
-              ? slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
-              : slot.stops;
+            const displayedStops = slot.stops;
             const conflicts = findDayScheduleConflicts(slot.stops);
-            const continuations = (continuationsByDate.get(slot.date) ?? []).filter(
-              (item) => !transportOnly || item.kind === "arrival",
-            );
+            const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
 
@@ -273,18 +226,6 @@ export function TripItineraryTab({
                     </div>
                     {slot.notes && <p className="day-section-note">{slot.notes}</p>}
                   </div>
-
-                  {canEdit && visibleSlots.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-compact"
-                      onClick={() => onAddStop(slot.date)}
-                      aria-label={`Add stop on ${longDate}`}
-                    >
-                      <PlusIcon size={16} />
-                      <span>Add stop</span>
-                    </button>
-                  )}
                 </div>
 
                 {topContinuations.length > 0 && (
@@ -302,16 +243,16 @@ export function TripItineraryTab({
                   </div>
                 )}
 
-                {!transportOnly && displayedStops[0] && onSetTravelMode && topContinuations.map(({ stop, kind }) => {
+                {displayedStops[0] && onSetTravelMode && topContinuations.map(({ stop, kind }) => {
                   const first = displayedStops[0];
                   const leg = travelLegs[stop.id];
-                  if (!first || kind !== "arrival" || leg?.toStopId !== first.id) return null;
+                  if (!first || kind !== "arrival") return null;
                   return (
                     <TravelLegConnector
                       key={stop.id}
                       fromStop={stop}
                       toStop={first}
-                      leg={leg}
+                      leg={leg?.toStopId === first.id ? leg : undefined}
                       routingAvailable={routingAvailable}
                       autoEnabled={autoTravelEnabled}
                       onSetMode={onSetTravelMode}
@@ -322,11 +263,7 @@ export function TripItineraryTab({
                 {displayedStops.length === 0 ? (
                   <div className="empty-day-card">
                     <p className="muted-copy">
-                      {transportOnly
-                        ? "No flights or transit legs on this day."
-                        : drag
-                          ? "Drop stop here"
-                          : "No stops planned for this day yet."}
+                      {drag ? "Drop stop here" : "No stops planned for this day yet."}
                     </p>
                   </div>
                 ) : (
@@ -335,7 +272,7 @@ export function TripItineraryTab({
                       const fullIndex = slot.stops.indexOf(stop);
                       const nextStop = displayedStops[idx + 1];
                       const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
-                      const rawLeg = !transportOnly ? travelLegs[stop.id] : undefined;
+                      const rawLeg = travelLegs[stop.id];
                       const matchingLeg =
                         rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
 
@@ -347,7 +284,7 @@ export function TripItineraryTab({
                             moving={drag?.id === stop.id}
                             dropBefore={gap === fullIndex}
                             onPointerDown={
-                              canEdit && !busy && !transportOnly
+                              canEdit && !busy
                                 ? (event) => begin(event, stop, fullIndex)
                                 : undefined
                             }
@@ -377,7 +314,7 @@ export function TripItineraryTab({
                             onMoveDay={onMoveDay}
                             onDelete={onDelete}
                           />
-                          {nextStop && matchingLeg && onSetTravelMode && (
+                          {nextStop && onSetTravelMode && (
                             <li className="timeline-travel-item">
                               <TravelLegConnector
                                 fromStop={stop}
@@ -394,6 +331,14 @@ export function TripItineraryTab({
                       );
                     })}
                   </ol>
+                )}
+
+                {canEdit && (
+                  <AddStopCategoryButton
+                    dayLabel={longDate}
+                    disabled={busy}
+                    onSelectCategory={(category) => onAddStop(slot.date, category)}
+                  />
                 )}
 
                 {nightStays.length > 0 && (

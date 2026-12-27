@@ -1,3 +1,8 @@
+import {
+  readDirectionsProvider,
+  writeDirectionsProvider,
+  type DirectionsProvider,
+} from "./directions";
 import { mapStorageKey, readMapAppearance, type MapAppearance } from "./mapAppearance";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
@@ -28,6 +33,8 @@ function getSystemTheme(): ResolvedTheme {
 interface ThemeContextValue {
   mapAppearance: MapAppearance;
   setMapAppearance: (value: MapAppearance) => void;
+  directionsProvider: DirectionsProvider;
+  setDirectionsProvider: (value: DirectionsProvider) => void;
   preference: ThemePreference;
   resolved: ResolvedTheme;
   setPreference: (pref: ThemePreference) => void;
@@ -37,6 +44,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mapAppearance, setMapState] = useState(readMapAppearance);
+  const [directionsProvider, setDirectionsState] = useState<DirectionsProvider>(readDirectionsProvider);
   function setMapAppearance(next: MapAppearance) {
     setMapState(next);
     try {
@@ -44,6 +52,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // Keep using the in-memory preference if browser storage is restricted.
     }
+  }
+  function setDirectionsProvider(next: DirectionsProvider) {
+    setDirectionsState(next);
+    writeDirectionsProvider(next);
   }
 
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readStoredPreference());
@@ -82,7 +94,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ mapAppearance, setMapAppearance, preference, resolved, setPreference }}>
+    <ThemeContext.Provider
+      value={{
+        mapAppearance,
+        setMapAppearance,
+        directionsProvider,
+        setDirectionsProvider,
+        preference,
+        resolved,
+        setPreference,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );
@@ -94,4 +116,10 @@ export function useTheme(): ThemeContextValue {
     throw new Error("useTheme must be used within ThemeProvider");
   }
   return value;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useDirectionsProvider(): DirectionsProvider {
+  const value = useContext(ThemeContext);
+  return value?.directionsProvider ?? readDirectionsProvider();
 }

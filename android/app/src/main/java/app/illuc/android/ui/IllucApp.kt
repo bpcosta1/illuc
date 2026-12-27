@@ -1,5 +1,7 @@
 package app.illuc.android.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.maps.OfflineTripStore
 import app.illuc.android.ui.maps.TripMapScreen
 import app.illuc.android.ui.screens.SettingsScreen
@@ -45,9 +49,14 @@ import app.illuc.android.ui.screens.TripEditorScreen
 import app.illuc.android.ui.screens.TripMembersSheet
 import app.illuc.android.ui.screens.TripsScreen
 import app.illuc.android.ui.state.IllucViewModel
+import app.illuc.android.ui.state.TicketViewerState
 import app.illuc.android.ui.theme.IllucTheme
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
+
+private enum class AppRootRoute { SIGN_IN, MAIN, SETTINGS }
+private data class NarrowWorkspaceTarget(val key: String, val snapshot: TripSnapshot)
 
 @Composable
 fun IllucApp(
@@ -94,135 +103,194 @@ fun IllucApp(
         reduceTransparency = state.reduceTransparency,
     ) {
         val colors = LocalIllucColors.current
+        val reducedMotion = LocalReducedMotion.current
+        val session = state.activeSession
+        val rootRoute = when {
+            session == null -> AppRootRoute.SIGN_IN
+            state.settings.isOpen -> AppRootRoute.SETTINGS
+            else -> AppRootRoute.MAIN
+        }
+        var lastTicketViewer by remember { mutableStateOf<TicketViewerState?>(null) }
+        if (state.ticketViewer != null) {
+            lastTicketViewer = state.ticketViewer
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.canvas),
         ) {
-            val session = state.activeSession
-            if (session == null) {
-                SignInScreen(
-                    state = state.signIn,
-                    sessionExpiredNotice = state.sessionExpiredNotice,
-                    onServerUrlChange = viewModel::updateServerUrl,
-                    onUsernameChange = viewModel::updateUsername,
-                    onPasswordChange = viewModel::updatePassword,
-                    onDeviceNameChange = viewModel::updateDeviceName,
-                    onTestConnection = viewModel::testServerConnection,
-                    onSignIn = viewModel::signIn,
-                    onDismissSessionNotice = viewModel::dismissSessionExpiredNotice,
-                )
-            } else if (state.settings.isOpen) {
-                SettingsScreen(session, state, viewModel)
-            } else {
-                val selectedSnapshot = state.selectedTripSnapshot
-                val tripTitles = remember(state.trips) { state.trips.associate { it.id to it.title } }
+            AnimatedContent(
+                targetState = rootRoute,
+                transitionSpec = {
+                    when {
+                        initialState == AppRootRoute.SIGN_IN || targetState == AppRootRoute.SIGN_IN ->
+                            IllucMotion.fadeScaleTransition(reducedMotion)
+                        targetState == AppRootRoute.SETTINGS ->
+                            IllucMotion.pushTransition(forward = true, reducedMotion = reducedMotion)
+                        else ->
+                            IllucMotion.pushTransition(forward = false, reducedMotion = reducedMotion)
+                    }
+                },
+                label = "App root route",
+            ) { route ->
+                when (route) {
+                    AppRootRoute.SIGN_IN -> SignInScreen(
+                        state = state.signIn,
+                        sessionExpiredNotice = state.sessionExpiredNotice,
+                        onServerUrlChange = viewModel::updateServerUrl,
+                        onUsernameChange = viewModel::updateUsername,
+                        onPasswordChange = viewModel::updatePassword,
+                        onDeviceNameChange = viewModel::updateDeviceName,
+                        onTestConnection = viewModel::testServerConnection,
+                        onSignIn = viewModel::signIn,
+                        onDismissSessionNotice = viewModel::dismissSessionExpiredNotice,
+                    )
+                    AppRootRoute.SETTINGS -> {
+                        if (session != null) {
+                            SettingsScreen(session, state, viewModel)
+                        }
+                    }
+                    AppRootRoute.MAIN -> {
+                        if (session != null) {
+                            val selectedSnapshot = state.selectedTripSnapshot
+                            val tripTitles = remember(state.trips) { state.trips.associate { it.id to it.title } }
 
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isMasterDetailWide = maxWidth >= 1120.dp
-                    val showTripListBesideWorkspace = isMasterDetailWide || (maxWidth >= 720.dp && selectedSnapshot == null)
+                            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                val isMasterDetailWide = maxWidth >= 1120.dp
+                                val showTripListBesideWorkspace = isMasterDetailWide || (maxWidth >= 720.dp && selectedSnapshot == null)
 
-                    if (showTripListBesideWorkspace) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            TripsScreen(
-                                trips = state.trips,
-                                selectedTripId = state.selectedTripId,
-                                isOnline = state.isOnline,
-                                lastRefreshedAt = state.lastAllTripsRefreshedAt,
-                                isRefreshing = state.isRefreshingTrips,
-                                errorText = state.tripsError,
-                                onSelectTrip = viewModel::selectTrip,
-                                onNewTrip = { viewModel.openNewTripEditor() },
-                                onRefresh = viewModel::refreshAllTrips,
-                                onOpenSettings = viewModel::openSettings,
-                                modifier = Modifier
-                                    .width(340.dp)
-                                    .fillMaxHeight(),
-                            )
-                            VerticalDivider(color = colors.divider)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            ) {
-                                if (workspaceKey != null && selectedSnapshot != null) {
-                                    workspaceStateHolder.SaveableStateProvider(workspaceKey) {
-                                        TripMapScreen(
-                                            snapshot = selectedSnapshot,
-                                            session = session,
-                                            config = state.mapsConfig,
-                                            configError = state.mapsConfigError,
-                                            initialDay = state.selectedDayFilter,
-                                            initialStopId = state.mapSelectedStopId,
-                                            tripTitles = tripTitles,
+                                if (showTripListBesideWorkspace) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        TripsScreen(
+                                            trips = state.trips,
+                                            selectedTripId = state.selectedTripId,
                                             isOnline = state.isOnline,
-                                            viewModel = viewModel,
-                                            showBackButton = false,
+                                            lastRefreshedAt = state.lastAllTripsRefreshedAt,
+                                            isRefreshing = state.isRefreshingTrips,
+                                            errorText = state.tripsError,
+                                            onSelectTrip = viewModel::selectTrip,
+                                            onNewTrip = { viewModel.openNewTripEditor() },
+                                            onRefresh = viewModel::refreshAllTrips,
+                                            onOpenSettings = viewModel::openSettings,
+                                            modifier = Modifier
+                                                .width(340.dp)
+                                                .fillMaxHeight(),
                                         )
+                                        VerticalDivider(color = colors.divider)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            if (workspaceKey != null && selectedSnapshot != null) {
+                                                workspaceStateHolder.SaveableStateProvider(workspaceKey) {
+                                                    TripMapScreen(
+                                                        snapshot = selectedSnapshot,
+                                                        session = session,
+                                                        config = state.mapsConfig,
+                                                        configError = state.mapsConfigError,
+                                                        initialDay = state.selectedDayFilter,
+                                                        initialStopId = state.mapSelectedStopId,
+                                                        tripTitles = tripTitles,
+                                                        isOnline = state.isOnline,
+                                                        viewModel = viewModel,
+                                                        showBackButton = false,
+                                                    )
+                                                }
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(32.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(24.dp),
+                                                        color = colors.surface,
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.padding(24.dp),
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = "Select a trip",
+                                                                style = MaterialTheme.typography.titleLarge,
+                                                                color = colors.primaryText,
+                                                            )
+                                                            Text(
+                                                                text = "Pick a trip on the left to inspect its offline itinerary, saved places, and bookings.",
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = colors.secondaryText,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 } else {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(32.dp),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(24.dp),
-                                            color = colors.surface,
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(24.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Text(
-                                                    text = "Select a trip",
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    color = colors.primaryText,
-                                                )
-                                                Text(
-                                                    text = "Pick a trip on the left to inspect its offline itinerary, saved places, and bookings.",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = colors.secondaryText,
+                                    val narrowTarget = if (workspaceKey != null && selectedSnapshot != null) {
+                                        NarrowWorkspaceTarget(workspaceKey, selectedSnapshot)
+                                    } else {
+                                        null
+                                    }
+                                    AnimatedContent(
+                                        targetState = narrowTarget,
+                                        contentKey = { it?.key },
+                                        transitionSpec = {
+                                            when {
+                                                initialState == null && targetState != null ->
+                                                    IllucMotion.pushTransition(forward = true, reducedMotion = reducedMotion)
+                                                initialState != null && targetState == null ->
+                                                    IllucMotion.pushTransition(forward = false, reducedMotion = reducedMotion)
+                                                else ->
+                                                    IllucMotion.crossfadeTransition(reducedMotion)
+                                            }
+                                        },
+                                        label = "Trips and workspace",
+                                    ) { target ->
+                                        if (target != null) {
+                                            workspaceStateHolder.SaveableStateProvider(target.key) {
+                                                TripMapScreen(
+                                                    snapshot = target.snapshot,
+                                                    session = session,
+                                                    config = state.mapsConfig,
+                                                    configError = state.mapsConfigError,
+                                                    initialDay = state.selectedDayFilter,
+                                                    initialStopId = state.mapSelectedStopId,
+                                                    tripTitles = tripTitles,
+                                                    isOnline = state.isOnline,
+                                                    viewModel = viewModel,
+                                                    showBackButton = true,
                                                 )
                                             }
+                                        } else {
+                                            TripsScreen(
+                                                trips = state.trips,
+                                                selectedTripId = state.selectedTripId,
+                                                isOnline = state.isOnline,
+                                                lastRefreshedAt = state.lastAllTripsRefreshedAt,
+                                                isRefreshing = state.isRefreshingTrips,
+                                                errorText = state.tripsError,
+                                                onSelectTrip = viewModel::selectTrip,
+                                                onNewTrip = { viewModel.openNewTripEditor() },
+                                                onRefresh = viewModel::refreshAllTrips,
+                                                onOpenSettings = viewModel::openSettings,
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
-                    } else if (workspaceKey != null && selectedSnapshot != null) {
-                        workspaceStateHolder.SaveableStateProvider(workspaceKey) {
-                            TripMapScreen(
-                                snapshot = selectedSnapshot,
-                                session = session,
-                                config = state.mapsConfig,
-                                configError = state.mapsConfigError,
-                                initialDay = state.selectedDayFilter,
-                                initialStopId = state.mapSelectedStopId,
-                                tripTitles = tripTitles,
-                                isOnline = state.isOnline,
-                                viewModel = viewModel,
-                                showBackButton = true,
-                            )
-                        }
-                    } else {
-                        TripsScreen(
-                            trips = state.trips,
-                            selectedTripId = state.selectedTripId,
-                            isOnline = state.isOnline,
-                            lastRefreshedAt = state.lastAllTripsRefreshedAt,
-                            isRefreshing = state.isRefreshingTrips,
-                            errorText = state.tripsError,
-                            onSelectTrip = viewModel::selectTrip,
-                            onNewTrip = { viewModel.openNewTripEditor() },
-                            onRefresh = viewModel::refreshAllTrips,
-                            onOpenSettings = viewModel::openSettings,
-                        )
                     }
                 }
+            }
+
+            if (session != null && !state.settings.isOpen) {
+                val selectedSnapshot = state.selectedTripSnapshot
 
                 state.tripEditor?.let { tripEditor ->
                     LaunchedEffect(state.isOnline) {
@@ -249,15 +317,15 @@ fun IllucApp(
                         state = stopEditor,
                         savedPlaces = selectedSnapshot?.savedPlaces.orEmpty(),
                         tripBookings = selectedSnapshot?.bookings.orEmpty(),
+                        tripTickets = state.tripTickets,
                         tripHomeTimeZone = selectedSnapshot?.trip?.homeTimeZone,
                         tripDestination = selectedSnapshot?.trip?.destination,
                         isOnline = state.isOnline,
                         onUpdateDraft = viewModel::updateStopDraft,
                         onSave = viewModel::saveStopDraft,
-                        onCreateNewBooking = {
-                            viewModel.openBookingEditor(
+                        onCreateNewTicket = {
+                            viewModel.openTicketEditor(
                                 prelinkedStopId = stopEditor.draft.stopId,
-                                defaultCategory = stopEditor.draft.category,
                             )
                         },
                         mapsCapabilities = state.mapsConfig?.capabilities,
@@ -305,6 +373,7 @@ fun IllucApp(
                 state.ticketEditor?.let { ticketEditor ->
                     TicketEditorSheet(
                         state = ticketEditor,
+                        allStops = selectedSnapshot?.allStops.orEmpty(),
                         members = state.tripMembersCache,
                         currentUserId = session.userId,
                         currentUserDisplayName = session.displayName.ifBlank { session.username },
@@ -340,12 +409,13 @@ fun IllucApp(
                     TripMembersSheet(
                         state = membersSheet,
                         currentUserId = session.userId,
+                        serverUrl = session.serverUrl,
                         isOnline = state.isOnline,
                         onRefresh = viewModel::refreshTripMembers,
-                        onSearchQueryChange = viewModel::updateMemberSearchQuery,
-                        onSelectCandidate = viewModel::selectMemberCandidate,
-                        onSelectAddRole = viewModel::updateAddMemberRole,
-                        onAddMember = viewModel::addTripMember,
+                        onSelectInviteRole = viewModel::updateTripInviteRole,
+                        onCreateInviteLink = viewModel::createTripInvitation,
+                        onRevokeInviteLink = viewModel::revokeTripInvitation,
+                        onCopiedFeedback = viewModel::showNotice,
                         onChangeRole = viewModel::updateTripMemberRole,
                         onRemoveMember = viewModel::removeTripMember,
                         onTransferOwnership = viewModel::transferTripOwnership,
@@ -354,12 +424,18 @@ fun IllucApp(
                     )
                 }
 
-                state.ticketViewer?.let { viewer ->
-                    TicketViewerScreen(
-                        state = viewer,
-                        onCopiedFeedback = viewModel::showNotice,
-                        onClose = viewModel::closeTicketViewer,
-                    )
+                AnimatedVisibility(
+                    visible = state.ticketViewer != null,
+                    enter = IllucMotion.modalEnter(reducedMotion),
+                    exit = IllucMotion.modalExit(reducedMotion),
+                ) {
+                    lastTicketViewer?.let { viewer ->
+                        TicketViewerScreen(
+                            state = viewer,
+                            onCopiedFeedback = viewModel::showNotice,
+                            onClose = viewModel::closeTicketViewer,
+                        )
+                    }
                 }
             }
 

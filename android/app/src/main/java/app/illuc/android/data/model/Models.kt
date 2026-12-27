@@ -86,10 +86,29 @@ data class TripMember(
     val joinedAt: String,
 )
 
+data class TripInvitationInfo(
+    val id: String,
+    val role: TripCollaboratorRole,
+    val createdBy: UserSummary,
+    val expiresAt: String,
+    val createdAt: String,
+    val usesCount: Int = 0,
+    val note: String? = null,
+    val revokedAt: String? = null,
+    val lastUsedAt: String? = null,
+)
+
+data class CreatedTripInvitation(
+    val invitation: TripInvitationInfo,
+    val token: String,
+    val invitePath: String,
+)
+
 data class TripMembersInfo(
     val tripId: String,
     val myRole: TripRole,
     val members: List<TripMember>,
+    val tripInvitations: List<TripInvitationInfo> = emptyList(),
 )
 
 data class ServerInfo(

@@ -62,10 +62,36 @@ internal fun Modifier.pressAction(onClick: () -> Unit): Modifier {
 }
 
 @Composable
-internal fun GlassIcon(icon: ImageVector, label: String, backdrop: LayerBackdrop? = null, onClick: () -> Unit) {
+internal fun GlassIcon(icon: ImageVector, label: String, backdrop: LayerBackdrop?, onClick: () -> Unit) {
     GlassControlSurface(Modifier.size(48.dp), contentPadding = PaddingValues(0.dp),
         backdrop = backdrop, onClick = onClick) {
         Icon(icon, label, tint = LocalIllucColors.current.primaryText)
+    }
+}
+
+/**
+ * Solid tonal circular icon button for opaque sheets, forms, and inline controls.
+ */
+@Composable
+internal fun SolidIconButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    Surface(
+        modifier = modifier
+            .size(48.dp)
+            .then(if (enabled) Modifier.pressAction(onClick) else Modifier),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (enabled) colors.primaryText else colors.primaryText.copy(alpha = 0.38f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(20.dp))
+        }
     }
 }
 
@@ -95,14 +121,14 @@ internal fun EditorSheet(
         dragHandle = { BottomSheetDefaults.DragHandle(width = 36.dp, color = colors.divider) },
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassIcon(Icons.Rounded.Close, "Cancel") { if (!saving) onClose() }
+            SolidIconButton(Icons.Rounded.Close, "Cancel", enabled = !saving) { if (!saving) onClose() }
             Text(title, Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.titleLarge)
-            GlassActionButton(
+            IllucActionButton(
                 onClick = onSave, enabled = enabled && !saving,
                 modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp),
             ) {
-                if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = colors.primaryText, strokeWidth = 2.dp)
+                if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = colors.onAction, strokeWidth = 2.dp)
                 else Icon(Icons.Rounded.Check, confirm)
             }
         }

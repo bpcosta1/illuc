@@ -8,6 +8,7 @@ import {
   CheckIcon,
   ContrastIcon,
   DevicesIcon,
+  DirectionsIcon,
   MoonIcon,
   ServerIcon,
   ShieldIcon,
@@ -18,6 +19,7 @@ import { MapAppearanceSettings } from "../components/maps/MapAppearanceSettings"
 import { SessionsSettings } from "../components/SessionsSettings";
 import { UserMenu } from "../components/UserMenu";
 import { useAuth } from "../lib/auth";
+import { DIRECTIONS_PROVIDERS, directionsProviderLabel } from "../lib/directions";
 import type { AdminSummary, SettingsSection } from "../lib/settingsHelpers";
 import { useTheme } from "../lib/theme";
 import "../styles/settings.css";
@@ -41,7 +43,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
   const [adminSummary, setAdminSummary] = useState<AdminSummary | null>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const { serverInfo, isAdmin } = useAuth();
-  const { preference, resolved, setPreference } = useTheme();
+  const { preference, resolved, setPreference, directionsProvider, setDirectionsProvider } = useTheme();
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
@@ -202,6 +204,51 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                   </section>
 
                   <MapAppearanceSettings />
+
+                  <section className="settings-card" aria-label="Directions">
+                    <div className="settings-card-header">
+                      <div>
+                        <h3 className="settings-card-heading">Open directions in</h3>
+                        <p className="settings-card-subcopy">
+                          Preferred map app for directions across all trips on this browser.
+                        </p>
+                      </div>
+                      <span className="settings-chip">
+                        {directionsProviderLabel(directionsProvider)}
+                      </span>
+                    </div>
+                    <div
+                      className="directions-provider-choices"
+                      role="group"
+                      aria-label="Preferred directions app"
+                    >
+                      {DIRECTIONS_PROVIDERS.map((option) => {
+                        const selected = directionsProvider === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            className="directions-provider-choice"
+                            aria-pressed={selected}
+                            onClick={() => setDirectionsProvider(option.id)}
+                          >
+                            <span className="directions-provider-icon" aria-hidden="true">
+                              <DirectionsIcon size={18} />
+                            </span>
+                            <span className="directions-provider-copy">
+                              <strong>{option.label}</strong>
+                              <span>{option.description}</span>
+                            </span>
+                            {selected && (
+                              <span className="directions-provider-check" aria-hidden="true">
+                                <CheckIcon size={16} />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 </div>
               )}
 

@@ -1,5 +1,6 @@
 package app.illuc.android.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,12 +61,14 @@ import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.ui.components.ConflictDraftBanner
 import app.illuc.android.ui.components.DatePickerField
 import app.illuc.android.ui.components.EditorSheet
 import app.illuc.android.ui.components.IllucDatePickerDialog
 import app.illuc.android.ui.components.IllucLabeledTextField
+import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.IllucTimePickerDialog
 import app.illuc.android.ui.components.PickerRow
 import app.illuc.android.ui.components.TimeZonePickerField
@@ -79,6 +82,7 @@ import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.StopDraft
 import app.illuc.android.ui.state.StopEditorUiState
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TimeZoneCatalog
@@ -94,18 +98,20 @@ fun StopEditorScreen(
     state: StopEditorUiState,
     savedPlaces: List<SavedPlace>,
     tripBookings: List<TripBooking> = emptyList(),
+    tripTickets: List<TicketWithOfflineState> = emptyList(),
     tripHomeTimeZone: String?,
     tripDestination: PlaceLocation?,
     isOnline: Boolean,
     onUpdateDraft: ((StopDraft) -> StopDraft) -> Unit,
     onSave: () -> Unit,
-    onCreateNewBooking: () -> Unit = {},
+    onCreateNewTicket: () -> Unit = {},
     mapsCapabilities: MapCapabilities?,
     onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onReloadConflict: (keepDraft: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    val reducedMotion = LocalReducedMotion.current
     val draft = state.draft
     val isTravelLeg = draft.category == StopCategory.FLIGHT || draft.category == StopCategory.TRANSIT
     val isLodging = draft.category == StopCategory.LODGING
@@ -537,69 +543,85 @@ fun StopEditorScreen(
                     "Start date & time zone" + draft.startTimeZone.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
             }
         }
-        if (isTravelLeg || separateDate || timingErrors || showTimingOptions) {
-            DatePickerField(
-                label = if (isTravelLeg) "Departure date" else "Start date",
-                isoDate = draft.startDate.ifBlank { draft.dayDate },
-                errorText = state.fieldErrors["start.date"],
-                onClick = { dateTarget = StopDateTarget.START },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TimeZonePickerField(
-                label = if (isTravelLeg) "Departure time zone" else "Start time zone",
-                timeZoneId = draft.startTimeZone,
-                placeholder = "Search city or country",
-                errorText = state.fieldErrors["start.timeZone"],
-                referenceDate = startRefDate,
-                onClick = { tzPickerTarget = TimeZoneTarget.START },
-                onClear = { onUpdateDraft { it.copy(startTimeZone = "") } },
-                modifier = Modifier.fillMaxWidth(),
-            )
+        AnimatedVisibility(
+            visible = isTravelLeg || separateDate || timingErrors || showTimingOptions,
+            enter = IllucMotion.expandEnter(reducedMotion),
+            exit = IllucMotion.collapseExit(reducedMotion),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DatePickerField(
+                    label = if (isTravelLeg) "Departure date" else "Start date",
+                    isoDate = draft.startDate.ifBlank { draft.dayDate },
+                    errorText = state.fieldErrors["start.date"],
+                    onClick = { dateTarget = StopDateTarget.START },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TimeZonePickerField(
+                    label = if (isTravelLeg) "Departure time zone" else "Start time zone",
+                    timeZoneId = draft.startTimeZone,
+                    placeholder = "Search city or country",
+                    errorText = state.fieldErrors["start.timeZone"],
+                    referenceDate = startRefDate,
+                    onClick = { tzPickerTarget = TimeZoneTarget.START },
+                    onClear = { onUpdateDraft { it.copy(startTimeZone = "") } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
-        if (schedulePreview != null) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.selected,
-                border = BorderStroke(1.dp, colors.action.copy(alpha = 0.35f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+        AnimatedVisibility(
+            visible = schedulePreview != null,
+            enter = IllucMotion.expandEnter(reducedMotion),
+            exit = IllucMotion.collapseExit(reducedMotion),
+        ) {
+            schedulePreview?.let { preview ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.selected,
+                    border = BorderStroke(1.dp, colors.action.copy(alpha = 0.35f)),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = colors.action,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = schedulePreview.primary,
-                        style = TabularTimeStyle,
-                        color = colors.primaryText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (schedulePreview.dayOffsetBadge != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.sunsetAccent,
-                        ) {
-                            Text(
-                                text = schedulePreview.dayOffsetBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (colors.isDark) colors.canvas else colors.primaryText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = colors.action,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = preview.primary,
+                            style = TabularTimeStyle,
+                            color = colors.primaryText,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (preview.dayOffsetBadge != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.sunsetAccent,
+                            ) {
+                                Text(
+                                    text = preview.dayOffsetBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (colors.isDark) colors.canvas else colors.primaryText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (showEndMoment) {
+        AnimatedVisibility(
+            visible = showEndMoment,
+            enter = IllucMotion.expandEnter(reducedMotion),
+            exit = IllucMotion.collapseExit(reducedMotion),
+        ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = colors.canvas,
@@ -870,32 +892,37 @@ fun StopEditorScreen(
 
         HorizontalDivider(color = colors.divider)
 
-        // Link existing trip bookings or create a new one inline
+        // Link existing tickets / bookings or upload a new ticket inline
+        val ticketLabelsByBookingId = remember(tripTickets) {
+            tripTickets.groupBy { it.ticket.bookingId }.mapValues { (_, list) ->
+                list.mapNotNull { it.ticket.label.trim().takeIf { l -> l.isNotEmpty() } }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Link booking",
+                text = "Link ticket",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.primaryText,
             )
             if (isOnline) {
                 TextButton(
-                    onClick = onCreateNewBooking,
+                    onClick = onCreateNewTicket,
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("New booking")
+                    Text("New ticket")
                 }
             }
         }
 
         if (tripBookings.isEmpty()) {
             Text(
-                text = "No trip bookings yet. Add bookings in Bookings or tap New booking to link confirmations and tickets to this stop.",
+                text = "No trip tickets yet. Upload tickets in Tickets or tap New ticket to associate one with this stop.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.secondaryText,
             )
@@ -903,6 +930,12 @@ fun StopEditorScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 tripBookings.forEach { booking ->
                     val linked = booking.id in draft.linkedBookingIds
+                    val ticketLabels = ticketLabelsByBookingId[booking.id].orEmpty()
+                    val ticketSummary = when {
+                        ticketLabels.isEmpty() -> null
+                        ticketLabels.size == 1 -> "Ticket: ${ticketLabels.first()}"
+                        else -> "${ticketLabels.size} tickets (${ticketLabels.take(2).joinToString(", ")}${if (ticketLabels.size > 2) "..." else ""})"
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = colors.canvas,
@@ -940,6 +973,7 @@ fun StopEditorScreen(
                                     color = colors.primaryText,
                                 )
                                 val subtitle = listOfNotNull(
+                                    ticketSummary,
                                     booking.provider?.takeIf { it.isNotBlank() },
                                     booking.referenceCode?.takeIf { it.isNotBlank() },
                                     DateTimeFormatting.formatBookingDateRange(booking.start, booking.end),

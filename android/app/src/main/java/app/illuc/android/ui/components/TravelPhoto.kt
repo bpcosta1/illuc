@@ -19,7 +19,11 @@ private fun landscape(id: String) = when (id.hashCode().toUInt() % 3u) {
 
 @DrawableRes
 internal fun TripSummary.coverPhoto(): Int {
-    val name = destination?.name?.ifBlank { title } ?: title
+    return tripCover(id, destination?.name?.ifBlank { title } ?: title)
+}
+
+@DrawableRes
+internal fun tripCover(id: String, name: String): Int {
     return when {
         Regex("""\bporto\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> R.drawable.travel_porto
         Regex("""\bkyoto\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> R.drawable.travel_kyoto

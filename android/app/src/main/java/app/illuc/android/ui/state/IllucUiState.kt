@@ -16,6 +16,7 @@ import app.illuc.android.data.api.WriteTicketRequestDto
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.BookingReferenceDraft
+import app.illuc.android.data.model.CreatedTripInvitation
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
@@ -32,19 +33,21 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
+import app.illuc.android.data.model.TripInvitationInfo
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
-import app.illuc.android.data.model.UserSummary
 import app.illuc.android.ui.maps.DayRouteState
 import java.time.Instant
 import java.util.Base64
 
-enum class TripWorkspaceTab {
-    ITINERARY,
-    SAVED,
-    BOOKINGS,
+enum class TripWorkspaceTab(val label: String, val supportsMap: Boolean = false) {
+    ITINERARY("Itinerary", true),
+    SAVED("Saved places", true),
+    TRANSPORTS("Transports"),
+    BOOKINGS("Bookings"),
+    DETAILS("Details"),
 }
 
 data class ConflictNotice(
@@ -223,9 +226,10 @@ data class StopDraft(
             )
         }
 
-    fun toCreateRequest(): CreateStopRequestDto = CreateStopRequestDto(
+    fun toCreateRequest(position: Int? = null): CreateStopRequestDto = CreateStopRequestDto(
         expectedRevision = baseRevision,
         dayDate = dayDate.trim(),
+        position = position,
         category = category.apiValue,
         title = title.trim(),
         start = buildStartMoment()?.let { LocalMomentDto.fromDomain(it) },
@@ -240,7 +244,7 @@ data class StopDraft(
         savedPlaceId = savedPlaceId,
     )
 
-    fun toUpdatePayload(): UpdateStopPayload {
+    fun toUpdatePayload(position: PatchValue<Int> = PatchValue.Unchanged): UpdateStopPayload {
         val startMoment = buildStartMoment()
         val endMoment = buildEndMoment()
         val loc = buildLocation()
@@ -254,6 +258,7 @@ data class StopDraft(
             } else {
                 PatchValue.Unchanged
             },
+            position = position,
             category = if (orig == null || orig.category != category) {
                 PatchValue.Set(category)
             } else {
@@ -493,6 +498,7 @@ data class TicketEditorUiState(
     val bookingTitle: String = "",
     val bookingCategory: StopCategory = StopCategory.ACTIVITY,
     val bookingStopIds: Set<String> = emptySet(),
+    val initialBookingStopIds: Set<String> = emptySet(),
     val label: String = "",
     val holderIds: Set<String> = emptySet(),
     val recipientIds: Set<String> = emptySet(),
@@ -551,6 +557,7 @@ data class TicketEditorUiState(
             bookingTitle == other.bookingTitle &&
             bookingCategory == other.bookingCategory &&
             bookingStopIds == other.bookingStopIds &&
+            initialBookingStopIds == other.initialBookingStopIds &&
             label == other.label &&
             holderIds == other.holderIds &&
             recipientIds == other.recipientIds &&
@@ -580,12 +587,19 @@ data class TicketEditorUiState(
     }
 
     companion object {
-        fun fromTicket(tripId: String, ticket: Ticket, revision: Long): TicketEditorUiState =
+        fun fromTicket(
+            tripId: String,
+            ticket: Ticket,
+            revision: Long,
+            bookingStopIds: Set<String> = emptySet(),
+        ): TicketEditorUiState =
             TicketEditorUiState(
                 tripId = tripId,
                 bookingId = ticket.bookingId,
                 ticketId = ticket.id,
                 baseRevision = revision,
+                bookingStopIds = bookingStopIds,
+                initialBookingStopIds = bookingStopIds,
                 label = ticket.label,
                 holderIds = ticket.holderIds.toSet(),
                 recipientIds = ticket.recipientIds.toSet(),
@@ -618,14 +632,12 @@ data class TripMembersSheetUiState(
     val tripTitle: String,
     val myRole: TripRole,
     val members: List<TripMember> = emptyList(),
+    val invitations: List<TripInvitationInfo> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val isSubmitting: Boolean = false,
-    val searchQuery: String = "",
-    val searchResults: List<UserSummary> = emptyList(),
-    val isSearchingUsers: Boolean = false,
-    val addUsername: String = "",
-    val addRole: TripCollaboratorRole = TripCollaboratorRole.EDITOR,
+    val inviteRole: TripCollaboratorRole = TripCollaboratorRole.EDITOR,
+    val createdInvitation: CreatedTripInvitation? = null,
 )
 
 data class IllucUiState(

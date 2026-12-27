@@ -33,21 +33,24 @@ internal class TicketService(private val database: Database, private val clock: 
             stmt.setObject(2, userId)
             stmt.setObject(3, userId)
             stmt.executeQuery().use { rs ->
-                TicketListResponse(buildList {
-                    while (rs.next()) add(
-                        Ticket(
-                            rs.getString("id"), rs.getString("booking_id"), rs.getString("label"),
-                            rs.getString("uploader_id"), rs.ids("holder_ids"), rs.ids("recipient_ids"),
-                            rs.getString("url"), rs.getString("media_type"), rs.getObject("size") as Int?,
-                        ),
-                    )
-                })
+                TicketListResponse(
+                    buildList {
+                        while (rs.next()) {
+                            add(
+                                Ticket(
+                                    rs.getString("id"), rs.getString("booking_id"), rs.getString("label"),
+                                    rs.getString("uploader_id"), rs.ids("holder_ids"), rs.ids("recipient_ids"),
+                                    rs.getString("url"), rs.getString("media_type"), rs.getObject("size") as Int?,
+                                ),
+                            )
+                        }
+                    },
+                )
             }
         }
     }
 
-    private fun ResultSet.ids(name: String): List<String> =
-        (getArray(name).array as Array<*>).map { it.toString() }
+    private fun ResultSet.ids(name: String): List<String> = (getArray(name).array as Array<*>).map { it.toString() }
 
     fun download(tripId: UUID, userId: UUID, id: UUID): TicketSource = database.inTransaction(readOnly = true) { conn ->
         trips.requireTripAccess(conn, tripId, userId)

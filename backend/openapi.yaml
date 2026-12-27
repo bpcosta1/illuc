@@ -651,7 +651,7 @@ paths:
   /api/v1/trips/{tripId}/members:
     get:
       tags: [Trips]
-      summary: List owner and collaborators of a trip
+      summary: List owner, collaborators, and active trip invite links
       operationId: listTripMembers
       security:
         - bearerAuth: []
@@ -659,7 +659,7 @@ paths:
         - $ref: "#/components/parameters/TripId"
       responses:
         "200":
-          description: Trip owner, members, and (for admin owners) pending trip invitations.
+          description: Trip owner, members, and (for owners) active trip-join invite links.
           content:
             application/json:
               schema:
@@ -671,10 +671,35 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/trips/{tripId}/invitations:
+    get:
+      tags: [Trips]
+      summary: List active shareable trip-join invite links (owner only)
+      operationId: listTripInvitations
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: Active trip-join invite links for this trip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripInvitationListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
     post:
       tags: [Trips]
-      summary: Add an existing user to a trip with editor or viewer role (owner only)
-      operationId: addTripMember
+      summary: Create a shareable trip-join invite link for existing users (owner only)
+      operationId: createTripInvitation
       security:
         - bearerAuth: []
       parameters:
@@ -684,14 +709,36 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AddTripMemberRequest"
+              $ref: "#/components/schemas/CreateTripInvitationRequest"
       responses:
         "201":
-          description: Member added to the trip.
+          description: Shareable trip-join invite link created. The raw token is returned only once.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TripMember"
+                $ref: "#/components/schemas/CreatedTripInvitationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/invitations/{invitationId}:
+    delete:
+      tags: [Trips]
+      summary: Revoke a trip-join invite link (owner only)
+      operationId: revokeTripInvitation
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - $ref: "#/components/parameters/InvitationId"
+      responses:
+        "204":
+          description: Trip invite link revoked.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -702,6 +749,68 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /api/v1/trip-invitations/{token}:
+    get:
+      tags: [Trips]
+      summary: Preview a trip-join invite link for an authenticated existing user
+      operationId: previewTripInvitation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trip invite preview details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripInvitationPreview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: Invite link has been revoked or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+
+  /api/v1/trip-invitations/{token}/accept:
+    post:
+      tags: [Trips]
+      summary: Join a trip using a shareable trip-join invite link (authenticated existing users only)
+      operationId: acceptTripInvitation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Joined the trip (or already a member).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptTripInvitationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: Invite link has been revoked or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
 
   /api/v1/trips/{tripId}/members/{userId}:
     patch:
@@ -2611,6 +2720,122 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/InvitationInfo"
+        tripInvitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripInvitationInfo"
+
+    TripInvitationInfo:
+      type: object
+      required: [id, role, expiresAt, usesCount, createdAt, createdBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/TripCollaboratorRole"
+        note:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        usesCount:
+          type: integer
+          minimum: 0
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          $ref: "#/components/schemas/UserSummary"
+
+    CreateTripInvitationRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/TripCollaboratorRole"
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 30
+          nullable: true
+        note:
+          type: string
+          maxLength: 200
+          nullable: true
+
+    CreatedTripInvitationResponse:
+      type: object
+      required: [invitation, token, invitePath]
+      properties:
+        invitation:
+          $ref: "#/components/schemas/TripInvitationInfo"
+        token:
+          type: string
+        invitePath:
+          type: string
+
+    TripInvitationListResponse:
+      type: object
+      required: [invitations]
+      properties:
+        invitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripInvitationInfo"
+
+    TripInvitationPreview:
+      type: object
+      required: [valid, tripId, tripTitle, role, invitedBy, expiresAt, alreadyMember]
+      properties:
+        valid:
+          type: boolean
+        tripId:
+          type: string
+          format: uuid
+        tripTitle:
+          type: string
+        startDate:
+          type: string
+          format: date
+          nullable: true
+        endDate:
+          type: string
+          format: date
+          nullable: true
+        role:
+          $ref: "#/components/schemas/TripCollaboratorRole"
+        invitedBy:
+          $ref: "#/components/schemas/UserSummary"
+        expiresAt:
+          type: string
+          format: date-time
+        alreadyMember:
+          type: boolean
+        currentRole:
+          $ref: "#/components/schemas/TripRole"
+          nullable: true
+
+    AcceptTripInvitationResponse:
+      type: object
+      required: [tripId, role, alreadyMember]
+      properties:
+        tripId:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/TripRole"
+        alreadyMember:
+          type: boolean
 
     AddTripMemberRequest:
       type: object

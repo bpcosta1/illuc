@@ -612,6 +612,25 @@ export function findDayScheduleConflicts(
 }
 
 /**
+ * Returns the chronological insertion index for a timed stop among existing stops on the same day.
+ * Places the stop immediately before the first timed stop scheduled strictly after `start`.
+ */
+export function chronologicalInsertIndex(
+  existingStops: readonly ItineraryStop[],
+  start: LocalMoment,
+): number {
+  const index = existingStops.findIndex((other) => {
+    if (!other.start) return false;
+    const diff = compareLocalMoments(start, other.start);
+    if (diff !== null && diff !== 0) return diff > 0;
+    const keyStart = `${start.date}T${start.time}`;
+    const keyOther = `${other.start.date}T${other.start.time}`;
+    return keyOther > keyStart;
+  });
+  return index >= 0 ? index : existingStops.length;
+}
+
+/**
  * Sorts timed stops chronologically while keeping untimed stops in their existing positions.
  */
 export function sortStopsChronologically(stops: readonly ItineraryStop[]): string[] {

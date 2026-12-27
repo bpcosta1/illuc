@@ -1,0 +1,1314 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Porto · Illuc | Trip essentials</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf);font-weight:100 900}
+:root{
+  --ink:#111;--paper:#fff;--pop:#fff;--faint:#f5f5f5;--line:#e4e4e4;--sub:#626262;
+  --glass:#ffffffed;--danger:#c62828;--danger-bg:#c6282812;
+  --shadow:0 6px 26px #1415191c,0 1px 5px #1415190c;
+  --pop-shadow:0 12px 34px #10121822,0 2px 8px #10121810;
+  color-scheme:light;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --ink:#fafafa;--paper:#191919;--pop:#212121;--faint:#282828;--line:#393939;--sub:#bcbcbc;
+    --glass:#191919ef;--danger:#f87171;--danger-bg:#f8717118;
+    --pop-shadow:0 16px 42px #00000090,0 2px 10px #00000060;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0}
+#frame,dialog,.popover{color:var(--ink);font:500 14px/1.45 Inter,Arial,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#frame{height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden;background:var(--paper);isolation:isolate}
+button,input,textarea,select,a{font:inherit;letter-spacing:inherit;color:inherit}
+button,a.btn{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border:0;border-radius:32px;background:transparent;font-weight:600;padding:0 15px;text-decoration:none;transition:background .15s,border-color .15s,opacity .15s}
+button:hover:not(:disabled),a.btn:hover{background:var(--faint)}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.row,.spread,header,nav,.badge,.number,.actions{display:flex;align-items:center;gap:10px}
+.spread{justify-content:space-between}
+.fill{flex:1;min-width:0}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+h1,h2,h3{letter-spacing:-.045em;line-height:1.2}
+h1{font-size:29px;font-weight:730}
+h2{font-size:22px}
+h3{font-size:17px;font-weight:670;letter-spacing:-.03em}
+small,.sub{color:var(--sub);font-size:13px;font-weight:480}
+small{display:block;margin-top:4px}
+.icon{padding:0;width:48px;min-height:48px;flex:none}
+.primary,button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.primary:hover:not(:disabled),button[aria-pressed=true]:hover:not(:disabled){background:var(--ink);opacity:.86}
+.outline{border:1px solid var(--line);background:var(--paper)}
+.soft,.badge{background:var(--faint)}
+
+/* Header */
+header{height:76px;padding:0 28px;border-bottom:1px solid var(--line);justify-content:space-between;flex:none;z-index:5;background:var(--paper)}
+.brand{gap:14px}
+.brand img{width:39px}
+.brand strong{font-size:23px;letter-spacing:-.06em;font-weight:780}
+.brand i{width:1px;height:31px;background:var(--line);margin:0 5px}
+.brand h2{font-size:19px}
+.brand small{margin:1px 0 0;font-size:12px}
+nav{gap:5px;position:absolute;left:50%;transform:translateX(-50%)}
+nav button{white-space:nowrap;min-height:48px}
+.count{font-size:12px;color:var(--sub);border-radius:20px;padding:1px 6px;background:var(--faint)}
+nav [aria-pressed=true] .count{background:var(--paper);color:var(--ink)}
+.people{gap:0;padding:4px 8px 4px 12px;min-height:48px;border:1px solid transparent}
+.people:hover,.people[aria-expanded=true]{background:var(--faint);border-color:var(--line)}
+.people b,.avatar{font-size:12px;font-weight:700;border-radius:50%;display:grid;place-items:center;width:34px;height:34px;border:2px solid var(--paper);flex:none}
+.people b{margin-left:-8px}
+.people b:first-child{margin-left:0}
+.people b.add-dot{background:var(--faint);color:var(--ink);border:1.5px dashed color-mix(in srgb,var(--sub) 55%,transparent);margin-left:-6px;font-size:15px}
+.people .view-tag{margin-left:8px;font-size:12px;font-weight:600;color:var(--sub);white-space:nowrap}
+.av-0{background:#dfdacf;color:#453f35}
+.av-1{background:#d1dfe4;color:#2f4249}
+.av-2{background:#e3d7df;color:#4d3444}
+.av-3{background:#d5e2d5;color:#2f4733}
+.av-4{background:#e5ddd0;color:#4d3e2b}
+
+/* Main workspace */
+main{flex:1;display:flex;min-height:0}
+aside{width:clamp(416px,36%,542px);overflow:auto;padding:27px 30px 40px;scrollbar-width:thin;box-shadow:3px 0 18px #13131309;z-index:1}
+aside h1{font-size:23px}
+.days{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:18px 0 24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.days button{flex-direction:column;gap:2px;border-radius:17px;min-height:78px;font-size:13px;font-weight:540;padding:0}
+.days b{font-size:21px;letter-spacing:-.04em}
+.days button:not([aria-pressed=true]){background:var(--faint)}
+.days button:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+.days i{display:block;width:4px;height:4px;border-radius:50%}
+.days i.busy{background:currentColor}
+.heading{margin-bottom:18px}
+.heading h2{font-size:27px}
+.timeline{position:relative}
+.timeline:before{content:"";position:absolute;left:16px;top:21px;bottom:24px;border-left:2px dashed var(--line)}
+.visit{display:flex;gap:10px;align-items:flex-start}
+.number{width:34px;height:34px;border-radius:100%;margin-top:8px;flex:none;background:var(--ink);color:var(--paper);justify-content:center;font-size:14px;font-weight:680;box-shadow:0 0 0 5px var(--paper);position:relative}
+.stop{position:relative;border-radius:16px}
+.stop.selected,.stop:hover{background:var(--faint)}
+.stopmain{display:block;text-align:left;width:100%;padding:12px 45px 12px 12px;border-radius:16px}
+.stopmain h3{margin-top:5px;font-size:19px}
+.stopmain small{font-size:14px;overflow-wrap:anywhere}
+.stopmain .note{border-left:2px solid var(--line);margin-top:10px;padding-left:9px;font-size:13px;color:var(--ink)}
+.meta{gap:7px;font-size:13px}
+.meta span{color:var(--sub);font-weight:480}
+.more{position:absolute;right:3px;top:3px;width:40px;min-height:40px;border-radius:12px}
+.more[aria-expanded=true]{background:var(--line)}
+.linked{margin:0 6px 6px 12px;font-size:13px;min-height:40px;padding:0 12px;gap:6px;max-width:calc(100% - 20px);overflow-wrap:anywhere;border:1px solid var(--line);background:var(--paper)}
+.leg{margin:8px 0 8px 56px;gap:8px;min-height:44px;flex-wrap:wrap}
+.leg button,.leg a.btn{font-size:13px;gap:6px;padding:0 12px;min-height:40px}
+.leg a.btn{font-weight:610}
+.leg button .chev{transition:transform .16s}
+.leg button[aria-expanded=true]{background:var(--line);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent)}
+.leg button[aria-expanded=true] .chev{transform:rotate(180deg)}
+.leg a.btn:hover,.linked:hover,.soft:hover{background:var(--line)}
+.gap{height:24px}
+.conflict{margin:0 0 6px 56px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650}
+.add{justify-content:flex-start;gap:22px;padding:0 12px 0 0;margin-top:22px;min-height:48px;font-size:15px;width:100%;border-radius:15px}
+.add .number{margin:0;background:var(--faint);color:var(--ink);border:1px solid var(--line)}
+.add:hover .number,.add[aria-expanded=true] .number{background:var(--ink);color:var(--paper)}
+.add[aria-expanded=true]{background:var(--faint)}
+
+/* Map */
+.map{position:relative;overflow:hidden;flex:1;background:#c9d6db;container-type:size}
+.scene,.cartography,.paths{position:absolute;inset:0;width:100%;height:100%}
+.scene{background:#c9d6db}
+.scene:before{content:'';position:absolute;bottom:100%;height:100px;left:0;right:0;background:url(../../web/src/assets/maps/porcelain.webp) top/cover;transform:scaleY(-1);filter:blur(6px)}
+.cartography{background:url(../../web/src/assets/maps/porcelain.webp) center/100% 100%;mask-image:linear-gradient(black 93%,transparent)}
+.river{position:absolute;top:89%;left:32%;transform:rotate(-6deg);font:italic 15px Georgia;letter-spacing:5px;color:#577483}
+.paths{stroke-width:4;stroke-linejoin:round}
+.pin{position:absolute;transform:translate(-50%,-50%);width:38px;min-height:38px;padding:0;border:3px solid white;color:white;background:#141414;font-size:15px;box-shadow:0 2px 7px #0003}
+.pin:not(.poi){z-index:1}
+.pin.poi{background:var(--tint,#705691);width:30px;min-height:30px;border-width:2px}
+.pin span{position:absolute;top:50%;left:calc(100% + 10px);transform:translateY(-50%);color:#161616;white-space:nowrap;background:#fffffff5;border-radius:9px;padding:4px 9px;font-size:13px;box-shadow:0 2px 7px #0001}
+.pin.left span{left:auto;right:calc(100% + 10px)}
+.pin:hover,.pin.chosen{z-index:2;background:#111;box-shadow:0 0 0 7px #1113,0 3px 12px #1114}
+.pin.chosen span{background:#111;color:white}
+.pin[hidden],.pin.poi:not(.chosen) span,.pin span[hidden]{display:none}
+.glass{box-shadow:var(--shadow);background:var(--glass);backdrop-filter:blur(18px) saturate(1.3);border:1px solid #ffffff42}
+.search{position:absolute;top:22px;left:22px;width:min(410px,100% - 112px);border-radius:27px;padding:0 16px;min-height:50px}
+.search input{flex:1;min-width:0;background:none;border:0;outline:none;padding:0;height:46px}
+.search:focus-within{outline:2px solid var(--ink)}
+kbd{font:550 12px Inter,Arial;padding:3px 6px;border-radius:6px;background:var(--faint);border:1px solid var(--line);color:var(--sub)}
+.tools{display:grid;position:absolute;right:22px;top:22px;border-radius:19px;overflow:hidden;padding:0}
+.tools button{border-radius:0;width:48px;min-height:48px}
+.tools button:nth-child(2){border-bottom:1px solid var(--line)}
+.place{position:absolute;display:flex;align-items:stretch;gap:18px;width:min(596px,100% - 48px);left:50%;transform:translateX(-50%);padding:14px 18px 14px 14px;bottom:32px;border-radius:24px;box-shadow:0 8px 32px #0002,0 2px 6px #0001}
+.place img{width:145px;height:auto;min-height:130px;object-fit:cover;border-radius:16px}
+.place .row{gap:14px;padding-right:25px}
+.place h2{font-size:22px;margin:3px 0}
+.place .sub{display:flex;align-items:center;gap:6px}
+.place .actions{margin-top:13px;gap:7px}
+.actions>*{flex:1;white-space:nowrap;min-height:46px}
+.actions button,.actions a.btn{padding:0 10px;font-size:13px;gap:6px}
+.place .actions .btn{padding-left:0}
+.place .actions .primary{flex:1.35}
+.place .more{top:5px;right:6px}
+.credit{position:absolute;bottom:0;right:0;font-size:11px;background:var(--glass);padding:3px 7px;border-radius:6px 0 0}
+.results{position:absolute;top:79px;left:22px;width:min(410px,100% - 44px);border-radius:18px;padding:6px;max-height:55%;overflow:auto;z-index:4}
+.results:empty,.lens{display:none}
+.listbtn{width:100%;justify-content:flex-start;text-align:left;padding:12px;gap:13px;border-radius:13px;min-height:50px}
+.badge{width:44px;height:44px;border-radius:15px;justify-content:center;flex:none}
+.saved{margin-top:18px}
+.saved .listbtn{padding:16px 8px}
+
+/* Anchored Popovers & Dropdown Menus */
+.popover{
+  position:fixed;z-index:30;
+  background:var(--pop);
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:var(--pop-shadow);
+  padding:5px;
+  min-width:204px;
+  max-height:calc(100dvh - 24px);
+  overflow:auto;
+  animation:popIn .13s cubic-bezier(.2,.8,.2,1);
+}
+.popover[hidden]{display:none}
+@keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.popover{animation:none}}
+.menu-list{display:grid;gap:2px}
+.menu-item{
+  width:100%;justify-content:flex-start;text-align:left;
+  min-height:40px;padding:0 10px;border-radius:9px;
+  font-size:14px;font-weight:520;gap:10px;
+}
+.menu-item:hover:not(:disabled){background:var(--faint)}
+.menu-item.active{background:var(--faint);font-weight:630}
+.menu-item .menu-meta{margin-left:auto;font-size:12.5px;color:var(--sub);font-weight:480;white-space:nowrap}
+.menu-item .menu-check{color:var(--ink);margin-left:4px}
+.menu-item.danger{color:var(--danger)}
+.menu-item.danger:hover:not(:disabled){background:var(--danger-bg)}
+.menu-sep{height:1px;background:var(--line);margin:5px 4px}
+.menu-label{padding:6px 10px 4px;font-size:11.5px;font-weight:620;color:var(--sub);letter-spacing:0}
+.menu-head{display:flex;align-items:center;gap:6px;padding:2px 4px 6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.menu-head button{min-height:32px;width:32px;padding:0;border-radius:8px}
+.menu-head strong{font-size:13.5px;font-weight:650}
+
+/* Compact category popover above/below Add stop */
+.cat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;width:304px;padding:2px}
+.cat-grid button{justify-content:flex-start;min-height:42px;padding:0 11px;border-radius:10px;font-size:13.5px;font-weight:560;gap:9px;border:1px solid transparent;white-space:nowrap}
+.cat-grid button:hover{background:var(--faint);border-color:var(--line)}
+
+/* Trip Members Popover */
+.popover.members-pop{width:min(388px,calc(100vw - 24px));padding:0;border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
+.mp-scroll{overflow:auto;flex:1;min-height:0}
+.mp-head{display:flex;align-items:center;justify-content:space-between;padding:13px 13px 11px 18px;border-bottom:1px solid var(--line);flex:none}
+.mp-head h3{font-size:16px}
+.mp-head .icon{width:34px;min-height:34px;border-radius:10px}
+.mp-sec{padding:13px 18px;border-bottom:1px solid var(--line)}
+.mp-sec:last-child{border-bottom:0}
+.mp-title{font-size:12px;font-weight:640;color:var(--sub);margin-bottom:9px;display:flex;align-items:center;justify-content:space-between}
+.mp-list{display:grid;gap:7px}
+.mp-row{display:flex;align-items:center;gap:10px;min-height:42px}
+.mp-row .avatar{width:34px;height:34px;border:0}
+.mp-name{font-size:14px;font-weight:600;line-height:1.25}
+.mp-handle{font-size:12px;color:var(--sub);margin-top:1px}
+.role-pill{font-size:12px;font-weight:600;color:var(--sub);background:var(--faint);border:1px solid var(--line);border-radius:20px;padding:5px 10px;min-height:32px;gap:4px;white-space:nowrap}
+button.role-pill{color:var(--ink)}
+button.role-pill:hover{background:var(--line)}
+.role-inline{margin:6px 0 2px 44px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--faint);display:grid;gap:2px}
+.role-inline .menu-item{min-height:35px;font-size:13px;padding:0 9px}
+.role-inline .menu-item:hover:not(:disabled){background:var(--pop)}
+.add-member-bar{display:flex;gap:6px;align-items:center;position:relative}
+.add-member-bar input{flex:1;min-width:0;min-height:38px;padding:0 11px;border-radius:10px;font-size:13px}
+.add-member-bar select{width:auto;min-height:38px;padding:0 8px;border-radius:10px;font-size:12.5px;font-weight:600}
+.add-member-bar button{min-height:38px;padding:0 13px;border-radius:10px;font-size:13px}
+.quick-users{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.quick-users button{min-height:30px;padding:3px 10px 3px 4px;border-radius:20px;border:1px solid var(--line);background:var(--faint);font-size:12px;font-weight:560;gap:6px}
+.quick-users button:hover{border-color:color-mix(in srgb,var(--ink) 35%,transparent);background:var(--line)}
+.quick-users .avatar{width:22px;height:22px;font-size:10px;border:0}
+.user-hits{margin-top:6px;border:1px solid var(--line);border-radius:12px;padding:4px;display:grid;gap:2px;background:var(--pop)}
+.user-hits button{min-height:38px;padding:4px 8px;border-radius:8px;justify-content:flex-start;text-align:left;gap:9px;font-size:13px}
+.user-hits .avatar{width:26px;height:26px;font-size:11px;border:0}
+.seg{display:inline-flex;background:var(--faint);border-radius:20px;padding:2px;border:1px solid var(--line)}
+.seg button{min-height:26px;padding:0 10px;font-size:12px;border-radius:16px;font-weight:600;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px #0001}
+.invite-box{display:flex;align-items:center;gap:8px;background:var(--faint);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 12px;margin-top:8px}
+.invite-url{font:520 12.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.invite-box button{min-height:32px;padding:0 11px;border-radius:8px;font-size:12.5px;background:var(--paper);border:1px solid var(--line)}
+.invite-box button:hover{background:var(--line)}
+.share-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.share-btn{flex-direction:column;gap:4px;min-height:54px;padding:6px 4px;border-radius:12px;border:1px solid var(--line);background:var(--paper);font-size:11.5px;font-weight:580;color:var(--ink)}
+.share-btn:hover{background:var(--faint);border-color:color-mix(in srgb,var(--ink) 28%,transparent)}
+.mp-preview{background:var(--faint);padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mp-preview small{margin:0;font-size:11.5px}
+.mp-preview .chips{display:flex;gap:5px;flex-wrap:wrap}
+.mp-preview .chips button{min-height:28px;padding:0 10px;font-size:12px;border-radius:14px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+.mp-preview .chips button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* Settings preview inside modal */
+.settings-group{display:grid;gap:8px;margin-top:12px}
+.engine-card{width:100%;justify-content:flex-start;text-align:left;padding:12px 14px;gap:12px;border-radius:14px;border:1px solid var(--line);background:var(--paper);min-height:56px}
+.engine-card[aria-pressed=true]{background:var(--faint);color:var(--ink);border-color:var(--ink)}
+.engine-card[aria-pressed=true]:hover{opacity:1;background:var(--faint)}
+.engine-card .badge{width:38px;height:38px;border-radius:11px}
+.engine-card .check-dot{margin-left:auto;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--paper)}
+.settings-note{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:12px;background:var(--faint);font-size:12.5px;color:var(--sub);margin-bottom:14px}
+
+/* Dialogs & forms */
+dialog{background:var(--paper);border:0;border-radius:26px;padding:0;width:min(490px,94%);box-shadow:0 20px 90px #0003;max-height:92%;overflow:auto}
+dialog::backdrop{background:#10101040;backdrop-filter:blur(4px)}
+dialog section{padding:0 24px 24px}
+.top,.bottom{position:sticky;z-index:2;background:var(--paper);padding:18px 22px;top:0}
+.top h2{min-width:0}
+.bottom{bottom:0;top:auto;border-top:1px solid var(--line)}
+.bottom .primary{padding:0 23px}
+.bottom button{min-height:48px}
+label{display:block;font-weight:610;font-size:13px;margin:0 0 17px}
+input,textarea,select{display:block;min-width:0;width:100%;background:var(--faint);border:1px solid transparent;color:inherit;border-radius:12px;padding:12px;font-weight:470;font-size:14px;min-height:46px}
+label>input,label>textarea,label>select{margin-top:6px}
+textarea{resize:vertical}
+input[type=file]{font-size:13px}
+.split,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.choice{display:flex;gap:10px;align-items:center;margin:0;font-size:14px;padding:10px 0}
+label.choice{min-height:48px;overflow-wrap:anywhere}
+.choice input{width:18px;min-height:18px;margin:0;accent-color:var(--ink);flex:none}
+.lookup{position:relative}
+.lookup .results{top:73px;left:0;width:100%;max-height:194px;background:var(--paper)}
+.linker{border-block:1px solid var(--line);padding:4px 0}
+.linker summary{cursor:pointer;font-weight:600;min-height:48px;padding:14px 0}
+.linker summary svg{margin:0 6px}
+
+/* Tickets */
+.wallet{width:min(980px,100%);margin:0 auto;padding:48px 30px 40px;overflow:auto}
+.wallet h1{font-size:34px}
+.wallet .heading{margin:30px 0 16px}
+.cards{gap:20px}
+.ticket{position:relative;background:var(--faint);border:1px solid var(--line);border-radius:22px;padding:19px 21px;min-width:0;overflow:hidden}
+.ticket h3{font-size:19px}
+.ticket .badge{background:var(--paper);border:1px solid var(--line)}
+.ticket .row{gap:14px}
+.ticketmain{width:100%;padding:0;text-align:left;justify-content:flex-start;border-radius:12px}
+.ticketmain:hover h3{text-decoration:underline;text-underline-offset:3px}
+.stub{position:relative;margin-top:18px;padding-top:16px;border-top:1.5px dashed color-mix(in srgb,var(--sub) 44%,transparent)}
+.stub:before,.stub:after{content:'';position:absolute;top:-10px;width:18px;height:18px;border:1px solid var(--line);background:var(--paper);border-radius:50%;left:-32px}
+.stub:after{left:auto;right:-32px}
+code{font:700 21px monospace;letter-spacing:.04em;overflow-wrap:anywhere}
+.stub button{font-size:13px;min-height:44px}
+.detail{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.detail .ticket{margin-bottom:3px}
+.detail .listbtn{border:1px solid var(--line)}
+.detail .listbtn,.listbtn .fill{overflow-wrap:anywhere}
+#notice{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:24px;box-shadow:var(--shadow);z-index:40;text-align:center}
+#notice:empty{display:none}
+
+/* Responsive */
+@container(max-width:630px){
+  .place{display:block;padding:14px;width:min(420px,100% - 24px)}
+  .place img{float:left;width:78px;min-height:0;height:74px;margin:0 12px 10px 0}
+  .place .actions{clear:both}
+  .place h2{font-size:18px}
+  .place .actions>*{font-size:12px;padding:0 6px}
+  .place .actions .primary{flex:1.2}
+  .pin.chosen.poi span{display:none}
+}
+@media(max-width:1060px) and (min-width:851px){
+  .brand strong,.brand i{display:none}
+  header{padding:0 16px}
+  nav{left:49%}
+  nav button{padding:0 8px}
+  .leg{gap:4px}
+  .leg button,.leg a.btn{padding:0 8px}
+  .place img{width:108px}
+}
+@media(max-width:850px){
+  .brand strong,.brand i{display:none}
+  header{height:auto;flex-wrap:wrap;padding:10px 14px 6px;gap:6px}
+  nav{order:3;position:static;transform:none;width:100%;overflow:auto;scrollbar-width:none}
+  nav button{font-size:13px;gap:5px;min-height:44px;flex:auto;padding:0 9px}
+  aside{width:100%;padding:20px 16px 110px;scrollbar-width:none}
+  aside h1{font-size:21px}
+  aside>.spread:first-child{margin-bottom:10px}
+  aside>.spread:first-child .sub{display:none}
+  aside .days{margin:12px 0 18px;padding-bottom:18px}
+  .days button{min-height:68px}
+  .heading{margin-bottom:10px}
+  .heading h2{font-size:23px}
+  .visit{gap:3px}
+  .stopmain{padding-right:39px}
+  .stopmain h3{font-size:17px}
+  .stopmain small{font-size:13px}
+  .more{right:0}
+  .add{gap:15px;margin-top:14px}
+  .leg{margin:3px 0 3px 46px;gap:4px}
+  .leg button,.leg a.btn{font-size:12px;gap:5px;padding:0 8px}
+  main:not(.showmap) .map,main.showmap aside{display:none}
+  .lens{display:flex;position:absolute;bottom:24px;left:50%;transform:translateX(-50%);border-radius:40px;padding:4px;gap:3px}
+  .lens button{min-height:44px}
+  main:not(.showmap) .lens{position:static;flex:none;transform:none;padding:2px;box-shadow:none;background:var(--faint)}
+  main:not(.showmap) .lens button{font-size:12px;min-height:40px;padding:0 12px;gap:4px}
+  main:not(.showmap) aside{padding-top:12px;padding-bottom:24px}
+  .savedhead{display:flex;align-items:center;justify-content:space-between}
+  .savedhead h1{font-size:20px}
+  .tools{right:12px;top:12px}
+  .search{left:12px;top:12px;width:calc(100% - 86px)}
+  .results{top:68px;left:12px}
+  .place{bottom:94px}
+  .place .row{gap:10px}
+  .place .actions{gap:4px}
+  .place .actions>*{font-size:12px}
+  .place .actions .btn{padding-left:6px}
+  .pin span{font-size:11px}
+  .pin.poi:not(.chosen) span,kbd{display:none}
+  .credit{font-size:9px;text-align:right}
+  .cards{grid-template-columns:1fr;gap:14px}
+  .wallet{padding:20px 16px}
+  .wallet h1{font-size:28px}
+  .top,.bottom{padding:12px 16px}
+  .split{gap:8px}
+  .split input,.split select{padding:10px 6px;font-size:13px}
+  #notice{bottom:78px;width:max-content;max-width:95%}
+}
+@media(max-width:460px){
+  nav .count{display:none}
+  nav button{padding:0 6px}
+  .place .actions>*{padding:0 6px}
+  .place .actions .primary svg,.place .actions .btn svg{display:none}
+  .place h2{font-size:17px}
+  .place small,.place .sub{font-size:12px}
+  dialog section{padding:0 17px 18px}
+  .days{gap:5px}
+  h1{font-size:26px}
+  .ticket{padding:16px}
+  .people .view-tag{display:none}
+}
+@media(max-width:380px){
+  nav svg,.actions svg,.leg a.btn svg{display:none}
+  .place img{width:55px;margin-right:8px}
+  .leg{margin-left:37px}
+  .leg button,.leg a.btn{padding:0 6px}
+  .place .actions>*{font-size:11px}
+  .split{grid-template-columns:1fr}
+}
+@media(max-height:790px) and (min-width:851px){
+  aside{padding-top:18px;padding-bottom:22px}
+  .days{margin:10px 0 12px;padding-bottom:12px}
+  .days button{min-height:64px}
+  .heading{margin-bottom:4px}
+  .heading h2{font-size:23px}
+  .leg{margin-block:0}
+  .add{margin-top:4px}
+  .stopmain{padding-block:8px}
+  .stopmain h3{font-size:17px}
+  .stopmain small{font-size:13px}
+  .stopmain .note{margin-top:3px}
+  .linked{margin-bottom:2px}
+  .place{padding:12px;bottom:26px}
+  .place img{width:128px;min-height:118px}
+  .place .actions{margin-top:8px}
+}
+@media(prefers-reduced-transparency:reduce){.glass{background:var(--paper)}}
+</style>
+<div id="frame">
+  <header></header>
+  <main></main>
+  <div id="popover" class="popover" role="menu" hidden></div>
+  <div role="status" id="notice"></div>
+</div>
+<dialog aria-labelledby="modalHeading"></dialog>
+<script>
+const ICONS = {
+  Plus: '<path d="M12 5v14M5 12h14"/>',
+  Minus: '<path d="M5 12h14"/>',
+  ArrowLeft: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  ArrowUpRight: '<path d="M7 17 17 7M9 7h8v8"/>',
+  ChevronLeft: '<path d="m15 6-6 6 6 6"/>',
+  ChevronRight: '<path d="m9 6 6 6-6 6"/>',
+  ChevronUp: '<path d="m18 15-6-6-6 6"/>',
+  Down: '<path d="m6 9 6 6 6-6"/>',
+  Swap: '<path d="M7 10h14l-4-4M17 14H3l4 4"/>',
+  FitPins: '<path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5"/><circle cx="12" cy="12" r="3"/>',
+  Map: '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  List: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  Info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  Calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  Ticket: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z"/><path d="M13 5v14" stroke-dasharray="2.5 3"/>',
+  Edit: '<path d="M14.5 5.5 18.5 9.5M4 20l4.2-1 10.6-10.6a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5 15.8 4 20Z"/>',
+  Copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/>',
+  Link: '<path d="M10 13a5 5 0 0 0 7.54.54l2.92-2.92a5 5 0 0 0-7.07-7.07L11.7 5.2"/><path d="M14 11a5 5 0 0 0-7.54-.54l-2.92 2.92a5 5 0 0 0 7.07 7.07l1.68-1.68"/>',
+  Check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  Close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  Search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+  Lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  Plane: '<path d="M21 16v-2l-8-5V3.8a1.3 1.3 0 0 0-2.6 0V9l-7.4 5v2l7.4-2.3V18l-2.2 1.7V21l3.5-1 3.5 1v-1.3L13 18v-4.3L21 16Z"/>',
+  Train: '<rect x="6" y="4" width="12" height="13" rx="3"/><path d="M6 11h12M9 14h.01M15 14h.01M8 17l-2 3M16 17l2 3"/>',
+  Bed: '<path d="M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M7 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12 7v2"/>',
+  Bookmark: '<path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z"/>',
+  More: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  User: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  Users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.5A5 5 0 0 1 21 19.5"/>',
+  Sliders: '<path d="M4 7h4m5 0h7M4 17h9m5 0h2"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+  Trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>',
+  Share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.3 10.8 7.4-4.5M8.3 13.2l7.4 4.5"/>',
+  WhatsApp: '<path d="M20 11.6a8 8 0 0 1-11.9 7L4 20l1.4-4A8 8 0 1 1 20 11.6Z"/><path d="M9.5 9.2c.2-.4.5-.5.8-.3l1.1.8c.2.2.2.5 0 .8l-.5.6c.5.9 1.2 1.6 2.1 2.1l.6-.5c.3-.2.6-.2.8 0l.8 1.1c.2.3.1.6-.3.8-.8.5-2 .3-3.4-.6-1.4-.9-2.5-2.1-3-3.5-.3-.8-.2-1.1 0-1.3Z"/>',
+  Instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17.2" cy="6.8" r=".7" fill="currentColor"/>',
+  Telegram: '<path d="m21 4-3.2 15.2c-.2 1-.9 1.2-1.8.7l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1L17.4 5.5c.4-.4-.1-.6-.6-.2L5.3 12.6.6 11.1c-1-.3-1-1 .2-1.5L19.6 2.4c.9-.3 1.6.2 1.4 1.6Z"/>',
+  Walk: '<circle cx="13" cy="4" r="2"/><path d="m6 13 2-4 5-2 2 5 4 1M13 8l-2 6 4 3 1 5M10 15l-1 4-4 3"/>',
+  Bike: '<circle cx="5" cy="16" r="4"/><circle cx="19" cy="16" r="4"/><path d="m5 16 5-8h6l3 8M7 6h4m4-2h3M9 8l3 8h-7"/>',
+  Car: '<path d="M3 18v-7l3-6h12l3 6v7H3Zm0-7h18M6 14h2m8 0h2M5 18v2m14-2v2"/>',
+  Dir: '<path d="m12 2 10 10-10 10L2 12Z M8 14v-3h7m-2-2 2 2-2 2"/>',
+  museum: '<path d="M2 9 12 3 22 9Z M5 12v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20"/>',
+  church: '<path d="M12 2v6m-2.5-4h5M7 21V12l5-4 5 4v9M7 14l-4 2v5h18v-5l-4-2M12 21v-4"/>',
+  coffee: '<path d="M3 8h14v5a7 7 0 0 1-14 0Z M17 9h2a3 3 0 0 1 0 6h-2M6 3v1m4-1v1m4-1v1M3 21h15"/>',
+  food: '<path d="M4 3v6a4 4 0 0 0 8 0V3M8 3v18M20 21V3q-5 3-4 11h4"/>',
+  tree: '<path d="M12 2 5 11h3l-5 6h18l-5-6h3Z M12 17v5"/>',
+  books: '<path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>',
+};
+const I = (k, n = 20) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
+const $ = q => document.querySelector(q);
+const dlg = $('dialog');
+const pop = $('#popover');
+const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const btn = (a, t, c = '', label = '', extra = '') => `<button type="button" class="${c}" data-do="${a}" ${label ? 'aria-label="' + esc(label) + '" title="' + esc(label) + '"' : ''} ${extra}>${t}</button>`;
+const icon = (a, i, label, c = '', extra = '') => btn(a, I(i, 18), 'icon ' + c, label, extra);
+const badge = i => `<span class="badge">${I(i)}</span>`;
+const choice = (a, i, t, s = '') => btn(a, badge(i) + `<div class="fill">${esc(t)}${s ? `<small>${esc(s)}</small>` : ''}</div>` + I('ChevronRight', 16), 'listbtn');
+
+const days = ['Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday'];
+const date = d => days[d].slice(0, 3) + ' ' + (14 + Number(d)) + ' May';
+const types = { museum: 'Activity', food: 'Food & drink', Bed: 'Stay', Train: 'Transit', Plane: 'Flight', Bookmark: 'Other' };
+const engines = [
+  { id: 0, name: 'Google Maps', desc: 'Default directions provider on this device' },
+  { id: 1, name: 'Apple Maps', desc: 'Opens in Apple Maps on macOS and iOS' },
+  { id: 2, name: 'OpenStreetMap', desc: 'Web directions via openstreetmap.org' },
+  { id: 3, name: 'Waze', desc: 'Turn-by-turn navigation in Waze' },
+];
+
+let tripTitle = 'Porto';
+let tripDates = '14 - 18 May 2027';
+
+const places = [
+  ['São Bento Station', 'Praça de Almeida Garrett', 'Train', 576, 159, 'Station'],
+  ['Porto Cathedral', 'Terreiro da Sé', 'church', 540, 347, 'Landmark'],
+  ['Ribeira Square', 'Praça da Ribeira', 'tree', 451, 506, 'Square'],
+  ['Palácio da Bolsa', 'Rua de Ferreira Borges', 'museum', 287, 451, 'Historic landmark'],
+  ['Livraria Lello', 'Rua das Carmelitas 144', 'books', 348, 64, 'Bookshop'],
+  ['Clérigos Tower', 'Rua de São Filipe de Nery', 'church', 360, 147, 'Landmark'],
+  ['Café Majestic', 'Rua de Santa Catarina 112', 'coffee', 781, 41, 'Café'],
+  ['Parque das Virtudes', 'Passeio das Virtudes', 'tree', 122, 179, 'Park'],
+  ['Shiko', 'Rua do Sol 238', 'food', 724, 303, 'Restaurant'],
+  ['Jardim Arnaldo Gama', 'Rua de Arnaldo Gama', 'tree', 678, 369, 'Garden'],
+  ['Mercador Café', 'Rua das Flores 180', 'coffee', 461, 238, 'Café'],
+  ['Ponte Luís I', 'Ponte de Dom Luís I', 'Map', 639, 568, 'Bridge']
+].map(([name, address, i, x, y, kind], id) => ({ name, address, i, x, y, kind, id }));
+
+const stops = [
+  [0, 1, '09:00'], [1, 1, '10:15'], [2, 1, '12:30'],
+  [4, 2, '10:00'], [6, 2, '11:30'], [7, 3, '15:00']
+].map(([p, d, time], id) => ({
+  id, p, d, time,
+  title: places[p].name, address: places[p].address,
+  type: p === 6 ? 'food' : 'museum', notes: ''
+}));
+stops[1].notes = 'Meet by the west entrance.';
+
+const members = [
+  { id: 0, name: 'Alex Silva', username: 'alex', initials: 'AS', role: 'owner', tone: 0 },
+  { id: 1, name: 'Mia Costa', username: 'mia', initials: 'MC', role: 'viewer', tone: 1 },
+];
+const directory = [
+  { id: 2, name: 'Sofia Ribeiro', username: 'sofia', initials: 'SR', tone: 2 },
+  { id: 3, name: 'Tiago Mendes', username: 'tiago', initials: 'TM', tone: 3 },
+  { id: 4, name: 'Lena Ferreira', username: 'lena', initials: 'LF', tone: 4 },
+];
+
+const tickets = [
+  { id: 0, title: 'Cathedral & cloisters', ref: 'PTO-48219', who: [0, 1], stop: 1, uploader: 0 },
+  { id: 1, title: 'Livraria Lello', ref: 'LL7K42', who: [0], stop: 3, uploader: 0 },
+  { id: 2, title: 'Palácio da Bolsa tour', ref: 'PB-8316', who: [1], stop: -1, uploader: 0 }
+];
+
+const saved = new Set([4, 6, 7]);
+const modes = {};
+const modeNames = ['Walking', 'Cycling', 'Driving'];
+const estimates = {
+  '0-1': [['6 min', '450 m'], ['4 min', '550 m'], ['8 min', '1.6 km']],
+  '1-2': [['9 min', '650 m'], ['5 min', '800 m'], ['12 min', '2.1 km']],
+  '4-6': [['12 min', '900 m'], ['6 min', '1 km'], ['9 min', '1.9 km']]
+};
+
+let tab = 0, day = 1, currentMemberId = 0, place = 3, mapOpen = false, zoom = 1, engine = 0;
+let noticeTimer, seq = 20, lastAction = '';
+let inviteRole = 'editor', inviteCode = 'porto-7k9m2', memberQuery = '', openRoleFor = null;
+let popState = null; // { kind, id, anchorSelector, align, wide }
+
+const currentMember = () => members.find(m => m.id === currentMemberId) || members[0];
+const canEdit = () => currentMember().role !== 'viewer';
+const isOwner = () => currentMember().role === 'owner';
+const memberById = id => members.find(m => m.id === id);
+const memberFirst = id => id === currentMemberId ? 'You' : (memberById(id)?.name.split(' ')[0] || 'Traveler');
+const today = () => stops.filter(s => s.d === day);
+const visible = () => tickets.filter(t => t.uploader === currentMemberId || t.who.includes(currentMemberId));
+const byId = id => stops.find(s => s.id === id);
+const linked = s => visible().filter(t => t.stop === s.id);
+const pane = () => $('aside') || $('.wallet');
+const mobile = () => matchMedia('(max-width:850px)').matches;
+const key = (a, b) => a.p + '-' + b.p;
+const inviteUrl = () => `https://illuc.app/invite/${inviteCode}`;
+
+matchMedia('(max-width:850px)').addEventListener('change', () => { closePopover(false); render(); });
+
+function note(t) {
+  clearTimeout(noticeTimer);
+  $('#notice').textContent = t;
+  noticeTimer = setTimeout(() => $('#notice').textContent = '', 2600);
+}
+
+/* ---------- Anchored Popover Engine ---------- */
+function closePopover(restoreFocus = false) {
+  if (!popState) return;
+  const prevTrigger = popState.anchorSelector ? document.querySelector(popState.anchorSelector) : null;
+  if (prevTrigger) prevTrigger.setAttribute('aria-expanded', 'false');
+  pop.hidden = true;
+  pop.className = 'popover';
+  pop.innerHTML = '';
+  popState = null;
+  openRoleFor = null;
+  if (restoreFocus && prevTrigger) prevTrigger.focus({ preventScroll: true });
+}
+
+function positionPopover(anchorEl, align = 'right', belowOnly = false) {
+  const rect = anchorEl.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const pad = 12, gap = 6;
+  pop.style.maxHeight = (vh - pad * 2) + 'px';
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+
+  let left;
+  if (align === 'left') left = rect.left;
+  else if (align === 'right') left = rect.right - pw;
+  else left = rect.left + rect.width / 2 - pw / 2;
+  left = Math.max(pad, Math.min(vw - pw - pad, left));
+
+  let top = rect.bottom + gap;
+  if (belowOnly) {
+    pop.style.maxHeight = Math.max(220, vh - top - pad) + 'px';
+  } else if (top + ph > vh - pad && rect.top - gap - ph >= pad) {
+    top = rect.top - gap - ph;
+  } else {
+    top = Math.max(pad, Math.min(vh - ph - pad, top));
+  }
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+
+function openPopover(anchorEl, html, opts = {}) {
+  const same = popState && popState.kind === opts.kind && popState.id === opts.id && !opts.refresh;
+  closePopover(false);
+  if (same) return;
+  const selector = opts.anchorSelector || `[data-do="${CSS.escape(anchorEl.dataset.do)}"]`;
+  popState = { kind: opts.kind, id: opts.id, anchorSelector: selector, align: opts.align || 'right', belowOnly: !!opts.belowOnly, openedAt: Date.now() };
+  pop.className = 'popover' + (opts.className ? ' ' + opts.className : '');
+  pop.setAttribute('role', opts.role || 'menu');
+  pop.innerHTML = html;
+  pop.hidden = false;
+  anchorEl.setAttribute('aria-expanded', 'true');
+  positionPopover(anchorEl, popState.align, popState.belowOnly);
+  if (!opts.keepFocus) {
+    const first = pop.querySelector('button:not(:disabled),input');
+    if (first) first.focus({ preventScroll: true });
+  }
+}
+
+function refreshMembersPopover(keepFocus = true) {
+  const anchor = document.querySelector('[data-do="people"]');
+  if (!anchor) return;
+  const activeId = document.activeElement?.id;
+  openPopover(anchor, membersPopoverHtml(), {
+    kind: 'people', id: 'members', align: 'right', className: 'members-pop',
+    role: 'dialog', belowOnly: true, refresh: true, keepFocus
+  });
+  if (keepFocus && activeId) {
+    const el = pop.querySelector('#' + CSS.escape(activeId));
+    if (el) { el.focus({ preventScroll: true }); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+  }
+}
+
+/* ---------- Modal Dialog ---------- */
+function modal(title, body, save = '', action = '') {
+  closePopover(false);
+  dlg.innerHTML = `<form><div class="top spread"><h2 id="modalHeading">${esc(title)}</h2>${icon('close', 'Close', 'Close')}</div><section>${body}</section>${save ? `<div class="bottom spread">${btn('close', 'Cancel')}<button class="primary">${save}</button></div>` : ''}</form>`;
+  dlg.querySelector('form').onsubmit = e => { e.preventDefault(); if (action) action(new FormData(e.target)); };
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('button').focus({ preventScroll: true });
+  dlg.scrollTop = 0;
+}
+
+/* ---------- Render ---------- */
+function render(reset = false) {
+  const scroll = reset ? 0 : pane()?.scrollTop || 0;
+  const shown = members.slice(0, 3);
+  const extraCount = members.length - shown.length;
+  const avatarsHtml = shown.map(m => `<b class="av-${m.tone}">${esc(m.initials)}</b>`).join('') +
+    (extraCount > 0 ? `<b class="av-0">+${extraCount}</b>` : '') +
+    (isOwner() ? `<b class="add-dot" aria-hidden="true">+</b>` : '') +
+    (!canEdit() ? `<span class="view-tag">View only</span>` : '');
+
+  $('header').innerHTML = `
+    <div class="brand row">
+      <img src="../../assets/icon.svg" alt="Illuc"><strong>Illuc</strong><i></i>
+      <div><h2>${esc(tripTitle)}</h2><small>${esc(tripDates)}</small></div>
+    </div>
+    <nav>${['Itinerary', 'Saved places', 'Tickets'].map((t, n) => `<button data-do="tab:${n}" aria-pressed="${tab === n}">${I(['List', 'Bookmark', 'Ticket'][n], 17)}${t}${n ? `<span class="count">${n === 1 ? saved.size : visible().length}</span>` : ''}</button>`).join('')}</nav>
+    <div class="row">
+      ${btn('people', avatarsHtml, 'people', 'Trip members & invite', `aria-haspopup="dialog" aria-expanded="${popState?.kind === 'people'}"`)}
+      ${icon('options', 'More', 'Trip options', 'outline', `aria-haspopup="menu" aria-expanded="${popState?.kind === 'options'}"`)}
+    </div>`;
+
+  const main = $('main');
+  main.className = mapOpen ? 'showmap' : '';
+  main.innerHTML = tab === 2
+    ? wallet()
+    : `<aside>${tab ? savedView() : itinerary()}</aside><div class="map">${mapView()}</div><div class="lens glass">${['List', 'Map'].map((v, n) => `<button data-do="lens:${n}" aria-pressed="${Number(mapOpen) === n}">${I(v, 17)}${v}</button>`).join('')}</div>`;
+
+  const scroller = pane();
+  scroller.scrollTop = scroll;
+  scroller.addEventListener('scroll', () => {
+    if (!popState || ['people', 'options'].includes(popState.kind)) return;
+    const anchor = document.querySelector(popState.anchorSelector);
+    if (!anchor) { closePopover(false); return; }
+    const r = anchor.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+    if (r.bottom < sr.top || r.top > sr.bottom) closePopover(false);
+    else positionPopover(anchor, popState.align, popState.belowOnly);
+  }, { passive: true });
+
+  if (tab !== 2) {
+    if (mobile() && !mapOpen) $('aside').firstElementChild.append($('.lens'));
+    positionMap();
+  }
+}
+
+function itinerary() {
+  const list = today();
+  return `<div class="spread"><h1>May 2027</h1><span class="sub">Day ${day + 1} of 5</span></div>
+  <div class="days">${days.map((d, i) => `<button class="soft" aria-pressed="${day === i}" data-do="day:${i}">${d.slice(0, 3)}<b>${14 + i}</b><i class="${stops.some(s => s.d === i) ? 'busy' : ''}"></i></button>`).join('')}</div>
+  <div class="spread heading"><h2>${days[day]}, ${14 + day} May</h2><span class="sub">${list.length} stop${list.length === 1 ? '' : 's'}</span></div>
+  <div class="timeline">${list.map((s, n) => `<div class="visit" id="s${s.id}"><span class="number">${n + 1}</span><div class="stop fill ${place === s.p && place >= 0 ? 'selected' : ''}">
+    ${btn('visit:' + s.id, `<div class="row meta">${s.time || 'Any time'}${s.end ? ' → ' + s.end + (s.arrivalDay > s.d ? ' (+' + (s.arrivalDay - s.d) + 'd)' : '') : ''}<span>·</span><span>${places[s.p]?.kind || types[s.type]}</span></div><h3>${esc(s.title)}</h3>${s.address && s.address !== s.title ? `<small>${esc(s.address)}</small>` : ''}${s.arrival ? `<small>To ${esc(s.arrival)} · ${date(s.arrivalDay)}</small>` : ''}${s.notes ? `<small class="note">${esc(s.notes)}</small>` : ''}`, 'stopmain')}
+    ${canEdit() ? icon('stop:' + s.id, 'More', 'Actions for ' + s.title, 'more', 'aria-haspopup="menu" aria-expanded="false"') : ''}
+    ${linked(s).map(t => btn('ticket:' + t.id, I('Ticket', 16) + ' ' + esc(t.title) + I('ChevronRight', 13), 'linked soft')).join('')}
+  </div></div>${n < list.length - 1 ? leg(s, list[n + 1]) : ''}`).join('')}
+  ${!list.length ? '<p class="sub">Nothing planned for ' + date(day) + '.</p>' : ''}
+  ${canEdit() ? btn('add', `<span class="number">${I('Plus', 19)}</span>Add stop`, 'add', '', 'aria-haspopup="menu" aria-expanded="false"') : ''}</div>`;
+}
+
+function directions(to, from, m = 0) {
+  if (!to) return '';
+  const q = p => encodeURIComponent(p.name ? p.name + ', ' + p.address + ', Porto, Portugal' : p.address);
+  let u;
+  if (engine === 1) {
+    u = `https://maps.apple.com/directions?destination=${q(to)}${from ? '&source=' + q(from) : ''}&mode=${['walking', 'cycling', 'driving'][m]}`;
+  } else if (engine === 2) {
+    u = `https://www.openstreetmap.org/directions?route=${q(from || to)};${q(to)}`;
+  } else if (engine === 3) {
+    u = `https://waze.com/ul?q=${q(to)}&navigate=yes`;
+  } else {
+    u = `https://www.google.com/maps/dir/?api=1&destination=${q(to)}${from ? '&origin=' + q(from) : ''}&travelmode=${['walking', 'bicycling', 'driving'][m]}`;
+  }
+  return `<a class="btn" target="_blank" rel="noopener noreferrer" title="Open in ${engines[engine].name}" href="${u}">${I('Dir', 16)}Directions</a>`;
+}
+
+function leg(s, next) {
+  const k = key(s, next), m = modes[s.id] || 0, est = !s.arrival && estimates[k]?.[m];
+  const point = st => places[st.p] || (st.address ? { name: '', address: st.address } : null);
+  const start = s.arrival ? { address: s.arrival } : point(s);
+  if (!point(next) || !start) return '<div class="gap"></div>';
+  const minutes = v => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+  const short = next.time && (s.end || s.time) ? minutes(s.end || s.time) + (est ? parseInt(est[0]) : 0) - minutes(next.time) : 0;
+  return `<div class="row leg">${est ? btn('mode:' + s.id, I(['Walk', 'Bike', 'Car'][m], 16) + est.join(' · ') + `<span class="chev">${I('Down', 14)}</span>`, 'soft', modeNames[m] + ' · Change travel mode', 'aria-haspopup="menu" aria-expanded="false"') : ''}${directions(point(next), start, m)}</div>${short > 0 ? '<div class="conflict">' + I('Info', 15) + (est ? short + ' min short' : 'Check stop times') + '</div>' : ''}`;
+}
+
+function savedView() {
+  return `<div class="savedhead"><h1>Saved places</h1></div><div class="saved">${[...saved].map(p => {
+    const a = places[p], s = stops.find(st => st.p === p);
+    return choice('pin:' + p, a.i, a.name, s ? 'Planned · ' + date(s.d) : a.address);
+  }).join('') || 'Save places from the map to find them here.'}</div>`;
+}
+
+function mapView() {
+  const list = tab ? [] : today();
+  const paths = list.slice(1).map((b, n) => {
+    const k = key(list[n], b);
+    if (modes[list[n].id] || list[n].arrival) return '';
+    const d = {
+      '0-1': 'M576 159L552 184 558 217 529 232 541 269 520 293 535 322 540 347',
+      '1-2': 'M540 347L519 352 510 371 487 366 469 399 478 413 449 430 457 451 437 473 451 506'
+    }[k];
+    return d ? `<path stroke="white" stroke-width="8" d="${d}"/><path stroke="#151515" d="${d}"/>` : '';
+  }).join('');
+  const a = places[place], visit = (tab ? stops : list).find(s => s.p === place);
+  return `<div class="scene"><div class="cartography"></div><span class="river">Rio Douro</span>
+  <svg class="paths" viewBox="0 0 960 680" preserveAspectRatio="none">${paths}</svg>
+  ${places.map(p => {
+    const n = list.findIndex(s => s.p === p.id), [x, y] = pos(p), chosen = place === p.id;
+    const color = { tree: '#31785e', coffee: '#b96835', food: '#b96835', Train: '#42749c', books: '#ad5279' }[p.i] || '#785999';
+    return `<button data-do="pin:${p.id}" aria-label="${p.name}" class="pin ${n < 0 ? 'poi' : ''} ${chosen ? 'chosen' : ''} ${p.x > 680 || [3, 5].includes(p.id) ? 'left' : ''}" style="left:${x};top:${y};--tint:${color}">${n >= 0 ? n + 1 : I(saved.has(p.id) ? 'Bookmark' : p.i, 16)}${n >= 0 || chosen || [5, 8, 7].includes(p.id) ? `<span>${p.name}</span>` : ''}</button>`;
+  }).join('')}</div>
+  <div class="tools glass">${icon('zoom:1', 'Plus', 'Zoom in')}${icon('zoom:0', 'Minus', 'Zoom out')}${icon('fit', 'FitPins', 'Fit day')}</div>
+  <div class="search glass row">${I('Search', 19)}<input aria-label="Search places" placeholder="Search Porto or saved places" autocomplete="off" id="search"><kbd>Ctrl K</kbd></div><div class="results glass" id="hits"></div>
+  ${a ? `<div class="place glass">${place === 3 ? '<img alt="Palácio da Bolsa façade" src="bolsa.webp">' : ''}<div class="fill"><div class="row"><div class="fill"><div class="sub">${visit ? date(visit.d) + ' · ' + (visit.time || 'Any time') : I(a.i, 15) + ' ' + a.kind}</div><h2>${a.name}</h2><small>${a.address}</small></div>${icon('clear', 'Close', 'Close place', 'more')}</div>
+  <div class="actions">${directions(a)}${canEdit() ? btn('save', I(saved.has(place) ? 'Check' : 'Bookmark', 16) + (saved.has(place) ? 'Saved' : 'Save'), 'outline') + btn(visit ? (tab ? 'jump:' : 'edit:') + visit.id : 'schedule', I(visit ? (tab ? 'Calendar' : 'Edit') : 'Plus', 16) + (visit ? (tab ? 'View stop' : 'Edit stop') : 'Add to ' + days[day].slice(0, 3)), 'primary') : ''}</div></div></div>` : ''}
+  <div class="credit">${place === 3 ? '<a href="https://commons.wikimedia.org/wiki/File:Exterior_of_Pal%C3%A1cio_da_Bolsa_no_Porto_23.jpg" target="_blank">Kent Wang</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> · ' : ''}<a target="_blank" href="https://openfreemap.org/">OpenFreeMap</a> · <a target="_blank" href="https://openmaptiles.org/">OpenMapTiles</a> · <a target="_blank" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></div>`;
+}
+
+function positionMap() {
+  const map = $('.map'), scene = $('.scene');
+  if (!map?.clientWidth) return;
+  const w = map.clientWidth, h = map.clientHeight, card = $('.place');
+  const bottom = card ? h - card.offsetHeight - (mobile() ? 105 : 52) : h - (mobile() ? 94 : 32);
+  const current = places[place];
+  const pins = (tab ? [...saved].map(i => places[i]) : today().map(s => places[s.p])).filter(Boolean);
+  if (current) pins.push(current);
+  const x = pins.map(p => p.x), y = pins.map(p => p.y);
+  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const mid = (values, fallback) => values.length ? (Math.max(...values) + Math.min(...values)) / 2 : fallback;
+  const north = y.length && Math.min(...y) < 110;
+  const topPad = north ? 86 : 0;
+  const height = card ? Math.min(h, Math.max(260, (bottom - topPad - 26) / 0.75)) : h;
+  const spread = x.length ? Math.max(...x) - Math.min(...x) : 0;
+  const scale = Math.max(w / 960, Math.min(height / 680, (w - 128) / Math.max(1, spread))) * zoom;
+  const sw = 960 * scale, sh = height * zoom;
+  const cx = current && zoom > 1 ? current.x : mid(x, 480);
+  const cy = current && zoom > 1 ? current.y : mid(y, 340);
+  const shift = spread && w < 600 ? 32 : 0;
+  const left = clamp(w / 2 - shift - cx * scale, w - sw, 0);
+  const top = clamp((bottom + 88) / 2 - cy * sh / 680, height - sh + topPad, topPad);
+  Object.assign(scene.style, { width: sw + 'px', height: sh + 'px', left: left + 'px', top: top + 'px' });
+  scene.querySelectorAll('.pin').forEach(el => {
+    const p = places[+el.dataset.do.split(':')[1]], px = left + p.x * scale, py = top + p.y * sh / 680;
+    const label = el.querySelector('span');
+    const active = el.classList.contains('chosen');
+    el.hidden = !active && el.classList.contains('poi') && (py < 86 || py > bottom - 6 || px < 18 || px > w - 18 || px > w - 92 && py < 205);
+    if (label) {
+      label.hidden = px < 16 || px > w - 16 || py < 14 || py > bottom + 14 || w < 500 && p.id === 3;
+      el.classList.toggle('left', px > w - label.offsetWidth - 38 || p.id === 3 && px > 180);
+      if (px > w - 78 && py < 175 || w < 500 && north && zoom === 1) label.hidden = true;
+    }
+  });
+  const obstacles = [...scene.querySelectorAll('.pin:not(.poi),.pin.chosen,.pin:not(.poi) span,.chosen span')].map(node => node.getBoundingClientRect());
+  scene.querySelectorAll('.poi:not(.chosen)').forEach(node => {
+    const r = node.getBoundingClientRect();
+    if (obstacles.some(o => o.width && o.left < r.right + 4 && o.right > r.left - 4 && o.top < r.bottom + 4 && o.bottom > r.top - 4)) node.hidden = true;
+  });
+}
+window.addEventListener('resize', () => { closePopover(false); positionMap(); });
+function pos(p) { return [p.x / 9.6 + '%', p.y / 6.8 + '%']; }
+
+/* ---------- Compact Popover Templates ---------- */
+function stopMenuHtml(s, showDays = false) {
+  const list = today(), j = list.indexOf(s);
+  if (showDays) {
+    return `<div class="menu-head">
+      ${btn('stopmenu-back:' + s.id, I('ArrowLeft', 16), '', 'Back to stop actions')}
+      <strong>Move to another day</strong>
+    </div>
+    <div class="menu-list">
+      ${days.map((d, i) => `<button type="button" class="menu-item ${i === s.d ? 'active' : ''}" data-do="moveday:${s.id}:${i}" ${i === s.d ? 'disabled' : ''}>
+        ${I('Calendar', 16)}<span>Day ${i + 1} · ${date(i)}</span>
+        ${i === s.d ? '<span class="menu-meta">Current</span>' : ''}
+      </button>`).join('')}
+    </div>`;
+  }
+  return `<div class="menu-list">
+    <button type="button" class="menu-item" data-do="move:${s.id}:-1" ${j === 0 ? 'disabled' : ''}>${I('ChevronUp', 16)}Move up</button>
+    <button type="button" class="menu-item" data-do="move:${s.id}:1" ${j >= list.length - 1 ? 'disabled' : ''}>${I('Down', 16)}Move down</button>
+    <button type="button" class="menu-item" data-do="stopmenu-days:${s.id}">${I('Swap', 16)}Move to another day<span class="menu-meta">${I('ChevronRight', 14)}</span></button>
+    <button type="button" class="menu-item" data-do="edit:${s.id}">${I('Edit', 16)}Edit</button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item danger" data-do="remove:${s.id}">${I('Trash', 16)}Delete</button>
+  </div>`;
+}
+
+function travelMenuHtml(s) {
+  const next = today()[today().indexOf(s) + 1];
+  const pair = key(s, next), cur = modes[s.id] || 0;
+  return `<div class="menu-label">Travel to ${esc(next.title)}</div>
+  <div class="menu-list">
+    ${modeNames.map((name, i) => `<button type="button" class="menu-item ${cur === i ? 'active' : ''}" data-do="travel:${s.id}:${i}">
+      ${I(['Walk', 'Bike', 'Car'][i], 16)}
+      <span>${name}</span>
+      <span class="menu-meta">${estimates[pair][i].join(' · ')}</span>
+      ${cur === i ? `<span class="menu-check">${I('Check', 15)}</span>` : ''}
+    </button>`).join('')}
+  </div>`;
+}
+
+function addCategoryHtml() {
+  return `<div class="menu-label">Add to ${days[day]}</div>
+  <div class="cat-grid">
+    ${Object.entries(types).map(([k, v]) => `<button type="button" data-do="category:${k}:-1">${I(k, 17)}${v}</button>`).join('')}
+  </div>`;
+}
+
+function tripOptionsHtml() {
+  return `<div class="menu-list">
+    ${canEdit() ? `<button type="button" class="menu-item" data-do="editTrip">${I('Edit', 16)}Edit trip details</button>` : ''}
+    <button type="button" class="menu-item" data-do="appSettings">${I('Sliders', 16)}App settings</button>
+    <div class="menu-sep" role="separator"></div>
+    <button type="button" class="menu-item" data-do="credits">${I('Info', 16)}Map & photo credits</button>
+  </div>`;
+}
+
+function membersPopoverHtml() {
+  const q = memberQuery.trim().toLowerCase();
+  const candidates = directory.filter(u => !members.some(m => m.id === u.id) && (!q || u.name.toLowerCase().includes(q) || u.username.includes(q)));
+  const roleLabel = r => r === 'owner' ? 'Owner' : r === 'editor' ? 'Editor' : 'Viewer';
+  const shareText = encodeURIComponent(`Join my ${tripTitle} trip on Illuc (${tripDates}): ${inviteUrl()}`);
+
+  return `<div class="mp-head">
+    <div class="row" style="gap:8px"><h3>Trip members</h3><span class="count">${members.length}</span></div>
+    ${icon('closePop', 'Close', 'Close members')}
+  </div>
+  <div class="mp-scroll">
+    <div class="mp-sec">
+      <div class="mp-list">
+        ${members.map(m => `<div>
+          <div class="mp-row">
+            <span class="avatar av-${m.tone}">${esc(m.initials)}</span>
+            <div class="fill">
+              <div class="mp-name">${esc(m.name)}${m.id === currentMemberId ? ' <span class="sub">(you)</span>' : ''}</div>
+              <div class="mp-handle">@${esc(m.username)}</div>
+            </div>
+            ${m.role === 'owner' || !isOwner()
+              ? `<span class="role-pill">${roleLabel(m.role)}</span>`
+              : `<button type="button" class="role-pill" data-do="toggleRole:${m.id}" aria-expanded="${openRoleFor === m.id}">${roleLabel(m.role)}${I('Down', 13)}</button>`
+            }
+          </div>
+          ${openRoleFor === m.id && isOwner() && m.role !== 'owner' ? `<div class="role-inline">
+            <button type="button" class="menu-item ${m.role === 'editor' ? 'active' : ''}" data-do="setRole:${m.id}:editor">
+              <span>Editor</span><span class="menu-meta">Edit trip & tickets</span>${m.role === 'editor' ? I('Check', 14) : ''}
+            </button>
+            <button type="button" class="menu-item ${m.role === 'viewer' ? 'active' : ''}" data-do="setRole:${m.id}:viewer">
+              <span>Viewer</span><span class="menu-meta">Own tickets only</span>${m.role === 'viewer' ? I('Check', 14) : ''}
+            </button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item danger" data-do="removeMember:${m.id}">${I('Trash', 14)}Remove from trip</button>
+          </div>` : ''}
+        </div>`).join('')}
+      </div>
+    </div>
+
+    ${isOwner() ? `<div class="mp-sec">
+      <div class="mp-title"><span>Add existing user</span></div>
+      <div class="add-member-bar">
+        <input id="memberSearch" placeholder="Search @username..." value="${esc(memberQuery)}" autocomplete="off" aria-label="Search existing user">
+        <select id="addMemberRole" aria-label="Role for new member">
+          <option value="editor">Editor</option>
+          <option value="viewer">Viewer</option>
+        </select>
+        <button type="button" class="primary" data-do="addMemberBtn">Add</button>
+      </div>
+      ${q
+        ? (candidates.length
+            ? `<div class="user-hits">${candidates.slice(0, 3).map(u => `<button type="button" data-do="addUser:${u.id}">
+                <span class="avatar av-${u.tone}">${esc(u.initials)}</span>
+                <span class="fill"><strong>${esc(u.name)}</strong> <span class="sub">@${esc(u.username)}</span></span>
+                <span class="sub">+ Add</span>
+              </button>`).join('')}</div>`
+            : '<small style="margin-top:8px">No matching users - click Add to invite by handle.</small>')
+        : (candidates.length
+            ? `<div class="quick-users">${candidates.slice(0, 3).map(u => `<button type="button" data-do="addUser:${u.id}" title="Add ${esc(u.name)} (@${esc(u.username)})"><span class="avatar av-${u.tone}">${esc(u.initials)}</span>+ ${esc(u.name.split(' ')[0])}</button>`).join('')}</div>`
+            : '<small style="margin-top:8px">All sample users are already on this trip.</small>')
+      }
+    </div>
+
+    <div class="mp-sec">
+      <div class="mp-title">
+        <span>Invite with link</span>
+        <div class="seg" role="group" aria-label="Invite link permission">
+          <button type="button" data-do="inviteRole:editor" aria-pressed="${inviteRole === 'editor'}">Editor</button>
+          <button type="button" data-do="inviteRole:viewer" aria-pressed="${inviteRole === 'viewer'}">Viewer</button>
+        </div>
+      </div>
+      <div class="invite-box">
+        <span class="invite-url" title="${esc(inviteUrl())}">${esc(inviteUrl())}</span>
+        <button type="button" data-do="copyInvite">${I('Copy', 14)}Copy</button>
+      </div>
+      <small>Anyone with this link joins as ${inviteRole === 'editor' ? 'Editor' : 'Viewer'} · expires in 7 days</small>
+      <div class="share-row">
+        <a class="btn share-btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${shareText}">${I('WhatsApp', 18)}WhatsApp</a>
+        <button type="button" class="share-btn" data-do="shareIG">${I('Instagram', 18)}Instagram</button>
+        <a class="btn share-btn" target="_blank" rel="noopener noreferrer" href="https://t.me/share/url?url=${encodeURIComponent(inviteUrl())}&text=${encodeURIComponent('Join my ' + tripTitle + ' trip on Illuc')}">${I('Telegram', 18)}Telegram</a>
+        <button type="button" class="share-btn" data-do="shareNative">${I('Share', 18)}More</button>
+      </div>
+    </div>` : ''}
+
+    <div class="mp-preview">
+      <small>Mockup preview as:</small>
+      <div class="chips">
+        ${members.map(m => `<button type="button" data-do="previewAs:${m.id}" aria-pressed="${currentMemberId === m.id}">${esc(m.name.split(' ')[0])} (${roleLabel(m.role)})</button>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- App Settings Preview Modal ---------- */
+function openAppSettings() {
+  const body = `<div class="settings-note">${I('Sliders', 16)}<span>Directions app is now a device-wide preference in <strong>App Settings → Appearance</strong>, keeping the trip workspace clean.</span></div>
+  <h3>Open directions in</h3>
+  <small>Applies to all trips on this device. Google Maps is used by default.</small>
+  <div class="settings-group" role="group" aria-label="Preferred directions app">
+    ${engines.map(e => `<button type="button" class="engine-card" data-do="engine:${e.id}" aria-pressed="${engine === e.id}">
+      ${badge(e.id === 0 || e.id === 1 ? 'Dir' : 'Map')}
+      <div class="fill"><div>${esc(e.name)}</div><small>${esc(e.desc)}</small></div>
+      ${engine === e.id ? `<span class="check-dot">${I('Check', 13)}</span>` : ''}
+    </button>`).join('')}
+  </div>`;
+  modal('App settings · Directions', body);
+}
+
+/* ---------- Tickets ---------- */
+function ticketCard(t, detail = false) {
+  const s = byId(t.stop);
+  const line = `${badge(places[s?.p]?.i || 'Ticket')}<div class="fill"><h3>${esc(t.title)}</h3><small>${s ? date(s.d) + (s.time ? ' · ' + s.time : '') : 'No stop linked'}${canEdit() ? ' · ' + t.who.map(memberFirst).join(' & ') : ''}</small></div>`;
+  return `<article class="ticket">${detail ? `<div class="row">${line}</div>` : btn('ticket:' + t.id, line + I('ChevronRight', 18), 'row ticketmain')}
+  <div class="spread stub">${t.ref ? `<code>${esc(t.ref)}</code>${btn('copy:' + t.id, I('Copy', 15) + ' Copy', 'outline')}` : btn('original:' + t.id, I('ArrowUpRight', 16) + ' Open original', 'outline')}</div></article>`;
+}
+
+function wallet() {
+  const mine = visible().filter(t => t.who.includes(currentMemberId));
+  const others = visible().filter(t => !mine.includes(t));
+  const group = (title, ts) => ts.length ? `<div class="spread heading"><h2>${title}</h2><span class="sub">${ts.length} ticket${ts.length === 1 ? '' : 's'}</span></div><div class="cards">${ts.sort((a, b) => (byId(a.stop)?.d ?? 99) - (byId(b.stop)?.d ?? 99)).map(t => ticketCard(t)).join('')}</div>` : '';
+  return `<section class="wallet"><div class="spread"><h1>Tickets</h1>${canEdit() ? btn('newTicket', I('Plus', 18) + 'Add ticket', 'primary') : ''}</div>
+  ${group('For you', mine)}${group('Assigned to others', others)}
+  ${!mine.length ? '<p style="margin-top:24px">No tickets assigned to you yet.</p>' : ''}</section>`;
+}
+
+function showTicket(t) {
+  const s = byId(t.stop);
+  modal('Ticket', `<div class="detail">${ticketCard(t, true)}${t.file && t.ref ? choice('original:' + t.id, 'ArrowUpRight', 'Open original', t.file.name) : ''}${s ? choice('jump:' + s.id, 'Calendar', s.title, 'View in itinerary') : ''}
+  <div><h3>Assigned to</h3><small>${t.who.map(id => memberById(id)?.name || 'Former member').join(' and ')}</small></div>
+  <div class="row">${I('Lock', 16)}<div class="sub">${!canEdit() ? 'You and the uploader can open this ticket.' : 'You added this ticket. You and the assigned travelers can open it.'}</div></div>
+  ${canEdit() ? btn('manage:' + t.id, 'Edit ticket', 'primary') : ''}</div>`);
+}
+
+function ticketForm(t) {
+  modal(t ? 'Edit ticket' : 'Add ticket', `<label>Ticket name<input required name="title" maxlength="70" placeholder="e.g. River cruise" value="${esc(t?.title)}"></label>
+  <label>Reference<input name="ref" maxlength="30" placeholder="e.g. ABC123" value="${esc(t?.ref)}"></label>
+  <label>Original <span class="sub">· PDF or image</span><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png">${t?.file ? '<small>Current file · ' + esc(t.file.name) + '</small>' : ''}</label>
+  <label>Linked stop <span class="sub">· Optional</span><select name="stop"><option value="-1">No stop</option>${stops.map(s => `<option value="${s.id}" ${s.id === t?.stop ? 'selected' : ''}>${date(s.d)} · ${esc(s.title)}</option>`).join('')}</select></label>
+  <h3>Assign to</h3>${members.map(m => `<label class="choice"><input name="who" type="checkbox" value="${m.id}" ${(t?.who || [currentMemberId]).includes(m.id) ? 'checked' : ''}>${esc(m.name)}${m.id === currentMemberId ? ' (you)' : ''}</label>`).join('')}
+  <small>You and the selected travelers can open this ticket. Files stay in this preview until reload.</small><small id="access" role="alert"></small>`, t ? 'Save changes' : 'Add ticket', f => {
+    const who = f.getAll('who').map(Number);
+    if (!who.length) { $('#access').textContent = 'Choose at least one traveler.'; return; }
+    const title = f.get('title').trim(), ref = f.get('ref').trim();
+    const file = f.get('file').size ? f.get('file') : t?.file;
+    if (!title || !(ref || file)) { $('#access').textContent = 'Enter a name and a reference or file.'; return; }
+    if (file && !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) { $('#access').textContent = 'Choose a PDF, JPEG or PNG.'; return; }
+    const data = { title, ref, file, who, stop: +f.get('stop') };
+    if (t) Object.assign(t, data); else tickets.push({ ...data, id: seq++, uploader: currentMemberId });
+    dlg.close(); render(); note('Ticket saved for ' + who.map(id => memberById(id)?.name.split(' ')[0] || 'traveler').join(' and '));
+  });
+}
+
+/* ---------- Stop Editor ---------- */
+function editor(type, p = -1, s) {
+  const journey = ['Train', 'Plane'].includes(type), a = places[p];
+  const options = days.map((d, i) => `<option value="${i}" ${i === (s?.d ?? day) ? 'selected' : ''}>Day ${i + 1} · ${date(i)}</option>`).join('');
+  const available = visible().filter(t => !byId(t.stop) || t.stop === s?.id);
+  modal(s ? 'Edit stop' : 'Add ' + types[type].toLowerCase(), `<div class="lookup"><label>${journey ? 'Departure place' : 'Place or address'}<input name="address" id="address" placeholder="Search or type any address" autocomplete="off" value="${esc(s?.address ?? a?.address)}"></label><div class="results glass" id="suggest"></div></div>
+  ${journey ? `<label>Arrival place<input name="arrival" required value="${esc(s?.arrival)}" placeholder="Station or airport"></label>` : ''}
+  <label>Stop name<input name="title" maxlength="90" value="${esc(s?.title ?? a?.name)}" placeholder="Defaults to the place or address"></label>
+  <div class="split"><label>Trip day<select name="day">${options}</select></label><label>${journey ? 'Departure' : 'Time · Optional'}<input name="time" type="time" value="${s?.time || ''}"></label></div>
+  ${journey ? `<div class="split"><label>Arrival day<select name="arrivalDay">${options}</select></label><label>Arrival time<input type="time" name="end" value="${s?.end || ''}"></label></div>` : ''}
+  <details class="linker" ${linked(s || { id: -2 }).length ? 'open' : ''}><summary>${I('Ticket', 18)} Link a ticket</summary>${available.map(t => `<label class="choice"><input type="checkbox" name="ticket" value="${t.id}" ${s && t.stop === s.id ? 'checked' : ''}>${esc(t.title)} · ${t.who.map(memberFirst).join(' & ')}</label>`).join('') || '<small>No unlinked tickets available.</small>'}</details>
+  <label style="margin:18px 0 0">Notes <span class="sub">· Visible to everyone on the trip</span><textarea name="notes" rows="2" placeholder="Meeting point, entrance or reminders">${esc(s?.notes)}</textarea></label><small id="error" role="alert"></small>`, s ? 'Save changes' : 'Add stop', f => {
+    const address = f.get('address').trim(), title = f.get('title').trim() || address;
+    if (journey && !address) { $('#error').textContent = 'Enter the departure place.'; return; }
+    if (!title) { $('#error').textContent = 'Enter a place, address or stop name.'; return; }
+    const d = +f.get('day'), time = f.get('time'), end = f.get('end'), arrivalDay = +f.get('arrivalDay');
+    if (journey && (arrivalDay < d || arrivalDay === d && time && end && end < time)) { $('#error').textContent = 'Check your arrival day and time.'; return; }
+    const id = s?.id ?? seq++;
+    const data = { id, p, d, time, type, address, title, notes: f.get('notes'), arrival: f.get('arrival'), end, arrivalDay };
+    if (s) Object.assign(s, data); else stops.push(data);
+    for (const t of available) t.stop = f.getAll('ticket').includes(String(t.id)) ? id : -1;
+    dlg.close(); day = d; tab = 0; mapOpen = false; place = -1; render(); $('#s' + id).scrollIntoView({ block: 'nearest' }); note((s ? 'Updated for ' : 'Added to ') + days[day]);
+  });
+  const address = $('#address'), title = $('[name=title]'), suggest = $('#suggest');
+  if (journey) {
+    const arrival = $('[name=arrivalDay]');
+    arrival.value = s?.arrivalDay ?? day;
+    $('[name=day]').onchange = e => { if (+arrival.value < +e.target.value) arrival.value = e.target.value; };
+  }
+  let auto = title.value === a?.name;
+  title.oninput = () => auto = false;
+  address.onblur = () => setTimeout(() => { if (!suggest.contains(document.activeElement)) suggest.replaceChildren(); }, 130);
+  address.oninput = () => { p = -1; if (auto) title.value = ''; results(address, suggest, 'pick'); };
+  address.onfocus = () => results(address, suggest, 'pick');
+  suggest.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    p = +b.dataset.do.split(':')[1]; address.value = places[p].address;
+    if (auto || !title.value) { title.value = places[p].name; auto = true; }
+    suggest.innerHTML = ''; title.focus();
+  };
+}
+
+function results(input, box, action) {
+  const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = norm(input.value.trim());
+  box.innerHTML = places.filter(p => q ? norm(p.name + ' ' + p.address).includes(q) : saved.has(p.id)).slice(0, 5)
+    .map(p => choice(action + ':' + p.id, p.i, p.name, (saved.has(p.id) ? 'Saved · ' : '') + p.address)).join('') ||
+    (action === 'pin' ? '<p style="padding:12px">No matches in this Porto sample.</p>' : '');
+}
+
+function focusStop(s) {
+  dlg.close(); closePopover(false); tab = 0; day = s.d; mapOpen = false; place = s.p; zoom = 1; render(); $('#s' + s.id)?.scrollIntoView({ block: 'nearest' });
+}
+
+async function copyText(text, okMsg) {
+  try { await navigator.clipboard.writeText(text); note(okMsg); }
+  catch { note(okMsg + ' (' + text + ')'); }
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-do]');
+  if (!e.target.closest('.lookup,.search,.results')) document.querySelectorAll('.results').forEach(el => el.replaceChildren());
+  if (popState && !e.target.closest('#popover') && (!b || !['people', 'options', 'stop', 'mode', 'add'].includes(b.dataset.do.split(':')[0]))) {
+    closePopover(false);
+  }
+  if (!b) return;
+  const [a, k, l] = b.dataset.do.split(':'), n = Number(k), s = byId(n), t = tickets.find(x => x.id === n);
+  if (!dlg.open) lastAction = b.dataset.do;
+
+  switch (a) {
+    case 'close': dlg.close(); break;
+    case 'closePop': closePopover(true); break;
+    case 'tab': closePopover(false); tab = n; mapOpen = false; render(true); break;
+    case 'day': closePopover(false); day = n; place = -1; zoom = 1; render(true); break;
+    case 'lens': closePopover(false); mapOpen = !!n; render(); break;
+
+    /* Anchored popovers instead of full modals */
+    case 'options':
+      openPopover(b, tripOptionsHtml(), { kind: 'options', id: 'trip', align: 'right', belowOnly: true });
+      break;
+    case 'people':
+      memberQuery = ''; openRoleFor = null;
+      openPopover(b, membersPopoverHtml(), { kind: 'people', id: 'members', align: 'right', className: 'members-pop', role: 'dialog', belowOnly: true });
+      break;
+    case 'stop':
+      openPopover(b, stopMenuHtml(s, false), { kind: 'stop', id: s.id, align: 'right' });
+      break;
+    case 'stopmenu-days':
+      pop.innerHTML = stopMenuHtml(s, true);
+      positionPopover(document.querySelector(`[data-do="stop:${s.id}"]`), 'right');
+      pop.querySelector('button')?.focus({ preventScroll: true });
+      break;
+    case 'stopmenu-back':
+      pop.innerHTML = stopMenuHtml(s, false);
+      positionPopover(document.querySelector(`[data-do="stop:${s.id}"]`), 'right');
+      pop.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+      break;
+    case 'moveday': {
+      const targetDay = Number(l);
+      s.d = targetDay;
+      closePopover(false); day = targetDay; place = s.p; render();
+      $('#s' + s.id)?.scrollIntoView({ block: 'nearest' });
+      note('Moved ' + s.title + ' to ' + days[targetDay]);
+      break;
+    }
+    case 'mode':
+      openPopover(b, travelMenuHtml(s), { kind: 'mode', id: s.id, align: 'left' });
+      break;
+    case 'travel':
+      modes[s.id] = +l;
+      closePopover(false); render();
+      note('Switched to ' + modeNames[+l].toLowerCase());
+      break;
+    case 'add':
+      openPopover(b, addCategoryHtml(), { kind: 'add', id: 'cat', align: 'left' });
+      break;
+
+    /* Trip members actions */
+    case 'toggleRole':
+      openRoleFor = openRoleFor === n ? null : n;
+      refreshMembersPopover(false);
+      break;
+    case 'setRole': {
+      const m = memberById(n);
+      if (m) { m.role = l; openRoleFor = null; refreshMembersPopover(false); note(m.name.split(' ')[0] + ' is now ' + (l === 'editor' ? 'an Editor' : 'a Viewer')); }
+      break;
+    }
+    case 'removeMember': {
+      const idx = members.findIndex(m => m.id === n);
+      if (idx > 0) {
+        const removed = members.splice(idx, 1)[0];
+        tickets.forEach(tk => { tk.who = tk.who.filter(id => id !== n); });
+        if (currentMemberId === n) currentMemberId = 0;
+        openRoleFor = null; render(); refreshMembersPopover(false);
+        note('Removed ' + removed.name + ' from ' + tripTitle);
+      }
+      break;
+    }
+    case 'addUser': {
+      const u = directory.find(d => d.id === n);
+      const role = pop.querySelector('#addMemberRole')?.value || 'editor';
+      if (u && !memberById(u.id)) {
+        members.push({ ...u, role });
+        memberQuery = ''; render(); refreshMembersPopover(false);
+        note('Added ' + u.name + ' as ' + (role === 'editor' ? 'Editor' : 'Viewer'));
+      }
+      break;
+    }
+    case 'addMemberBtn': {
+      const q = (pop.querySelector('#memberSearch')?.value || '').trim().replace(/^@/, '').toLowerCase();
+      const role = pop.querySelector('#addMemberRole')?.value || 'editor';
+      if (!q) { note('Type a username or pick from the list'); break; }
+      const existing = directory.find(u => u.username === q || u.name.toLowerCase().includes(q));
+      if (existing && !memberById(existing.id)) {
+        members.push({ ...existing, role });
+        memberQuery = ''; render(); refreshMembersPopover(false);
+        note('Added ' + existing.name + ' as ' + (role === 'editor' ? 'Editor' : 'Viewer'));
+      } else if (members.some(m => m.username === q)) {
+        note('@' + q + ' is already on this trip');
+      } else {
+        const name = q.charAt(0).toUpperCase() + q.slice(1);
+        members.push({ id: seq++, name, username: q, initials: q.slice(0, 2).toUpperCase(), role, tone: members.length % 5 });
+        memberQuery = ''; render(); refreshMembersPopover(false);
+        note('Added @' + q + ' as ' + (role === 'editor' ? 'Editor' : 'Viewer'));
+      }
+      break;
+    }
+    case 'inviteRole':
+      inviteRole = k;
+      inviteCode = 'porto-' + (k === 'editor' ? '7k9m2' : '4v2p8');
+      refreshMembersPopover(false);
+      break;
+    case 'copyInvite':
+      await copyText(inviteUrl(), 'Invite link copied');
+      break;
+    case 'shareIG':
+      if (navigator.share) {
+        try { await navigator.share({ title: tripTitle + ' on Illuc', text: 'Join my ' + tripTitle + ' trip on Illuc', url: inviteUrl() }); break; } catch {}
+      }
+      await copyText(inviteUrl(), 'Link copied - paste into an Instagram DM');
+      break;
+    case 'shareNative':
+      if (navigator.share) {
+        try { await navigator.share({ title: tripTitle + ' on Illuc', text: 'Join my ' + tripTitle + ' trip on Illuc', url: inviteUrl() }); break; } catch {}
+      }
+      await copyText(`Join my ${tripTitle} trip on Illuc (${tripDates}): ${inviteUrl()}`, 'Invite message copied');
+      break;
+    case 'previewAs':
+      currentMemberId = n;
+      closePopover(false); render();
+      note('Previewing as ' + currentMember().name + ' (' + currentMember().role + ')');
+      break;
+
+    /* Trip options & App settings */
+    case 'appSettings':
+      openAppSettings();
+      break;
+    case 'engine':
+      engine = n;
+      openAppSettings();
+      render();
+      note('Directions will open in ' + engines[engine].name);
+      break;
+    case 'editTrip':
+      modal('Edit trip details', `<label>Trip name<input name="name" required maxlength="60" value="${esc(tripTitle)}"></label><label>Dates<input name="dates" required maxlength="40" value="${esc(tripDates)}"></label>`, 'Save changes', f => {
+        tripTitle = f.get('name').trim() || tripTitle;
+        tripDates = f.get('dates').trim() || tripDates;
+        dlg.close(); render(); note('Trip details updated');
+      });
+      break;
+    case 'credits':
+      modal('Map & photo credits', `<p>Porto map · OpenFreeMap, OpenMapTiles and OpenStreetMap contributors.</p><br><p><a href="https://commons.wikimedia.org/wiki/File:Exterior_of_Pal%C3%A1cio_da_Bolsa_no_Porto_23.jpg" target="_blank">Exterior of Palácio da Bolsa no Porto 23</a> by Kent Wang, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>. Resized and cropped for this layout.</p>`);
+      break;
+
+    /* Stop & Map actions */
+    case 'schedule': editor(['food', 'coffee'].includes(places[place].i) ? 'food' : 'museum', place); break;
+    case 'category': closePopover(false); editor(k, +l); break;
+    case 'edit': closePopover(false); editor(s.type, s.p, s); break;
+    case 'move': {
+      const other = today()[today().indexOf(s) + Number(l)], i = stops.indexOf(s), j = stops.indexOf(other);
+      if (other) { stops[i] = other; stops[j] = s; focusStop(s); }
+      break;
+    }
+    case 'remove':
+      modal('Remove ' + s.title + '?', '<p>Linked tickets and saved places will stay in the trip.</p>', 'Remove stop', () => {
+        linked(s).forEach(tk => tk.stop = -1);
+        stops.splice(stops.indexOf(s), 1); place = -1; dlg.close(); render(); note('Stop removed');
+      });
+      break;
+    case 'visit':
+      if (s.p < 0) { if (canEdit()) editor(s.type, s.p, s); else modal(s.title, esc(s.address)); break; }
+      place = s.p; zoom = 1; mapOpen = mobile(); render();
+      break;
+    case 'pin':
+      place = n; zoom = 1; if (mobile()) mapOpen = true; render();
+      if (!tab && !mobile()) { const match = today().find(st => st.p === n); if (match) $('#s' + match.id).scrollIntoView({ block: 'nearest' }); }
+      break;
+    case 'clear': place = -1; render(); break;
+    case 'zoom': zoom = Math.max(1, Math.min(1.9, zoom + (n ? .3 : -.3))); render(); break;
+    case 'fit': zoom = 1; place = -1; render(); break;
+    case 'save':
+      if (saved.has(place)) { saved.delete(place); note('Removed from saved places'); }
+      else { saved.add(place); note('Saved to this trip'); }
+      render();
+      break;
+    case 'jump': focusStop(s); break;
+    case 'original': {
+      const url = URL.createObjectURL(t.file);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      break;
+    }
+    case 'newTicket': ticketForm(); break;
+    case 'manage': ticketForm(t); break;
+    case 'ticket': showTicket(t); break;
+    case 'copy':
+      try {
+        await navigator.clipboard.writeText(t.ref);
+        b.textContent = 'Copied'; setTimeout(() => b.innerHTML = I('Copy', 15) + ' Copy', 1600);
+      } catch {
+        const r = document.createRange(); r.selectNodeContents(b.previousElementSibling);
+        getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'Selected';
+      }
+      break;
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'search') results(e.target, $('#hits'), 'pin');
+  if (e.target.id === 'memberSearch') { memberQuery = e.target.value; refreshMembersPopover(true); }
+});
+document.addEventListener('focusin', e => {
+  if (e.target.id === 'search') results(e.target, $('#hits'), 'pin');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && popState) { e.preventDefault(); closePopover(true); return; }
+  if (popState && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && popState.kind !== 'people') {
+    const items = [...pop.querySelectorAll('button:not(:disabled)')];
+    if (items.length) {
+      e.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      items[(idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      return;
+    }
+  }
+  if (e.key === 'Escape' && !dlg.open && !$('#hits')?.childElementCount && place >= 0 && tab !== 2) { place = -1; render(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !dlg.open && tab !== 2) {
+    e.preventDefault(); if (mobile() && !mapOpen) { mapOpen = true; render(); } $('#search').focus();
+  }
+  const parent = e.target.closest('.lookup,.search,.results');
+  if (!parent) return;
+  const list = dlg.open ? $('#suggest') : $('#hits'), items = [...list.querySelectorAll('button')], i = items.indexOf(e.target);
+  if (!items.length) return;
+  if (e.key === 'Escape') { e.preventDefault(); const field = dlg.open ? $('#address') : $('#search'); field.focus(); list.replaceChildren(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+  if (e.key === 'Enter' && i < 0 && e.target.id === 'address') { e.preventDefault(); list.replaceChildren(); $('[name=title]').focus(); return; }
+  if (e.key === 'Enter' && i < 0) { e.preventDefault(); items[0].click(); }
+});
+
+dlg.onclose = () => {
+  const origin = document.querySelector('[data-do="' + lastAction + '"]');
+  if (origin && document.activeElement === document.body) origin.focus({ preventScroll: true });
+};
+
+render();
+</script></html>

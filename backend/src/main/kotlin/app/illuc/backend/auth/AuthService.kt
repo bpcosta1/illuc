@@ -562,8 +562,11 @@ class AuthService(
                 stmt.setString(1, finalDisplayName)
                 stmt.setString(2, targetRole.dbValue)
                 stmt.setString(3, targetStatus.dbValue)
-                if (finalDisabledAt == null) stmt.setNull(4, Types.TIMESTAMP_WITH_TIMEZONE)
-                else stmt.setTimestamp(4, Timestamp.from(finalDisabledAt))
+                if (finalDisabledAt == null) {
+                    stmt.setNull(4, Types.TIMESTAMP_WITH_TIMEZONE)
+                } else {
+                    stmt.setTimestamp(4, Timestamp.from(finalDisabledAt))
+                }
                 stmt.setTimestamp(5, Timestamp.from(now))
                 stmt.setObject(6, targetUserId)
                 stmt.executeUpdate()
@@ -624,19 +627,13 @@ class AuthService(
         request: CreateInvitationRequest,
     ): CreatedInvitationResponse {
         val errors = mutableListOf<FieldError>()
-        val tripId = request.tripId?.trim()?.ifEmpty { null }?.let { raw ->
-            try {
-                UUID.fromString(raw)
-            } catch (_: IllegalArgumentException) {
-                errors.add(FieldError("tripId", "Must be a valid UUID."))
-                null
-            }
-        }
-        if (tripId != null && request.tripRole == null) {
-            errors.add(FieldError("tripRole", "Must be provided when tripId is set."))
-        }
-        if (tripId == null && request.tripRole != null) {
-            errors.add(FieldError("tripRole", "Cannot be set without tripId."))
+        if (!request.tripId.isNullOrBlank() || request.tripRole != null) {
+            errors.add(
+                FieldError(
+                    "tripId",
+                    "Registration invitations can only create accounts from global Settings. Share a trip invite link to invite existing users to a trip.",
+                ),
+            )
         }
         val expiresInDays = request.expiresInDays ?: DEFAULT_INVITATION_EXPIRY_DAYS
         if (expiresInDays !in 1..MAX_INVITATION_EXPIRY_DAYS) {
@@ -655,35 +652,21 @@ class AuthService(
 
         val info = database.inTransaction { conn ->
             val creator = findUserById(conn, actingAdminId) ?: throw UnauthorizedException()
-            val tripSummary = if (tripId != null) {
-                val tripInfo = findTripOwnershipForInvitation(conn, tripId, actingAdminId)
-                when {
-                    tripInfo == null -> throw NotFoundException("Trip '$tripId' was not found.")
-                    !tripInfo.isOwner -> throw ForbiddenException(
-                        message = "Only the trip owner can create invitation links for this trip.",
-                    )
-                    else -> InvitationTripSummary(id = tripId.toString(), title = tripInfo.title)
-                }
-            } else {
-                null
-            }
 
             conn.prepareStatement(
                 """
                 INSERT INTO invitations (
                     id, token_hash, created_by_user_id, trip_id, trip_role, note, expires_at, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)
                 """.trimIndent(),
             ).use { stmt ->
                 stmt.setObject(1, invitationId)
                 stmt.setString(2, tokenHash)
                 stmt.setObject(3, actingAdminId)
-                if (tripId == null) stmt.setNull(4, Types.OTHER) else stmt.setObject(4, tripId)
-                stmt.setString(5, request.tripRole?.dbValue)
-                stmt.setString(6, note)
-                stmt.setTimestamp(7, Timestamp.from(expiresAt))
-                stmt.setTimestamp(8, Timestamp.from(now))
+                stmt.setString(4, note)
+                stmt.setTimestamp(5, Timestamp.from(expiresAt))
+                stmt.setTimestamp(6, Timestamp.from(now))
                 stmt.executeUpdate()
             }
 
@@ -691,8 +674,8 @@ class AuthService(
                 id = invitationId.toString(),
                 status = InvitationStatus.PENDING,
                 createdBy = creator.toSummary(),
-                trip = tripSummary,
-                tripRole = request.tripRole,
+                trip = null,
+                tripRole = null,
                 note = note,
                 expiresAt = expiresAt.toString(),
                 acceptedAt = null,
@@ -719,6 +702,7 @@ class AuthService(
                 val tripInfo = findTripOwnershipForInvitation(conn, tripId, actingAdminId)
                 when {
                     tripInfo == null -> throw NotFoundException("Trip '$tripId' was not found.")
+
                     !tripInfo.isOwner -> throw ForbiddenException(
                         message = "Only the trip owner can view invitations for this trip.",
                     )
@@ -749,8 +733,11 @@ class AuthService(
             ).use { stmt ->
                 stmt.setObject(1, invitationId)
                 stmt.executeQuery().use { rs ->
-                    if (!rs.next()) null
-                    else (rs.getTimestamp("accepted_at") != null) to (rs.getTimestamp("revoked_at") != null)
+                    if (!rs.next()) {
+                        null
+                    } else {
+                        (rs.getTimestamp("accepted_at") != null) to (rs.getTimestamp("revoked_at") != null)
+                    }
                 }
             } ?: throw NotFoundException("Invitation '$invitationId' was not found.")
 
@@ -899,12 +886,11 @@ class AuthService(
         }
     }
 
-    private fun hasAnyUsers(conn: Connection): Boolean =
-        conn.prepareStatement("SELECT EXISTS (SELECT 1 FROM users)").use { stmt ->
-            stmt.executeQuery().use { rs ->
-                rs.next() && rs.getBoolean(1)
-            }
+    private fun hasAnyUsers(conn: Connection): Boolean = conn.prepareStatement("SELECT EXISTS (SELECT 1 FROM users)").use { stmt ->
+        stmt.executeQuery().use { rs ->
+            rs.next() && rs.getBoolean(1)
         }
+    }
 
     private fun insertUser(
         conn: Connection,
@@ -997,18 +983,17 @@ class AuthService(
         }
     }
 
-    private fun countActiveUserSessions(conn: Connection, userId: UUID, now: Instant): Int =
-        conn.prepareStatement(
-            """
+    private fun countActiveUserSessions(conn: Connection, userId: UUID, now: Instant): Int = conn.prepareStatement(
+        """
             SELECT COUNT(*)
             FROM sessions
             WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setObject(1, userId)
-            stmt.setTimestamp(2, Timestamp.from(now))
-            stmt.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
-        }
+        """.trimIndent(),
+    ).use { stmt ->
+        stmt.setObject(1, userId)
+        stmt.setTimestamp(2, Timestamp.from(now))
+        stmt.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+    }
 
     private data class UserRecord(
         val id: UUID,
@@ -1037,42 +1022,39 @@ class AuthService(
         )
     }
 
-    private fun findUserByUsername(conn: Connection, username: String): UserRecord? =
-        conn.prepareStatement(
-            """
+    private fun findUserByUsername(conn: Connection, username: String): UserRecord? = conn.prepareStatement(
+        """
             SELECT id, username, display_name, password_hash, role, status, created_at, updated_at, disabled_at
             FROM users
             WHERE username = ?
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setString(1, username)
-            stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
-        }
+        """.trimIndent(),
+    ).use { stmt ->
+        stmt.setString(1, username)
+        stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
+    }
 
-    private fun findUserById(conn: Connection, userId: UUID): UserRecord? =
-        conn.prepareStatement(
-            """
+    private fun findUserById(conn: Connection, userId: UUID): UserRecord? = conn.prepareStatement(
+        """
             SELECT id, username, display_name, password_hash, role, status, created_at, updated_at, disabled_at
             FROM users
             WHERE id = ?
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setObject(1, userId)
-            stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
-        }
+        """.trimIndent(),
+    ).use { stmt ->
+        stmt.setObject(1, userId)
+        stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
+    }
 
-    private fun findUserByIdForUpdate(conn: Connection, userId: UUID): UserRecord? =
-        conn.prepareStatement(
-            """
+    private fun findUserByIdForUpdate(conn: Connection, userId: UUID): UserRecord? = conn.prepareStatement(
+        """
             SELECT id, username, display_name, password_hash, role, status, created_at, updated_at, disabled_at
             FROM users
             WHERE id = ?
             FOR UPDATE
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setObject(1, userId)
-            stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
-        }
+        """.trimIndent(),
+    ).use { stmt ->
+        stmt.setObject(1, userId)
+        stmt.executeQuery().use { rs -> if (rs.next()) readUserRecord(rs) else null }
+    }
 
     private fun readUserRecord(rs: ResultSet): UserRecord = UserRecord(
         id = rs.getObject("id", UUID::class.java),
@@ -1116,28 +1098,30 @@ class AuthService(
         conn: Connection,
         tripId: UUID,
         userId: UUID,
-    ): TripOwnershipCheck? =
-        conn.prepareStatement(
-            """
+    ): TripOwnershipCheck? = conn.prepareStatement(
+        """
             SELECT t.title, (t.owner_id = ?) AS is_owner
             FROM trips t
             LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
             WHERE t.id = ?
               AND (t.owner_id = ? OR tm.user_id IS NOT NULL)
-            """.trimIndent(),
-        ).use { stmt ->
-            stmt.setObject(1, userId)
-            stmt.setObject(2, userId)
-            stmt.setObject(3, tripId)
-            stmt.setObject(4, userId)
-            stmt.executeQuery().use { rs ->
-                if (!rs.next()) null
-                else TripOwnershipCheck(
+        """.trimIndent(),
+    ).use { stmt ->
+        stmt.setObject(1, userId)
+        stmt.setObject(2, userId)
+        stmt.setObject(3, tripId)
+        stmt.setObject(4, userId)
+        stmt.executeQuery().use { rs ->
+            if (!rs.next()) {
+                null
+            } else {
+                TripOwnershipCheck(
                     title = rs.getString("title"),
                     isOwner = rs.getBoolean("is_owner"),
                 )
             }
         }
+    }
 
     private data class InvitationRecord(
         val id: UUID,
@@ -1354,8 +1338,10 @@ class AuthService(
             val normalized = raw?.trim()?.lowercase().orEmpty()
             when {
                 normalized.isEmpty() -> errors.add(FieldError(field, "Must not be blank."))
+
                 normalized.length < 2 || normalized.length > 32 ->
                     errors.add(FieldError(field, "Must be between 2 and 32 characters."))
+
                 !USERNAME_REGEX.matches(normalized) ->
                     errors.add(
                         FieldError(
@@ -1393,13 +1379,10 @@ class AuthService(
             }
         }
 
-        private fun escapeLike(value: String): String =
-            value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        private fun escapeLike(value: String): String = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
-        private fun sha256Bytes(value: String): ByteArray =
-            MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        private fun sha256Bytes(value: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
 
-        fun sha256Hex(value: String): String =
-            sha256Bytes(value).joinToString("") { "%02x".format(it) }
+        fun sha256Hex(value: String): String = sha256Bytes(value).joinToString("") { "%02x".format(it) }
     }
 }

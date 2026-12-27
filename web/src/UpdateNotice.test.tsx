@@ -190,7 +190,7 @@ describe("Software updates notice integration", () => {
     expect(screen.queryByRole("heading", { name: "Software updates" })).not.toBeInTheDocument();
 
     // Return to Trips -> shows cached update notice immediately without refetching inside throttle window
-    await user.click(screen.getByRole("button", { name: /Back to trips/i }));
+    await user.click(screen.getByRole("link", { name: /Illuc home/i }));
     await screen.findByRole("heading", { name: "Software updates" });
     expect(getUpdatesCalls()).toBe(1);
   });

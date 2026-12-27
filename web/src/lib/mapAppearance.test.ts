@@ -51,4 +51,30 @@ describe("map appearance", () => {
       expect(images.every(image => image.startsWith("data:image/svg+xml,"))).toBe(true);
     }
   });
+
+  it("adds 3D building extrusions, lighting, and horizon fog above roads and below labels for every base map", () => {
+    for (const base of baseMaps) {
+      const style = styled({ base });
+      const ids = style.layers.map(layer => layer.id);
+      const buildings3dIndex = ids.indexOf("building-3d");
+      const roadIndex = ids.indexOf("highway_major_inner");
+      const labelIndex = ids.indexOf("highway_name_other");
+      const poiIndex = ids.indexOf("poi-places");
+
+      expect(buildings3dIndex).toBeGreaterThan(roadIndex);
+      expect(buildings3dIndex).toBeLessThan(labelIndex);
+      expect(buildings3dIndex).toBeLessThan(poiIndex);
+
+      const layer = style.layers[buildings3dIndex];
+      expect(layer).toMatchObject({
+        id: "building-3d",
+        type: "fill-extrusion",
+        source: "openmaptiles",
+        "source-layer": "building",
+        minzoom: 13,
+      });
+      expect(style.light).toMatchObject({ anchor: "viewport" });
+      expect(style.sky).toBeDefined();
+    }
+  });
 });

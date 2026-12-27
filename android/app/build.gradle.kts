@@ -7,6 +7,25 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val productVersion = rootProject.file("../VERSION").readText().trim()
+
+// Keep APK upgrades ordered by version, even when backports are built later.
+fun androidVersionCode(version: String): Int {
+    val match = Regex("""(0|[1-9]\d*)\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})(?:-(alpha|beta|rc)\.([1-9]|1[0-5]))?""")
+        .matchEntire(version) ?: error("Unsupported Android version: $version")
+    val (major, minor, patch, stage, number) = match.destructured
+    val core = major.toInt() * 1_000_000L + minor.toInt() * 1_000L + patch.toInt()
+    val build = when (stage) {
+        "alpha" -> number.toInt()
+        "beta" -> 15 + number.toInt()
+        "rc" -> 30 + number.toInt()
+        else -> 49
+    }
+    val code = core * 50 + build
+    require(code <= 2_100_000_000) { "Android versionCode exceeds the Play limit: $code" }
+    return code.toInt()
+}
+
 // Keep stock POI images available to the design mockups without bundling them in the app.
 val tripCovers = layout.buildDirectory.dir("generated/tripCovers")
 val syncTripCovers = tasks.register<Sync>("syncTripCovers") {
@@ -33,8 +52,8 @@ android {
         applicationId = providers.gradleProperty("illuc.applicationId").orElse("app.illuc.android").get()
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = androidVersionCode(productVersion)
+        versionName = productVersion
 
         val offlineStyle = providers.gradleProperty("illuc.offlineStyleUrl").orElse("").get()
         require(offlineStyle.matches(Regex("[A-Za-z0-9._:/%~-]*"))) { "Invalid offline style URL" }

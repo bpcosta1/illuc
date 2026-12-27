@@ -363,7 +363,7 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
 
     expect(dock.querySelector("img")).toBeNull();
     expect(dock.querySelector('[data-category="transit"] svg')).toBeInTheDocument();
-    expect(within(dock).getByRole("button", { name: "Save place" })).toHaveTextContent("");
+    expect(within(dock).getByRole("button", { name: "Save place" })).toHaveTextContent("Save");
     // Keep the address available on hover without adding a third line.
     expect(await within(dock).findByTitle("Aleje Jerozolimskie 144, Warszawa")).toBeVisible();
     expect(within(dock).queryByRole("button", { name: "Look up address" })).not.toBeInTheDocument();

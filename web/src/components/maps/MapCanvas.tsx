@@ -29,9 +29,18 @@ export interface CameraPadding {
   right: number;
 }
 
+export interface MapCameraView {
+  pitch: number;
+  bearing: number;
+}
+
 export interface MapCanvasControls {
   fitPins: () => void;
   getCenter: () => Coordinates | null;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  toggle3D: () => void;
+  resetNorth: () => void;
 }
 
 export type MapLines = FeatureCollection<LineString, { color: string; dashed: boolean }>;
@@ -52,6 +61,7 @@ interface MapCanvasProps {
   hideBuiltInActions?: boolean;
   controlsRef?: MutableRefObject<MapCanvasControls | null>;
   onPhaseChange?: (phase: "loading" | "ready" | "failed") => void;
+  onCameraViewChange?: (view: MapCameraView) => void;
   onTogglePin?: () => void;
   onPin: (point: Coordinates) => void;
   onSelect: (id: string) => void;
@@ -62,6 +72,12 @@ interface MapCanvasProps {
 
 const lineSource = "illuc-itinerary-lines";
 const defaultPadding: CameraPadding = { top: 84, bottom: 56, left: 52, right: 52 };
+const maxMapPitch = 65;
+const default3DPitch = 52;
+
+function prefersReducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
 
 function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
   if (!points.length) return;
@@ -151,12 +167,12 @@ export function MapCanvas(props: MapCanvasProps) {
   const stateRef = useRef(props);
   const mapRef = useRef<LibreMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
-  const cameraRef = useRef<{ center: Coordinates; zoom: number } | null>(null);
+  const cameraRef = useRef<{ center: Coordinates; zoom: number; pitch: number; bearing: number } | null>(null);
   const restoreCameraRef = useRef(false);
   const skipNextFitRef = useRef(false);
   const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [degraded, setDegraded] = useState(false);
-  const [cameraState, setCameraState] = useState<{ center: string; zoom: number }>();
+  const [cameraState, setCameraState] = useState<{ center: string; zoom: number; pitch: number; bearing: number }>();
 
   useEffect(() => { stateRef.current = props; }, [props]);
   useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
@@ -175,7 +191,12 @@ export function MapCanvas(props: MapCanvasProps) {
       markers.clear();
       if (map) {
         const center = map.getCenter().wrap();
-        cameraRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
+        cameraRef.current = {
+          center: [center.lng, center.lat],
+          zoom: map.getZoom(),
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
+        };
         restoreCameraRef.current = true;
         skipNextFitRef.current = true;
       }
@@ -194,7 +215,7 @@ export function MapCanvas(props: MapCanvasProps) {
     }
 
     const deadline = window.setTimeout(fail, 15_000);
-    void import("maplibre-gl").then(({ Map, Marker, NavigationControl, setWorkerUrl }) => {
+    void import("maplibre-gl").then(({ Map, Marker, setWorkerUrl }) => {
       if (disposed || failed || !containerRef.current) return;
       setWorkerUrl(workerUrl);
       setPhase("loading");
@@ -206,8 +227,12 @@ export function MapCanvas(props: MapCanvasProps) {
         transformStyle: appearance ? (_, style) => styleMap(style, appearance) : undefined,
         center: restored?.center ?? pins[0]?.position ?? initialCenter ?? [0, 20],
         zoom: restored?.zoom ?? (pins.length ? 13 : initialCenter ? 12 : 2),
-        maxPitch: 0,
-        dragRotate: false,
+        pitch: restored?.pitch ?? 0,
+        bearing: restored?.bearing ?? 0,
+        maxPitch: maxMapPitch,
+        dragRotate: { around: "center", movement: "linear" },
+        pitchWithRotate: true,
+        touchPitch: true,
         attributionControl: false,
         scrollZoom: true,
         maxZoom: 19,
@@ -224,7 +249,6 @@ export function MapCanvas(props: MapCanvasProps) {
         });
       }
       mapRef.current = active;
-      active.addControl(new NavigationControl({ showCompass: false }), "top-right");
       active.on("error", () => {
         if (!loaded) queueMicrotask(fail);
         else setDegraded(true);
@@ -409,13 +433,34 @@ export function MapCanvas(props: MapCanvasProps) {
           }, beforePlaces);
         }
         redrawRef.current = redrawPins;
+        let lastReportedPitch = -1;
+        let lastReportedBearing = Number.NaN;
+        const reportCameraView = () => {
+          const pitch = Math.round(active.getPitch());
+          const bearing = Math.round(active.getBearing());
+          if (pitch !== lastReportedPitch || bearing !== lastReportedBearing) {
+            lastReportedPitch = pitch;
+            lastReportedBearing = bearing;
+            stateRef.current.onCameraViewChange?.({ pitch, bearing });
+          }
+        };
+        const syncCameraState = () => {
+          const center = active.getCenter().wrap();
+          setCameraState({
+            center: normalizedPoint(center.lng, center.lat).join(","),
+            zoom: Number(active.getZoom().toFixed(3)),
+            pitch: Number(active.getPitch().toFixed(1)),
+            bearing: Number(active.getBearing().toFixed(1)),
+          });
+          reportCameraView();
+        };
+        active.on("pitch", reportCameraView);
+        active.on("rotate", reportCameraView);
         active.on("moveend", () => {
           redrawPins();
-          const center = active.getCenter().wrap();
-          setCameraState({ center: normalizedPoint(center.lng, center.lat).join(","), zoom: Number(active.getZoom().toFixed(3)) });
+          syncCameraState();
         });
-        const center = active.getCenter().wrap();
-        setCameraState({ center: normalizedPoint(center.lng, center.lat).join(","), zoom: Number(active.getZoom().toFixed(3)) });
+        syncCameraState();
         let lastWidth = active.getCanvas().clientWidth;
         resize = new ResizeObserver(() => {
           active.resize();
@@ -453,6 +498,27 @@ export function MapCanvas(props: MapCanvasProps) {
       getCenter: () => {
         const center = mapRef.current?.getCenter().wrap();
         return center ? normalizedPoint(center.lng, center.lat) : null;
+      },
+      zoomIn: () => {
+        mapRef.current?.zoomIn({ duration: prefersReducedMotion() ? 0 : 180 });
+      },
+      zoomOut: () => {
+        mapRef.current?.zoomOut({ duration: prefersReducedMotion() ? 0 : 180 });
+      },
+      toggle3D: () => {
+        const map = mapRef.current;
+        if (!map) return;
+        const duration = prefersReducedMotion() ? 0 : 260;
+        if (map.getPitch() >= 10) {
+          map.easeTo({ pitch: 0, bearing: 0, duration });
+        } else {
+          map.easeTo({ pitch: default3DPitch, duration });
+        }
+      },
+      resetNorth: () => {
+        const map = mapRef.current;
+        if (!map) return;
+        map.easeTo({ bearing: 0, duration: prefersReducedMotion() ? 0 : 220 });
       },
     };
     return () => { controlsRef.current = null; };
@@ -501,7 +567,13 @@ export function MapCanvas(props: MapCanvasProps) {
   }, [phase, pinMode]);
 
   return (
-    <div className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`} data-map-center={cameraState?.center} data-map-zoom={cameraState?.zoom}>
+    <div
+      className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}
+      data-map-center={cameraState?.center}
+      data-map-zoom={cameraState?.zoom}
+      data-map-pitch={cameraState?.pitch}
+      data-map-bearing={cameraState?.bearing}
+    >
       <div className="map-canvas" ref={containerRef} aria-label="Interactive trip map" />
       {phase !== "ready" && (
         <div className="map-fallback" role="status">

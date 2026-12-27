@@ -1,5 +1,6 @@
 package app.illuc.android.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,10 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,14 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.TripCollaboratorRole
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripRole
-import app.illuc.android.data.model.UserSummary
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
-import app.illuc.android.ui.components.GlassActionButton
-import app.illuc.android.ui.components.IllucLabeledTextField
+import app.illuc.android.ui.components.IllucActionButton
 import app.illuc.android.ui.state.TripMembersSheetUiState
 import app.illuc.android.ui.theme.LocalIllucColors
 
@@ -60,12 +64,13 @@ import app.illuc.android.ui.theme.LocalIllucColors
 fun TripMembersSheet(
     state: TripMembersSheetUiState,
     currentUserId: String,
+    serverUrl: String,
     isOnline: Boolean,
     onRefresh: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    onSelectCandidate: (UserSummary) -> Unit,
-    onSelectAddRole: (TripCollaboratorRole) -> Unit,
-    onAddMember: () -> Unit,
+    onSelectInviteRole: (TripCollaboratorRole) -> Unit,
+    onCreateInviteLink: () -> Unit,
+    onRevokeInviteLink: (invitationId: String) -> Unit,
+    onCopiedFeedback: (String) -> Unit,
     onChangeRole: (userId: String, role: TripCollaboratorRole) -> Unit,
     onRemoveMember: (userId: String) -> Unit,
     onTransferOwnership: (userId: String) -> Unit,
@@ -73,6 +78,9 @@ fun TripMembersSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     var pendingRemove by remember { mutableStateOf<TripMember?>(null) }
     var pendingTransfer by remember { mutableStateOf<TripMember?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -106,7 +114,7 @@ fun TripMembersSheet(
     if (confirmLeave) {
         ConfirmDestructiveDialog(
             title = "Leave trip?",
-            body = "Leave \"${state.tripTitle}\"? This trip will be removed from this device and you will need to be re-invited to view it again.",
+            body = "Leave \"${state.tripTitle}\"? This trip will be removed from this device and you will need a new invite link to join again.",
             confirmLabel = "Leave trip",
             onConfirm = {
                 confirmLeave = false
@@ -198,9 +206,9 @@ fun TripMembersSheet(
             }
 
             if (state.myRole.isOwner && isOnline) {
-                val existingIds = remember(state.members) { state.members.mapTo(mutableSetOf()) { it.user.id } }
-                val candidates = remember(state.searchResults, existingIds) {
-                    state.searchResults.filterNot { it.id in existingIds }.take(6)
+                val createdInvite = state.createdInvitation
+                val fullInviteUrl = createdInvite?.let { invite ->
+                    "${serverUrl.trimEnd('/')}${invite.invitePath}"
                 }
 
                 Surface(
@@ -215,51 +223,17 @@ fun TripMembersSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "Add existing user",
+                            text = "Share invite link",
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.primaryText,
                         )
-                        IllucLabeledTextField(
-                            value = state.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            label = "Username or name",
-                            placeholder = { Text("Search people on this server") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (candidates.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                candidates.forEach { user ->
-                                    val selected = state.addUsername.equals(user.username, ignoreCase = true)
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (selected) colors.action else colors.surface,
-                                        border = BorderStroke(1.dp, if (selected) colors.action else colors.divider),
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 40.dp)
-                                            .clickable { onSelectCandidate(user) },
-                                    ) {
-                                        Text(
-                                            text = "${user.displayName} (@${user.username})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (selected) colors.onAction else colors.primaryText,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TripCollaboratorRole.entries.forEach { role ->
-                                val selected = state.addRole == role
+                                val selected = state.inviteRole == role
                                 Surface(
                                     shape = CircleShape,
                                     color = if (selected) colors.action else colors.surface,
@@ -267,7 +241,7 @@ fun TripMembersSheet(
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 44.dp)
-                                        .clickable { onSelectAddRole(role) },
+                                        .clickable { onSelectInviteRole(role) },
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(vertical = 10.dp),
@@ -284,24 +258,120 @@ fun TripMembersSheet(
                             }
                         }
 
-                        GlassActionButton(
-                            onClick = onAddMember,
-                            enabled = !state.isSubmitting && state.addUsername.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (state.isSubmitting) "Adding..." else "Add to trip")
+                        if (fullInviteUrl != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.divider),
+                            ) {
+                                Text(
+                                    text = fullInviteUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.primaryText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                IllucActionButton(
+                                    secondary = true,
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(fullInviteUrl))
+                                        onCopiedFeedback("Invite link copied.")
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copy link")
+                                }
+                                IllucActionButton(
+                                    onClick = {
+                                        val shareText = "Join my \"${state.tripTitle}\" trip on Illuc: $fullInviteUrl"
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, "Share trip invite link"))
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Share")
+                                }
+                            }
+                        } else {
+                            IllucActionButton(
+                                onClick = onCreateInviteLink,
+                                enabled = !state.isSubmitting,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (state.isSubmitting) "Creating link..." else "Create invite link")
+                            }
                         }
 
                         Text(
-                            text = "Need to invite someone without an account? Create an invite link from the web app.",
+                            text = "Existing Illuc users can open this link to join as ${state.inviteRole.label.lowercase()}. It does not allow new account registration; create account invites from global Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.secondaryText,
                         )
+
+                        if (state.invitations.isNotEmpty()) {
+                            HorizontalDivider(color = colors.divider)
+                            Text(
+                                text = "Active links (${state.invitations.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.primaryText,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                state.invitations.forEach { invite ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${invite.role.label} link",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.primaryText,
+                                            )
+                                            Text(
+                                                text = "${invite.usesCount} ${if (invite.usesCount == 1) "join" else "joins"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.secondaryText,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { onRevokeInviteLink(invite.id) },
+                                            enabled = !state.isSubmitting,
+                                            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                        ) {
+                                            Text("Revoke", color = colors.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -406,7 +476,7 @@ fun TripMembersSheet(
                                         } else {
                                             TripCollaboratorRole.EDITOR
                                         }
-                                        GlassActionButton(
+                                        IllucActionButton(
                                             secondary = true,
                                             onClick = { onChangeRole(member.user.id, nextRole) },
                                             enabled = !state.isSubmitting,

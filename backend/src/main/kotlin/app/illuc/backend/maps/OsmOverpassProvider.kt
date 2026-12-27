@@ -73,6 +73,7 @@ internal class OsmOverpassProvider(
             val lon = formatRounded(area.center.longitude, decimals = 3)
             "(around:$radius,$lat,$lon)"
         }
+
         is PlaceArea.Bounds -> {
             val latSpan = area.north - area.south
             val lonSpan = area.east - area.west
@@ -102,23 +103,28 @@ internal class OsmOverpassProvider(
         PlaceCategory.FOOD -> listOf(
             """["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bakery|ice_cream|biergarten|food_court)$"]""",
         )
+
         PlaceCategory.LODGING -> listOf(
             """["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|resort|camp_site)$"]""",
         )
+
         PlaceCategory.SIGHTS -> listOf(
             """["tourism"~"^(attraction|museum|gallery|viewpoint|artwork|theme_park|zoo|aquarium)$"]""",
             """["historic"~"^(monument|memorial|castle|ruins|archaeological_site|palace|cathedral|fort)$"]""",
         )
+
         PlaceCategory.SHOPPING -> listOf(
             """["shop"]""",
             """["amenity"="marketplace"]""",
         )
+
         PlaceCategory.TRANSPORT -> listOf(
             """["public_transport"~"^(station|stop_position|platform)$"]""",
             """["railway"~"^(station|halt|tram_stop|subway_entrance)$"]""",
             """["amenity"~"^(bus_station|ferry_terminal)$"]""",
             """["aeroway"="aerodrome"]""",
         )
+
         PlaceCategory.OUTDOORS -> listOf(
             """["leisure"~"^(park|garden|nature_reserve|playground|beach_resort)$"]""",
             """["natural"~"^(beach|peak|waterfall|wood|cliff|bay)$"]""",

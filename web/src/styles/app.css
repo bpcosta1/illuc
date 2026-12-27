@@ -75,7 +75,7 @@ button {
   left: var(--space-4);
 }
 
-/* Typography helpers aligned with docs/design.md */
+/* Typography helpers aligned with DESIGN.md */
 .page-title {
   margin: 0;
   font-size: clamp(1.625rem, 3.2vw, 2rem);

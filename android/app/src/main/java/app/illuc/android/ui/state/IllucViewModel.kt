@@ -10,7 +10,9 @@ import app.illuc.android.data.api.SaveRoute
 import app.illuc.android.data.api.WriteSavedPlace
 import app.illuc.android.data.api.ApiError
 import app.illuc.android.data.api.ApiResult
+import app.illuc.android.data.api.LocalMomentDto
 import app.illuc.android.data.api.MoveStopRequestDto
+import app.illuc.android.data.api.PatchValue
 import app.illuc.android.data.api.ReorderDayStopsRequestDto
 import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.api.WriteBookingRequestDto
@@ -30,7 +32,6 @@ import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
-import app.illuc.android.data.model.UserSummary
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
 import app.illuc.android.ui.maps.DayConnectionKey
@@ -460,13 +461,13 @@ class IllucViewModel(
         _uiState.update {
             it.copy(
                 activeWorkspaceTab = tab,
-                mapModeActive = if (tab == TripWorkspaceTab.BOOKINGS) false else it.mapModeActive,
+                mapModeActive = tab.supportsMap && it.mapModeActive,
             )
         }
     }
 
     fun setMapModeActive(active: Boolean) {
-        _uiState.update { it.copy(mapModeActive = active) }
+        _uiState.update { it.copy(mapModeActive = active && it.activeWorkspaceTab.supportsMap) }
     }
 
     fun openTripMap(stopId: String? = null) {
@@ -930,16 +931,34 @@ class IllucViewModel(
                 )
             }
 
-            val result = if (editor.draft.isEditing) {
+            val draft = editor.draft
+            val targetDayStops = _uiState.value.selectedTripSnapshot
+                ?.days
+                ?.firstOrNull { it.date == draft.dayDate.trim() }
+                ?.stops
+                ?.filterNot { draft.isEditing && it.id == draft.stopId }
+                .orEmpty()
+            val startMoment = draft.buildStartMoment()
+            val result = if (draft.isEditing) {
+                val orig = draft.original
+                val timeOrDayChanged = orig == null || orig.dayDate != draft.dayDate.trim() || orig.start != startMoment
+                val positionPatch = if (startMoment != null && timeOrDayChanged) {
+                    PatchValue.Set(TripPlanningLogic.chronologicalInsertIndex(targetDayStops, startMoment))
+                } else {
+                    PatchValue.Unchanged
+                }
                 repository.updateStop(
-                    tripId = editor.draft.tripId,
-                    stopId = editor.draft.stopId!!,
-                    payload = editor.draft.toUpdatePayload(),
+                    tripId = draft.tripId,
+                    stopId = draft.stopId!!,
+                    payload = draft.toUpdatePayload(position = positionPatch),
                 )
             } else {
+                val targetPosition = startMoment?.let {
+                    TripPlanningLogic.chronologicalInsertIndex(targetDayStops, it)
+                }
                 repository.createStop(
-                    tripId = editor.draft.tripId,
-                    request = editor.draft.toCreateRequest(),
+                    tripId = draft.tripId,
+                    request = draft.toCreateRequest(position = targetPosition),
                 )
             }
 
@@ -1889,8 +1908,16 @@ class IllucViewModel(
     ) {
         val snapshot = _uiState.value.selectedTripSnapshot ?: return
         val currentUserId = _uiState.value.activeSession?.userId.orEmpty()
+        val parentBooking = booking
+            ?: existingTicket?.let { ticket -> snapshot.bookings.firstOrNull { it.id == ticket.bookingId } }
+        val existingStops = parentBooking?.stopIds?.toSet().orEmpty()
         val editor = if (existingTicket != null) {
-            TicketEditorUiState.fromTicket(snapshot.trip.id, existingTicket, snapshot.trip.revision)
+            TicketEditorUiState.fromTicket(
+                tripId = snapshot.trip.id,
+                ticket = existingTicket,
+                revision = snapshot.trip.revision,
+                bookingStopIds = existingStops,
+            )
         } else {
             val defaultUsers = if (currentUserId.isNotBlank()) setOf(currentUserId) else emptySet()
             TicketEditorUiState(
@@ -1899,7 +1926,8 @@ class IllucViewModel(
                 baseRevision = snapshot.trip.revision,
                 bookingTitle = booking?.title.orEmpty(),
                 bookingCategory = booking?.category ?: StopCategory.ACTIVITY,
-                bookingStopIds = setOfNotNull(prelinkedStopId),
+                bookingStopIds = existingStops + setOfNotNull(prelinkedStopId),
+                initialBookingStopIds = existingStops,
                 holderIds = defaultUsers,
                 recipientIds = defaultUsers,
             )
@@ -1982,10 +2010,57 @@ class IllucViewModel(
                         }
                         targetBookingId = created.id
                         revision = bookingResult.data.trip.revision
+                        _uiState.update { state ->
+                            state.copy(
+                                ticketEditor = state.ticketEditor?.copy(
+                                    bookingId = created.id,
+                                    baseRevision = revision,
+                                    initialBookingStopIds = normalizedEditor.bookingStopIds,
+                                ),
+                            )
+                        }
                     }
                     is ApiResult.Failure -> {
                         handleTicketEditorError(bookingResult.error)
                         return@launch
+                    }
+                }
+            } else if (normalizedEditor.bookingStopIds != normalizedEditor.initialBookingStopIds) {
+                val existingBooking = _uiState.value.selectedTripSnapshot?.bookings
+                    ?.firstOrNull { it.id == targetBookingId }
+                if (existingBooking != null) {
+                    val bookingUpdateResult = repository.updateBooking(
+                        tripId = normalizedEditor.tripId,
+                        bookingId = existingBooking.id,
+                        request = WriteBookingRequestDto(
+                            expectedRevision = revision,
+                            title = existingBooking.title,
+                            category = existingBooking.category.apiValue,
+                            stopIds = normalizedEditor.bookingStopIds.toList(),
+                            provider = existingBooking.provider,
+                            referenceCode = existingBooking.referenceCode,
+                            url = existingBooking.url,
+                            notes = existingBooking.notes,
+                            start = existingBooking.start?.let { LocalMomentDto.fromDomain(it) },
+                            end = existingBooking.end?.let { LocalMomentDto.fromDomain(it) },
+                        ),
+                    )
+                    when (bookingUpdateResult) {
+                        is ApiResult.Success -> {
+                            revision = bookingUpdateResult.data.trip.revision
+                            _uiState.update { state ->
+                                state.copy(
+                                    ticketEditor = state.ticketEditor?.copy(
+                                        baseRevision = revision,
+                                        initialBookingStopIds = normalizedEditor.bookingStopIds,
+                                    ),
+                                )
+                            }
+                        }
+                        is ApiResult.Failure -> {
+                            handleTicketEditorError(bookingUpdateResult.error)
+                            return@launch
+                        }
                     }
                 }
             }
@@ -2302,9 +2377,6 @@ class IllucViewModel(
             )
         }
         refreshTripMembers()
-        if (trip.role.isOwner && _uiState.value.isOnline) {
-            searchUsersForTrip("")
-        }
     }
 
     fun closeTripMembersSheet() {
@@ -2326,6 +2398,7 @@ class IllucViewModel(
                             tripMembersSheet = cur.copy(
                                 myRole = result.data.myRole,
                                 members = result.data.members,
+                                invitations = result.data.tripInvitations,
                                 isLoading = false,
                                 errorMessage = null,
                             ),
@@ -2362,99 +2435,72 @@ class IllucViewModel(
         }
     }
 
-    fun updateMemberSearchQuery(query: String) {
+    fun updateTripInviteRole(role: TripCollaboratorRole) {
         _uiState.update { state ->
             val cur = state.tripMembersSheet ?: return@update state
-            state.copy(
-                tripMembersSheet = cur.copy(
-                    searchQuery = query,
-                    addUsername = query.trim().removePrefix("@"),
-                    errorMessage = null,
-                ),
-            )
-        }
-        searchUsersForTrip(query)
-    }
-
-    fun selectMemberCandidate(user: UserSummary) {
-        _uiState.update { state ->
-            val cur = state.tripMembersSheet ?: return@update state
-            state.copy(
-                tripMembersSheet = cur.copy(
-                    searchQuery = user.username,
-                    addUsername = user.username,
-                    errorMessage = null,
-                ),
-            )
+            state.copy(tripMembersSheet = cur.copy(inviteRole = role, createdInvitation = null))
         }
     }
 
-    fun updateAddMemberRole(role: TripCollaboratorRole) {
-        _uiState.update { state ->
-            val cur = state.tripMembersSheet ?: return@update state
-            state.copy(tripMembersSheet = cur.copy(addRole = role))
-        }
-    }
-
-    private fun searchUsersForTrip(query: String) {
-        val tripId = _uiState.value.tripMembersSheet?.tripId ?: return
-        viewModelScope.launch {
-            _uiState.update { state ->
-                val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
-                state.copy(tripMembersSheet = cur.copy(isSearchingUsers = true))
-            }
-            when (val result = repository.searchUsers(query.trim().removePrefix("@"))) {
-                is ApiResult.Success -> {
-                    _uiState.update { state ->
-                        val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
-                        state.copy(
-                            tripMembersSheet = cur.copy(
-                                searchResults = result.data,
-                                isSearchingUsers = false,
-                            ),
-                        )
-                    }
-                }
-                is ApiResult.Failure -> {
-                    _uiState.update { state ->
-                        val cur = state.tripMembersSheet?.takeIf { it.tripId == tripId } ?: return@update state
-                        state.copy(tripMembersSheet = cur.copy(isSearchingUsers = false))
-                    }
-                }
-            }
-        }
-    }
-
-    fun addTripMember() {
+    fun createTripInvitation() {
         val sheet = _uiState.value.tripMembersSheet ?: return
-        val username = sheet.addUsername.trim().removePrefix("@")
-        if (username.isEmpty()) {
-            _uiState.update { state ->
-                val cur = state.tripMembersSheet ?: return@update state
-                state.copy(tripMembersSheet = cur.copy(errorMessage = "Choose or enter a username to add."))
-            }
-            return
-        }
         viewModelScope.launch {
             _uiState.update { state ->
                 val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
                 state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
             }
-            when (val result = repository.addTripMember(sheet.tripId, username, sheet.addRole)) {
+            when (val result = repository.createTripInvitation(sheet.tripId, sheet.inviteRole)) {
                 is ApiResult.Success -> {
                     _uiState.update { state ->
                         val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
                         state.copy(
                             tripMembersSheet = cur.copy(
                                 isSubmitting = false,
-                                searchQuery = "",
-                                addUsername = "",
+                                createdInvitation = result.data,
+                                invitations = listOf(result.data.invitation) + cur.invitations,
                                 errorMessage = null,
                             ),
-                            toastMessage = "Added ${result.data.user.displayName} as ${result.data.role.label.lowercase()}.",
+                            toastMessage = "Created invite link.",
                         )
                     }
-                    refreshTripMembers()
+                }
+                is ApiResult.Failure -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                errorMessage = result.error.userMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun revokeTripInvitation(invitationId: String) {
+        val sheet = _uiState.value.tripMembersSheet ?: return
+        viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                state.copy(tripMembersSheet = cur.copy(isSubmitting = true, errorMessage = null))
+            }
+            when (val result = repository.revokeTripInvitation(sheet.tripId, invitationId)) {
+                is ApiResult.Success -> {
+                    _uiState.update { state ->
+                        val cur = state.tripMembersSheet?.takeIf { it.tripId == sheet.tripId } ?: return@update state
+                        val nextCreated = cur.createdInvitation?.takeUnless { it.invitation.id == invitationId }
+                        state.copy(
+                            tripMembersSheet = cur.copy(
+                                isSubmitting = false,
+                                invitations = cur.invitations.filterNot { it.id == invitationId },
+                                createdInvitation = nextCreated,
+                                errorMessage = null,
+                            ),
+                            toastMessage = "Revoked invite link.",
+                        )
+                    }
                 }
                 is ApiResult.Failure -> {
                     _uiState.update { state ->

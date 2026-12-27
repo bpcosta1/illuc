@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,13 +43,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withScale
+import androidx.core.graphics.toColorInt
 import app.illuc.android.data.model.BaseMap
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.PoiCategory
 import app.illuc.android.data.model.PoiDensity
 import app.illuc.android.data.model.PoiIconPack
+import app.illuc.android.ui.components.GlassIcon
+import app.illuc.android.ui.components.IllucMotion
+import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.maps.MapAppearanceCatalog
 import app.illuc.android.ui.theme.LocalIllucColors
+import app.illuc.android.ui.theme.LocalReducedMotion
+import com.kyant.backdrop.backdrops.layerBackdrop
 
 private enum class MapPicker(val title: String) {
     Icons("Icon pack"), Density("Density"), Categories("Categories"),
@@ -188,6 +196,18 @@ internal fun MapAppearanceSettings(
 private fun MapPreview(appearance: MapAppearance, catalog: MapAppearanceCatalog, background: android.graphics.Bitmap) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val colors = LocalIllucColors.current
+    val reducedMotion = LocalReducedMotion.current
+    val previewBackdrop = rememberGlassSource()
+    val previewRatio by animateFloatAsState(
+        targetValue = if (expanded) 960f / 680f else 960f / 400f,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.contentTween(IllucMotion.ScreenDurationMs),
+        label = "Map preview ratio",
+    )
+    val previewOffsetY by animateFloatAsState(
+        targetValue = if (expanded) 0f else -250f,
+        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.contentTween(IllucMotion.ScreenDurationMs),
+        label = "Map preview offset",
+    )
     val icons = remember(catalog, appearance.icons, appearance.base.isDark) {
         catalog.symbolNames.associateWith { catalog.icon(it, appearance.icons, appearance.base.isDark) }
     }
@@ -198,51 +218,55 @@ private fun MapPreview(appearance: MapAppearance, catalog: MapAppearanceCatalog,
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(if (expanded) 960f / 680f else 960f / 400f).clip(RoundedCornerShape(20.dp))) {
-            Canvas(Modifier.fillMaxSize().semantics {
-                contentDescription = "Porto map preview, ${appearance.base.name}, ${appearance.icons.name} icons, ${appearance.density.name} density"
-            }) {
-                // Both the bundled map and the sample POI anchors use 960 × 680 coordinates.
+        Box(Modifier.fillMaxWidth().aspectRatio(previewRatio).clip(RoundedCornerShape(20.dp))) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .then(previewBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    .semantics {
+                        contentDescription = "Porto map preview, ${appearance.base.name}, ${appearance.icons.name} icons, ${appearance.density.name} density"
+                    },
+            ) {
+                // Both the bundled map and the sample POI anchors use 960 x 680 coordinates.
                 drawIntoCanvas { composeCanvas ->
                     val canvas = composeCanvas.nativeCanvas
-                    val save = canvas.save()
-                    canvas.scale(size.width / 960f, size.width / 960f)
-                    if (!expanded) canvas.translate(0f, -250f)
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                    canvas.drawBitmap(background, null, RectF(0f, 0f, 960f, 680f), paint)
-                    paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    for (place in places) {
-                        val radius = when (place.tier) { 0 -> 18f; 1 -> 16f; else -> 13f }
-                        val x = place.x.toFloat()
-                        val y = place.y.toFloat()
-                        canvas.drawBitmap(icons.getValue(place.symbol), null, RectF(x - radius, y - radius, x + radius, y + radius), paint)
-                        if (!appearance.labels || place.tier == 2) continue
-                        val lines = place.name.split('|')
-                        val textX = when (place.anchor) { "l" -> x - 22f; "t", "b" -> x; else -> x + 22f }
-                        val textY = when (place.anchor) { "t" -> y - 28f; "b" -> y + 32f; else -> y + 5f - (lines.size - 1) * 8f }
-                        paint.textAlign = when (place.anchor) { "l" -> Paint.Align.RIGHT; "t", "b" -> Paint.Align.CENTER; else -> Paint.Align.LEFT }
-                        paint.textSize = if (place.tier == 0) 16f else 15f
-                        lines.forEachIndexed { index, line ->
-                            val lineY = textY + index * 17f
-                            paint.style = Paint.Style.STROKE
-                            paint.strokeWidth = 4.5f
-                            paint.color = if (appearance.base.isDark) AndroidColor.rgb(23, 28, 36) else AndroidColor.WHITE
-                            canvas.drawText(line, textX, lineY, paint)
-                            paint.style = Paint.Style.FILL
-                            paint.color = AndroidColor.parseColor(catalog.labelColor(catalog.category(place.symbol), appearance))
-                            canvas.drawText(line, textX, lineY, paint)
+                    canvas.withScale(size.width / 960f, size.width / 960f) {
+                        canvas.translate(0f, previewOffsetY)
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                        canvas.drawBitmap(background, null, RectF(0f, 0f, 960f, 680f), paint)
+                        paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        for (place in places) {
+                            val radius = when (place.tier) { 0 -> 18f; 1 -> 16f; else -> 13f }
+                            val x = place.x.toFloat()
+                            val y = place.y.toFloat()
+                            canvas.drawBitmap(icons.getValue(place.symbol), null, RectF(x - radius, y - radius, x + radius, y + radius), paint)
+                            if (!appearance.labels || place.tier == 2) continue
+                            val lines = place.name.split('|')
+                            val textX = when (place.anchor) { "l" -> x - 22f; "t", "b" -> x; else -> x + 22f }
+                            val textY = when (place.anchor) { "t" -> y - 28f; "b" -> y + 32f; else -> y + 5f - (lines.size - 1) * 8f }
+                            paint.textAlign = when (place.anchor) { "l" -> Paint.Align.RIGHT; "t", "b" -> Paint.Align.CENTER; else -> Paint.Align.LEFT }
+                            paint.textSize = if (place.tier == 0) 16f else 15f
+                            lines.forEachIndexed { index, line ->
+                                val lineY = textY + index * 17f
+                                paint.style = Paint.Style.STROKE
+                                paint.strokeWidth = 4.5f
+                                paint.color = if (appearance.base.isDark) AndroidColor.rgb(23, 28, 36) else AndroidColor.WHITE
+                                canvas.drawText(line, textX, lineY, paint)
+                                paint.style = Paint.Style.FILL
+                                paint.color = catalog.labelColor(catalog.category(place.symbol), appearance).toColorInt()
+                                canvas.drawText(line, textX, lineY, paint)
+                            }
                         }
                     }
-                    canvas.restoreToCount(save)
                 }
             }
-            FilledIconButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.surface, contentColor = colors.primaryText),
-            ) {
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.OpenInFull,
-                    if (expanded) "Collapse map preview" else "Expand map preview", Modifier.size(19.dp))
+            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                GlassIcon(
+                    icon = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.OpenInFull,
+                    label = if (expanded) "Collapse map preview" else "Expand map preview",
+                    backdrop = previewBackdrop,
+                    onClick = { expanded = !expanded },
+                )
             }
         }
         Text("OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors",

@@ -25,6 +25,7 @@ import type {
   RouteMode,
   SavedPlace,
   SavedRoute,
+  StopCategory,
   TripBooking,
   TripSnapshot,
 } from "../../api/types";
@@ -44,8 +45,6 @@ import {
   dayColors,
   formatDistanceMeters,
   formatTravelMinutes,
-  routeKey,
-  routeMatches,
   routeModes,
   stopExitLocation,
   travelSummary,
@@ -96,7 +95,6 @@ import {
   LinkIcon,
   MapPinIcon,
   NoteIcon,
-  PlaneIcon,
   PlusIcon,
   PoiSymbolIcon,
   TicketIcon,
@@ -105,16 +103,18 @@ import {
 import { resolvePoiVisual, type PoiVisual } from "../../lib/mapPoi";
 import { Modal } from "../Modal";
 import { Attribution, MapStyleCredits } from "../maps/Attribution";
-import { DayRoutes, type RouteState, type TripWrite } from "../maps/DayRoutes";
+import type { TripWrite } from "../maps/DayRoutes";
 import { LocationSearch } from "../maps/LocationSearch";
 import {
   MapCanvas,
   type CameraPadding,
+  type MapCameraView,
   type MapCanvasControls,
   type MapLines,
   type MapPin,
 } from "../maps/MapCanvas";
 import { PlaceEditor } from "../maps/PlaceEditor";
+import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
 import { CollectionEditorModal, PlaceCollectionsModal } from "./PlaceCollectionsModal";
 import {
@@ -157,8 +157,6 @@ export interface TripPlanWorkspaceProps {
   autoTravelEnabled?: boolean;
   onSetTravelMode?: (fromStopId: string, mode: RouteMode | "skip") => void;
   onToggleAutoTravel?: () => void;
-  transportOnly?: boolean;
-  onTransportOnlyChange?: (next: boolean) => void;
   onEditDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
   onOpenBooking?: (bookingId: string) => void;
@@ -171,7 +169,7 @@ export interface TripPlanWorkspaceProps {
   onMapSelect: (stop: ItineraryStop, point: Coordinates) => void;
   onClearSelection: () => void;
   onViewStopInItinerary: (stop: ItineraryStop) => void;
-  onAddStop: (dayDate: string) => void;
+  onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
   onEditStop: (stop: ItineraryStop) => void;
   onMoveUpStop: (stop: ItineraryStop) => void;
   onMoveDownStop: (stop: ItineraryStop) => void;
@@ -248,19 +246,15 @@ export function TripPlanWorkspace({
   onSilentSnapshot,
   onToggleBasemap,
   travelLegs = {},
-  onApplyDayRoute,
   autoTravelEnabled = true,
   onSetTravelMode,
   onToggleAutoTravel,
-  transportOnly = false,
-  onTransportOnlyChange,
   onEditDay,
   onSortDayByTime,
   onOpenBooking,
   feedback,
   reload,
   write,
-  onConflict,
   onSelectDay,
   onHideMap,
   onMapSelect,
@@ -278,7 +272,7 @@ export function TripPlanWorkspace({
   onAddLocation,
   onAddedSavedPlace,
 }: TripPlanWorkspaceProps) {
-  const { resolved: resolvedTheme, mapAppearance } = useTheme();
+  const { resolved: resolvedTheme, mapAppearance, directionsProvider } = useTheme();
   const request = useMapRequest();
   const stageRef = useRef<HTMLElement>(null);
   const mapControlsRef = useRef<MapCanvasControls | null>(null);
@@ -338,9 +332,8 @@ export function TripPlanWorkspace({
     resizeCleanupRef.current?.();
   }, []);
 
-  const [mode, setMode] = useState<RouteMode>("walking");
-  const [calculated, setCalculated] = useState<RouteState>();
   const [mapPhase, setMapPhase] = useState<"loading" | "ready" | "failed">("loading");
+  const [mapCameraView, setMapCameraView] = useState<MapCameraView>({ pitch: 0, bearing: 0 });
   const [styleFailed, setStyleFailed] = useState(false);
   const [pinMode, setPinMode] = useState(false);
   const [saveToast, setSaveToast] = useState<PlaceToast | null>(null);
@@ -523,18 +516,6 @@ export function TripPlanWorkspace({
     return map;
   }, [snapshot.bookings]);
 
-  const transportCount = useMemo(
-    () =>
-      days.reduce(
-        (sum, slot) =>
-          sum +
-          slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
-            .length,
-        0,
-      ),
-    [days],
-  );
-
   const day = days.find((item) => item.date === selectedDay) ?? (days.length === 1 ? days[0] : undefined);
   const shownDays = useMemo(() => visibleStops(days, selectedDay), [days, selectedDay]);
   const monthLabel = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", {
@@ -543,9 +524,6 @@ export function TripPlanWorkspace({
   const firstMonth = days[0] && monthLabel(days[0].date);
   const lastMonth = days.length && monthLabel(days[days.length - 1]!.date);
 
-  const savedRoute = savedRoutes.find((item) => day && routeMatches(item, mode, day.stops));
-  const liveRoute = calculated?.key === routeKey(day, mode) ? calculated?.route : undefined;
-  const route = liveRoute ?? savedRoute?.route;
   const archive = savedRoutes.find((item) => item.id === openedRoute);
 
   const destination = coordinates(snapshot.trip.destination);
@@ -796,7 +774,6 @@ export function TripPlanWorkspace({
         }
       }
       for (const [index, stop] of slot.stops.entries()) {
-        if (transportOnly && stop.category !== "flight" && stop.category !== "transit") continue;
         const primary = coordinates(stop.location);
         const arrival = coordinates(stop.arrivalLocation);
         const color = dayColors[dayIndex % dayColors.length]!;
@@ -835,7 +812,6 @@ export function TripPlanWorkspace({
     continuationsByDate,
     days,
     selectedDay,
-    transportOnly,
     place,
     selectedSavedPlace,
     activePoiVisual?.symbol,
@@ -862,7 +838,7 @@ export function TripPlanWorkspace({
     const color = darkMap ? "#ffffff" : "#161616";
     if (archive) {
       addRoute(archive.route, color);
-    } else if (!transportOnly) {
+    } else {
       for (const slot of shownDays) {
         for (const stop of slot.stops) {
           const leg = inbound.get(stop.id);
@@ -871,10 +847,10 @@ export function TripPlanWorkspace({
       }
     }
     return { type: "FeatureCollection", features };
-  }, [isSavedMode, archive, transportOnly, shownDays, inbound, darkMap]);
+  }, [isSavedMode, archive, shownDays, inbound, darkMap]);
 
   const visibleTravelTotals = useMemo(() => {
-    if (isSavedMode || transportOnly || archive) return null;
+    if (isSavedMode || archive) return null;
     let totalDuration = 0;
     let totalDistance = 0;
     const modes = new Set<RouteMode>();
@@ -893,7 +869,7 @@ export function TripPlanWorkspace({
     if (count === 0) return null;
     const singleMode = modes.size === 1 ? [...modes][0]! : null;
     return { totalDuration, totalDistance, singleMode };
-  }, [isSavedMode, transportOnly, archive, shownDays, inbound]);
+  }, [isSavedMode, archive, shownDays, inbound]);
 
   const handlePhaseChange = useCallback((next: "loading" | "ready" | "failed") => {
     if (next === "failed" && useIndexStyle) {
@@ -1385,17 +1361,6 @@ export function TripPlanWorkspace({
               {lastMonth !== firstMonth && ` - ${lastMonth}`}
             </strong>
             <div className="calendar-heading-actions">
-              {onTransportOnlyChange && (
-                <button
-                  type="button"
-                  className={`plan-filter-chip ${transportOnly ? "plan-filter-chip--active" : ""}`}
-                  aria-pressed={transportOnly}
-                  onClick={() => onTransportOnlyChange(!transportOnly)}
-                >
-                  <PlaneIcon size={13} />
-                  <span>Transport{transportCount > 0 ? ` ${transportCount}` : ""}</span>
-                </button>
-              )}
               <button
                 type="button"
                 className="btn-link"
@@ -1440,14 +1405,10 @@ export function TripPlanWorkspace({
               : "No stops have been added to this trip yet."}
           </p>
           {canEdit && (
-            <button
-              type="button"
-              className="btn btn-primary btn-compact"
-              onClick={() => onAddStop(defaultDay)}
-            >
-              <PlusIcon size={16} />
-              <span>Add stop</span>
-            </button>
+            <AddStopCategoryButton
+              disabled={busy}
+              onSelectCategory={(category) => onAddStop(defaultDay, category)}
+            />
           )}
         </div>
       ) : (
@@ -1465,13 +1426,9 @@ export function TripPlanWorkspace({
                     weekday: "long",
                     timeZone: "UTC",
                   });
-            const displayedStops = transportOnly
-              ? slot.stops.filter((stop) => stop.category === "flight" || stop.category === "transit")
-              : slot.stops;
+            const displayedStops = slot.stops;
             const conflicts = findDayScheduleConflicts(slot.stops);
-            const continuations = (continuationsByDate.get(slot.date) ?? []).filter(
-              (item) => !transportOnly || item.kind === "arrival",
-            );
+            const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
 
@@ -1500,6 +1457,9 @@ export function TripPlanWorkspace({
                   </button>
 
                   <div className="plan-day-header-actions">
+                    <span className="plan-day-stop-count tabular">
+                      {displayedStops.length} {displayedStops.length === 1 ? "stop" : "stops"}
+                    </span>
                     {canEdit && onEditDay && (
                       <button
                         type="button"
@@ -1509,17 +1469,6 @@ export function TripPlanWorkspace({
                         onClick={() => onEditDay(slot)}
                       >
                         <EditIcon size={15} />
-                      </button>
-                    )}
-                    {canEdit && (
-                      <button
-                        type="button"
-                        className="plan-day-quick-add"
-                        onClick={() => onAddStop(slot.date)}
-                        aria-label={`Add stop on ${longDate}`}
-                        title={`Add stop on ${longDate}`}
-                      >
-                        <PlusIcon size={16} /> Add stop
                       </button>
                     )}
                   </div>
@@ -1549,16 +1498,16 @@ export function TripPlanWorkspace({
                       </div>
                     )}
 
-                    {!transportOnly && onSetTravelMode && topContinuations.map(({ stop, kind }) => {
+                    {onSetTravelMode && topContinuations.map(({ stop, kind }) => {
                       const first = displayedStops[0];
                       const leg = travelLegs[stop.id];
-                      if (!first || kind !== "arrival" || leg?.toStopId !== first.id) return null;
+                      if (!first || kind !== "arrival") return null;
                       return (
                         <TravelLegConnector
                           key={stop.id}
                           fromStop={stop}
                           toStop={first}
-                          leg={leg}
+                          leg={leg?.toStopId === first.id ? leg : undefined}
                           routingAvailable={Boolean(capabilities?.routing)}
                           autoEnabled={autoTravelEnabled}
                           onSetMode={onSetTravelMode}
@@ -1567,11 +1516,7 @@ export function TripPlanWorkspace({
                     })}
                     {displayedStops.length === 0 ? (
                       <p className="plan-day-empty">
-                        {transportOnly
-                          ? "No flights or transit legs on this day."
-                          : drag
-                            ? "Drop stop here"
-                            : "No stops planned for this day yet."}
+                        {drag ? "Drop stop here" : "No stops planned for this day yet."}
                       </p>
                     ) : (
                       <ol className="plan-stop-list">
@@ -1600,8 +1545,10 @@ export function TripPlanWorkspace({
                           const directionsUrl = buildDirectionsUrl(
                             stop.location ?? stop.arrivalLocation,
                             stopExitLocation(prevStop),
+                            "walking",
+                            directionsProvider,
                           );
-                          const rawLeg = !transportOnly ? travelLegs[stop.id] : undefined;
+                          const rawLeg = travelLegs[stop.id];
                           const matchingLeg =
                             rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
 
@@ -1610,7 +1557,7 @@ export function TripPlanWorkspace({
                               <li
                                 id={`itinerary-stop-${stop.id}`}
                                 tabIndex={-1}
-                                aria-roledescription={canEdit && !transportOnly ? "reorderable stop" : undefined}
+                                aria-roledescription={canEdit ? "reorderable stop" : undefined}
                                 data-stop-row
                                 data-moving={drag?.id === stop.id || undefined}
                                 data-drop-before={gap === fullIndex || undefined}
@@ -1622,11 +1569,11 @@ export function TripPlanWorkspace({
                                   type="button"
                                   className="plan-stop-main"
                                   onPointerDown={
-                                    canEdit && !busy && !transportOnly
+                                    canEdit && !busy
                                       ? (event) => begin(event, stop, fullIndex)
                                       : undefined
                                   }
-                                  data-movable={(canEdit && !busy && !transportOnly) || undefined}
+                                  data-movable={(canEdit && !busy) || undefined}
                                   aria-pressed={isSelected}
                                   onClick={() => {
                                     if (point) {
@@ -1721,7 +1668,7 @@ export function TripPlanWorkspace({
                                       }}
                                     >
                                       <TicketIcon size={12} />
-                                      <span>View booking</span>
+                                      <span>Ticket</span>
                                     </button>
                                   )}
                                   <div className="plan-stop-actions">
@@ -1765,7 +1712,7 @@ export function TripPlanWorkspace({
                                 </li>
                               )}
 
-                              {nextStop && matchingLeg && onSetTravelMode && (
+                              {nextStop && onSetTravelMode && (
                                 <li className="plan-travel-row">
                                   <TravelLegConnector
                                     fromStop={stop}
@@ -1782,6 +1729,14 @@ export function TripPlanWorkspace({
                           );
                         })}
                       </ol>
+                    )}
+
+                    {canEdit && (
+                      <AddStopCategoryButton
+                        dayLabel={longDate}
+                        disabled={busy}
+                        onSelectCategory={(category) => onAddStop(slot.date, category)}
+                      />
                     )}
 
                     {nightStays.length > 0 && (
@@ -1810,34 +1765,6 @@ export function TripPlanWorkspace({
         </div>
       )}
       <Attribution labels={travelCredits} />
-      {day && !day.stops.some(stop => stop.arrivalLocation || stop.category === "flight" || stop.category === "transit") && (route || (capabilities?.routing && day.stops.length >= 2)) && (
-        <div className="plan-card-surface">
-          <DayRoutes
-            key={day?.date ?? "all"}
-            api={api}
-            capabilities={capabilities}
-            snapshot={snapshot}
-            day={day}
-            mode={mode}
-            onMode={setMode}
-            calculated={calculated}
-            onCalculated={result => {
-              setCalculated(result);
-              if (result?.route && result.key === routeKey(day, mode) && result.route !== route) {
-                onApplyDayRoute?.(day, mode, result.route);
-              }
-            }}
-            route={route}
-            saved={savedRoute}
-            feedback={modalFeedback}
-            busy={busy}
-            online={online}
-            canEdit={canEdit}
-            write={write}
-            onConflict={onConflict}
-          />
-        </div>
-      )}
       {savedRoutes.length > 0 && (
         <section className="plan-card-surface map-panel" aria-label="Saved routes">
           <div className="map-panel-heading">
@@ -2011,7 +1938,7 @@ export function TripPlanWorkspace({
               const isSelected = selectedSavedPlace?.id === item.id;
               const subtitle = formatPlaceSubtitle(item.location);
               const visual = resolvePoiVisual(item.location.metadata?.category);
-              const directionsUrl = buildDirectionsUrl(item.location);
+              const directionsUrl = buildDirectionsUrl(item.location, undefined, "walking", directionsProvider);
               return (
                 <li
                   key={item.id}
@@ -2193,9 +2120,16 @@ export function TripPlanWorkspace({
   const selectedStopBookings = selectedStop ? bookingsByStopId.get(selectedStop.id) ?? [] : [];
   const selectedStopBookingId = selectedStopBookings[0]?.id ?? selectedStop?.bookings[0]?.id;
   const selectedStopDirectionsUrl = selectedStop
-    ? buildDirectionsUrl(selectedStop.location ?? selectedStop.arrivalLocation)
+    ? buildDirectionsUrl(
+        selectedStop.location ?? selectedStop.arrivalLocation,
+        undefined,
+        "walking",
+        directionsProvider,
+      )
     : null;
-  const selectedPlaceDirectionsUrl = place ? buildDirectionsUrl(place) : null;
+  const selectedPlaceDirectionsUrl = place
+    ? buildDirectionsUrl(place, undefined, "walking", directionsProvider)
+    : null;
   const savedSummaryLabel = activeCollection
     ? activeCollection.name
     : activeSavedFilter === "unfiled"
@@ -2232,10 +2166,11 @@ export function TripPlanWorkspace({
             hideBuiltInActions
             controlsRef={mapControlsRef}
             onPhaseChange={handlePhaseChange}
+            onCameraViewChange={setMapCameraView}
             fitKey={
               isSavedMode
                 ? `saved:${activeSavedFilter}:${activeSavedSearch}:${filteredSavedEntries.map((e) => e.place.id).join(",")}`
-                : `${selectedDay}:${transportOnly}:${archive?.id ?? ""}:${pins.length > 0}:${route ? mode : ""}`
+                : `${selectedDay}:${archive?.id ?? ""}:${pins.length > 0}`
             }
             selected={
               place
@@ -2283,14 +2218,79 @@ export function TripPlanWorkspace({
 
       {mapVisible && mapPhase === "ready" && (
         <div className="plan-map-tools" role="group" aria-label="Map actions">
-          <button type="button" className="plan-top-pill-btn" aria-label="Fit pins" title="Fit pins"
-            disabled={!pins.length} onClick={() => mapControlsRef.current?.fitPins()}>
+          <button
+            type="button"
+            className="plan-top-pill-btn"
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => mapControlsRef.current?.zoomIn()}
+          >
+            <PlusIcon size={17} />
+          </button>
+          <button
+            type="button"
+            className="plan-top-pill-btn"
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => mapControlsRef.current?.zoomOut()}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+              <path d="M5 12h14" />
+            </svg>
+          </button>
+          <div className="plan-map-tools-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="plan-top-pill-btn plan-map-3d-btn"
+            aria-label={mapCameraView.pitch >= 10 ? "Switch to 2D view" : "Switch to 3D view"}
+            aria-pressed={mapCameraView.pitch >= 10}
+            title="Toggle 3D view (right-click and drag to change perspective)"
+            onClick={() => mapControlsRef.current?.toggle3D()}
+          >
+            3D
+          </button>
+          {Math.abs(mapCameraView.bearing) >= 1 && (
+            <button
+              type="button"
+              className="plan-top-pill-btn"
+              aria-label="Reset map north"
+              title="Reset map orientation to north"
+              onClick={() => mapControlsRef.current?.resetNorth()}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="plan-map-compass-icon"
+                style={{ transform: `rotate(${-mapCameraView.bearing}deg)` }}
+              >
+                <path d="M12 3L15.5 12H8.5L12 3Z" fill="currentColor" />
+                <path d="M12 21L8.5 12H15.5L12 21Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+          <div className="plan-map-tools-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="plan-top-pill-btn"
+            aria-label="Fit pins"
+            title="Fit pins"
+            disabled={!pins.length}
+            onClick={() => mapControlsRef.current?.fitPins()}
+          >
             <FitPinsIcon />
           </button>
           {canEdit && !archive && capabilities?.manualPins && !locatingStop && (
-            <button type="button" className="plan-top-pill-btn" aria-pressed={pinMode}
-              title={pinMode ? "Cancel pin" : "Drop pin"} aria-label={pinMode ? "Cancel pin" : "Drop pin"}
-              onClick={() => setPinMode((prev) => !prev)}>
+            <button
+              type="button"
+              className="plan-top-pill-btn"
+              aria-pressed={pinMode}
+              title={pinMode ? "Cancel pin" : "Drop pin"}
+              aria-label={pinMode ? "Cancel pin" : "Drop pin"}
+              onClick={() => setPinMode((prev) => !prev)}
+            >
               {pinMode ? <CloseIcon /> : <MapPinIcon />}
             </button>
           )}
@@ -2382,21 +2382,15 @@ export function TripPlanWorkspace({
           aria-label={isSavedMode ? "Saved places" : "Days and routes"}
         >
           <div className="plan-panel-header">
-            <h2>{isSavedMode ? "Saved" : "Itinerary"}</h2>
-            {canEdit && (
+            <h2>{isSavedMode ? "Saved places" : "Itinerary"}</h2>
+            {canEdit && isSavedMode && (
               <button
                 type="button"
                 className="btn btn-primary btn-compact plan-panel-cta"
-                onClick={() => {
-                  if (isSavedMode) {
-                    setFocusSearchCounter((v) => v + 1);
-                  } else {
-                    onAddStop(activeTargetDay);
-                  }
-                }}
+                onClick={() => setFocusSearchCounter((v) => v + 1)}
               >
                 <PlusIcon size={15} />
-                <span>{isSavedMode ? "Save place" : "Add stop"}</span>
+                <span>Save place</span>
               </button>
             )}
             <button
@@ -2578,59 +2572,77 @@ export function TripPlanWorkspace({
                     </div>
                   )}
                 </div>
-                <div className="plan-dock-actions">
-                  {selectedStopBookingId && onOpenBooking && (
-                    <button
-                      type="button"
-                      className="plan-dock-icon-btn"
-                      aria-label="View booking"
-                      title="View booking"
-                      onClick={() => onOpenBooking(selectedStopBookingId)}
-                    >
-                      <TicketIcon size={16} />
-                    </button>
-                  )}
+                <div className="plan-dock-actions plan-dock-actions--labeled">
                   {selectedStopDirectionsUrl && (
                     <a
                       href={selectedStopDirectionsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="plan-dock-icon-btn"
+                      className="plan-dock-btn"
                       aria-label="Directions"
                       title="Directions"
                     >
-                      <DirectionsIcon size={16} />
+                      <DirectionsIcon size={15} />
+                      <span>Directions</span>
                     </a>
+                  )}
+                  {selectedStopBookingId && onOpenBooking && (
+                    <button
+                      type="button"
+                      className="plan-dock-btn"
+                      aria-label="View ticket"
+                      title="View ticket"
+                      onClick={() => onOpenBooking(selectedStopBookingId)}
+                    >
+                      <TicketIcon size={15} />
+                      <span>Ticket</span>
+                    </button>
+                  )}
+                  {!wide && (
+                    <button
+                      type="button"
+                      className="plan-dock-btn"
+                      aria-label="View in itinerary"
+                      title="View in itinerary"
+                      onClick={() => onViewStopInItinerary(selectedStop)}
+                    >
+                      <span>Itinerary</span>
+                    </button>
+                  )}
+                  {canEdit && capabilities?.manualPins && !archive && (
+                    <button
+                      type="button"
+                      className="plan-dock-btn"
+                      aria-label="Change location"
+                      title="Change location on map"
+                      onClick={() => {
+                        setPinMode(false);
+                        onLocate(selectedStop);
+                      }}
+                    >
+                      <MapPinIcon size={15} />
+                      <span>Move pin</span>
+                    </button>
                   )}
                   {canEdit && (
                     <button
                       type="button"
-                      className="plan-dock-icon-btn"
-                      aria-label="Edit stop"
-                      title="Edit stop"
+                      className="plan-dock-primary"
                       onClick={() => onEditStop(selectedStop)}
                     >
-                      <EditIcon size={16} />
+                      <EditIcon size={15} />
+                      <span>Edit stop</span>
                     </button>
                   )}
-                  {canEdit && (capabilities?.manualPins || capabilities?.geocoding) && (
+                  {!canEdit && wide && (
                     <button
                       type="button"
-                      className="plan-dock-icon-btn"
-                      aria-label="Change location"
-                      title="Change location"
-                      onClick={() => onLocate(selectedStop)}
+                      className="plan-dock-primary"
+                      onClick={() => onViewStopInItinerary(selectedStop)}
                     >
-                      <MapPinIcon size={16} />
+                      <span>View stop</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="plan-dock-primary"
-                    onClick={() => onViewStopInItinerary(selectedStop)}
-                  >
-                    <span>View in itinerary</span>
-                  </button>
                 </div>
                 <button
                   type="button"
@@ -2696,25 +2708,26 @@ export function TripPlanWorkspace({
                     </div>
                   )}
                 </div>
-                <div className="plan-dock-actions">
+                <div className="plan-dock-actions plan-dock-actions--labeled">
                   {selectedPlaceDirectionsUrl && (
                     <a
                       href={selectedPlaceDirectionsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="plan-dock-icon-btn"
+                      className="plan-dock-btn"
                       aria-label="Directions"
                       title="Directions"
                     >
                       <DirectionsIcon size={15} />
+                      <span>Directions</span>
                     </a>
                   )}
                   {canEdit && (selectedSavedPlace || capabilities?.savedPlaces) && (
                     <button
                       type="button"
-                      className="plan-dock-icon-btn"
+                      className="plan-dock-btn"
                       aria-label={selectedSavedPlace ? "Saved" : "Save place"}
-                      title={selectedSavedPlace ? "Unsave from trip" : "Save place"}
+                      title={selectedSavedPlace ? "Remove from saved places" : "Save place"}
                       aria-pressed={Boolean(selectedSavedPlace)}
                       disabled={busy || !online}
                       onClick={() =>
@@ -2723,27 +2736,20 @@ export function TripPlanWorkspace({
                           : handleSavePlaceNow()
                       }
                     >
-                      <BookmarkIcon size={16} filled={Boolean(selectedSavedPlace)} />
+                      {selectedSavedPlace ? (
+                        <CheckIcon size={15} />
+                      ) : (
+                        <BookmarkIcon size={15} />
+                      )}
+                      <span>{selectedSavedPlace ? "Saved" : "Save"}</span>
                     </button>
                   )}
                   {canEdit && selectedSavedPlace && (
                     <button
                       type="button"
-                      className="plan-dock-icon-btn"
-                      aria-label="Add to collection"
-                      title="Add to collection"
-                      disabled={busy || !online}
-                      onClick={() => setCollectionsForPlace(selectedSavedPlace)}
-                    >
-                      <FolderIcon size={15} />
-                    </button>
-                  )}
-                  {canEdit && selectedSavedPlace && (
-                    <button
-                      type="button"
-                      className="plan-dock-icon-btn"
+                      className="plan-dock-btn"
                       aria-label="Edit details"
-                      title="Edit details"
+                      title="Edit saved place details"
                       disabled={busy}
                       onClick={() => {
                         setEditorMessage("");
@@ -2758,9 +2764,24 @@ export function TripPlanWorkspace({
                       }}
                     >
                       <EditIcon size={15} />
+                      <span>Edit</span>
                     </button>
                   )}
-                  {canEdit && (
+                  {canEdit && selectedPlacePlannedMatches[0] ? (
+                    <button
+                      type="button"
+                      className="plan-dock-primary"
+                      disabled={busy}
+                      onClick={() => {
+                        const match = selectedPlacePlannedMatches[0]!;
+                        setPlace(undefined);
+                        onEditStop(match.stop);
+                      }}
+                    >
+                      <EditIcon size={15} />
+                      <span>Edit stop</span>
+                    </button>
+                  ) : canEdit ? (
                     <div className="plan-dock-day-picker" ref={dayPickerRef}>
                       <button
                         type="button"
@@ -2850,7 +2871,7 @@ export function TripPlanWorkspace({
                         </div>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
                 <button
                   type="button"

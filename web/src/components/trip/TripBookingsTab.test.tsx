@@ -529,7 +529,7 @@ function renderHarness(options: HarnessOptions = {}) {
 }
 
 describe("TripBookingsTab", () => {
-  it("renders bookings split view, My next ticket, filters, collapsible Past, Copy, and Add transport", async () => {
+  it("renders tickets split view, My next ticket, simplified filters, collapsible Past, and Copy", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -541,13 +541,13 @@ describe("TripBookingsTab", () => {
 
     // Loads private tickets and displays My next ticket for Ana.
     await screen.findByRole("region", { name: "My next ticket" });
-    expect(screen.getByRole("heading", { name: /Bookings & tickets/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /^Tickets$/i })).toBeInTheDocument();
 
     // Past section is collapsed by default while upcoming bookings exist.
     const pastSummary = screen.getByText("Past (1)");
     expect(pastSummary.closest("details")).not.toHaveAttribute("open");
 
-    // Select Palácio da Bolsa to verify detail panel matches mockup details.
+    // Select Palácio da Bolsa to verify detail panel details.
     await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
     const detailPanel = screen.getByRole("complementary", {
       name: /Booking details for Palácio da Bolsa/i,
@@ -567,25 +567,19 @@ describe("TripBookingsTab", () => {
     await user.click(within(detailPanel).getByRole("button", { name: /View in itinerary/i }));
     expect(mocks.onViewStop).toHaveBeenCalledWith(expect.objectContaining({ id: "stop-tour" }));
 
-    // Filter pills work properly.
-    await user.click(screen.getByRole("button", { name: "Transport" }));
-    const transportList = screen.getByRole("region", { name: "Upcoming bookings" });
-    expect(within(transportList).getByRole("button", { name: /Lisbon to Paris/i })).toBeInTheDocument();
-    expect(within(transportList).queryByRole("button", { name: /Porto River/i })).not.toBeInTheDocument();
+    // Simplified filter pills: All tickets and For you (no redundant category filters or Add transport).
+    expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stays" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add transport/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Stays" }));
-    const staysList = screen.getByRole("region", { name: "Upcoming bookings" });
-    expect(within(staysList).getByRole("button", { name: /Porto River/i })).toBeInTheDocument();
-    expect(within(staysList).queryByRole("button", { name: /Lisbon to Paris/i })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Mine" }));
+    await user.click(screen.getByRole("button", { name: "For you" }));
     const mineList = screen.getByRole("region", { name: "Upcoming bookings" });
     expect(within(mineList).getByRole("button", { name: /Palácio da Bolsa/i })).toBeInTheDocument();
     expect(within(mineList).queryByRole("button", { name: /Porto River/i })).not.toBeInTheDocument();
 
-    // Add transport invokes parent callback with default day date.
-    await user.click(screen.getByRole("button", { name: /Add transport/i }));
-    expect(mocks.onAddTransport).toHaveBeenCalledWith("2027-05-14");
+    await user.click(screen.getByRole("button", { name: "All tickets" }));
+    const allList = screen.getByRole("region", { name: "Upcoming bookings" });
+    expect(within(allList).getByRole("button", { name: /Porto River/i })).toBeInTheDocument();
   });
 
   it("creates a multi-stop booking and flags confirmed time discrepancies", { timeout: 15_000 }, async () => {
@@ -594,7 +588,7 @@ describe("TripBookingsTab", () => {
     await screen.findByRole("region", { name: "My next ticket" });
 
     // Create a round-trip flight booking linked to TWO stops with a confirmed time differing from stop-out-flight.
-    await user.click(screen.getByRole("button", { name: /^Add booking$/i }));
+    await user.click(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]!);
     const dialog = await screen.findByRole("dialog");
 
     await user.type(within(dialog).getByLabelText(/^Title$/i), "TAP Roundtrip");
@@ -698,13 +692,17 @@ describe("TripBookingsTab", () => {
     const { mocks } = renderHarness();
     await screen.findByRole("region", { name: "My next ticket" });
 
-    // Open header New ticket to create a new booking AND upload a PDF in one flow.
-    await user.click(screen.getByRole("button", { name: /^New ticket$/i }));
+    // Open header Upload ticket to create a new booking AND upload a PDF in one flow.
+    await user.click(screen.getByRole("button", { name: /^Upload ticket$/i }));
     const dialog = await screen.findByRole("dialog");
 
     await user.selectOptions(within(dialog).getByLabelText(/^Booking$/i), "__new_booking__");
     await user.type(within(dialog).getByLabelText(/Booking title/i), "Serralves Museum");
     await user.type(within(dialog).getByLabelText(/Ticket label/i), "Group Entry");
+
+    // Associate the ticket directly with an itinerary stop from the ticket upload modal!
+    const stopsGroup = within(dialog).getByRole("group", { name: "Associated itinerary stops" });
+    await user.click(within(stopsGroup).getByLabelText(/Palácio da Bolsa/i));
 
     // Reject unsupported file types immediately.
     const fileInput = within(dialog).getByLabelText(/Choose original file/i);
@@ -743,6 +741,13 @@ describe("TripBookingsTab", () => {
     await user.click(within(dialog).getByRole("button", { name: /^Add ticket$/i }));
 
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledTimes(1));
+    expect(mocks.createBooking).toHaveBeenCalledWith(
+      "trip-porto",
+      expect.objectContaining({
+        title: "Serralves Museum",
+        stopIds: ["stop-tour"],
+      }),
+    );
     await waitFor(() => expect(mocks.createTicket).toHaveBeenCalledTimes(1));
 
     // Verify holderIds and recipientIds are sent independently and expectedRevision incremented!
@@ -897,8 +902,7 @@ describe("TripBookingsTab", () => {
     });
 
     // Viewer cannot add/edit/delete bookings or upload tickets.
-    expect(screen.queryByRole("button", { name: /^Add booking$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^New ticket$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Upload ticket$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Add ticket$/i })).not.toBeInTheDocument();
 
     // Viewer CAN open their explicitly shared ticket, and CANNOT replace/delete Ana's upload.
@@ -927,7 +931,7 @@ describe("TripBookingsTab", () => {
 
     // Simulate stale revision when creating a booking.
     bumpServerRevision();
-    await user.click(screen.getByRole("button", { name: /^Add booking$/i }));
+    await user.click(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]!);
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/^Title$/i), "Douro River Cruise");
     await user.click(within(dialog).getByRole("button", { name: /Save booking/i }));
@@ -948,7 +952,7 @@ describe("TripBookingsTab", () => {
     // Switch offline: banner shown, write buttons disabled, Copy still works!
     rerenderWith({ online: false });
     expect(screen.getByText(/You are offline\./i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Add booking$/i })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]).toBeDisabled();
   });
 
   it("supports legacy fallback when snapshot.bookings is omitted and degrades gracefully when tickets return 404", async () => {
@@ -999,7 +1003,7 @@ describe("TripBookingsTab", () => {
       },
     });
     await screen.findByText(/Ticket uploads are not enabled on this server version/i);
-    expect(screen.getByRole("button", { name: /^Add booking$/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Add ticket$/i })).toBeEnabled();
   });
 
   it("replaces a ticket file with new ID, validates issuer URLs, and handles 403 revoked open errors", async () => {
@@ -1189,7 +1193,7 @@ describe("TripBookingsTab", () => {
       new ApiError({ kind: "server", status: 500, code: "http_500", message: "Upload failed" }),
     );
 
-    await user.click(screen.getByRole("button", { name: /^New ticket$/i }));
+    await user.click(screen.getByRole("button", { name: /^Upload ticket$/i }));
     const quickDialog = await screen.findByRole("dialog");
     await user.selectOptions(within(quickDialog).getByLabelText(/^Booking$/i), "__new_booking__");
     await user.type(within(quickDialog).getByLabelText(/Booking title/i), "Fado Concert");
@@ -1208,5 +1212,62 @@ describe("TripBookingsTab", () => {
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await waitFor(() => expect(mocks.createTicket).toHaveBeenCalledTimes(2));
     expect(mocks.createBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it("associates or updates itinerary stops directly when editing an existing ticket", async () => {
+    const user = userEvent.setup();
+    const { mocks } = renderHarness({
+      initialTickets: [
+        {
+          id: "tk-edit-stops",
+          bookingId: "bk-bolsa",
+          uploaderId: ANA_ID,
+          label: "Tour Pass",
+          holderIds: [ANA_ID],
+          recipientIds: [ANA_ID],
+          url: "https://issuer.example/tour-pass",
+        },
+      ],
+    });
+
+    await screen.findByRole("region", { name: "My next ticket" });
+    await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
+    const detail = screen.getByRole("complementary", {
+      name: /Booking details for Palácio da Bolsa/i,
+    });
+    await user.click(
+      within(detail).getByRole("button", { name: /More actions for ticket Tour Pass/i }),
+    );
+    const ticketActions = within(detail).getByRole("group", {
+      name: "Actions for ticket Tour Pass",
+    });
+    await user.click(
+      within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const stopsGroup = within(dialog).getByRole("group", { name: "Associated itinerary stops" });
+    expect(within(stopsGroup).getByLabelText(/Palácio da Bolsa/i)).toBeChecked();
+    await user.click(within(stopsGroup).getByLabelText(/Paris to Porto/i));
+
+    await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));
+
+    await waitFor(() => expect(mocks.updateBooking).toHaveBeenCalledTimes(1));
+    expect(mocks.updateBooking).toHaveBeenCalledWith(
+      "trip-porto",
+      "bk-bolsa",
+      expect.objectContaining({
+        expectedRevision: 4,
+        stopIds: ["stop-tour", "stop-out-flight"],
+      }),
+    );
+    await waitFor(() => expect(mocks.updateTicket).toHaveBeenCalledTimes(1));
+    expect(mocks.updateTicket).toHaveBeenCalledWith(
+      "trip-porto",
+      "tk-edit-stops",
+      expect.objectContaining({
+        expectedRevision: 5,
+      }),
+    );
   });
 });

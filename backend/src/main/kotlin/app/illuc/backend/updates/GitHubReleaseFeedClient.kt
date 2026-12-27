@@ -101,22 +101,21 @@ class GitHubReleaseFeedClient(
         httpClient.close()
     }
 
-    private suspend fun <T> CompletableFuture<T>.awaitCancellable(): T =
-        suspendCancellableCoroutine { cont ->
-            whenComplete { result, error ->
-                if (error != null) {
-                    val cause = if (error is CompletionException && error.cause != null) error.cause!! else error
-                    if (cont.isActive) {
-                        cont.resumeWithException(cause)
-                    }
-                } else if (cont.isActive) {
-                    cont.resume(result)
+    private suspend fun <T> CompletableFuture<T>.awaitCancellable(): T = suspendCancellableCoroutine { cont ->
+        whenComplete { result, error ->
+            if (error != null) {
+                val cause = if (error is CompletionException && error.cause != null) error.cause!! else error
+                if (cont.isActive) {
+                    cont.resumeWithException(cause)
                 }
-            }
-            cont.invokeOnCancellation {
-                cancel(true)
+            } else if (cont.isActive) {
+                cont.resume(result)
             }
         }
+        cont.invokeOnCancellation {
+            cancel(true)
+        }
+    }
 
     companion object {
         const val DEFAULT_API_BASE_URL = "https://api.github.com"
@@ -131,8 +130,7 @@ class GitHubReleaseFeedClient(
 
         private val NEXT_LINK_REGEX = Regex("""<[^>]+>\s*;\s*[^,]*\brel="?next"?""", RegexOption.IGNORE_CASE)
 
-        internal fun hasNextPage(linkHeaders: List<String>): Boolean =
-            linkHeaders.any { header -> NEXT_LINK_REGEX.containsMatchIn(header) }
+        internal fun hasNextPage(linkHeaders: List<String>): Boolean = linkHeaders.any { header -> NEXT_LINK_REGEX.containsMatchIn(header) }
 
         internal fun readBoundedUtf8(input: InputStream, maxBytes: Int): String {
             val out = ByteArrayOutputStream()

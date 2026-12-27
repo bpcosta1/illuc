@@ -1,7 +1,5 @@
 # Illuc Wiki
 
-Welcome to the Illuc documentation wiki.
+[Self-Hosting](Self-Hosting) covers installation, accounts, maps, updates, backups and troubleshooting.
 
-- [Self-Hosting](Self-Hosting) - Quick start, map providers, Docker Compose options, updates, backups, and reverse proxy setup.
-
-> Note: The checked-in source for this wiki lives in `wiki/` in the main repository (`bpcosta1/illuc`).
+For corrections, edit [the deployment guide](https://github.com/bpcosta1/illuc/blob/main/docs/deployment.md) in the main repository. Publishing the wiki replaces this page and its navigation.

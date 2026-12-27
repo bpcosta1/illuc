@@ -373,18 +373,43 @@ class IllucApiClientTest {
 
         server.enqueue(
             MockResponse.Builder()
-                .code(409)
-                .body("""{"code":"already_member","message":"User is already a member of this trip."}""")
+                .code(201)
+                .body(
+                    """
+                    {
+                      "invitation": {
+                        "id": "inv-1",
+                        "role": "editor",
+                        "createdBy": { "id": "u-1", "username": "alice", "displayName": "Alice" },
+                        "expiresAt": "2026-11-01T12:00:00Z",
+                        "createdAt": "2026-10-01T12:00:00Z",
+                        "usesCount": 0
+                      },
+                      "token": "illuc_trip_abc123",
+                      "invitePath": "/join/illuc_trip_abc123"
+                    }
+                    """.trimIndent(),
+                )
                 .build(),
         )
-        val conflict = client.addTripMember(
+        val createdInvite = client.createTripInvitation(
             baseUrl,
             "tok-1",
             "trip-1",
-            AddTripMemberRequestDto(username = "joao", role = "editor"),
-        ) as ApiResult.Failure
-        assertTrue(conflict.error is ApiError.ServerError)
-        assertEquals("already_member", (conflict.error as ApiError.ServerError).code)
+            CreateTripInvitationRequestDto(role = "editor", expiresInDays = 7),
+        ) as ApiResult.Success
+        assertEquals("/join/illuc_trip_abc123", createdInvite.data.invitePath)
+        assertEquals("inv-1", createdInvite.data.invitation.id)
+        val inviteReq = server.takeRequest()
+        assertEquals("POST", inviteReq.method)
+        assertEquals("/api/v1/trips/trip-1/invitations", inviteReq.target)
+
+        server.enqueue(MockResponse.Builder().code(204).build())
+        val revoked = client.revokeTripInvitation(baseUrl, "tok-1", "trip-1", "inv-1")
+        assertTrue(revoked is ApiResult.Success)
+        val revokeReq = server.takeRequest()
+        assertEquals("DELETE", revokeReq.method)
+        assertEquals("/api/v1/trips/trip-1/invitations/inv-1", revokeReq.target)
     }
 
     @Test

@@ -55,8 +55,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.illuc.android.BuildConfig
 import app.illuc.android.ui.components.CoastalHeroBanner
-import app.illuc.android.ui.components.GlassActionButton
 import app.illuc.android.ui.components.GlassControlSurface
+import app.illuc.android.ui.components.IllucActionButton
 import app.illuc.android.ui.components.IllucBrandMark
 import app.illuc.android.ui.components.IllucLabeledTextField
 import app.illuc.android.ui.components.rememberGlassSource
@@ -351,7 +351,7 @@ fun SignInScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            GlassActionButton(
+                            IllucActionButton(
                                 secondary = true,
                                 onClick = onTestConnection,
                                 enabled = !state.isTestingConnection && !state.isSigningIn && state.serverUrl.isNotBlank(),
@@ -370,7 +370,7 @@ fun SignInScreen(
                                 }
                             }
 
-                            GlassActionButton(
+                            IllucActionButton(
                                 onClick = onSignIn,
                                 enabled = !state.isSigningIn &&
                                     state.serverUrl.isNotBlank() &&

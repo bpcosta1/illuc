@@ -5,7 +5,8 @@ export type AppRoute =
   | { name: "trips" }
   | { name: "trip"; tripId: string }
   | { name: "login" }
-  | { name: "invite"; token: string };
+  | { name: "invite"; token: string }
+  | { name: "join"; token: string };
 
 export function parseRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, "") || "/";
@@ -19,6 +20,14 @@ export function parseRoute(pathname: string): AppRoute {
       return { name: "invite", token: decodeURIComponent(inviteMatch[1]) };
     } catch {
       return { name: "invite", token: inviteMatch[1] };
+    }
+  }
+  const joinMatch = /^\/join\/([^/]+)$/.exec(clean);
+  if (joinMatch && joinMatch[1]) {
+    try {
+      return { name: "join", token: decodeURIComponent(joinMatch[1]) };
+    } catch {
+      return { name: "join", token: joinMatch[1] };
     }
   }
   const tripMatch = /^\/trips\/([^/]+)$/.exec(clean);
@@ -41,6 +50,8 @@ export function routeToPath(route: AppRoute): string {
       return "/login";
     case "invite":
       return `/invite/${encodeURIComponent(route.token)}`;
+    case "join":
+      return `/join/${encodeURIComponent(route.token)}`;
     case "trip":
       return `/trips/${encodeURIComponent(route.tripId)}`;
   }
