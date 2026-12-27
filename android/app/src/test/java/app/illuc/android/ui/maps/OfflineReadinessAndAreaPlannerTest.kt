@@ -133,7 +133,10 @@ class OfflineReadinessAndAreaPlannerTest {
         val preview = (result as OfflineAreaPlanResult.Ready).preview
         assertEquals("Manhattan", preview.areaLabel)
         assertTrue(preview.plan.positionTiles in 1..OFFLINE_MAX_POSITION_TILES)
-        assertTrue(preview.plan.estimatedBytes in 1_000_000L..OFFLINE_MAX_BYTES)
+        assertTrue(preview.plan.estimatedBytes.first >= 1_000_000L)
+        assertTrue(preview.plan.estimatedBytes.last <= OFFLINE_MAX_BYTES)
+        assertTrue(12_000_000L in estimateOfflineBytes(21))
+        assertEquals(OFFLINE_MAX_BYTES, estimateOfflineBytes(OFFLINE_MAX_POSITION_TILES).last)
         assertEquals(
             setOf("Arlo Midtown", "Bryant Park", "MoMA", "Central Park"),
             preview.includedStops.mapTo(mutableSetOf()) { it.name },

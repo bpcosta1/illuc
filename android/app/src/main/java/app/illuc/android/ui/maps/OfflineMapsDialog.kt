@@ -274,9 +274,11 @@ internal fun OfflineMapsDialog(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.secondaryText,
                                         )
-                                        val estSize = formatStorageSize(preview.plan.estimatedBytes, locale)
+                                        val estimate = preview.plan.estimatedBytes
+                                        val low = formatStorageSize(estimate.first, locale)
+                                        val high = formatStorageSize(estimate.last, locale)
                                         Text(
-                                            text = "Est. ~$estSize (max 50 MB) · ${preview.plan.positionTiles} of $OFFLINE_MAX_POSITION_TILES tile positions · Zoom 0-$OFFLINE_MAX_ZOOM",
+                                            text = "Estimated $low to $high (max 50 MB) · ${preview.plan.positionTiles} of $OFFLINE_MAX_POSITION_TILES tile positions · Zoom 0-$OFFLINE_MAX_ZOOM",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.secondaryText,
                                         )

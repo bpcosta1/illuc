@@ -27,8 +27,6 @@ private const val DESTINATION_ANCHOR_RADIUS_KM = 35.0
 private const val NEARBY_SAVED_PLACE_RADIUS_KM = 8.0
 private const val NEARBY_SAVED_PLACE_MAX_TILES = 450
 private const val DISTANT_TRANSPORT_KM = 10.0
-private const val ESTIMATED_BASE_STYLE_BYTES = 1_500_000L
-private const val ESTIMATED_BYTES_PER_TILE_POSITION = 42_000L
 
 internal enum class OfflineAreaScope(val storageValue: String, val label: String) {
     DESTINATION("destination", "Destination"),
@@ -161,9 +159,14 @@ internal fun evaluateOfflineStyleAvailability(
     return OfflineStyleAvailability.Available(styleUrl)
 }
 
-internal fun estimateOfflineBytes(positionTiles: Int): Long =
-    (ESTIMATED_BASE_STYLE_BYTES + positionTiles.coerceAtLeast(0).toLong() * ESTIMATED_BYTES_PER_TILE_POSITION)
-        .coerceAtMost(OFFLINE_MAX_BYTES)
+// A tile position can require multiple sources plus shared fonts, sprites and style data.
+// Use a range for sparse and dense areas. A 21-position Midtown pack measured 12 MB.
+internal fun estimateOfflineBytes(positionTiles: Int): LongRange {
+    val positions = positionTiles.coerceAtLeast(0).toLong()
+    val low = 1_500_000L + positions * 42_000L
+    val high = 12_000_000L + positions * 100_000L
+    return low.coerceAtMost(OFFLINE_MAX_BYTES)..high.coerceAtMost(OFFLINE_MAX_BYTES)
+}
 
 internal fun estimateOfflineTilePositions(bounds: MapBounds): Int {
     if (!bounds.isValidSingleBox()) return Int.MAX_VALUE
@@ -192,7 +195,7 @@ internal fun planBoundsForOffline(bounds: MapBounds): OfflinePlan? {
     // Leave room for secondary sources and non-tile resources. The transport also limits
     // total HTTP requests, regardless of how many tile sources a style contains.
     if (estimate <= 0 || estimate > OFFLINE_MAX_POSITION_TILES) return null
-    return OfflinePlan(bounds = bounds, positionTiles = estimate, estimatedBytes = estimateOfflineBytes(estimate))
+    return OfflinePlan(bounds = bounds, positionTiles = estimate)
 }
 
 internal fun MapBounds.isValidSingleBox(): Boolean =

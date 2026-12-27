@@ -67,8 +67,9 @@ internal fun BasemapStyle.allowsOffline(styleUrl: String?, customAllowedUrl: Str
 internal data class OfflinePlan(
     val bounds: MapBounds,
     val positionTiles: Int,
-    val estimatedBytes: Long = estimateOfflineBytes(positionTiles),
-)
+) {
+    val estimatedBytes: LongRange get() = estimateOfflineBytes(positionTiles)
+}
 
 internal fun planOfflineTrip(points: List<MapPoint>): OfflinePlan? {
     if (points.isEmpty()) return null
