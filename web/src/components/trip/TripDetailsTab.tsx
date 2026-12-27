@@ -18,6 +18,7 @@ import {
   type TripDraft,
 } from "../../lib/drafts";
 import { coordinates, type Coordinates } from "../../lib/maps";
+import { analyzeFixedConfirmationShift } from "../../lib/schedulePlanning";
 import { formatTimeZoneFriendly } from "../../lib/timezones";
 import {
   AlertIcon,
@@ -33,6 +34,7 @@ import { MomentField } from "../Pickers";
 import { TimeZoneCombobox } from "../TimeZoneCombobox";
 import { Attribution } from "../maps/Attribution";
 import { LocationSearch } from "../maps/LocationSearch";
+import { FixedConfirmationShiftNotice } from "./FixedConfirmationShiftNotice";
 
 interface TripDetailsTabProps {
   snapshot: TripSnapshot;
@@ -186,6 +188,26 @@ export function TripDetailsTab({
       dateChangeAnalysis.flexibleStops.length > 0,
   );
   const effectiveShiftFlexible = canShiftFlexible && shiftFlexibleDays;
+  const fixedShiftAnalysis = useMemo(
+    () =>
+      analyzeFixedConfirmationShift(
+        conflict?.reloadedTrip ?? trip,
+        snapshot.days,
+        snapshot.bookings,
+        draft.startDate,
+        draft.endDate,
+        effectiveShiftFlexible,
+      ),
+    [
+      conflict?.reloadedTrip,
+      trip,
+      snapshot.days,
+      snapshot.bookings,
+      draft.startDate,
+      draft.endDate,
+      effectiveShiftFlexible,
+    ],
+  );
   const affectedOutsideStops = effectiveShiftFlexible
     ? dateChangeAnalysis.outsideIfShifted
     : dateChangeAnalysis.outsideIfKept;
@@ -574,7 +596,9 @@ export function TripDetailsTab({
 
         {canEdit &&
           dateChangeAnalysis.hasDateChange &&
-          (canShiftFlexible || affectedOutsideStops.length > 0) && (
+          (canShiftFlexible ||
+            affectedOutsideStops.length > 0 ||
+            fixedShiftAnalysis.warningLines.length > 0) && (
             <div className="date-shift-preview" role="region" aria-label="Date change preview">
               <strong>Date change preview</strong>
               {canShiftFlexible && (
@@ -611,6 +635,10 @@ export function TripDetailsTab({
                     </p>
                   )}
                 </div>
+              )}
+
+              {fixedShiftAnalysis.warningLines.length > 0 && (
+                <FixedConfirmationShiftNotice warnings={fixedShiftAnalysis.warningLines} />
               )}
 
               {affectedOutsideStops.length > 0 && (

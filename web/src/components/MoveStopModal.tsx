@@ -1,23 +1,33 @@
 import { MomentField } from "./Pickers";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
-import type { ItineraryStop, TripSnapshot } from "../api/types";
+import type { ItineraryStop, TravelLegPreference, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   formatLocalDateLong,
   formatLocalDatePill,
   formatStopSchedule,
+  isFixedScheduleStop,
   parseIsoDateParts,
   previewMovedStopSchedule,
   type TripDaySlot,
 } from "../lib/dates";
-import { AlertIcon, ArrowRightIcon, ClockIcon, RefreshIcon, TicketIcon } from "./Icons";
+import {
+  getBookedStopIdSet,
+  previewCandidateNeighbors,
+} from "../lib/schedulePlanning";
+import type { TravelLeg } from "../lib/useDayTravel";
+import { AlertIcon, ArrowRightIcon, ClockIcon, RefreshIcon } from "./Icons";
 import { Modal } from "./Modal";
+import { FixedConfirmationShiftNotice } from "./trip/FixedConfirmationShiftNotice";
+import { ScheduleImpactPreview } from "./trip/ScheduleImpactPreview";
 
 interface MoveStopModalProps {
   snapshot: TripSnapshot;
   daySlots: TripDaySlot[];
   stop: ItineraryStop;
+  travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
+  travelPreferences?: readonly TravelLegPreference[];
   initialTargetDay?: string;
   initialTargetPosition?: number;
   onClose: () => void;
@@ -29,6 +39,8 @@ export function MoveStopModal({
   snapshot,
   daySlots,
   stop,
+  travelLegsByPairKey,
+  travelPreferences,
   initialTargetDay,
   initialTargetPosition,
   onClose,
@@ -44,6 +56,7 @@ export function MoveStopModal({
   );
   const [clearTimes, setClearTimes] = useState(false);
   const [bookingReviewed, setBookingReviewed] = useState(false);
+  const [keptConflicts, setKeptConflicts] = useState<Set<string>>(() => new Set());
   const [baseRevision, setBaseRevision] = useState(snapshot.trip.revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +65,8 @@ export function MoveStopModal({
   const validTargetDate = Boolean(parseIsoDateParts(targetDayDate.trim()));
   const cleanTargetDay = targetDayDate.trim();
   const changingDay = validTargetDate && cleanTargetDay !== stop.dayDate;
+
+  const bookedStopIds = useMemo(() => getBookedStopIdSet(snapshot.bookings), [snapshot.bookings]);
 
   const linkedBookings = useMemo(() => {
     const tripBookings = (snapshot.bookings ?? []).filter((b) => b.stopIds.includes(stop.id));
@@ -64,12 +79,64 @@ export function MoveStopModal({
     }));
   }, [snapshot.bookings, stop]);
 
+  const isFixedStop = isFixedScheduleStop(stop, bookedStopIds);
+  const showFixedNotice = changingDay && isFixedStop;
   const requiresBookingReview = changingDay && linkedBookings.length > 0;
 
   const movePreview = useMemo(() => {
     if (!validTargetDate) return null;
     return previewMovedStopSchedule(stop, cleanTargetDay);
   }, [stop, cleanTargetDay, validTargetDate]);
+
+  const targetDayOthers = useMemo(
+    () =>
+      daySlots
+        .find((day) => day.date === cleanTargetDay)
+        ?.stops.filter((item) => item.id !== stop.id) ?? [],
+    [daySlots, cleanTargetDay, stop.id],
+  );
+
+  const targetPosition =
+    placement === "custom" && initialTargetPosition !== undefined
+      ? Math.max(0, Math.min(initialTargetPosition, targetDayOthers.length))
+      : placement === "start"
+        ? 0
+        : targetDayOthers.length;
+
+  const neighborPreview = useMemo(() => {
+    if (!validTargetDate) return null;
+    const candidate: ItineraryStop = {
+      ...stop,
+      dayDate: cleanTargetDay,
+      position: targetPosition,
+      start: clearTimes ? null : movePreview?.nextStart ?? stop.start ?? null,
+      end: clearTimes ? null : movePreview?.nextEnd ?? stop.end ?? null,
+    };
+    return previewCandidateNeighbors({
+      candidate,
+      targetDayStops: targetDayOthers,
+      allDays: snapshot.days,
+      explicitPosition: targetPosition,
+      travelLegsByKey: travelLegsByPairKey ?? new Map(),
+      preferences: travelPreferences ?? snapshot.travelLegPreferences,
+      bookedStopIds,
+      tripHomeTimeZone: snapshot.trip.homeTimeZone,
+    });
+  }, [
+    validTargetDate,
+    stop,
+    cleanTargetDay,
+    targetPosition,
+    clearTimes,
+    movePreview,
+    targetDayOthers,
+    snapshot.days,
+    snapshot.travelLegPreferences,
+    snapshot.trip.homeTimeZone,
+    travelLegsByPairKey,
+    travelPreferences,
+    bookedStopIds,
+  ]);
 
   const currentSchedule = useMemo(
     () => formatStopSchedule(stop.dayDate, stop.start, stop.end, snapshot.trip.homeTimeZone),
@@ -368,30 +435,32 @@ export function MoveStopModal({
           </div>
         )}
 
-        {requiresBookingReview && (
-          <div className="move-booking-warning" role="region" aria-label="Booked travel notice">
-            <div className="move-preview-header">
-              <TicketIcon size={15} />
-              <strong>Linked booking</strong>
-            </div>
-            <p className="muted-copy">
-              Moving this stop updates your itinerary only. It never changes your issued
-              reservation or tickets (
-              {linkedBookings
-                .map((item) => item.referenceCode || item.provider || item.title)
-                .filter(Boolean)
-                .join(", ")}
-              ).
-            </p>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={bookingReviewed}
-                onChange={(event) => setBookingReviewed(event.target.checked)}
-              />
-              <span>I reviewed this booking and want to move the planned stop</span>
-            </label>
-          </div>
+        {neighborPreview && (neighborPreview.previousIssue || neighborPreview.nextIssue) && (
+          <ScheduleImpactPreview
+            preview={neighborPreview}
+            keptIds={keptConflicts}
+            onKeepConflict={(issueId) =>
+              setKeptConflicts((prev) => new Set(prev).add(issueId))
+            }
+          />
+        )}
+
+        {showFixedNotice && (
+          <FixedConfirmationShiftNotice
+            title={linkedBookings.length > 0 ? "Linked booking" : "Fixed travel or stay"}
+            warnings={[
+              linkedBookings.length > 0
+                ? `Moving this stop updates your itinerary only. It never changes your issued reservation or tickets (${linkedBookings
+                    .map((item) => item.referenceCode || item.provider || item.title)
+                    .filter(Boolean)
+                    .join(", ")}).`
+                : `This ${stop.category} stop is treated as a fixed schedule item. Moving its day updates your itinerary plan only and does not alter any confirmed reservation.`,
+            ]}
+            requireAcknowledge={requiresBookingReview}
+            acknowledged={bookingReviewed}
+            onAcknowledgeChange={setBookingReviewed}
+            acknowledgeLabel="I reviewed this confirmation and want to move the planned stop"
+          />
         )}
       </form>
     </Modal>

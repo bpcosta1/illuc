@@ -155,6 +155,7 @@ data class StopDraft(
     val endDate: String = "",
     val endTime: String = "",
     val endTimeZone: String = "",
+    val durationMinutes: String = "",
     val locationName: String = "",
     val locationAddress: String = "",
     val locationLatitude: String = "",
@@ -309,6 +310,12 @@ data class StopDraft(
             )
         }
 
+    fun parsedDurationMinutes(): Int? {
+        val raw = durationMinutes.trim()
+        if (raw.isEmpty()) return null
+        return raw.toIntOrNull()?.takeIf { it in 1..10_080 }
+    }
+
     fun toCreateRequest(position: Int? = null): CreateStopRequestDto = CreateStopRequestDto(
         expectedRevision = baseRevision,
         dayDate = dayDate.trim(),
@@ -317,6 +324,7 @@ data class StopDraft(
         title = title.trim(),
         start = buildStartMoment()?.let { LocalMomentDto.fromDomain(it) },
         end = buildEndMoment()?.let { LocalMomentDto.fromDomain(it) },
+        durationMinutes = parsedDurationMinutes(),
         location = buildLocation()?.let { LocationDto.fromDomain(it) },
         arrivalLocation = buildArrivalLocation()?.let { LocationDto.fromDomain(it) },
         notes = notes.trim().ifEmpty { null },
@@ -330,6 +338,7 @@ data class StopDraft(
     fun toUpdatePayload(position: PatchValue<Int> = PatchValue.Unchanged): UpdateStopPayload {
         val startMoment = buildStartMoment()
         val endMoment = buildEndMoment()
+        val duration = parsedDurationMinutes()
         val loc = buildLocation()
         val arrLoc = buildArrivalLocation()
         val orig = original
@@ -354,6 +363,7 @@ data class StopDraft(
             },
             start = diffNullableObject(orig?.start, startMoment),
             end = diffNullableObject(orig?.end, endMoment),
+            durationMinutes = diffNullableObject(orig?.durationMinutes, duration),
             location = diffNullableObject(orig?.location, loc),
             arrivalLocation = diffNullableObject(orig?.arrivalLocation, arrLoc),
             notes = diffNullableString(orig?.notes, notes.trim().ifEmpty { null }),
@@ -397,6 +407,7 @@ data class StopDraft(
             endDate = stop.end?.date ?: stop.dayDate,
             endTime = stop.end?.time.orEmpty(),
             endTimeZone = stop.end?.timeZone.orEmpty(),
+            durationMinutes = stop.durationMinutes?.toString().orEmpty(),
             locationName = stop.location?.name.orEmpty(),
             locationMetadata = stop.location?.metadata,
             arrivalLocationMetadata = stop.arrivalLocation?.metadata,
@@ -751,6 +762,7 @@ data class IllucUiState(
     val ticketDownloadErrors: Map<String, String> = emptyMap(),
     val tripMembersCache: List<TripMember> = emptyList(),
     val dayRouteStates: Map<String, DayRouteState> = emptyMap(),
+    val keptConflictIds: Set<String> = emptySet(),
     val toastMessage: String? = null,
     val tripEditor: TripEditorUiState? = null,
     val stopEditor: StopEditorUiState? = null,

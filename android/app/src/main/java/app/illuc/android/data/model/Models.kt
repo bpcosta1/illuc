@@ -16,6 +16,41 @@ enum class StopCategory(val apiValue: String, val label: String) {
     }
 }
 
+enum class TravelLegMode(val apiValue: String, val label: String) {
+    WALKING("walking", "Walking"),
+    CYCLING("cycling", "Cycling"),
+    DRIVING("driving", "Driving"),
+    TRANSIT("transit", "Public transport"),
+    SKIP("skip", "Skip leg");
+
+    fun toRouteModeOrNull(): RouteMode? = when (this) {
+        WALKING -> RouteMode.WALKING
+        CYCLING -> RouteMode.CYCLING
+        DRIVING -> RouteMode.DRIVING
+        TRANSIT, SKIP -> null
+    }
+
+    companion object {
+        fun fromApi(value: String?): TravelLegMode =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: WALKING
+
+        fun fromRouteMode(mode: RouteMode): TravelLegMode = when (mode) {
+            RouteMode.WALKING -> WALKING
+            RouteMode.CYCLING -> CYCLING
+            RouteMode.DRIVING -> DRIVING
+        }
+    }
+}
+
+@kotlinx.serialization.Serializable
+data class TravelLegPreference(
+    val fromEndpoint: String,
+    val toEndpoint: String,
+    val mode: TravelLegMode,
+    val manualDurationMinutes: Int? = null,
+    val updatedAt: String? = null,
+)
+
 enum class ThemePreference(val storageValue: String, val label: String) {
     SYSTEM("system", "System"),
     LIGHT("light", "Light"),
@@ -252,6 +287,7 @@ data class ItineraryStop(
     val title: String,
     val start: LocalMoment? = null,
     val end: LocalMoment? = null,
+    val durationMinutes: Int? = null,
     val location: PlaceLocation? = null,
     val arrivalLocation: PlaceLocation? = null,
     val notes: String? = null,
@@ -313,6 +349,7 @@ data class TripSnapshot(
     val savedRoutes: List<SavedRoute> = emptyList(),
     val collections: List<PlaceCollection> = emptyList(),
     val bookings: List<TripBooking> = emptyList(),
+    val travelLegPreferences: List<TravelLegPreference> = emptyList(),
 ) {
     val allStops: List<ItineraryStop>
         get() = days.flatMap { it.stops }

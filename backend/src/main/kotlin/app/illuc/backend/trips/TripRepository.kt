@@ -16,6 +16,7 @@ import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.TravelLegPreference
 import app.illuc.backend.itinerary.ValidatedBooking
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
@@ -78,6 +79,7 @@ data class StopRecord(
     val title: String,
     val start: ValidatedMoment?,
     val end: ValidatedMoment?,
+    val durationMinutes: Int? = null,
     val location: ValidatedLocation?,
     val arrivalLocation: ValidatedLocation?,
     val notes: String?,
@@ -122,7 +124,9 @@ private data class LoadedTripBookings(
     val bookedStopIdsByTrip: Map<UUID, Set<UUID>>,
 )
 
-class TripRepository {
+class TripRepository(
+    val travelPreferences: TravelPreferenceRepository = TravelPreferenceRepository(),
+) {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun listTripSummaries(conn: Connection, userId: UUID): List<TripSummary> = conn.prepareStatement(
@@ -1128,7 +1132,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
             FROM itinerary_stops
             WHERE trip_id = ? AND id = ?
         """.trimIndent(),
@@ -1148,7 +1152,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
             FROM itinerary_stops
             WHERE trip_id = ?
             ORDER BY day_date ASC, position ASC, id ASC
@@ -1172,7 +1176,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
             FROM itinerary_stops
             WHERE trip_id = ? AND day_date = ?
             ORDER BY position ASC, id ASC
@@ -1218,6 +1222,7 @@ class TripRepository {
         title: String,
         start: ValidatedMoment?,
         end: ValidatedMoment?,
+        durationMinutes: Int?,
         location: ValidatedLocation?,
         arrivalLocation: ValidatedLocation?,
         notes: String?,
@@ -1232,8 +1237,8 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
             """.trimIndent(),
         ).use { stmt ->
             stmt.setObject(1, id)
@@ -1262,6 +1267,7 @@ class TripRepository {
             stmt.setString(24, location?.metadata?.let(AppJson::encodeToString))
             stmt.setString(25, arrivalLocation?.metadata?.let(AppJson::encodeToString))
             setNullableUuid(stmt, 26, savedPlaceId)
+            setNullableInt(stmt, 27, durationMinutes)
             stmt.executeUpdate()
         }
     }
@@ -1274,6 +1280,7 @@ class TripRepository {
         title: String,
         start: ValidatedMoment?,
         end: ValidatedMoment?,
+        durationMinutes: Int?,
         location: ValidatedLocation?,
         arrivalLocation: ValidatedLocation?,
         notes: String?,
@@ -1303,7 +1310,8 @@ class TripRepository {
                 updated_at = ?,
                 location_metadata = ?::jsonb,
                 arrival_location_metadata = ?::jsonb,
-                saved_place_id = ?
+                saved_place_id = ?,
+                duration_minutes = ?
             WHERE id = ? AND trip_id = ?
             """.trimIndent(),
         ).use { stmt ->
@@ -1328,8 +1336,9 @@ class TripRepository {
             stmt.setString(19, location?.metadata?.let(AppJson::encodeToString))
             stmt.setString(20, arrivalLocation?.metadata?.let(AppJson::encodeToString))
             setNullableUuid(stmt, 21, savedPlaceId)
-            stmt.setObject(22, stopId)
-            stmt.setObject(23, tripId)
+            setNullableInt(stmt, 22, durationMinutes)
+            stmt.setObject(23, stopId)
+            stmt.setObject(24, tripId)
             stmt.executeUpdate()
         }
     }
@@ -1436,6 +1445,7 @@ class TripRepository {
     }
 
     fun deleteStop(conn: Connection, tripId: UUID, stopId: UUID) {
+        travelPreferences.deleteForRemovedStop(conn, tripId, stopId)
         conn.prepareStatement("DELETE FROM itinerary_stops WHERE trip_id = ? AND id = ?").use { stmt ->
             stmt.setObject(1, tripId)
             stmt.setObject(2, stopId)
@@ -1931,7 +1941,8 @@ class TripRepository {
         val routes = SavedMapRepository.routes.loadByTrip(conn, tripIds)[trip.id].orEmpty()
         val collections = loadCollectionsForTrips(conn, tripIds)[trip.id].orEmpty()
         val bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty()
-        return buildSnapshot(trip, stops, dayDetails, generatedAt, places, routes, collections, bookings)
+        val travelLegPreferences = travelPreferences.loadForTrips(conn, tripIds)[trip.id].orEmpty()
+        return buildSnapshot(trip, stops, dayDetails, generatedAt, places, routes, collections, bookings, travelLegPreferences)
     }
 
     fun loadAllTripSnapshots(conn: Connection, userId: UUID, generatedAt: Instant): AllTripsSnapshotResponse {
@@ -1982,6 +1993,7 @@ class TripRepository {
         val placesByTrip = SavedMapRepository.places.loadByTrip(conn, tripIds)
         val routesByTrip = SavedMapRepository.routes.loadByTrip(conn, tripIds)
         val collectionsByTrip = loadCollectionsForTrips(conn, tripIds)
+        val travelPrefsByTrip = travelPreferences.loadForTrips(conn, tripIds)
         return AllTripsSnapshotResponse(
             snapshotVersion = 1,
             generatedAt = generatedAt.toString(),
@@ -1995,6 +2007,7 @@ class TripRepository {
                     routes = routesByTrip[trip.id].orEmpty(),
                     collections = collectionsByTrip[trip.id].orEmpty(),
                     bookings = loadedBookings.bookingsByTrip[trip.id].orEmpty(),
+                    travelLegPreferences = travelPrefsByTrip[trip.id].orEmpty(),
                 )
             },
         )
@@ -2009,6 +2022,7 @@ class TripRepository {
         routes: List<SavedRoute>,
         collections: List<PlaceCollection>,
         bookings: List<TripBooking>,
+        travelLegPreferences: List<TravelLegPreference> = emptyList(),
     ): TripSnapshot {
         val stopsByDate = stops.groupBy { it.dayDate }
         val dayDetailsByDate = dayDetails.associateBy { it.dayDate.toString() }
@@ -2032,6 +2046,7 @@ class TripRepository {
             savedRoutes = routes,
             collections = collections,
             bookings = bookings,
+            travelLegPreferences = travelLegPreferences,
         )
     }
 
@@ -2179,7 +2194,7 @@ class TripRepository {
                 end_date, end_time, end_time_zone,
                 location_name, location_address, location_latitude, location_longitude,
                 arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id
+                notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
             FROM itinerary_stops
             WHERE trip_id IN ($placeholders)
             ORDER BY day_date ASC, position ASC, id ASC
@@ -2208,6 +2223,7 @@ class TripRepository {
                     title = record.title,
                     start = record.start?.toDto(),
                     end = record.end?.toDto(),
+                    durationMinutes = record.durationMinutes,
                     location = record.location?.toDto(),
                     arrivalLocation = record.arrivalLocation?.toDto(),
                     notes = record.notes,
@@ -2302,6 +2318,7 @@ class TripRepository {
             title = rs.getString("title"),
             start = start,
             end = end,
+            durationMinutes = (rs.getObject("duration_minutes") as? Number)?.toInt(),
             location = location,
             arrivalLocation = arrivalLocation,
             notes = rs.getString("notes"),
@@ -2354,6 +2371,10 @@ class TripRepository {
 
     private fun setNullableDouble(stmt: java.sql.PreparedStatement, index: Int, value: Double?) {
         if (value == null) stmt.setNull(index, Types.DOUBLE) else stmt.setDouble(index, value)
+    }
+
+    private fun setNullableInt(stmt: java.sql.PreparedStatement, index: Int, value: Int?) {
+        if (value == null) stmt.setNull(index, Types.INTEGER) else stmt.setInt(index, value)
     }
 
     private fun setNullableUuid(stmt: java.sql.PreparedStatement, index: Int, value: UUID?) {

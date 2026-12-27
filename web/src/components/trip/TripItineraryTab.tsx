@@ -2,7 +2,14 @@ import { dayColor } from "../../lib/mapDayComparison";
 import { Fragment, useMemo } from "react";
 import { useStopDrag } from "./useStopDrag";
 import iconUrl from "@assets/icon.svg";
-import type { ItineraryStop, MapsConfig, RouteMode, StopCategory, TripBooking } from "../../api/types";
+import type {
+  ItineraryStop,
+  MapsConfig,
+  RouteMode,
+  StopCategory,
+  TravelLegMode,
+  TripBooking,
+} from "../../api/types";
 import {
   buildDayContinuations,
   findDayScheduleConflicts,
@@ -10,7 +17,13 @@ import {
   formatLocalDatePill,
   type TripDaySlot,
 } from "../../lib/dates";
+import { stopEndpointKey, type DayOrigin } from "../../lib/dayOrigins";
 import { coordinates, resolvePrecedingOriginForStop } from "../../lib/maps";
+import {
+  evaluateDaySchedule,
+  getBookedStopIdSet,
+  travelPairKey,
+} from "../../lib/schedulePlanning";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import { EditIcon } from "../Icons";
 import { StopCard } from "../StopCard";
@@ -18,6 +31,7 @@ import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
 import { Attribution } from "../maps/Attribution";
 import { TravelLegConnector } from "./TravelLegConnector";
+import { TravelTotalsBanner } from "./TravelTotalsBanner";
 
 interface TripItineraryTabProps {
   daySlots: TripDaySlot[];
@@ -25,8 +39,18 @@ interface TripItineraryTabProps {
   tripZone?: string | null;
   tripBookings?: TripBooking[];
   travelLegs?: Record<string, TravelLeg>;
+  travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
+  travelLegsByDate?: ReadonlyMap<string, TravelLeg[]>;
+  originsByDate?: ReadonlyMap<string, DayOrigin>;
+  keptConflicts?: ReadonlySet<string>;
+  onKeepConflict?: (issueId: string) => void;
   autoTravelEnabled?: boolean;
-  onSetTravelMode?: (fromStopId: string, mode: RouteMode | "skip") => void;
+  onSetTravelMode?: (
+    fromEndpoint: string,
+    mode: TravelLegMode,
+    manualDurationMinutes?: number | null,
+    toEndpoint?: string,
+  ) => void;
   onToggleAutoTravel?: () => void;
   onReorder: (stop: ItineraryStop, position: number, day: string) => void;
   activeSelectedDay: string;
@@ -56,6 +80,11 @@ export function TripItineraryTab({
   tripZone,
   tripBookings = [],
   travelLegs = {},
+  travelLegsByPairKey,
+  travelLegsByDate,
+  originsByDate,
+  keptConflicts,
+  onKeepConflict,
   autoTravelEnabled = true,
   onSetTravelMode,
   onToggleAutoTravel,
@@ -93,6 +122,17 @@ export function TripItineraryTab({
   const routingAvailable = Boolean(mapsConfig?.capabilities.routing);
 
   const continuationsByDate = useMemo(() => buildDayContinuations(daySlots), [daySlots]);
+
+  const effectiveLegsByPairKey = useMemo(() => {
+    if (travelLegsByPairKey) return travelLegsByPairKey;
+    const map = new Map<string, TravelLeg>();
+    for (const leg of Object.values(travelLegs)) {
+      map.set(travelPairKey(leg.fromEndpoint, leg.toEndpoint), leg);
+    }
+    return map;
+  }, [travelLegsByPairKey, travelLegs]);
+
+  const bookedStopIds = useMemo(() => getBookedStopIdSet(tripBookings), [tripBookings]);
 
   const bookingsByStopId = useMemo(() => {
     const map = new Map<string, TripBooking[]>();
@@ -186,9 +226,26 @@ export function TripItineraryTab({
             const longDate = formatLocalDateLong(slot.date);
             const displayedStops = slot.stops;
             const conflicts = findDayScheduleConflicts(slot.stops);
+            const dayOrigin = originsByDate?.get(slot.date) ?? null;
+            const dayLegs = travelLegsByDate?.get(slot.date) ?? [];
+            const dayEvaluation = evaluateDaySchedule({
+              dayDate: slot.date,
+              stops: displayedStops,
+              dayOrigin,
+              travelLegsByKey: effectiveLegsByPairKey,
+              bookedStopIds,
+              tripHomeTimeZone: tripZone,
+            });
             const continuations = continuationsByDate.get(slot.date) ?? [];
             const topContinuations = continuations.filter((item) => item.kind !== "staying");
             const nightStays = continuations.filter((item) => item.kind === "staying");
+            const firstStop = displayedStops[0];
+            const originLegKey =
+              dayOrigin && firstStop
+                ? travelPairKey(dayOrigin.endpointKey, stopEndpointKey(firstStop.id))
+                : null;
+            const originLeg = originLegKey ? effectiveLegsByPairKey.get(originLegKey) : undefined;
+            const originIssue = originLegKey ? dayEvaluation.issuesByLegKey.get(originLegKey) : undefined;
 
             return (
               <section
@@ -226,6 +283,7 @@ export function TripItineraryTab({
                       )}
                     </div>
                     {slot.notes && <p className="day-section-note">{slot.notes}</p>}
+                    {dayLegs.length > 0 && <TravelTotalsBanner legs={dayLegs} />}
                   </div>
                 </div>
 
@@ -244,23 +302,48 @@ export function TripItineraryTab({
                   </div>
                 )}
 
-                {displayedStops[0] && onSetTravelMode && topContinuations.map(({ stop, kind }) => {
-                  const first = displayedStops[0];
-                  const leg = travelLegs[stop.id];
-                  if (!first || kind !== "arrival") return null;
-                  return (
-                    <TravelLegConnector
-                      key={stop.id}
-                      fromStop={stop}
-                      toStop={first}
-                      leg={leg?.toStopId === first.id ? leg : undefined}
-                      routingAvailable={routingAvailable}
-                      autoEnabled={autoTravelEnabled}
-                      onSetMode={onSetTravelMode}
-                      variant="expanded"
-                    />
-                  );
-                })}
+                {firstStop && onSetTravelMode && dayOrigin && (
+                  <TravelLegConnector
+                    key={dayOrigin.endpointKey}
+                    fromOrigin={dayOrigin}
+                    fromStop={dayOrigin.sourceStop}
+                    toStop={firstStop}
+                    leg={originLeg}
+                    scheduleIssue={originIssue}
+                    conflictKept={Boolean(originIssue && keptConflicts?.has(originIssue.id))}
+                    canEdit={canEdit}
+                    routingAvailable={routingAvailable}
+                    autoEnabled={autoTravelEnabled}
+                    onSetMode={onSetTravelMode}
+                    onEditStop={onEdit}
+                    onMoveStop={onMoveDay}
+                    onKeepConflict={onKeepConflict}
+                    variant="expanded"
+                  />
+                )}
+                {firstStop &&
+                  onSetTravelMode &&
+                  !dayOrigin &&
+                  topContinuations.map(({ stop, kind }) => {
+                    const leg = travelLegs[stop.id];
+                    if (kind !== "arrival") return null;
+                    return (
+                      <TravelLegConnector
+                        key={stop.id}
+                        fromStop={stop}
+                        toStop={firstStop}
+                        leg={leg?.toStopId === firstStop.id ? leg : undefined}
+                        canEdit={canEdit}
+                        routingAvailable={routingAvailable}
+                        autoEnabled={autoTravelEnabled}
+                        onSetMode={onSetTravelMode}
+                        onEditStop={onEdit}
+                        onMoveStop={onMoveDay}
+                        onKeepConflict={onKeepConflict}
+                        variant="expanded"
+                      />
+                    );
+                  })}
                 {displayedStops.length === 0 ? (
                   <div className="empty-day-card">
                     <p className="muted-copy">
@@ -271,6 +354,7 @@ export function TripItineraryTab({
                   <ol className="timeline-list">
                     {displayedStops.map((stop, idx) => {
                       const fullIndex = slot.stops.indexOf(stop);
+                      const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
                       const nextStop = displayedStops[idx + 1];
                       const arrivalStops = topContinuations
                         .filter((item) => item.kind === "arrival")
@@ -287,12 +371,33 @@ export function TripItineraryTab({
                       const plannedMode: RouteMode =
                         inboundLeg &&
                         inboundLeg.toStopId === stop.id &&
-                        inboundLeg.mode !== "skip"
+                        (inboundLeg.mode === "walking" ||
+                          inboundLeg.mode === "cycling" ||
+                          inboundLeg.mode === "driving")
                           ? inboundLeg.mode
                           : "walking";
-                      const rawLeg = travelLegs[stop.id];
+                      const nextLegKey = nextStop
+                        ? travelPairKey(stopEndpointKey(stop.id), stopEndpointKey(nextStop.id))
+                        : null;
+                      const rawLeg = nextLegKey
+                        ? effectiveLegsByPairKey.get(nextLegKey) ?? travelLegs[stop.id]
+                        : undefined;
                       const matchingLeg =
                         rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
+                      const nextLegIssue = nextLegKey
+                        ? dayEvaluation.issuesByLegKey.get(nextLegKey)
+                        : undefined;
+                      const renderedOnConnectorFromEndpoint =
+                        onSetTravelMode && prevStop
+                          ? stopEndpointKey(prevStop.id)
+                          : onSetTravelMode && idx === 0 && dayOrigin
+                            ? dayOrigin.endpointKey
+                            : null;
+                      const cardIssues = (dayEvaluation.issuesByStopId.get(stop.id) ?? []).filter(
+                        (issue) =>
+                          !renderedOnConnectorFromEndpoint ||
+                          issue.fromEndpoint !== renderedOnConnectorFromEndpoint,
+                      );
 
                       return (
                         <Fragment key={stop.id}>
@@ -310,10 +415,15 @@ export function TripItineraryTab({
                             busy={busy}
                             canEdit={canEdit}
                             tripZone={tripZone}
-                            previousExit={preceding.origin}
+                            previousExit={preceding.origin ?? (idx === 0 ? dayOrigin?.location : null)}
                             plannedMode={plannedMode}
                             linkedBookings={bookingsByStopId.get(stop.id)}
-                            scheduleConflict={conflicts.get(stop.id)}
+                            scheduleConflict={
+                              onSetTravelMode ? undefined : conflicts.get(stop.id)
+                            }
+                            scheduleIssues={cardIssues}
+                            keptConflicts={keptConflicts}
+                            onKeepConflict={onKeepConflict}
                             mapSelected={selectedStopId === stop.id}
                             mapColor={color}
                             onShowOnMap={
@@ -339,9 +449,20 @@ export function TripItineraryTab({
                                 fromStop={stop}
                                 toStop={nextStop}
                                 leg={matchingLeg}
+                                scheduleIssue={nextLegIssue}
+                                conflictKept={Boolean(
+                                  nextLegIssue && keptConflicts?.has(nextLegIssue.id),
+                                )}
+                                canEdit={canEdit}
                                 routingAvailable={routingAvailable}
                                 autoEnabled={autoTravelEnabled}
                                 onSetMode={onSetTravelMode}
+                                onEditStop={onEdit}
+                                onMoveStop={onMoveDay}
+                                onSortDayByTime={
+                                  onSortDayByTime ? () => onSortDayByTime(slot) : undefined
+                                }
+                                onKeepConflict={onKeepConflict}
                                 variant="expanded"
                               />
                             </li>

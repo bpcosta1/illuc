@@ -93,7 +93,12 @@ function renderWorkspace(options?: {
   reverseGeocoding?: boolean;
   routingEnabled?: boolean;
   travelLegs?: Record<string, TravelLeg>;
-  onSetTravelMode?: (fromStopId: string, mode: "walking" | "cycling" | "driving" | "skip") => void;
+  onSetTravelMode?: (
+    fromEndpoint: string,
+    mode: "walking" | "cycling" | "driving" | "transit" | "skip",
+    manualDurationMinutes?: number | null,
+    toEndpoint?: string,
+  ) => void;
   onAddLocation?: (location: PinnedLocation, dayDate: string) => void;
   onHideMap?: () => void;
   reverseMapLocation?: IllucApiClient["reverseMapLocation"];
@@ -600,8 +605,16 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
       onSetTravelMode,
       travelLegs: {
         "stop-a": {
+          date: "2027-05-14",
+          fromEndpoint: "stop:stop-a",
+          toEndpoint: "stop:stop-b",
+          fromTitle: stopA.title,
+          toTitle: stopB.title,
           mode: "walking",
           toStopId: "stop-b",
+          durationSeconds: 480,
+          distanceMeters: 620,
+          status: "estimated",
           route: {
             order: [0, 1],
             distanceMeters: 620,
@@ -632,7 +645,7 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
 
     await user.click(within(itineraryPanel).getByRole("button", { name: /Travel from Royal Castle to Old Town Cafe/i }));
     await user.click(within(itineraryPanel).getByRole("menuitemradio", { name: "Driving" }));
-    expect(onSetTravelMode).toHaveBeenCalledWith("stop-a", "driving");
+    expect(onSetTravelMode).toHaveBeenCalledWith("stop:stop-a", "driving", null, "stop:stop-b");
   });
 
   it("supports creating collections, filtering by collection, and removing a place from a collection without unsaving", async () => {

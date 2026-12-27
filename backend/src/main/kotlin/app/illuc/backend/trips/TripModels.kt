@@ -10,6 +10,7 @@ import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.itinerary.StopCategory
+import app.illuc.backend.itinerary.TravelLegPreference
 import app.illuc.backend.maps.SavedPlace
 import app.illuc.backend.maps.SavedRoute
 import kotlinx.serialization.Serializable
@@ -106,6 +107,7 @@ data class TripSnapshot(
     val savedRoutes: List<SavedRoute> = emptyList(),
     val collections: List<PlaceCollection> = emptyList(),
     val bookings: List<TripBooking> = emptyList(),
+    val travelLegPreferences: List<TravelLegPreference> = emptyList(),
 )
 
 @Serializable

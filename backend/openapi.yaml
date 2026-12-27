@@ -1588,6 +1588,59 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/StaleRevision" }
 
+  /api/v1/trips/{tripId}/travel-legs:
+    put:
+      tags: [Itinerary]
+      operationId: upsertTravelLegPreference
+      summary: Save a travel mode, manual public transport duration, or skip choice for ordered endpoints
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WriteTravelLegPreferenceRequest" }
+      responses:
+        "200":
+          description: Travel leg preference saved and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+    delete:
+      tags: [Itinerary]
+      operationId: deleteTravelLegPreference
+      summary: Remove a saved travel leg preference and restore default behavior
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/TripId" }
+        - { name: fromEndpoint, in: query, required: true, schema: { type: string, maxLength: 160 } }
+        - { name: toEndpoint, in: query, required: true, schema: { type: string, maxLength: 160 } }
+        - { $ref: "#/components/parameters/ExpectedRevisionQuery" }
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "200":
+          description: Travel leg preference deleted and updated trip snapshot returned.
+          headers:
+            ETag:
+              $ref: "#/components/headers/TripRevisionETag"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
   /api/v1/trips/{tripId}/collections:
     post:
       tags: [Trips]
@@ -3387,6 +3440,12 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalMoment"
           nullable: true
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+          nullable: true
+          description: Optional planned duration in minutes, supported for both timed and unscheduled visits.
         location:
           allOf:
             - $ref: "#/components/schemas/Location"
@@ -3429,6 +3488,7 @@ components:
       properties:
         collections: { type: array, items: { $ref: "#/components/schemas/PlaceCollection" } }
         bookings: { type: array, items: { $ref: "#/components/schemas/TripBooking" } }
+        travelLegPreferences: { type: array, items: { $ref: "#/components/schemas/TravelLegPreference" } }
         trip:
           $ref: "#/components/schemas/Trip"
         days:
@@ -3510,6 +3570,12 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalMoment"
           nullable: true
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+          nullable: true
+          description: Optional planned duration in minutes, supported for both timed and unscheduled visits.
         location:
           allOf:
             - $ref: "#/components/schemas/Location"
@@ -3560,6 +3626,12 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalMoment"
           nullable: true
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+          nullable: true
+          description: Optional planned duration in minutes, supported for both timed and unscheduled visits.
         location:
           allOf:
             - $ref: "#/components/schemas/Location"
@@ -3622,3 +3694,53 @@ components:
           $ref: "#/components/schemas/ItineraryStop"
         snapshot:
           $ref: "#/components/schemas/TripSnapshot"
+
+    TravelLegMode:
+      type: string
+      enum: [walking, cycling, driving, transit, skip]
+
+    TravelLegPreference:
+      type: object
+      required: [fromEndpoint, toEndpoint, mode, updatedAt]
+      properties:
+        fromEndpoint:
+          type: string
+          maxLength: 160
+          example: "stay:550e8400-e29b-41d4-a716-446655440000"
+        toEndpoint:
+          type: string
+          maxLength: 160
+          example: "stop:550e8400-e29b-41d4-a716-446655440001"
+        mode:
+          $ref: "#/components/schemas/TravelLegMode"
+        manualDurationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          nullable: true
+          description: Required when mode is transit; omitted or null otherwise.
+        updatedAt:
+          type: string
+          format: date-time
+
+    WriteTravelLegPreferenceRequest:
+      type: object
+      required: [expectedRevision, fromEndpoint, toEndpoint, mode]
+      properties:
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 1
+        fromEndpoint:
+          type: string
+          maxLength: 160
+        toEndpoint:
+          type: string
+          maxLength: 160
+        mode:
+          $ref: "#/components/schemas/TravelLegMode"
+        manualDurationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          nullable: true

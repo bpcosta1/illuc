@@ -161,6 +161,11 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const [deletingStop, setDeletingStop] = useState<ItineraryStop | null>(null);
   const [deleteStopError, setDeleteStopError] = useState<string | null>(null);
   const [showShare, setShowShare] = useState(false);
+  const [keptConflicts, setKeptConflicts] = useState<Set<string>>(() => new Set());
+
+  const handleKeepConflict = useCallback((issueId: string) => {
+    setKeptConflicts((prev) => new Set(prev).add(issueId));
+  }, []);
 
   const flashStatus = useCallback((message: string) => {
     setStatusMessage(message);
@@ -293,7 +298,15 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
     const mapSlots = mapOpen ? mapDaySlots(daySlots, activeSelectedDay, visibleMapDates) : [];
     return prioritizeRouteDays([...new Set([...visibleSlots, ...mapSlots])], activeSelectedDay);
   }, [daySlots, workspaceTab, mapOpen, activeSelectedDay, visibleMapDates, visibleSlots]);
-  const travel = useDayTravel(api, snapshot, travelDays, maps.config, online);
+  const handleTravelPreferenceError = useCallback((message: string, isConflict: boolean) => {
+    if (isConflict) setConflictNotice(message);
+    else setActionError(message);
+  }, []);
+  const travel = useDayTravel(api, snapshot, travelDays, maps.config, online, {
+    canEdit: snapshot ? snapshot.trip.role !== "viewer" : false,
+    onSnapshotUpdated: applySnapshot,
+    onPreferenceError: handleTravelPreferenceError,
+  });
 
   const totalStops = useMemo(
     () => daySlots.reduce((sum, slot) => sum + slot.stops.length, 0),
@@ -987,6 +1000,11 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 visibleMapDates={visibleMapDates}
                 onVisibleMapDatesChange={setVisibleMapDates}
                 travelLegs={travel.legs}
+                travelLegsByPairKey={travel.legsByPairKey}
+                travelLegsByDate={travel.legsByDate}
+                originsByDate={travel.originsByDate}
+                keptConflicts={keptConflicts}
+                onKeepConflict={handleKeepConflict}
                 autoTravelEnabled={travel.enabled}
                 onSetTravelMode={travel.setMode}
                 onToggleAutoTravel={travel.toggle}
@@ -1073,6 +1091,11 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 tripZone={snapshot.trip.homeTimeZone}
                 tripBookings={snapshot.bookings ?? []}
                 travelLegs={travel.legs}
+                travelLegsByPairKey={travel.legsByPairKey}
+                travelLegsByDate={travel.legsByDate}
+                originsByDate={travel.originsByDate}
+                keptConflicts={keptConflicts}
+                onKeepConflict={handleKeepConflict}
                 autoTravelEnabled={travel.enabled}
                 onSetTravelMode={travel.setMode}
                 onToggleAutoTravel={travel.toggle}
@@ -1231,6 +1254,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           days={snapshot.days}
           savedPlaces={snapshot.savedPlaces ?? []}
           tripBookings={snapshot.bookings ?? []}
+          travelLegsByPairKey={travel.legsByPairKey}
+          travelPreferences={snapshot.travelLegPreferences}
           mode={stopEditor.mode}
           trip={snapshot.trip}
           defaultDayDate={
@@ -1248,6 +1273,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           searchBias={stopEditorSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
           onClose={() => setStopEditor(null)}
           onOpenBooking={openBooking}
+          onSetTravelMode={travel.setMode}
+          onMoveStop={(stop) => setMovingStop({ stop })}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);
             applySnapshot(updated);
@@ -1274,6 +1301,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           snapshot={snapshot}
           daySlots={daySlots}
           stop={movingStop.stop}
+          travelLegsByPairKey={travel.legsByPairKey}
+          travelPreferences={snapshot.travelLegPreferences}
           initialTargetDay={movingStop.initialTargetDay}
           initialTargetPosition={movingStop.initialTargetPosition}
           onClose={() => setMovingStop(null)}

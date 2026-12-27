@@ -645,6 +645,59 @@ class IllucApiClient(
         }
     }
 
+    suspend fun upsertTravelLegPreference(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        requestDto: WriteTravelLegPreferenceRequestDto,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val payload = json.encodeToString(WriteTravelLegPreferenceRequestDto.serializer(), requestDto)
+        return execute(
+            request = authorizedRequest(serverUrl, token, "/api/v1/trips/$tripId/travel-legs")
+                .header("If-Match", "\"rev-${requestDto.expectedRevision}\"")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
+    suspend fun deleteTravelLegPreference(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+        fromEndpoint: String,
+        toEndpoint: String,
+        expectedRevision: Long,
+        now: Instant = Instant.now(),
+    ): ApiResult<TripSnapshot> {
+        val url = "${serverUrl.trimEnd('/')}/api/v1/trips/$tripId/travel-legs".toHttpUrl().newBuilder()
+            .addQueryParameter("fromEndpoint", fromEndpoint)
+            .addQueryParameter("toEndpoint", toEndpoint)
+            .addQueryParameter("expectedRevision", expectedRevision.toString())
+            .build()
+        return execute(
+            request = authorizedRequest(serverUrl, token, "/api/v1/trips/$tripId/travel-legs")
+                .url(url)
+                .header("If-Match", "\"rev-$expectedRevision\"")
+                .delete()
+                .build(),
+        ) { code, body, etag ->
+            if (code == 200) {
+                val dto = json.decodeFromString(TripSnapshotDto.serializer(), body)
+                ApiResult.Success(dto.toDomain(lastRefreshedAt = now), etag = etag)
+            } else {
+                parseError(code, body)
+            }
+        }
+    }
+
     suspend fun updateDay(
         serverUrl: String,
         token: String,

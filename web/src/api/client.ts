@@ -39,6 +39,7 @@ import type {
   WriteBookingRequest,
   WriteCollectionRequest,
   WriteTicketRequest,
+  WriteTravelLegPreferenceRequest,
   TicketListResponse,
   ApiErrorResponse,
   CreateStopRequest,
@@ -632,6 +633,38 @@ export function createApiClient(config: ApiClientConfig) {
         method: "PUT",
         body: payload,
       });
+    },
+
+    upsertTravelLegPreference(
+      tripId: string,
+      payload: WriteTravelLegPreferenceRequest,
+    ): Promise<TripSnapshot> {
+      return requestJson<TripSnapshot>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/travel-legs`,
+        {
+          method: "PUT",
+          body: payload,
+        },
+      );
+    },
+
+    deleteTravelLegPreference(
+      tripId: string,
+      fromEndpoint: string,
+      toEndpoint: string,
+      expectedRevision: number,
+    ): Promise<TripSnapshot> {
+      const query = new URLSearchParams({
+        fromEndpoint,
+        toEndpoint,
+        expectedRevision: String(expectedRevision),
+      });
+      return requestJson<TripSnapshot>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/travel-legs?${query.toString()}`,
+        {
+          method: "DELETE",
+        },
+      );
     },
 
     createCollection(tripId: string, payload: WriteCollectionRequest): Promise<TripSnapshot> {

@@ -24,6 +24,7 @@ import app.illuc.android.data.api.WriteBookingRequestDto
 import app.illuc.android.data.api.WriteCollectionRequestDto
 import app.illuc.android.data.api.WriteDayRequestDto
 import app.illuc.android.data.api.WriteTicketRequestDto
+import app.illuc.android.data.api.WriteTravelLegPreferenceRequestDto
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.auth.SessionStore
 import app.illuc.android.data.local.BookingEntity
@@ -36,6 +37,7 @@ import app.illuc.android.data.local.MapItemEntity
 import app.illuc.android.data.local.MapsConfigEntity
 import app.illuc.android.data.local.SyncMetadataEntity
 import app.illuc.android.data.local.TicketFileStore
+import app.illuc.android.data.local.TravelLegPreferenceEntity
 import app.illuc.android.data.local.TripBookingEntity
 import app.illuc.android.data.local.TripDayEntity
 import app.illuc.android.data.local.TripEntity
@@ -63,6 +65,8 @@ import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TicketWithOfflineState
+import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.data.model.TravelLegPreference
 import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripCollaboratorRole
@@ -203,8 +207,9 @@ class IllucRepository(
                     dao.observeTripDays(session.namespaceKey, tripId),
                     dao.observePlaceCollections(session.namespaceKey, tripId),
                     dao.observeTripBookings(session.namespaceKey, tripId),
-                ) { dayEntities, collectionEntities, tripBookingEntities ->
-                    SnapshotPlanningRows(dayEntities, collectionEntities, tripBookingEntities)
+                    dao.observeTravelLegPreferences(session.namespaceKey, tripId),
+                ) { dayEntities, collectionEntities, tripBookingEntities, travelPrefEntities ->
+                    SnapshotPlanningRows(dayEntities, collectionEntities, tripBookingEntities, travelPrefEntities)
                 }
                 combine(baseFlow, planningFlow) { base, planning ->
                     val tripEntity = base.trip ?: return@combine null
@@ -216,6 +221,7 @@ class IllucRepository(
                         dayEntities = planning.days,
                         collectionEntities = planning.collections,
                         tripBookingEntities = planning.tripBookings,
+                        travelLegPreferenceEntities = planning.travelLegPreferences,
                     )
                 }
             }
@@ -264,6 +270,7 @@ class IllucRepository(
         val days: List<TripDayEntity>,
         val collections: List<PlaceCollectionEntity>,
         val tripBookings: List<TripBookingEntity>,
+        val travelLegPreferences: List<TravelLegPreferenceEntity>,
     )
 
     fun observeMapsConfig(): Flow<MapsConfig?> = activeSession.flatMapLatest { session ->
@@ -710,6 +717,56 @@ class IllucRepository(
         val session = requireSession() ?: return notSignedInFailure()
         val now = clock.instant()
         return when (val result = apiClient.reorderDayStops(session.serverUrl, session.token, tripId, request, now)) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun upsertTravelLegPreference(
+        tripId: String,
+        request: WriteTravelLegPreferenceRequestDto,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.upsertTravelLegPreference(session.serverUrl, session.token, tripId, request, now)
+        ) {
+            is ApiResult.Success -> {
+                persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
+    suspend fun deleteTravelLegPreference(
+        tripId: String,
+        fromEndpoint: String,
+        toEndpoint: String,
+        expectedRevision: Long,
+    ): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (
+            val result = apiClient.deleteTravelLegPreference(
+                session.serverUrl,
+                session.token,
+                tripId,
+                fromEndpoint,
+                toEndpoint,
+                expectedRevision,
+                now,
+            )
+        ) {
             is ApiResult.Success -> {
                 persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
                 result
@@ -1375,6 +1432,7 @@ class IllucRepository(
         val tripDayEntities = mutableListOf<TripDayEntity>()
         val collectionEntities = mutableListOf<PlaceCollectionEntity>()
         val tripBookingEntities = mutableListOf<TripBookingEntity>()
+        val travelPrefEntities = mutableListOf<TravelLegPreferenceEntity>()
 
         for (snapshot in snapshots) {
             mapItems += snapshot.toMapItems(namespaceKey)
@@ -1385,6 +1443,7 @@ class IllucRepository(
             tripDayEntities += snapshot.toTripDayEntities(namespaceKey)
             collectionEntities += snapshot.toPlaceCollectionEntities(namespaceKey)
             tripBookingEntities += snapshot.toTripBookingEntities(namespaceKey)
+            travelPrefEntities += snapshot.toTravelLegPreferenceEntities(namespaceKey)
         }
 
         val removedTripIds = cacheMutex.withLock {
@@ -1393,12 +1452,13 @@ class IllucRepository(
                 namespaceKey = namespaceKey,
                 trips = tripEntities,
                 stops = stopEntities,
-                bookings = bookingEntities,
+                bookings = bookings,
                 refreshedAtEpochMillis = refreshedAtMillis,
                 mapItems = mapItems,
                 tripDays = tripDayEntities,
                 placeCollections = collectionEntities,
                 tripBookings = tripBookingEntities,
+                travelLegPreferences = travelPrefEntities,
             )
             removed.forEach { removedId ->
                 ticketFileStore?.clearTrip(namespaceKey, removedId)
@@ -1429,9 +1489,23 @@ class IllucRepository(
                 tripDays = snapshot.toTripDayEntities(namespaceKey),
                 placeCollections = snapshot.toPlaceCollectionEntities(namespaceKey),
                 tripBookings = snapshot.toTripBookingEntities(namespaceKey),
+                travelLegPreferences = snapshot.toTravelLegPreferenceEntities(namespaceKey),
             )
         }
     }
+
+    private fun TripSnapshot.toTravelLegPreferenceEntities(namespaceKey: String): List<TravelLegPreferenceEntity> =
+        travelLegPreferences.map { pref ->
+            TravelLegPreferenceEntity(
+                namespaceKey = namespaceKey,
+                tripId = trip.id,
+                fromEndpoint = pref.fromEndpoint,
+                toEndpoint = pref.toEndpoint,
+                mode = pref.mode.apiValue,
+                manualDurationMinutes = pref.manualDurationMinutes,
+                updatedAt = pref.updatedAt,
+            )
+        }
 
     private fun TripSnapshot.toTripDayEntities(namespaceKey: String): List<TripDayEntity> =
         days.mapNotNull { day ->
@@ -1538,6 +1612,7 @@ class IllucRepository(
                     endDate = stop.end?.date,
                     endTime = stop.end?.time,
                     endTimeZone = stop.end?.timeZone,
+                    durationMinutes = stop.durationMinutes,
                     locationName = stop.location?.name,
                     locationAddress = stop.location?.address,
                     locationLatitude = stop.location?.latitude,
@@ -1579,6 +1654,7 @@ class IllucRepository(
         dayEntities: List<TripDayEntity>,
         collectionEntities: List<PlaceCollectionEntity>,
         tripBookingEntities: List<TripBookingEntity>,
+        travelLegPreferenceEntities: List<TravelLegPreferenceEntity> = emptyList(),
     ): TripSnapshot {
         val bookingsByStop = bookingEntities.groupBy { it.stopId }
         val domainStops = stopEntities.map { s ->
@@ -1631,6 +1707,7 @@ class IllucRepository(
                 title = s.title,
                 start = startMoment,
                 end = endMoment,
+                durationMinutes = s.durationMinutes,
                 location = loc,
                 arrivalLocation = arrLoc,
                 notes = s.notes,
@@ -1726,6 +1803,15 @@ class IllucRepository(
                 .sortedWith(compareBy({ it.createdAt }, { it.id })),
             collections = collections,
             bookings = tripBookings,
+            travelLegPreferences = travelLegPreferenceEntities.map { entity ->
+                TravelLegPreference(
+                    fromEndpoint = entity.fromEndpoint,
+                    toEndpoint = entity.toEndpoint,
+                    mode = TravelLegMode.fromApi(entity.mode),
+                    manualDurationMinutes = entity.manualDurationMinutes,
+                    updatedAt = entity.updatedAt,
+                )
+            },
             snapshotVersion = tripEntity.snapshotVersion,
             generatedAt = tripEntity.generatedAt,
             lastRefreshedAt = Instant.ofEpochMilli(tripEntity.lastRefreshedAtEpochMillis),

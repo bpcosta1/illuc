@@ -54,6 +54,7 @@ export interface StopDraft {
   savedPlaceId: string | null;
   start: MomentDraft;
   end: MomentDraft;
+  durationMinutes: string;
   location: LocationDraft;
   arrivalLocation: LocationDraft;
   notes: string;
@@ -186,6 +187,7 @@ export function createEmptyStopDraft(dayDate: string, defaultTimeZone = ""): Sto
       time: "10:30",
       timeZone: defaultTimeZone,
     },
+    durationMinutes: "",
     location: createEmptyLocationDraft(),
     arrivalLocation: createEmptyLocationDraft(),
     notes: "",
@@ -225,6 +227,7 @@ export function stopToDraft(stop: ItineraryStop, defaultTimeZone = ""): StopDraf
           time: "10:30",
           timeZone: stop.start?.timeZone ?? defaultTimeZone,
         },
+    durationMinutes: stop.durationMinutes != null ? String(stop.durationMinutes) : "",
     location: stop.location ? locationToDraft(stop.location) : createEmptyLocationDraft(),
     arrivalLocation: stop.arrivalLocation ? locationToDraft(stop.arrivalLocation) : createEmptyLocationDraft(),
     notes: stop.notes ?? "",
@@ -414,6 +417,20 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
   const start = buildMoment(draft.start, "start", errors);
   const end = buildMoment(draft.end, "end", errors);
 
+  let durationMinutes: number | null = null;
+  const rawDuration = draft.durationMinutes.trim();
+  if (rawDuration) {
+    const parsedDuration = Number(rawDuration);
+    if (!Number.isInteger(parsedDuration) || parsedDuration < 1 || parsedDuration > 10_080) {
+      errors.push({
+        field: "durationMinutes",
+        message: "Duration must be a whole number between 1 and 10080 minutes.",
+      });
+    } else {
+      durationMinutes = parsedDuration;
+    }
+  }
+
   if (start && end && errors.length === 0) {
     const diffMs = compareLocalMoments(start, end);
     if (diffMs !== null && diffMs < 0) {
@@ -442,6 +459,7 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
       savedPlaceId: draft.savedPlaceId ?? null,
       start,
       end,
+      durationMinutes,
       location,
       arrivalLocation,
       notes,
@@ -455,6 +473,7 @@ export function parseStopDraft(draft: StopDraft): ParsedStopPayload {
       savedPlaceId: draft.savedPlaceId ?? null,
       start,
       end,
+      durationMinutes,
       location,
       arrivalLocation,
       notes,

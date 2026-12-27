@@ -7,6 +7,7 @@ import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.WriteDayRequest
+import app.illuc.backend.itinerary.WriteTravelLegPreferenceRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -148,6 +149,34 @@ fun Route.tripRoutes(tripService: TripService) {
                     val dayDate = Validation.parseLocalDatePathParam(call, "date")
                     val request = call.receive<WriteDayRequest>()
                     val snapshot = tripService.updateDay(tripId, userId, dayDate, request)
+                    call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                    call.respond(HttpStatusCode.OK, snapshot)
+                }
+            }
+
+            route("/travel-legs") {
+                put {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val request = call.receive<WriteTravelLegPreferenceRequest>()
+                    val snapshot = tripService.upsertTravelLegPreference(tripId, userId, request)
+                    call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
+                    call.respond(HttpStatusCode.OK, snapshot)
+                }
+
+                delete {
+                    val userId = call.currentSession().userId
+                    val tripId = Validation.parseUuidPathParam(call, "tripId")
+                    val expectedRevision = Validation.parseExpectedRevisionFromDelete(call)
+                    val fromEndpoint = call.request.queryParameters["fromEndpoint"]
+                    val toEndpoint = call.request.queryParameters["toEndpoint"]
+                    val snapshot = tripService.deleteTravelLegPreference(
+                        tripId = tripId,
+                        userId = userId,
+                        fromEndpoint = fromEndpoint,
+                        toEndpoint = toEndpoint,
+                        expectedRevision = expectedRevision,
+                    )
                     call.response.header(HttpHeaders.ETag, Validation.formatRevisionEtag(snapshot.trip.revision))
                     call.respond(HttpStatusCode.OK, snapshot)
                 }

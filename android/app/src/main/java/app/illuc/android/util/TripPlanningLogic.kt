@@ -134,6 +134,7 @@ object TripPlanningLogic {
         }
         val requiresReview = stop.category == StopCategory.FLIGHT ||
             stop.category == StopCategory.TRANSIT ||
+            stop.category == StopCategory.LODGING ||
             linkedBookings.isNotEmpty() ||
             stop.bookings.isNotEmpty()
 
