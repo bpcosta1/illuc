@@ -18,6 +18,15 @@ describe("visible day travel", () => {
     expect(edges.map(e => e.from)).toEqual(["4"]);
   });
 
+  it("never batches across days even if their adjacent endpoints are identical", () => {
+    const secondDay = "2027-05-17";
+    const edges = connectionsForDays([
+      day([stop(0), stop(1)]),
+      { ...day([stop(1), stop(2)]), date: secondDay },
+    ], {});
+    expect(travelBatches(edges).map(batch => batch[0]?.date)).toEqual([date, secondDay]);
+  });
+
   it("walks to the station and resumes at the arrival point only on that day", () => {
     const train = stop(1, { category: "transit", arrivalLocation: point(10) });
     const connections = () => connectionsForDays([day([stop(0), train, stop(2)])], {});
@@ -57,9 +66,9 @@ describe("visible day travel", () => {
         throw new ApiError({ kind: "validation", code: "no_route", status: 422, message: "No route" });
       }
       return { route: {
-        order: [0, 1], attribution: ["Test"], distanceMeters: 100, durationSeconds: 80,
-        geometry: { type: "MultiLineString", coordinates: [points.map(p => [-8, p])] },
-        legs: [{ fromIndex: 0, toIndex: 1, distanceMeters: 100, durationSeconds: 80 }],
+        order: points.map((_, index) => index), attribution: ["Test"], distanceMeters: 100, durationSeconds: 80,
+        geometry: { type: "MultiLineString", coordinates: points.slice(1).map((p, index) => [[-8, points[index]!], [-8, p]]) },
+        legs: points.slice(1).map((_, index) => ({ fromIndex: index, toIndex: index + 1, distanceMeters: 100, durationSeconds: 80 })),
       } };
     });
     const publish = vi.fn();

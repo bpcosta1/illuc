@@ -53,6 +53,19 @@ Anchor stop actions to the three-dot button. Separate destructive actions with a
 
 Check the same overnight trip in both clients. Test a long destination name, missing optional fields, empty days, a failed save, dark mode and a narrow phone. On Android verify saved data after a cold start in airplane mode.
 
+### Map relief and discovery
+
+The bundled OpenFreeMap style uses pale roads, green parks and blue water on Porcelain. The shared [landmark catalog](assets/ui/map-landmarks.json) defines a Midtown prototype. It stores original icon paths, label coordinates and tight building envelopes. From zoom 13 up to 14 the renderer uses original stepped silhouettes for five landmarks because overview tiles can omit buildings. At zoom 14 these give way to catalog-matched building parts with measured heights. Ordinary blocks remain flat until zoom 14.5 and reach their full height at 16.7. The two detailed extrusion layers use complementary filters and retain the provider's building heights, base heights and hidden-parent flags. Footprints with missing heights stay flat. Landmark labels are available even if a matching footprint is absent.
+
+Balanced density starts with major hubs and geography before zoom 13, adds landmarks at 13, attractions at 15, and retail and dining at 17. Density and category settings control the decorative labels. Itinerary pins and temporary Explore results remain visible through those zoom changes. Cluster unplanned saves at wide zoom and keep selected saves individually tappable.
+
+Map days can follow the editing day or use a comparison selection. Encode the day in the stop label during comparison and use a contrasting route casing. Offset routes by day so overlapping geometry stays readable. Automatic route requests process the focused day first, then other selected days. The clients retain compatible cached legs from older route records. Use Explore to find nearby places and clear temporary pins independently of Appearance.
+
+The Midtown prototype keeps geometry and icons in the existing map renderer and works with cached vector tiles when those tiles are available. [Cesium OSM Buildings](https://cesium.com/platform/cesium-ion/content/cesium-osm-buildings/) provides global 3D Tiles derived from OpenStreetMap and requires attribution. [Cesium ion Self-Hosted](https://cesium.com/platform/cesium-ion/cesium-ion-self-hosted/) supports installation on a private or edge cluster under separate licensing. It would also require a compatible 3D Tiles renderer and a separate offline pipeline. Android would need profiling for decode time, GPU memory and interaction while routing overlays are visible. Keep the existing vector footprints for this prototype. The independent curated labels and original icons add no external requests or offline providers.
+
+For review, open the default style and use **Midtown test camera** and **Midtown zoom in** in a development web build or under Android's debug **Tools** tab. Both controls use the same target, bearing, pitch and zoom values. Repeat in a city with few measured heights. Check 2D and 3D, light and dark, grayscale and a narrow screen, with two days sharing a route. On Android check frame pacing and cached tiles with connectivity disabled.
+
+
 ## Implementation references
 
 Use the [web tokens](web/src/styles/tokens.css) and [Android theme](android/app/src/main/java/app/illuc/android/ui/theme/Theme.kt) to implement these roles. Keep the two palettes aligned. The [map appearance data](assets/ui/map-appearance.json) and [asset credits](assets/ui/PROVENANCE.md) apply to both clients.

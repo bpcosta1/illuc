@@ -1,3 +1,4 @@
+import { mapDaySlots, prioritizeRouteDays } from "../lib/mapDayComparison";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import iconUrl from "@assets/icon.svg";
 import { isApiError, isStaleRevisionError } from "../api/client";
@@ -142,6 +143,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [selectedDay, setSelectedDay] = useState<string>();
+  const [visibleMapDates, setVisibleMapDates] = useState<string[]>();
   const [savedFilter, setSavedFilter] = useState<SavedPlacesFilter>("all");
   const [savedSearch, setSavedSearch] = useState("");
   const [savedFocusSearchToken, setSavedFocusSearchToken] = useState(0);
@@ -286,7 +288,12 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   );
 
   // Share live day travel legs across both split map and full list itinerary layouts.
-  const travel = useDayTravel(api, snapshot, workspaceTab === "itinerary" ? visibleSlots : [], maps.config, online);
+  const travelDays = useMemo(() => {
+    if (workspaceTab !== "itinerary") return [];
+    const mapSlots = mapOpen ? mapDaySlots(daySlots, activeSelectedDay, visibleMapDates) : [];
+    return prioritizeRouteDays([...new Set([...visibleSlots, ...mapSlots])], activeSelectedDay);
+  }, [daySlots, workspaceTab, mapOpen, activeSelectedDay, visibleMapDates, visibleSlots]);
+  const travel = useDayTravel(api, snapshot, travelDays, maps.config, online);
 
   const totalStops = useMemo(
     () => daySlots.reduce((sum, slot) => sum + slot.stops.length, 0),
@@ -977,7 +984,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 wide={wide}
                 basemap={basemap}
                 onToggleBasemap={handleToggleBasemap}
-                onApplyDayRoute={travel.applyDayRoute}
+                visibleMapDates={visibleMapDates}
+                onVisibleMapDatesChange={setVisibleMapDates}
                 travelLegs={travel.legs}
                 autoTravelEnabled={travel.enabled}
                 onSetTravelMode={travel.setMode}

@@ -12,6 +12,7 @@ export interface TravelLeg {
 }
 
 interface Connection {
+  date: string;
   from: string;
   to: string;
   exit: Coordinates;
@@ -60,7 +61,7 @@ export function connectionsForDays(
         ? compareLocalMoments(stop.end, next.start)
         : null;
       if (stop === origin && availableMs !== null && availableMs < 0) continue;
-      edges.push({ availableMs, from: stop.id, to: next.id, exit, entrance, mode, key: routeKey(mode, exit, entrance) });
+      edges.push({ date, availableMs, from: stop.id, to: next.id, exit, entrance, mode, key: routeKey(mode, exit, entrance) });
     }
   }
   return edges;
@@ -73,7 +74,7 @@ export function travelBatches(edges: Connection[]) {
     const batch = batches.at(-1);
     const prev = batch?.at(-1);
     // Twelve waypoints represent eleven edges. A transport's two ends break a batch.
-    if (batch && prev && batch.length < 11 && prev.mode === edge.mode && prev.to === edge.from &&
+    if (batch && prev && batch.length < 11 && prev.date === edge.date && prev.mode === edge.mode && prev.to === edge.from &&
         prev.entrance[0] === edge.exit[0] && prev.entrance[1] === edge.exit[1]) {
       batch.push(edge);
     } else batches.push([edge]);
@@ -84,7 +85,7 @@ export function travelBatches(edges: Connection[]) {
 function section(route: CalculatedRoute, i: number): CalculatedRoute | undefined {
   const leg = route.legs[i];
   const line = route.geometry.coordinates[i];
-  if (!leg || !line?.length) return;
+  if (!leg || !line || line.length < 2) return;
   return {
     order: [0, 1],
     legs: [{ ...leg, fromIndex: 0, toIndex: 1 }],
@@ -100,9 +101,10 @@ export async function calculateBatch(
   batch: Connection[],
   signal: AbortSignal,
   onRoute: (key: string, route: CalculatedRoute) => void,
+  reserveRequest: () => boolean = () => true,
 ) {
   const first = batch[0];
-  if (!first || first.mode === "skip" || signal.aborted) return;
+  if (!first || first.mode === "skip" || signal.aborted || !reserveRequest()) return;
   const points = [first.exit, ...batch.map(edge => edge.entrance)];
   try {
     const { route } = await api.calculateRoute({
@@ -112,7 +114,8 @@ export async function calculateBatch(
     }, signal);
     if (signal.aborted) return;
     batch.forEach((edge, index) => {
-      const part = section(route, index);
+      const legIndex = route.legs.findIndex(leg => leg.fromIndex === index && leg.toIndex === index + 1);
+      const part = section(route, legIndex);
       if (part) onRoute(edge.key, part);
     });
   } catch (error) {
@@ -121,7 +124,7 @@ export async function calculateBatch(
     const half = Math.floor(batch.length / 2);
     for (const subset of [batch.slice(0, half), batch.slice(half)]) {
       try {
-        await calculateBatch(api, subset, signal, onRoute);
+        await calculateBatch(api, subset, signal, onRoute, reserveRequest);
       } catch (partError) {
         if (!isApiError(partError) || partError.status !== 422) throw partError;
       }
@@ -155,13 +158,12 @@ export function useDayTravel(
   const saved = useMemo(() => {
     const result = new Map<string, CalculatedRoute>();
     for (const item of snapshot?.savedRoutes ?? []) {
-      item.waypoints.forEach((point, index) => {
-        const a: Coordinates = [point.longitude, point.latitude];
-        const next = item.waypoints[index + 1];
-        if (!next) return;
-        const b: Coordinates = [next.longitude, next.latitude];
+      item.route.legs.forEach(({ fromIndex, toIndex }, index) => {
+        const from = item.waypoints[fromIndex];
+        const to = item.waypoints[toIndex];
         const part = section(item.route, index);
-        if (part) result.set(routeKey(item.mode, a, b), part);
+        if (!from || !to || !part) return;
+        result.set(routeKey(item.mode, [from.longitude, from.latitude], [to.longitude, to.latitude]), part);
       });
     }
     return result;
@@ -173,18 +175,22 @@ export function useDayTravel(
     const { signal } = controller;
     async function run() {
       const store = cache.current;
-      const missing = edges.filter(edge => !saved.has(edge.key) && !store.has(tripId + edge.key));
-      for (const batch of travelBatches(missing)) {
-        if (signal.aborted) return;
-        try {
-          await calculateBatch(api, batch, signal, (key, part) => {
-            store.set(tripId + key, part);
-            if (store.size > 256) store.delete(store.keys().next().value!);
-          });
-        } catch (error) {
-          if (signal.aborted || !isApiError(error) || error.status !== 422) return;
-        } finally {
-          if (!signal.aborted) setResults(new Map(store));
+      let remaining = 48;
+      const reserveRequest = () => remaining-- > 0;
+      for (const batch of travelBatches(edges)) {
+        const missing = batch.filter(edge => !saved.has(edge.key) && !store.has(tripId + edge.key));
+        for (const pending of travelBatches(missing)) {
+          if (signal.aborted || remaining <= 0) return;
+          try {
+            await calculateBatch(api, pending, signal, (key, part) => {
+              store.set(tripId + key, part);
+              if (store.size > 256) store.delete(store.keys().next().value!);
+            }, reserveRequest);
+          } catch (error) {
+            if (signal.aborted || !isApiError(error) || error.status !== 422) return;
+          } finally {
+            if (!signal.aborted) setResults(new Map(store));
+          }
         }
       }
     }
@@ -195,7 +201,7 @@ export function useDayTravel(
   const legs = useMemo(() => {
     const result: Record<string, TravelLeg> = {};
     for (const edge of edges) {
-      const route = results.get(tripId + edge.key) ?? saved.get(edge.key);
+      const route = edge.mode === "skip" ? undefined : results.get(tripId + edge.key) ?? saved.get(edge.key);
       const available = edge.availableMs;
       const shortfallMinutes = route && available != null && available >= 0 && route.durationSeconds * 1000 > available
         ? Math.ceil((route.durationSeconds * 1000 - available) / 60_000)
@@ -205,22 +211,6 @@ export function useDayTravel(
     return result;
   }, [edges, results, saved, tripId]);
 
-  // Explicit day calculations also feed the timeline and remain usable when
-  // automatic provider requests are disabled.
-  function applyDayRoute(day: TripDaySlot, mode: RouteMode, route: CalculatedRoute) {
-    const next = { ...modes };
-    day.stops.forEach((from, index) => {
-      const to = day.stops[index + 1];
-      const start = coordinates(stopExitLocation(from));
-      const end = coordinates(to?.location);
-      const part = section(route, index);
-      if (!to || !start || !end || !part) return;
-      next[pairKey(from.id, to.id)] = mode;
-      cache.current.set(tripId + routeKey(mode, start, end), part);
-    });
-    setResults(new Map(cache.current));
-    setModes(next);
-  }
   function setMode(from: string, mode: TravelLeg["mode"]) {
     const edge = edges.find(edge => edge.from === from);
     if (edge) setModes(prev => ({ ...prev, [pairKey(from, edge.to)]: mode }));
@@ -229,5 +219,5 @@ export function useDayTravel(
     try { localStorage.setItem(preference, enabled ? "off" : "on"); } catch { /* Device storage disabled */ }
     setEnabled(!enabled);
   }
-  return { legs, setMode, applyDayRoute, enabled, toggle };
+  return { legs, setMode, enabled, toggle };
 }

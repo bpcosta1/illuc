@@ -2380,10 +2380,3 @@
 .selected-place-summary-copy span {
   color: var(--color-text-secondary);
 }
-
-.plan-full-journey-btn {
-  padding-inline: 10px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
-}

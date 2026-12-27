@@ -38,6 +38,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
@@ -45,7 +46,7 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
-import org.maplibre.geojson.MultiLineString
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 internal data class MapMarker(
@@ -54,9 +55,15 @@ internal data class MapMarker(
     val point: MapPoint,
     val color: Int,
     val title: String? = null,
+    val cluster: Boolean = false,
 )
 
-internal data class CameraRequest(val points: List<MapPoint>, val sequence: Int)
+internal data class CameraRequest(
+    val points: List<MapPoint>,
+    val sequence: Int,
+    val position: CameraPosition? = null,
+    val animated: Boolean = false,
+)
 
 private const val PINS = "illuc-pins"
 private const val PIN_LABELS = "illuc-pin-labels"
@@ -67,8 +74,7 @@ internal fun NativeTripMap(
     styleUrl: String,
     markers: List<MapMarker>,
     selectedId: String?,
-    route: List<List<List<Double>>>,
-    dashed: Boolean,
+    route: List<MapRouteLine>,
     camera: CameraRequest?,
     initialPoints: List<MapPoint>,
     savedCamera: CameraPosition?,
@@ -113,7 +119,7 @@ internal fun NativeTripMap(
             TileTransport.initialize(context)
             MapView(context, MapLibreMapOptions.createFromAttributes(context)
                 .textureMode(true).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(true)
-                .rotateGesturesEnabled(true))
+                .rotateGesturesEnabled(true).compassEnabled(false))
         } catch (_: RuntimeException) {
             null
         } catch (_: LinkageError) {
@@ -122,6 +128,8 @@ internal fun NativeTripMap(
     }
     var ready by remember(widget) { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
     var positioned by remember(widget) { mutableStateOf(false) }
+    var markerCamera by remember(widget) { mutableStateOf<CameraPosition?>(null) }
+    val clusterPoints = remember(widget) { mutableMapOf<String, MapPoint>() }
     val mapView = widget
     if (mapView == null) {
         LaunchedEffect(styleUrl) { failure("The native map renderer is unavailable on this device.") }
@@ -148,7 +156,14 @@ internal fun NativeTripMap(
                         .firstOrNull()
                         ?.safeStringProperty("id")
                     if (pinId != null) {
-                        tap(pinId)
+                        val cluster = clusterPoints[pinId]
+                        if (cluster != null) {
+                            val position = CameraPosition.Builder(map.cameraPosition)
+                                .target(LatLng(cluster.mercatorLatitude, cluster.longitude))
+                                .zoom((map.cameraPosition.zoom + 2.5).coerceAtMost(16.0))
+                                .build()
+                            map.moveCamera(CameraUpdateFactory.newCameraPosition(position))
+                        } else tap(pinId)
                         true
                     } else {
                         val poiLayers = map.style?.poiLayerIds().orEmpty()
@@ -180,6 +195,7 @@ internal fun NativeTripMap(
                 allowManual
             }
             map.addOnCameraIdleListener {
+                markerCamera = map.cameraPosition
                 if (positioned) cameraIdle(map.cameraPosition)
                 map.visibleWithoutSheet(inset.first, inset.second)?.let(viewport)
             }
@@ -197,11 +213,19 @@ internal fun NativeTripMap(
                             style.addImage("poi-$symbol", catalog.icon(symbol, appearance.icons, isDarkMap))
                         }
                     }
+                    if (catalog != null) {
+                        for (icon in catalog.landmarkIconNames) style.addImage("landmark-$icon", catalog.landmarkIcon(icon, isDarkMap))
+                    }
                     style.addSource(GeoJsonSource(PINS))
                     style.addSource(GeoJsonSource(PIN_LABELS))
                     style.addSource(GeoJsonSource(ROUTE))
+                    style.addLayer(LineLayer("$ROUTE-casing", ROUTE).withProperties(
+                        lineColor(android.graphics.Color.WHITE), lineWidth(6.5f),
+                        lineOffset(Expression.toNumber(get("offset"))), lineCap("round"), lineJoin("round"),
+                    ))
                     style.addLayer(LineLayer(ROUTE, ROUTE).withProperties(
-                        lineColor(if (isDarkMap) android.graphics.Color.WHITE else android.graphics.Color.BLACK), lineWidth(4f), lineCap("round"), lineJoin("round"),
+                        lineColor(Expression.toColor(get("color"))), lineWidth(4f),
+                        lineOffset(Expression.toNumber(get("offset"))), lineCap("round"), lineJoin("round"),
                     ))
                     style.addLayer(SymbolLayer(PIN_LABELS, PIN_LABELS).withProperties(
                         iconImage(get("image")),
@@ -212,7 +236,8 @@ internal fun NativeTripMap(
                         symbolSortKey(get("priority")),
                     ))
                     style.addLayer(SymbolLayer(PINS, PINS).withProperties(
-                        iconImage(get("image")), iconAllowOverlap(true), iconIgnorePlacement(true),
+                        iconImage(get("image")), iconAllowOverlap(true), iconIgnorePlacement(false),
+                        iconOffset(get("offset")),
                         symbolSortKey(get("priority")),
                     ))
                     ready = map to style
@@ -251,21 +276,44 @@ internal fun NativeTripMap(
         }
     }
     val registeredImages = remember(ready) { mutableSetOf<String>() }
-    LaunchedEffect(ready, markers, selectedId) {
-        val style = ready?.second ?: return@LaunchedEffect
+    LaunchedEffect(ready, markers, selectedId, markerCamera) {
+        val (map, style) = ready ?: return@LaunchedEffect
+        val visibleMarkers = if (map.cameraPosition.zoom < 16) {
+            val (clusterable, fixed) = markers.partition { it.cluster && it.id != selectedId }
+            val groups = clusterable.groupBy { marker ->
+                val pixel = map.projection.toScreenLocation(LatLng(marker.point.mercatorLatitude, marker.point.longitude))
+                (pixel.x / (44 * density.density)).toInt() to (pixel.y / (44 * density.density)).toInt()
+            }
+            clusterPoints.clear()
+            fixed + groups.values.mapIndexed { index, group ->
+                val first = group.first()
+                if (group.size == 1) first else {
+                    val id = "cluster/$index"
+                    clusterPoints[id] = first.point
+                    first.copy(id = id, label = group.size.toString(), title = null)
+                }
+            }
+        } else {
+            clusterPoints.clear()
+            markers
+        }
         val pinFeatures = mutableListOf<Feature>()
         val labelFeatures = mutableListOf<Feature>()
-        for (marker in markers) {
+        val atPoint = mutableMapOf<MapPoint, Int>()
+        for (marker in visibleMarkers.sortedBy { it.id == selectedId }) {
+            val stack = atPoint.getOrDefault(marker.point, 0)
+            atPoint[marker.point] = stack + 1
             val selected = marker.id == selectedId
             val image = "illuc/${marker.color}/${marker.label}/$selected"
             if (registeredImages.add(image)) style.addImage(image, markerBitmap(marker.label, marker.color, selected, density.density))
             pinFeatures += Feature.fromGeometry(marker.point.geoPoint()).apply {
                 addStringProperty("id", marker.id)
                 addStringProperty("image", image)
+                addProperty("offset", com.google.gson.JsonArray().apply { add(stack * 30); add(0) })
                 addNumberProperty("priority", if (selected) 2 else 1)
             }
             val cleanTitle = marker.title?.trim()?.take(28)?.takeIf { it.isNotEmpty() }
-            if (cleanTitle != null) {
+            if (cleanTitle != null && (selected || (stack == 0 && visibleMarkers.size <= 4))) {
                 val labelImage = "illuc-lbl/$isDarkMap/$selected/${cleanTitle.hashCode()}/${cleanTitle.length}"
                 if (registeredImages.add(labelImage)) {
                     style.addImage(labelImage, markerTitlePillBitmap(cleanTitle, isDarkMap, selected, density.density))
@@ -280,17 +328,16 @@ internal fun NativeTripMap(
         style.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(pinFeatures))
         style.getSourceAs<GeoJsonSource>(PIN_LABELS)?.setGeoJson(FeatureCollection.fromFeatures(labelFeatures))
     }
-    LaunchedEffect(ready, route, dashed) {
+    LaunchedEffect(ready, route) {
         val style = ready?.second ?: return@LaunchedEffect
-        val lines = route.map { line ->
-            line.mapNotNull { p -> p.takeIf { it.size == 2 }?.let { MapPoint(it[1], it[0]).geoPoint() } }
-        }.filter { it.size >= 2 }
-        val features = if (lines.isEmpty()) emptyList() else listOf(Feature.fromGeometry(MultiLineString.fromLngLats(lines)))
+        val features = route.mapNotNull { line ->
+            val points = line.points.mapNotNull { p -> p.takeIf { it.size == 2 }?.let { MapPoint(it[1], it[0]).geoPoint() } }
+            if (points.size < 2) null else Feature.fromGeometry(LineString.fromLngLats(points)).apply {
+                addStringProperty("color", String.format(java.util.Locale.ROOT, "#%06X", line.color and 0xffffff))
+                addNumberProperty("offset", line.offset)
+            }
+        }
         style.getSourceAs<GeoJsonSource>(ROUTE)?.setGeoJson(FeatureCollection.fromFeatures(features))
-        // Two layers would leave a stale line during a source change. Update one layer in place.
-        style.getLayerAs<LineLayer>(ROUTE)?.setProperties(
-            if (dashed) lineDasharray(arrayOf(1.5f, 1.8f)) else lineDasharray(null as Array<Float>?),
-        )
     }
     LaunchedEffect(ready, camera) {
         val map = ready?.first ?: return@LaunchedEffect
@@ -298,7 +345,12 @@ internal fun NativeTripMap(
         while (map.width < 1 || map.height < 1) delay(16)
         if (camera != null) {
             positioned = true
-            map.fit(camera.points, inset.first, inset.second)
+            val position = camera.position
+            if (position == null) map.fit(camera.points, inset.first, inset.second)
+            else {
+                val update = CameraUpdateFactory.newCameraPosition(position)
+                if (camera.animated) map.animateCamera(update, 350) else map.moveCamera(update)
+            }
             onCameraApplied(camera)
         } else if (!positioned) {
             positioned = true
@@ -392,7 +444,7 @@ private fun Style.poiLayerIds(): List<String> = layers
     .map { it.id }
 
 private fun markerBitmap(label: String, color: Int, selected: Boolean, scale: Float): Bitmap {
-    val size = if (selected) 46 else 36
+    val size = if (selected) 46 else if (label.length >= 4) 42 else 36
     val pixels = (size * scale).toInt()
     val bitmap = createBitmap(pixels, pixels)
     val canvas = Canvas(bitmap).apply { scale(scale, scale) }

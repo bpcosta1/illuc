@@ -511,7 +511,7 @@ try {
   const keyless = await setup({ basemap: "openfreemap" });
   const { page } = keyless;
   const map = page.getByRole("region", { name: "Trip map planner" });
-  const leftPanel = map.getByRole("complementary", { name: "Days and routes" });
+  const leftPanel = map.getByRole("complementary", { name: "Days" });
   assert.equal(await map.getByRole("complementary", { name: "Places and explore" }).count(), 0);
   await map.getByRole("button", { name: "Fit pins" }).waitFor().catch(async (error: unknown) => {
     console.error(await map.innerText(), keyless.styleLoads(), keyless.errors);
@@ -664,8 +664,8 @@ try {
   const withProvider = await setup({ providerEnabled: true });
   const providerPage = withProvider.page;
   const providerMap = providerPage.getByRole("region", { name: "Trip map planner" });
-  const providerLeft = providerMap.getByRole("complementary", { name: "Days and routes" });
-  assert.equal(await providerMap.getByRole("button", { name: /Explore|Routes|Expand Places panel/ }).count(), 0);
+  const providerLeft = providerMap.getByRole("complementary", { name: "Days" });
+  assert.equal(await providerMap.getByRole("button", { name: /Saved routes|Expand Places panel/ }).count(), 0);
   await providerMap.getByRole("button", { name: "Fit pins" }).waitFor();
   await providerMap.getByText("Warsaw local style").waitFor();
   await providerLeft.getByRole("button", { name: /Day 1/ }).first().click();
@@ -691,7 +691,7 @@ try {
   dialog = providerPage.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "Place or address", exact: true }).fill("Bakery");
   await dialog.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
-  assert.equal(await dialog.getByRole("combobox", { name: "Place or address", exact: true }).inputValue(), discovered.address);
+  assert.equal(await dialog.getByRole("combobox", { name: "Place or address", exact: true }).inputValue(), discovered.name);
   assert.equal(await dialog.getByLabel(/Stop name/).inputValue(), "City Museum");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await providerPage.getByRole("button", { name: "Trip options", exact: true }).click();
@@ -720,7 +720,10 @@ try {
   await search.press("Enter");
   await providerMap.getByText("Suggested time zone · Europe/Warsaw").waitFor();
   assert.equal(await providerMap.getByText("Stale result", { exact: true }).count(), 0);
-  assert(withProvider.lookups.some((url) => url.pathname.endsWith("/autocomplete") && url.searchParams.get("latitude") === "52.249"));
+  // Center the area on all four stops in the active day, not its first departure.
+  assert(withProvider.lookups.some((url) => url.pathname.endsWith("/autocomplete") &&
+    url.searchParams.get("latitude") === "52.2455" && url.searchParams.get("longitude") === "21.02"),
+    JSON.stringify(withProvider.lookups.map(url => url.search)));
   await providerMap.getByRole("region", { name: "Selected place details" }).getByRole("button", { name: "Close details" }).first().click();
   await providerMap.getByRole("button", { name: "Drop pin" }).click();
   await providerMap.getByRole("button", { name: "Pin map center" }).click();
@@ -748,9 +751,30 @@ try {
   await providerLeft.getByRole("menuitemradio", { name: /Driving/i }).click();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 3 min/ }).waitFor();
   await providerMap.getByRole("button", { name: "Map pin for City Museum", exact: true }).waitFor();
+  await providerMap.getByRole("button", { name: "Fit pins" }).click();
   await providerPage.evaluate(() => window.scrollTo(0, 0));
   await screenshot(providerPage, "maps-desktop-routed");
   if (screenshots) await providerMap.screenshot({ path: join(screenshots, "maps-route-legs.png"), animations: "disabled" });
+
+  await providerMap.getByRole("button", { name: "Explore", exact: true }).click();
+  const explore = providerMap.getByRole("region", { name: "Explore places" });
+  await explore.getByRole("button", { name: "Food & drink" }).click();
+  await explore.getByRole("button", { name: "Search this area" }).click();
+  await explore.getByRole("button", { name: /Riverside Bakery/ }).click();
+  const exploreCard = providerMap.getByRole("region", { name: "Selected place details" });
+  await exploreCard.getByRole("button", { name: "Save place", exact: true }).waitFor();
+  await exploreCard.getByRole("button", { name: "Add to day", exact: true }).waitFor();
+  await exploreCard.getByText(/straight-line from the nearest visible stop/).waitFor();
+  await exploreCard.getByRole("button", { name: "Close details" }).click();
+  await providerMap.getByRole("button", { name: "Clear results", exact: true }).click();
+
+  await providerMap.locator("summary").filter({ hasText: "Map days ·" }).click();
+  await providerMap.getByRole("button", { name: "Show all days" }).click();
+  await providerMap.getByRole("button", { name: "Map pin for Botanical Garden" }).waitFor();
+  assert.equal(await providerLeft.getByText("Botanical Garden", { exact: true }).count(), 0);
+  await providerMap.getByRole("button", { name: "Follow editing day" }).click();
+  await providerMap.getByRole("button", { name: "Map pin for Botanical Garden" }).waitFor({ state: "detached" });
+  await providerMap.locator("summary").filter({ hasText: "Map days ·" }).click();
 
   withProvider.limit();
   await search.fill("Limit");
@@ -898,6 +922,15 @@ try {
       return box.left >= 0 && box.right <= tools.left && !pin.dataset.name;
     });
   });
+  const mapDaysMenu = mobileMap.locator("summary").filter({ hasText: "Map days ·" });
+  await mapDaysMenu.click();
+  const dayPanel = await mobileMap.locator(".plan-map-disclosure-content").boundingBox();
+  const toolbar = await mobileMap.locator(".plan-map-tools").boundingBox();
+  const hideMap = await mobileMap.getByRole("button", { name: "Hide map" }).boundingBox();
+  assert(dayPanel && toolbar && hideMap);
+  assert(dayPanel.x >= 0 && dayPanel.x + dayPanel.width <= toolbar.x);
+  assert(toolbar.y + toolbar.height <= hideMap.y);
+  await mapDaysMenu.click();
   await screenshot(mobile.page, "maps-phone-320");
   await mobile.page.setViewportSize({ width: 390, height: 844 });
   await mobileMap.getByRole("button", { name: "Hide map" }).click();
@@ -918,7 +951,7 @@ try {
     await fallback.page.getByRole("dialog").getByLabel("Place name").fill("Manual fallback");
     await fallback.page.getByRole("dialog").getByRole("button", { name: "Add to itinerary" }).click();
     await fallback.page.getByRole("dialog").getByRole("button", { name: /^Add to / }).click();
-    await fallback.page.getByRole("complementary", { name: "Days and routes" }).getByText("Manual fallback", { exact: true }).waitFor();
+    await fallback.page.getByRole("complementary", { name: "Days" }).getByText("Manual fallback", { exact: true }).waitFor();
     assert.deepEqual(fallback.errors, []);
     assert.deepEqual(fallback.outside, []);
     await fallback.context.close();

@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,11 +59,13 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +80,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -84,6 +88,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -164,7 +169,6 @@ private enum class MapToolsTab(val label: String) {
     APPEARANCE("Style"),
     TOOLS("Tools"),
     EXPLORE("Explore"),
-    ROUTES("Routes"),
 }
 
 private val pinColorPrimary = 0xff111111.toInt()
@@ -190,6 +194,7 @@ internal fun TripMapScreen(
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeTab = uiState.activeWorkspaceTab
 
     val canEdit = snapshot.trip.role.canEdit
     val isOwner = snapshot.trip.role.isOwner
@@ -275,21 +280,21 @@ internal fun TripMapScreen(
             // Native MapLibre is unavailable on this device.
         }
     }
-    LaunchedEffect(
+    var visibleMapDates by rememberSaveable(
         snapshot.trip.id,
-        snapshot.trip.revision,
-        selectedDayDate,
-        config?.capabilities?.routing,
-        uiState.autoRoutingEnabled,
-        uiState.activeWorkspaceTab,
-        isOnline,
-    ) {
-        val activeDate = selectedDayDate
-        if (activeDate != null && uiState.activeWorkspaceTab == TripWorkspaceTab.ITINERARY) {
-            viewModel.ensureDayRoutes(activeDate)
-        } else {
-            viewModel.cancelDayRoutes()
-        }
+        stateSaver = Saver(save = { it?.let { dates -> ArrayList(dates) } }, restore = { it.toList() }),
+    ) { mutableStateOf<List<String>?>(null) }
+    val visibleDays = remember(days, selectedDayDate, visibleMapDates) { mapDays(days, selectedDayDate, visibleMapDates) }
+    val visibleDates = visibleDays.map { it.date }
+    val routingDates = (listOfNotNull(selectedDayDate) + visibleDates +
+        if (selectedDayDate == null) days.map { it.date } else emptyList()).distinct()
+    LaunchedEffect(snapshot.trip.id, snapshot.trip.revision, routingDates, activeTab, config?.capabilities?.routing,
+        isOnline, uiState.autoRoutingEnabled) {
+        if (activeTab == TripWorkspaceTab.ITINERARY) viewModel.ensureDayRoutes(routingDates)
+        else viewModel.cancelDayRoutes()
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.cancelDayRoutes() }
     }
 
     var renderedError by remember(styleUrl, uiState.mapAppearance, isOnline) { mutableStateOf<String?>(null) }
@@ -297,8 +302,7 @@ internal fun TripMapScreen(
     var droppingPin by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<CameraRequest?>(null) }
     var savedCamera by rememberSaveable(snapshot.trip.id) { mutableStateOf<CameraPosition?>(null) }
-    var exploreResults by remember { mutableStateOf<List<PlaceLocation>>(emptyList()) }
-    var customRouteOverlay by remember { mutableStateOf<RouteOverlay?>(null) }
+    var exploreResults by remember(snapshot.trip.id) { mutableStateOf<List<PlaceLocation>>(emptyList()) }
 
     // Local sheets & dialogs
     var placeEditor by remember { mutableStateOf<PlaceDraft?>(null) }
@@ -313,74 +317,37 @@ internal fun TripMapScreen(
     var pendingStopDelete by remember { mutableStateOf<ItineraryStop?>(null) }
     var pendingUnsavePlace by remember { mutableStateOf<SavedPlace?>(null) }
 
-    val activeTab = uiState.activeWorkspaceTab
-    val activeDayRouteState = selectedDayDate?.let { uiState.dayRouteStates[it] }
     val effectiveBookings = remember(snapshot) { TripPlanningLogic.effectiveBookingsForTrip(snapshot) }
     val ticketsByBookingId = remember(uiState.tripTickets) { uiState.tripTickets.groupBy { it.ticket.bookingId } }
     val filteredSavedPlaces = remember(snapshot, savedFilter, savedSearchQuery) {
         filterSavedPlaces(snapshot, savedFilter, savedSearchQuery)
     }
 
-    val shownStops = remember(days, selectedDayDate) {
-        days.filter { selectedDayDate == null || it.date == selectedDayDate }.flatMap { it.stops }
-    }
-    val dayExtrasForSelectedDay = remember(snapshot, selectedDayDate) {
-        selectedDayDate?.let { TripPlanningLogic.buildDayExtras(snapshot, it) }
-    }
-
-    val itineraryMarkers = remember(days, selectedDayDate, dayExtrasForSelectedDay) {
+    val shownStops = visibleDays.flatMap { it.stops }
+    val itineraryMarkers = remember(snapshot, days, visibleDays) {
         buildList {
-            // Cross-day arrival markers on a single selected day
-            dayExtrasForSelectedDay?.arrivals?.forEach { arrivalStop ->
-                val point = arrivalStop.arrivalLocation.point()
-                if (point != null) {
-                    add(
-                        MapMarker(
-                            id = "arrival/${arrivalStop.id}",
-                            label = "A",
-                            point = point,
-                            color = pinColorSecondary,
-                            title = arrivalStop.arrivalLocation?.name?.takeIf { it.isNotBlank() } ?: arrivalStop.title,
-                        ),
-                    )
+            for (dayItem in visibleDays) {
+                val index = days.indexOf(dayItem)
+                val color = dayColor(index)
+                val prefix = if (visibleDays.size > 1) "${index + 1}·" else ""
+                for (arrival in TripPlanningLogic.buildDayExtras(snapshot, dayItem.date).arrivals) {
+                    val point = arrival.arrivalLocation.point() ?: continue
+                    add(MapMarker("arrival/${arrival.id}", "${prefix}A", point, color, "${arrival.title} arrival"))
                 }
-            }
-            days.forEach { dayItem ->
-                if (selectedDayDate != null && dayItem.date != selectedDayDate) return@forEach
-                dayItem.stops.forEachIndexed { index, stop ->
+                dayItem.stops.forEachIndexed { order, stop ->
                     val primary = stop.location.point()
-                    val arrival = stop.arrivalLocation.point()?.takeIf {
-                        selectedDayDate == null || stop.end == null || stop.end.date == dayItem.date
-                    }
-                    val num = (index + 1).toString()
-                    val primaryPoint = primary ?: arrival
-                    if (primaryPoint != null) {
-                        add(
-                            MapMarker(
-                                id = stop.id,
-                                label = num,
-                                point = primaryPoint,
-                                color = pinColorPrimary,
-                                title = stop.title,
-                            ),
-                        )
-                    }
-                    if (arrival != null && primary != null && arrival != primary) {
-                        add(
-                            MapMarker(
-                                id = "arrival/${stop.id}",
-                                label = "${num}A",
-                                point = arrival,
-                                color = pinColorSecondary,
-                                title = stop.arrivalLocation?.name?.takeIf { it.isNotBlank() } ?: "${stop.title} arrival",
-                            ),
-                        )
-                    }
+                    val arrival = stop.arrivalLocation.point()?.takeIf { stop.end == null || stop.end.date == dayItem.date }
+                    val number = "${prefix}${order + 1}"
+                    if (primary != null) add(MapMarker(stop.id, number, primary, color, stop.title))
+                    if (arrival != null && primary != arrival) add(MapMarker(
+                        "arrival/${stop.id}", if (primary == null) number else "${number}A", arrival, color,
+                        stop.arrivalLocation?.name?.takeIf { it.isNotBlank() } ?: "${stop.title} arrival",
+                    ))
                 }
             }
         }
     }
-    val savedMarkers = remember(filteredSavedPlaces) {
+    val savedMarkers = remember(filteredSavedPlaces, snapshot.days) {
         filteredSavedPlaces.mapIndexedNotNull { index, place ->
             place.location.point()?.let { point ->
                 MapMarker(
@@ -389,6 +356,7 @@ internal fun TripMapScreen(
                     point = point,
                     color = pinColorPrimary,
                     title = place.location.name,
+                    cluster = snapshot.allStops.none { it.savedPlaceId == place.id },
                 )
             }
         }
@@ -407,11 +375,7 @@ internal fun TripMapScreen(
         }
     }
 
-    val activeMarkers = when {
-        exploreMarkers.isNotEmpty() -> exploreMarkers
-        activeTab == TripWorkspaceTab.SAVED -> savedMarkers
-        else -> itineraryMarkers
-    }
+    val activeMarkers = if (activeTab == TripWorkspaceTab.SAVED) savedMarkers else itineraryMarkers
     val destination = snapshot.trip.destination
     val destinationPoint = destination.point()
     val fallbackDestination = destinationPoint.takeUnless { activeTab == TripWorkspaceTab.SAVED }
@@ -424,7 +388,18 @@ internal fun TripMapScreen(
     val draftPin = placeEditor?.location?.point()?.let {
         MapMarker("draft", "+", it, pinColorPrimary, title = placeEditor?.location?.name?.takeIf { n -> n.isNotBlank() })
     }
-    val allMapMarkers = activeMarkers + listOfNotNull(destinationPin, draftPin)
+    val selectedHiddenStop = selectedStopId?.takeIf { selected ->
+        activeTab == TripWorkspaceTab.ITINERARY && itineraryMarkers.none { it.id == selected }
+    }?.let { selected ->
+        snapshot.allStops.firstOrNull { it.id == selected.removePrefix("arrival/") }?.let { stop ->
+            val point = if (selected.startsWith("arrival/")) stop.arrivalLocation.point() else stop.location.point()
+            val index = days.indexOfFirst { it.date == stop.dayDate }
+            val number = days.getOrNull(index)?.stops?.indexOf(stop)?.plus(1) ?: 1
+            point?.let { MapMarker(selected, if (visibleDays.size > 1) "${index + 1}·$number" else "$number", it, dayColor(index), stop.title) }
+        }
+    }
+    val allMapMarkers = activeMarkers + exploreMarkers.filterNot { it.point == draftPin?.point } +
+        listOfNotNull(destinationPin, draftPin, selectedHiddenStop)
     val cameraFitPlan = remember(activeMarkers, searchScope.distantMarkerIds, fallbackDestination, activeTab, exploreResults) {
         if (activeTab == TripWorkspaceTab.ITINERARY && exploreResults.isEmpty()) {
             SearchScopeResolver.resolveCameraFitPoints(
@@ -439,14 +414,14 @@ internal fun TripMapScreen(
     }
     val fitPoints = cameraFitPlan.defaultPoints
 
-    val validCustomRoute = customRouteOverlay?.takeIf { it.revision == null || it.revision == snapshot.trip.revision }
-    // Never draw straight lines as fake routes. Only render verified routed geometry.
-    val overlayLines: List<List<List<Double>>> = when {
-        validCustomRoute != null -> validCustomRoute.lines
-        activeTab == TripWorkspaceTab.ITINERARY && selectedDayDate != null -> activeDayRouteState?.overlayLines.orEmpty()
-        else -> emptyList()
+    val visibleRoutes = if (activeTab == TripWorkspaceTab.ITINERARY) visibleDays.mapNotNull { day ->
+        uiState.dayRouteStates[day.date]?.takeIf { it.overlayLines.isNotEmpty() }?.let { day to it }
+    } else emptyList()
+    val overlayLines = visibleRoutes.flatMapIndexed { index, (day, state) ->
+        state.overlayLines.map { points ->
+            MapRouteLine(points, dayColor(days.indexOf(day)), routeLane(points, index, visibleRoutes.size))
+        }
     }
-    val overlayDashed = validCustomRoute?.dashed == true
 
     val activeSelectedMarkerId = when {
         draftPin != null -> "draft"
@@ -455,50 +430,30 @@ internal fun TripMapScreen(
     }
     val selectedPoint = allMapMarkers.firstOrNull { it.id == activeSelectedMarkerId }?.point
 
-    val attribution = remember(
-        config?.style,
-        activeTab,
-        shownStops,
-        filteredSavedPlaces,
-        exploreResults,
-        activeDayRouteState,
-        validCustomRoute,
-        placeEditor,
-        destinationPin,
-    ) {
-        val placeCredits = when {
-            exploreResults.isNotEmpty() -> exploreResults.flatMap { it.metadata?.attribution.orEmpty() }
-            activeTab == TripWorkspaceTab.SAVED -> filteredSavedPlaces.flatMap { it.location.metadata?.attribution.orEmpty() }
-            else -> shownStops.flatMap { s ->
-                s.location?.metadata?.attribution.orEmpty() + s.arrivalLocation?.metadata?.attribution.orEmpty()
-            }
-        }
-        val destCredits = destination?.metadata?.attribution.orEmpty().takeIf { destinationPin != null }.orEmpty()
-        (config?.style?.attribution.orEmpty() +
-            placeCredits +
-            destCredits +
-            activeDayRouteState?.attribution.orEmpty().takeIf { activeTab == TripWorkspaceTab.ITINERARY }.orEmpty() +
-            validCustomRoute?.attribution.orEmpty() +
-            placeEditor?.location?.metadata?.attribution.orEmpty()).distinct()
-    }
+    val placeCredits = if (activeTab == TripWorkspaceTab.SAVED) filteredSavedPlaces.flatMap { it.location.metadata?.attribution.orEmpty() }
+        else shownStops.flatMap { it.location?.metadata?.attribution.orEmpty() + it.arrivalLocation?.metadata?.attribution.orEmpty() }
+    val attribution = (config?.style?.attribution.orEmpty() + placeCredits +
+        exploreResults.flatMap { it.metadata?.attribution.orEmpty() } +
+        visibleRoutes.flatMap { (_, state) -> state.attribution } +
+        destination?.metadata?.attribution.orEmpty().takeIf { destinationPin != null }.orEmpty() +
+        placeEditor?.location?.metadata?.attribution.orEmpty()).distinct()
 
     fun focusPoints(points: List<MapPoint>) {
         if (points.isEmpty()) return
         camera = CameraRequest(points, (camera?.sequence ?: 0) + 1)
     }
 
-    fun showRoute(overlay: RouteOverlay?) {
-        customRouteOverlay = overlay
-        if (overlay != null) {
-            viewModel.setMapModeActive(true)
-            focusPoints(overlay.lines.flatten().mapNotNull { coordinate ->
-                if (coordinate.size == 2) MapPoint(coordinate[1], coordinate[0]) else null
-            })
-        }
+    fun positionMap(position: CameraPosition, animated: Boolean = true) {
+        camera = CameraRequest(emptyList(), (camera?.sequence ?: 0) + 1, position, animated && !reducedMotion)
     }
 
     fun fitVisible() {
-        val routePoints = overlayLines.flatten().mapNotNull { coord ->
+        // A route to an excluded endpoint would undo the destination framing.
+        if (cameraFitPlan.hasDistantEndpoints) {
+            focusPoints(fitPoints)
+            return
+        }
+        val routePoints = overlayLines.flatMap { it.points }.mapNotNull { coord ->
             if (coord.size == 2) MapPoint(coord[1], coord[0]) else null
         }
         focusPoints((routePoints + fitPoints).distinct().ifEmpty { fitPoints })
@@ -510,7 +465,11 @@ internal fun TripMapScreen(
 
     fun openPlaceEditor(place: PlaceLocation, saved: SavedPlace? = null, manual: Boolean = false) {
         droppingPin = false
-        placeEditor = PlaceDraft(place, saved, manual)
+        val point = place.point()
+        val nearby = point?.takeIf { candidate -> exploreResults.any { it.point() == candidate } }?.let { candidate ->
+            shownStops.mapNotNull { it.location.point() }.minOfOrNull { nearbyDistanceMeters(it, candidate) }
+        }
+        placeEditor = PlaceDraft(place, saved, manual, nearby)
         place.point()?.let { focusPoints(listOf(it)) }
     }
 
@@ -589,12 +548,10 @@ internal fun TripMapScreen(
         }
     }
 
-    var lastMapFilter by remember { mutableStateOf(Triple(activeTab, selectedDayDate, savedFilter)) }
-    LaunchedEffect(activeTab, selectedDayDate, savedFilter) {
-        val next = Triple(activeTab, selectedDayDate, savedFilter)
+    var lastMapFilter by remember { mutableStateOf(Triple(activeTab, visibleDates, savedFilter)) }
+    LaunchedEffect(activeTab, visibleDates, savedFilter) {
+        val next = Triple(activeTab, visibleDates, savedFilter)
         if (next != lastMapFilter) {
-            customRouteOverlay = null
-            exploreResults = emptyList()
             val targetPoints = selectedPoint?.let(::listOf) ?: fitPoints
             if (targetPoints.isNotEmpty()) focusPoints(targetPoints)
             lastMapFilter = next
@@ -693,7 +650,6 @@ internal fun TripMapScreen(
                         markers = allMapMarkers,
                         selectedId = activeSelectedMarkerId,
                         route = overlayLines,
-                        dashed = overlayDashed,
                         camera = camera,
                         initialPoints = selectedPoint?.let(::listOf) ?: fitPoints,
                         savedCamera = savedCamera,
@@ -808,7 +764,7 @@ internal fun TripMapScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         if (canSearch) {
-                            GlassIcon(Icons.Rounded.Search, "Search places", mapBackdrop) { openTools(MapToolsTab.EXPLORE) }
+                            GlassIcon(Icons.Rounded.Search, "Explore places", mapBackdrop) { openTools(MapToolsTab.EXPLORE) }
                         } else {
                             GlassIcon(Icons.Rounded.CenterFocusStrong, "Fit pins", mapBackdrop, ::fitVisible)
                         }
@@ -893,7 +849,11 @@ internal fun TripMapScreen(
                             }
                         } else {
                             var dayMenuOpen by remember { mutableStateOf(false) }
-                            val dayLabel = selectedDayDate?.let { DateTimeFormatting.formatMapDayPill(it) } ?: "All days"
+                            val dayLabel = when {
+                                visibleDays.size == days.size -> "All map days"
+                                visibleDays.size == 1 -> DateTimeFormatting.formatMapDayPill(visibleDays.first().date)
+                                else -> "${visibleDays.size} map days"
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f, fill = false)
@@ -926,33 +886,51 @@ internal fun TripMapScreen(
                                         )
                                     }
                                 }
-                                ActionMenu(dayMenuOpen, menuBackdrop, { dayMenuOpen = false }) {
-                                    MenuAction(
-                                        label = "All days (${days.size})",
-                                        icon = if (selectedDayDate == null) Icons.Rounded.Check else Icons.Outlined.CalendarMonth,
-                                    ) {
-                                        selectedDayDate = null
-                                        selectedStopId = null
-                                        dayMenuOpen = false
-                                    }
-                                    days.forEach { d ->
-                                        val labelText = listOfNotNull(
-                                            DateTimeFormatting.formatMapDayPill(d.date),
-                                            d.title?.takeIf { it.isNotBlank() },
-                                        ).joinToString(" - ")
-                                        MenuAction(
-                                            label = labelText,
-                                            icon = if (selectedDayDate == d.date) Icons.Rounded.Check else Icons.Outlined.CalendarMonth,
-                                        ) {
-                                            selectedDayDate = d.date
-                                            selectedStopId = null
-                                            dayMenuOpen = false
-                                        }
-                                    }
+                                if (dayMenuOpen) {
+                                    AlertDialog(
+                                        onDismissRequest = { dayMenuOpen = false },
+                                        title = { Text("Visible map days") },
+                                        text = {
+                                            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                                TextButton(onClick = { visibleMapDates = days.map { it.date } }) { Text("Show all days") }
+                                                TextButton(onClick = { visibleMapDates = null }) { Text("Follow editing day") }
+                                                days.forEachIndexed { index, day ->
+                                                    val checked = day.date in visibleDates
+                                                    Row(
+                                                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                                            .toggleable(value = checked, enabled = !checked || visibleDates.size > 1, onValueChange = { show ->
+                                                                visibleMapDates = if (show) visibleDates + day.date else visibleDates - day.date
+                                                            }),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Checkbox(checked, onCheckedChange = null, enabled = !checked || visibleDates.size > 1)
+                                                        Surface(shape = CircleShape, color = Color(dayColor(index)), contentColor = Color.White) {
+                                                            Text("${index + 1}", Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                        }
+                                                        Text(DateTimeFormatting.formatMapDayPill(day.date))
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        confirmButton = { TextButton(onClick = { dayMenuOpen = false }) { Text("Done") } },
+                                    )
                                 }
                             }
                         }
 
+                        savedCamera?.takeIf { canRenderMap }?.let { position ->
+                            val tilted = position.tilt >= 10
+                            GlassControlSurface(
+                                backdrop = mapBackdrop,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                onClick = {
+                                    positionMap(CameraPosition.Builder(position).tilt(if (tilted) 0.0 else 52.0).build())
+                                },
+                            ) { Text(if (tilted) "2D" else "3D", style = MaterialTheme.typography.labelLarge) }
+                        }
                         GlassIcon(Icons.Rounded.Layers, "Map appearance and tools", mapBackdrop) { openTools(MapToolsTab.APPEARANCE) }
                     }
 
@@ -995,23 +973,6 @@ internal fun TripMapScreen(
                             },
                             onOpenOfflineMaps = { showOfflineMaps = true },
                         )
-                    }
-
-                    // Show full journey framing pill when distant departures are excluded from default fit
-                    AnimatedVisibility(
-                        visible = cameraFitPlan.hasDistantEndpoints && exploreResults.isEmpty() && !droppingPin,
-                        enter = IllucMotion.expandEnter(reducedMotion),
-                        exit = IllucMotion.collapseExit(reducedMotion),
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    ) {
-                        BackdropGlassSurface(
-                            backdrop = mapBackdrop,
-                            shape = CircleShape,
-                        ) {
-                            TextButton(onClick = ::fitFullJourney) {
-                                Text("Show full journey")
-                            }
-                        }
                     }
 
                     // Explore results dismissal banner
@@ -1074,10 +1035,11 @@ internal fun TripMapScreen(
                         activeTab = activeTab,
                         snapshot = snapshot,
                         days = days,
-                        selectedDayDate = selectedDayDate,
+                        selectedDayDate = visibleDays.singleOrNull()?.date,
+                        visibleDayCount = visibleDays.size,
                         shownStops = shownStops,
                         selectedStopId = selectedStopId,
-                        dayRouteState = activeDayRouteState,
+                        dayRouteStates = uiState.dayRouteStates,
                         filteredSavedPlaces = filteredSavedPlaces,
                         selectedSavedPlaceId = selectedSavedPlaceId,
                         effectiveBookings = effectiveBookings,
@@ -1102,6 +1064,9 @@ internal fun TripMapScreen(
                         onManagePlaceCollections = { place -> manageCollectionsPlace = place },
                         onUnsavePlace = { place -> pendingUnsavePlace = place },
                         onFitAll = ::fitVisible,
+                        onFullJourney = if (cameraFitPlan.hasDistantEndpoints && exploreResults.isEmpty() && !droppingPin) {
+                            ::fitFullJourney
+                        } else null,
                         onCopiedFeedback = viewModel::showNotice,
                     )
                 }
@@ -1141,7 +1106,13 @@ internal fun TripMapScreen(
                             selectedDayDate = selectedDayDate,
                             transportStops = if (tab == TripWorkspaceTab.TRANSPORTS) transportStops else null,
                             selectedStopId = selectedStopId,
-                            dayRouteState = activeDayRouteState,
+                            dayRouteStates = uiState.dayRouteStates,
+                            routingNotice = when {
+                                !uiState.autoRoutingEnabled -> "Automatic travel estimates are off. Open Directions from any stop."
+                                config?.capabilities?.routing == false -> "Travel estimates are unavailable. Open Directions from any stop."
+                                !isOnline -> "New travel estimates require a connection."
+                                else -> null
+                            },
                             tickets = uiState.tripTickets,
                             canEdit = canEdit,
                             isMutating = uiState.isMutatingTrip,
@@ -1153,7 +1124,6 @@ internal fun TripMapScreen(
                                 selectedDayDate = date
                                 selectedStopId = null
                             },
-                            onRoute = { openTools(MapToolsTab.ROUTES) },
                             onOpenMap = { stopId ->
                                 selectTab(TripWorkspaceTab.ITINERARY)
                                 if (stopId != null) {
@@ -1221,12 +1191,6 @@ internal fun TripMapScreen(
                                 viewModel.setMapModeActive(true)
                             },
                             onAddSavedPlace = ::addPlace,
-                            onRoutes = { openTools(MapToolsTab.ROUTES) },
-                            onShowRoute = { saved ->
-                                val route = saved.route
-                                selectedSavedPlaceId = null
-                                showRoute(RouteOverlay(route.geometry.coordinates, false, null, route.attribution))
-                            },
                             onEditSavedPlace = { place -> openPlaceEditor(place.location, saved = place) },
                             onAddPlaceToDay = { place -> addPlaceToDayTarget = place },
                             onJumpToStop = { stop ->
@@ -1613,6 +1577,25 @@ internal fun TripMapScreen(
                                         fitFullJourney()
                                     }
                                 }
+                                savedCamera?.takeIf { kotlin.math.abs(it.bearing) > 1 }?.let { position ->
+                                    MapToolRow(Icons.Rounded.NorthEast, "Reset map north") {
+                                        showMapToolsSheet = false
+                                        positionMap(CameraPosition.Builder(position).bearing(0.0).build())
+                                    }
+                                }
+                                if (app.illuc.android.BuildConfig.DEBUG && mapAppearance != null) {
+                                    val catalog = remember(context) { MapAppearanceCatalog(context) }
+                                    MapToolRow(Icons.Rounded.Place, "Midtown test camera") {
+                                        showMapToolsSheet = false
+                                        viewModel.setMapModeActive(true)
+                                        positionMap(catalog.midtownCamera(close = false), animated = false)
+                                    }
+                                    MapToolRow(Icons.Rounded.Place, "Midtown zoom in") {
+                                        showMapToolsSheet = false
+                                        viewModel.setMapModeActive(true)
+                                        positionMap(catalog.midtownCamera(close = true))
+                                    }
+                                }
                                 if (canEdit && capabilities.manualPins) {
                                     MapToolRow(
                                         icon = Icons.Rounded.Place,
@@ -1673,15 +1656,12 @@ internal fun TripMapScreen(
                                     capabilities = capabilities,
                                     isOnline = isOnline,
                                     viewport = viewport,
-                                    fallback = searchScope.defaultArea?.center ?: destinationPoint,
+                                    fallback = savedCamera?.target?.let { MapPoint(it.latitude, it.longitude) }
+                                        ?: searchScope.defaultArea?.center ?: destinationPoint,
                                     searchScope = searchScope,
                                     savedPlaces = snapshot.savedPlaces,
                                     results = exploreResults,
-                                    onResults = { results ->
-                                        exploreResults = results
-                                        val pts = results.mapNotNull { it.point() }
-                                        if (pts.isNotEmpty()) focusPoints(pts)
-                                    },
+                                    onResults = { exploreResults = it },
                                     viewModel = viewModel,
                                     onPick = { picked ->
                                         showMapToolsSheet = false
@@ -1695,21 +1675,7 @@ internal fun TripMapScreen(
                             }
                         }
 
-                        MapToolsTab.ROUTES -> {
-                            Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                                RoutesPanel(
-                                    snapshot = snapshot,
-                                    days = days.map { it.date },
-                                    day = selectedDayDate ?: days.firstOrNull()?.date,
-                                    onSelectDay = { selectedDayDate = it },
-                                    online = isOnline,
-                                    canEdit = canEdit,
-                                    capabilities = capabilities,
-                                    viewModel = viewModel,
-                                    onOverlay = ::showRoute,
-                                )
-                            }
-                        }
+
                     }
                 }
             }
@@ -1768,12 +1734,15 @@ internal fun TripMapScreen(
 }
 
 @Composable
-private fun MapSummary(title: String, count: Int, noun: String, onFit: () -> Unit) {
+private fun MapSummary(title: String, count: Int, noun: String, onFit: () -> Unit, onFullJourney: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("$count $noun${if (count == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall,
                 color = LocalIllucColors.current.secondaryText)
+        }
+        if (onFullJourney != null) {
+            IconButton(onClick = onFullJourney) { Icon(Icons.Rounded.Public, "Show full journey") }
         }
         IconButton(onClick = onFit) { Icon(Icons.Rounded.CenterFocusStrong, "Fit pins and route") }
     }
@@ -1785,9 +1754,10 @@ private fun MapSelectedItemCard(
     snapshot: TripSnapshot,
     days: List<ItineraryDay>,
     selectedDayDate: String?,
+    visibleDayCount: Int,
     shownStops: List<ItineraryStop>,
     selectedStopId: String?,
-    dayRouteState: DayRouteState?,
+    dayRouteStates: Map<String, DayRouteState>,
     filteredSavedPlaces: List<SavedPlace>,
     selectedSavedPlaceId: String?,
     effectiveBookings: List<TripBooking>,
@@ -1810,6 +1780,7 @@ private fun MapSelectedItemCard(
     onManagePlaceCollections: (SavedPlace) -> Unit,
     onUnsavePlace: (SavedPlace) -> Unit,
     onFitAll: () -> Unit,
+    onFullJourney: (() -> Unit)?,
     onCopiedFeedback: (String) -> Unit,
 ) {
     val colors = LocalIllucColors.current
@@ -1957,8 +1928,9 @@ private fun MapSelectedItemCard(
                         snapshot.allStops.firstOrNull { it.id == cleanSelectedId }
                     } else null
                 if (selectedStop == null) {
-                    MapSummary(selectedDayDate?.let(DateTimeFormatting::formatDayHeader) ?: "All days",
-                        shownStops.size, "stop", onFitAll)
+                    val summary = selectedDayDate?.let(DateTimeFormatting::formatDayHeader)
+                        ?: if (visibleDayCount == days.size) "All days" else "$visibleDayCount days"
+                    MapSummary(summary, shownStops.size, "stop", onFitAll, onFullJourney)
                 } else {
                     var menuOpen by remember(selectedStop.id) { mutableStateOf(false) }
                     val dayStops = days.firstOrNull { it.date == selectedStop.dayDate }?.stops.orEmpty()
@@ -1989,6 +1961,7 @@ private fun MapSelectedItemCard(
                         null to null
                     }
                     val plannedMode = precedingFromId?.let { fromId ->
+                        val dayRouteState = dayRouteStates[selectedStop.dayDate]
                         val connKey = DayConnectionKey(fromId, selectedStop.id)
                         dayRouteState?.legsByKey?.get(connKey)?.mode
                             ?: dayRouteState?.modeOverrides?.get(connKey)

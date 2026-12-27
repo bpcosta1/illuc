@@ -1,0 +1,64 @@
+{
+  "camera": {
+    "center": [-73.9828, 40.7537],
+    "pitch": 52,
+    "bearing": 24,
+    "wideZoom": 13.8,
+    "closeZoom": 16.3
+  },
+  "landmarks": [
+    {
+      "name": "Empire State Building",
+      "center": [-73.98569, 40.74844],
+      "footprint": [[-73.98636, 40.74848], [-73.98528, 40.74803], [-73.98502, 40.7484], [-73.9861, 40.74885]],
+      "silhouette": [[42, 1], [66, 0.79], [306, 0.49], [340, 0.33], [380, 0.19], [430, 0.07]],
+      "icon": "empire",
+      "class": "tower"
+    },
+    {
+      "name": "Chrysler Building",
+      "center": [-73.97551, 40.75165],
+      "footprint": [[-73.97589, 40.75158], [-73.97539, 40.75137], [-73.97513, 40.75172], [-73.97563, 40.75193]],
+      "silhouette": [[65, 1], [220, 0.65], [245, 0.46], [268, 0.33], [286, 0.2], [320, 0.06]],
+      "icon": "chrysler",
+      "class": "tower"
+    },
+    {
+      "name": "Grand Central Terminal",
+      "center": [-73.97724, 40.75273],
+      "footprint": [[-73.97807, 40.75267], [-73.97687, 40.75216], [-73.97641, 40.75279], [-73.97761, 40.7533]],
+      "silhouette": [[26, 1], [42, 0.7]],
+      "icon": "terminal",
+      "class": "station"
+    },
+    {
+      "name": "30 Rockefeller Plaza",
+      "center": [-73.97935, 40.7587],
+      "footprint": [[-73.98002, 40.75875], [-73.97894, 40.7583], [-73.97868, 40.75865], [-73.97976, 40.7591]],
+      "silhouette": [[38, 1], [186, 0.75], [235, 0.62], [260, 0.5]],
+      "icon": "rockefeller",
+      "class": "tower"
+    },
+    {
+      "name": "St. Patrick's Cathedral",
+      "center": [-73.97674, 40.75857],
+      "footprint": [[-73.9773, 40.75859], [-73.97642, 40.75822], [-73.97618, 40.75855], [-73.97706, 40.75892]],
+      "silhouette": [[36, 1], [54, 0.48], [95, 0.18]],
+      "icon": "cathedral",
+      "class": "cathedral"
+    }
+  ],
+  "icons": {
+    "empire": "M4 21H20M7 21V10H9V7H10V4H12V1M12 4H14V7H15V10H17V21M10 19V12M14 19V12",
+    "chrysler": "M4 21H20M7 21V12L9 8L12 4L15 8L17 12V21M12 1V4M9 12L12 8L15 12M10 20V14M14 20V14",
+    "terminal": "M2 21H22M4 21V11H7V8H9L12 5L15 8H17V11H20V21M7 21V15H10V21M14 21V15H17V21M11 12H13",
+    "rockefeller": "M3 21H21M6 21V13H8V8H10V4H15V8H17V13H19V21M11 19V8M14 19V8",
+    "cathedral": "M3 21H21M5 21V11L7 5L9 11V21M15 21V11L17 5L19 11V21M9 14L12 11L15 14M11 21V17L12 16L13 17V21"
+  },
+  "poiStages": [
+    { "id": "poi-hubs", "zoom": 11, "symbols": [], "classes": ["railway", "station", "train_station", "ferry_terminal", "bus_station"], "rank": 2 },
+    { "id": "poi-landmarks", "zoom": 13, "symbols": ["tower", "church"], "rank": 5 },
+    { "id": "poi-attractions", "zoom": 15, "symbols": ["tower", "church", "museum", "camera", "tree", "rail", "plane"], "rank": 0 },
+    { "id": "poi-places", "zoom": 17, "symbols": ["coffee", "food", "books", "shop", "bus", "bed"], "rank": 0 }
+  ]
+}

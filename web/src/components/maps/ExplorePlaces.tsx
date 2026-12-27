@@ -5,38 +5,36 @@ import { EXPLORE_CATEGORIES, mapError, useMapRequest, viewportQueries, type Coor
 import { Attribution } from "./Attribution";
 
 export function ExplorePlaces({
-  api, capabilities, bounds, bias, online, onSelect, category: controlledCategory, onCategoryChange,
+  api, capabilities, bounds, getBounds, getCenter, bias, online, onSelect, results, onResults,
 }: {
   api: IllucApiClient;
   capabilities?: MapsConfig["capabilities"];
   bounds: MapBounds | null;
+  getBounds: () => MapBounds | null;
+  getCenter: () => Coordinates | null;
   bias?: Coordinates | null;
   online: boolean;
   onSelect: (location: PinnedLocation) => void;
-  category?: MapPlaceCategory;
-  onCategoryChange?: (category: MapPlaceCategory) => void;
+  results: PinnedLocation[];
+  onResults: (results: PinnedLocation[]) => void;
 }) {
   const request = useMapRequest();
-  const [internalCategory, setInternalCategory] = useState<MapPlaceCategory>("sights");
-  const category = controlledCategory ?? internalCategory;
-  const setCategory = (next: MapPlaceCategory) => {
-    setInternalCategory(next);
-    onCategoryChange?.(next);
-  };
+  const [category, setCategory] = useState<MapPlaceCategory>("sights");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PinnedLocation[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
 
-  function searchArea() {
-    const areas = bounds ? viewportQueries(bounds) : [];
-    if (!areas.length && (bounds || !bias)) {
+  function searchArea(aroundCenter = false) {
+    const currentBounds = getBounds();
+    const areas = !aroundCenter && currentBounds ? viewportQueries(currentBounds) : [];
+    const center = getCenter() ?? bias;
+    if (!areas.length && ((!aroundCenter && currentBounds) || !center)) {
       setStatus("Zoom in to the area you want to explore.");
       return;
     }
-    const scopes = areas.length ? areas : [{ longitude: bias![0], latitude: bias![1], radiusMeters: 2500 }];
+    const scopes = areas.length ? areas : [{ longitude: center![0], latitude: center![1], radiusMeters: 2500 }];
     setBusy(true);
-    setResults([]);
+    onResults([]);
     setStatus("Looking for places…");
     void request.run(
       (signal) => Promise.all(scopes.map((scope) => api.searchMapPlaces({
@@ -49,7 +47,7 @@ export function ExplorePlaces({
             unique.set(location.metadata?.sourceId ?? `${location.name}:${location.longitude}:${location.latitude}`, location);
           }
         }
-        setResults([...unique.values()]);
+        onResults([...unique.values()]);
         setStatus(unique.size ? "" : "No places found in this area.");
         setBusy(false);
       },
@@ -68,17 +66,18 @@ export function ExplorePlaces({
                 request.cancel();
                 setCategory(value);
                 setStatus("");
-                setResults([]);
+                onResults([]);
                 setBusy(false);
               }}>{EXPLORE_CATEGORIES[value]}</button>
             ))}
           </div>
-          <div className="explore-search">
+          <form className="explore-search" onSubmit={(event) => { event.preventDefault(); searchArea(true); }}>
             <input type="search" className="input" placeholder="Place name or type" aria-label="Search places by name" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
-            <button type="button" className="btn btn-primary btn-compact" disabled={busy || !online || (!bounds && !bias)} onClick={searchArea}>
+            <button type="submit" className="btn btn-secondary btn-compact" disabled={busy || !online || (!bounds && !bias)}>Search nearby</button>
+            <button type="button" className="btn btn-primary btn-compact" disabled={busy || !online || (!bounds && !bias)} onClick={() => searchArea()}>
               {bounds ? "Search this area" : "Search near trip"}
             </button>
-          </div>
+          </form>
           {status && <p className="field-hint" role="status">{status}</p>}
           {!bounds && !bias && <p className="field-hint">Open the map or add a located stop to search nearby.</p>}
           {!!results.length && (

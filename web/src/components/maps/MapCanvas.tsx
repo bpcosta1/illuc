@@ -7,7 +7,7 @@ import { MapPinIcon } from "../Icons";
 import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
-import { styleMap } from "../../lib/mapStyle";
+import { landmarkIcon, midtownCamera, styleMap } from "../../lib/mapStyle";
 import { poiImage, symbols, type SymbolName } from "../../lib/poiIcons";
 import { extractMapPoi, extractMapPoiVisual, type PoiVisual } from "../../lib/mapPoi";
 
@@ -20,6 +20,7 @@ export interface MapPin {
   variant?: "stop" | "poi";
   poiSymbol?: SymbolName;
   saved?: boolean;
+  cluster?: boolean;
 }
 
 export interface CameraPadding {
@@ -43,9 +44,10 @@ export interface MapCanvasControls {
   zoomOut: () => void;
   toggle3D: () => void;
   resetNorth: () => void;
+  midtown: (close: boolean) => void;
 }
 
-export type MapLines = FeatureCollection<LineString, { color: string; dashed: boolean }>;
+export type MapLines = FeatureCollection<LineString, { color: string; casing: string; offset: number }>;
 
 interface MapCanvasProps {
   styleUrl: string;
@@ -96,8 +98,9 @@ function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
 function mapExtent({ pins, fitPins, lines }: MapCanvasProps, includeAllPins = false) {
   const targetPins = includeAllPins ? pins : (fitPins ?? pins);
   const points = targetPins.map((pin) => pin.position);
+  // Routes to distant endpoints must not pull the default camera out of the city.
+  if (targetPins.length < pins.length) return points;
   for (const feature of lines.features) {
-    if (feature.properties.dashed) continue;
     for (const [longitude, latitude] of feature.geometry.coordinates) {
       if (longitude !== undefined && latitude !== undefined) points.push([longitude, latitude]);
     }
@@ -246,9 +249,12 @@ export function MapCanvas(props: MapCanvasProps) {
       if (appearance) {
         active.setMissingStyleImageResolver(async id => {
           const key = id.slice(4);
-          if (!id.startsWith("poi-") || !Object.hasOwn(symbols, key)) return;
+          const dark = isDarkMap(appearance.base);
+          const source = landmarkIcon(id, dark) ??
+            (id.startsWith("poi-") && Object.hasOwn(symbols, key) ? poiImage(key as SymbolName, appearance.icons, dark) : null);
+          if (!source) return;
           const image = new Image();
-          image.src = poiImage(key as SymbolName, appearance.icons, isDarkMap(appearance.base));
+          image.src = source;
           await image.decode();
           if (!disposed && !failed && !active.hasImage(id)) active.addImage(id, image, { pixelRatio: 2 });
         });
@@ -333,7 +339,7 @@ export function MapCanvas(props: MapCanvasProps) {
           if (pixel.x < -72 || pixel.y < -72 || pixel.x > canvas.clientWidth + 72 || pixel.y > canvas.clientHeight + 72) {
             if (pin.id !== selected) continue;
           }
-          const groupId = active.getZoom() < 16 && pin.id !== selected
+          const groupId = pin.cluster && active.getZoom() < 16 && pin.id !== selected
             ? `cell-${Math.round(pixel.x / 44)}-${Math.round(pixel.y / 44)}`
             : `pin-${pin.id}`;
           const group = groups.get(groupId);
@@ -376,8 +382,6 @@ export function MapCanvas(props: MapCanvasProps) {
           const button = marker.getElement();
           marker.setLngLat(first.position).setOffset([offset * 30, isPoi ? 13 : 0]);
           button.classList.add("map-marker");
-          button.tabIndex = first.id.startsWith("archive:") ? -1 : 0;
-          button.setAttribute("aria-disabled", String(first.id.startsWith("archive:")));
           button.classList.toggle("map-marker--cluster", clustered);
           button.classList.toggle("map-marker--poi", isPoi);
           button.classList.toggle("map-marker--saved", isPoi && Boolean(first.saved));
@@ -421,21 +425,18 @@ export function MapCanvas(props: MapCanvasProps) {
         window.clearTimeout(deadline);
         loaded = true;
         active.addSource(lineSource, { type: "geojson", data: stateRef.current.lines });
-        const beforePlaces = appearance && active.getLayer("poi-places") ? "poi-places" : undefined;
-        for (const dashed of [false, true]) {
+        for (const casing of [true, false]) {
           active.addLayer({
-            id: `${lineSource}-${dashed ? "direct" : "routed"}`,
+            id: `${lineSource}-${casing ? "casing" : "routed"}`,
             source: lineSource,
             type: "line",
-            filter: ["==", ["get", "dashed"], dashed],
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": ["get", "color"],
-              "line-width": dashed ? 3 : 5,
-              "line-opacity": dashed ? 0.8 : 0.95,
-              ...(dashed ? { "line-dasharray": [1.5, 2.5] } : {}),
+              "line-color": ["get", casing ? "casing" : "color"],
+              "line-width": casing ? 6.5 : 4,
+              "line-offset": ["get", "offset"],
             },
-          }, beforePlaces);
+          });
         }
         redrawRef.current = redrawPins;
         let lastReportedPitch = -1;
@@ -511,13 +512,7 @@ export function MapCanvas(props: MapCanvasProps) {
       },
       getBounds: () => {
         const bounds = mapRef.current?.getBounds();
-        if (!bounds) return null;
-        return {
-          west: bounds.getWest(),
-          south: bounds.getSouth(),
-          east: bounds.getEast(),
-          north: bounds.getNorth(),
-        };
+        return bounds ? { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() } : null;
       },
       zoomIn: () => {
         mapRef.current?.zoomIn({ duration: prefersReducedMotion() ? 0 : 180 });
@@ -534,6 +529,9 @@ export function MapCanvas(props: MapCanvasProps) {
         } else {
           map.easeTo({ pitch: default3DPitch, duration });
         }
+      },
+      midtown: (close) => {
+        mapRef.current?.easeTo({ ...midtownCamera(close), duration: close && !prefersReducedMotion() ? 350 : 0 });
       },
       resetNorth: () => {
         const map = mapRef.current;

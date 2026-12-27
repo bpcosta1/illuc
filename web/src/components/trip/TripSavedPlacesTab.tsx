@@ -31,7 +31,7 @@ import {
 } from "../Icons";
 import { Modal } from "../Modal";
 import { ChoiceField, MomentField } from "../Pickers";
-import type { TripWrite } from "../maps/DayRoutes";
+import type { TripWrite } from "../maps/tripWrite";
 import { PlaceEditor } from "../maps/PlaceEditor";
 import { CollectionEditorModal, PlaceCollectionsModal } from "./PlaceCollectionsModal";
 import {

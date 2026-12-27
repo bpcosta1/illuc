@@ -625,8 +625,8 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
 
     expect(unrouted.api).toBeDefined();
     expect(capturedLines?.features).toHaveLength(1);
-    expect(capturedLines?.features[0]?.properties?.dashed).toBe(false);
-    const itineraryPanel = screen.getByRole("complementary", { name: "Days and routes" });
+    expect(capturedLines?.features[0]?.properties?.offset).toBe(0);
+    const itineraryPanel = screen.getByRole("complementary", { name: "Days" });
     expect(within(itineraryPanel).getByText(/8 min walk/i)).toBeVisible();
     expect(within(itineraryPanel).getByText(/620 m/i)).toBeVisible();
 

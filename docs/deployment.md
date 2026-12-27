@@ -69,7 +69,7 @@ Defaults work without an environment file. For overrides, create a private `.env
 
 ## Maps and place providers
 
-Manual coordinates, saved places and saved routes work even when providers are disabled. Put overrides in the [Compose environment](#configuration-options) and run `docker compose up -d` to apply them.
+Manual coordinates, saved places and cached route geometry work even when providers are disabled. Put overrides in the [Compose environment](#configuration-options) and run `docker compose up -d` to apply them.
 
 | Setting | Default and options |
 | --- | --- |
@@ -90,7 +90,7 @@ Clients fetch style JSON, tiles, fonts, and sprites directly. The asset host can
 
 For downloads and custom style permissions see [Android offline basemaps](../android/MAPS.md#offline-basemaps).
 
-The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. With routing enabled, opening a day can automatically send the mode and waypoint coordinates to the router. Set `ILLUC_MAP_ROUTER=disabled` to prevent this installation-wide. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores selected places and saved routes in PostgreSQL. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. With routing enabled, opening the itinerary or comparing map days can automatically send the mode and waypoint coordinates to the router. Set `ILLUC_MAP_ROUTER=disabled` to prevent this installation-wide. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores saved places and legacy route records in PostgreSQL. Current clients can reuse matching route legs from those records. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
 
 If the basemap is blank, check the client can reach the style and every referenced asset over HTTPS on an HTTPS installation. Check CORS on each cross-origin asset host. For missing search or route controls, inspect `GET /api/v1/maps/config` with an authenticated session and check the matching selector and key or local URL. An enabled capability reports configuration and can still fail if its upstream is down. Wait for the retry interval after a 429, and check provider connectivity for 502/504. For a regional 422, check that the waypoints fall within a connected part of the routing graph. A map outage does not prevent manual edits.
 

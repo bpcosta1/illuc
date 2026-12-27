@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { IllucApiClient } from "../../api/client";
 import type { PlaceCollection, SavedPlace, TripSnapshot } from "../../api/types";
-import type { TripWrite } from "../maps/DayRoutes";
+import type { TripWrite } from "../maps/tripWrite";
 import { FolderIcon, PlusIcon } from "../Icons";
 import { Modal } from "../Modal";
 

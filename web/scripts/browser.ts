@@ -167,7 +167,7 @@ try {
   await map.getByRole("option", { name: /Kyoto riverside/ }).click();
   await placeDetails.getByRole("button", { name: "Add to day", exact: true }).click();
   await placeDetails.getByRole("menuitem", { name: /Day 2/ }).click();
-  await map.getByRole("complementary", {name: "Days and routes"}).getByText("Kyoto riverside", { exact: true }).waitFor();
+  await map.getByRole("complementary", {name: "Days"}).getByText("Kyoto riverside", { exact: true }).waitFor();
 
   await inspect("keyless-saved-place");
   await page.getByRole("button", { name: "All days" }).click();

@@ -1,7 +1,6 @@
-import type { TripDaySlot } from "./dates";
 import { useEffect, useRef, useState } from "react";
 import { isApiError, type IllucApiClient } from "../api/client";
-import type { ItineraryStop, Location, MapPlaceCategory, MapsConfig, RouteLeg, RouteMode, SavedRoute } from "../api/types";
+import type { ItineraryStop, Location, MapPlaceCategory, MapsConfig, RouteLeg, RouteMode } from "../api/types";
 import { readDirectionsProvider, type DirectionsProvider } from "./directions";
 
 export const EXPLORE_CATEGORIES: Record<MapPlaceCategory, string> = {
@@ -20,8 +19,6 @@ export interface MapBounds {
   east: number;
   north: number;
 }
-
-export const dayColors = ["#111111", "#373737", "#505050"];
 
 export function coordinates(location?: Location | null): Coordinates | null {
   if (location?.latitude == null || location.longitude == null) return null;
@@ -60,25 +57,6 @@ export function viewportQueries(bounds: MapBounds): MapBounds[] {
   return east > 180
     ? [{ west, east: 180, south, north }, { west: -180, east: east - 360, south, north }]
     : [{ west, east, south, north }];
-}
-
-export function routeMatches(saved: SavedRoute, mode: RouteMode, stops: ItineraryStop[]) {
-  return saved.mode === mode && saved.waypoints.length === stops.length &&
-    saved.waypoints.every((point, index) => {
-      const stop = stops[index];
-      return Boolean(stop && point.stopId === stop.id &&
-        point.latitude === stop.location?.latitude && point.longitude === stop.location?.longitude);
-    });
-}
-
-export function travelSummary({ distanceMeters, durationSeconds }: Pick<RouteLeg, "distanceMeters" | "durationSeconds">) {
-  const distance = distanceMeters < 1000
-    ? `${Math.round(distanceMeters)} m`
-    : `${(distanceMeters / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} km`;
-  const minutes = Math.round(durationSeconds / 60);
-  const time = minutes === 0 ? "<1 min" : minutes < 60 ? `${minutes} min` :
-    `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
-  return `${distance} · ${time}`;
 }
 
 export function mapError(error: unknown) {
@@ -333,9 +311,5 @@ export function resolvePrecedingOriginForStop(
     };
   }
   return { origin: null };
-}
-
-export function routeKey(day: TripDaySlot | undefined, mode: RouteMode) {
-  return JSON.stringify([day?.date, mode, ...(day?.stops.map((stop) => [stop.id, coordinates(stop.location)]) ?? [])]);
 }
 

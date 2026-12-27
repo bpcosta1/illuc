@@ -1086,7 +1086,7 @@
 .plan-stop-list .plan-stop-main { gap: 14px; }
 .map-privacy { margin-top: auto; padding: 12px 0; }
 .plan-top-bar { width: min(100%, 560px); }
-.plan-top-bar-slot { right: 24px; top: 20px; }
+.plan-top-bar-slot { right: 80px; top: 20px; }
 .plan-top-bar .field-label { position: absolute; clip-path: inset(50%); }
 .plan-top-bar .place-search { width: 100%; margin: 0; position: relative; }
 .place-search .place-search-input {
@@ -1110,7 +1110,7 @@
 .place-result i { width: 16px; height: 16px; border: 1px solid; border-radius: 50%; }
 .place-result[aria-selected=true] i { border: 5px solid; }
 @media (max-width: 959px) {
-  .plan-top-bar-slot { top: 10px; right: 10px; }
+  .plan-top-bar-slot { top: 14px; right: 72px; }
   .plan-mobile-sheet .plan-panel-scroll { padding: 14px 18px 24px; gap: 22px; }
   .plan-day-date { font-size: 1.25rem; }
 }
@@ -2343,6 +2343,7 @@
 .plan-map-edge-toggle--hide {
   position: absolute;
   z-index: 6;
+  top: max(50%, min(405px, 100% - 44px));
   width: 28px;
   height: 60px;
 }
@@ -3081,4 +3082,89 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.plan-discovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  justify-content: center;
+  width: min(100%, 560px);
+  pointer-events: none;
+}
+.plan-discovery-actions > * { pointer-events: auto; }
+
+.plan-map-disclosure summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+  padding: 5px 12px;
+  border: 1px solid var(--color-divider);
+  border-radius: 20px;
+  font-size: .8125rem;
+  font-weight: 650;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.plan-map-disclosure-content,
+.plan-explore-panel {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-divider);
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: var(--shadow-card);
+  max-height: min(52dvh, 360px);
+  overflow: auto;
+  pointer-events: auto;
+}
+
+.plan-map-disclosure-content {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(270px, 100%);
+  display: grid;
+  gap: 8px;
+}
+
+.plan-map-day-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.plan-map-day-choice .plan-day-badge,
+.plan-day-card-header .plan-day-badge {
+  display: inline-flex;
+  color: #fff;
+}
+
+.index-days .plan-day-chip {
+  box-shadow: inset 0 -3px var(--day-color, transparent);
+}
+
+.index-days .plan-day-chip--active,
+.index-days .plan-day-chip--active:hover {
+  background: var(--day-color, var(--color-action));
+  color: #fff;
+}
+
+.plan-explore-panel .explore-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plan-explore-panel .explore-search input {
+  flex: 1 1 100%;
 }

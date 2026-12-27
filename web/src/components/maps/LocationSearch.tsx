@@ -210,6 +210,14 @@ export function LocationSearch({
   ]);
 
   const provider = Boolean(autocomplete || geocoding);
+  function searchHint() {
+    if (!provider) return "Search saved places";
+    if (!activeArea) return "Search anywhere";
+    if (activeArea.label === "Day area") return "Search near this day’s stops";
+    if (activeArea.label === "Trip area") return "Search near this trip";
+    return `Search near ${activeArea.label}`;
+  }
+
   const options = useMemo(
     () =>
       mergeSavedAndProviderResults(
@@ -341,14 +349,7 @@ export function LocationSearch({
           autoComplete="off"
           maxLength={160}
           aria-controls={id + "-results"}
-          placeholder={
-            placeholder ??
-            (provider
-              ? activeArea
-                ? `Search near ${activeArea.label}`
-                : "Search anywhere"
-              : "Search saved places")
-          }
+          placeholder={placeholder ?? searchHint()}
           value={query}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
@@ -407,7 +408,7 @@ export function LocationSearch({
         )}
       </div>
 
-      {showScopeControls && (
+      {showScopeControls && (!shortcut || open) && (
         <div className="search-scope-bar" role="group" aria-label="Search area">
           <span className="search-scope-label">In:</span>
           {cityChoices.map((city) => {

@@ -108,7 +108,7 @@ class PlanningWorkspaceViewModelTest {
         return IllucViewModel(repo, net)
     }
 
-    private suspend fun TestScope.signInWithPortoTrip(vm: IllucViewModel) {
+    private suspend fun TestScope.signInWithPortoTrip(vm: IllucViewModel, snapshotJson: String = PORTO_SNAPSHOT_REV1) {
         server.enqueue(jsonResponse(200, INFO_JSON))
         server.enqueue(jsonResponse(200, LOGIN_JSON))
         server.enqueue(jsonResponse(200, ALL_TRIPS_PORTO_JSON))
@@ -119,7 +119,7 @@ class PlanningWorkspaceViewModelTest {
         advanceUntilIdle()
         repeat(3) { server.takeRequest() }
 
-        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV1))
+        server.enqueue(jsonResponse(200, snapshotJson))
         vm.selectTrip("trip-porto")
         advanceUntilIdle()
         server.takeRequest()
@@ -601,6 +601,44 @@ class PlanningWorkspaceViewModelTest {
         assertEquals(2, vm.uiState.value.tripTickets.size)
         assertTrue(vm.uiState.value.tripTickets.all { it.offlineStatus == TicketOfflineStatus.NOT_DOWNLOADED })
     }
+
+    @Test
+    fun `comparison routes the focused day first and reuses matching legs per day`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        val first = "2026-05-15"
+        val focused = "2026-05-16"
+        val firstStop = STOP_1_JSON.replace(first, focused).replace("\"s1\"", "\"b1\"")
+        val secondStop = STOP_2_JSON.replace(first, focused).replace("\"s2\"", "\"b2\"")
+        val snapshot = PORTO_SNAPSHOT_REV1.replace(
+            "$STOP_3_JSON] }]",
+            "$STOP_3_JSON] }, {\"date\":\"$focused\",\"stops\":[$firstStop,$secondStop]}]",
+        )
+        signInWithPortoTrip(vm, snapshot)
+        server.enqueue(jsonResponse(200, """{"style":{"mode":"openfreemap","attribution":["OSM"]},"capabilities":{"routing":true}}"""))
+        vm.refreshMapsConfig()
+        awaitCondition { vm.uiState.value.mapsConfig?.capabilities?.routing == true }
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        server.enqueue(jsonResponse(200, routeResponse("[[-8.6106,41.1456],[-8.6111,41.143]]")))
+        server.enqueue(jsonResponse(200, routeResponse("[[-8.6111,41.143],[-8.613,41.1406]]")))
+        vm.ensureDayRoutes(listOf(focused, first))
+        awaitCondition { vm.uiState.value.dayRouteStates[first]?.loadingKeys?.isEmpty() == true }
+
+        val states = vm.uiState.value.dayRouteStates
+        assertEquals(setOf(DayConnectionKey("b1", "b2")), states.getValue(focused).legsByKey.keys)
+        assertEquals(setOf(DayConnectionKey("s1", "s2"), DayConnectionKey("s2", "s3")), states.getValue(first).legsByKey.keys)
+        val requests = List(2) { server.takeRequest(5, TimeUnit.SECONDS)!!.body!!.utf8() }
+        assertTrue(requests[0].contains("41.1456"))
+        assertFalse(requests[0].contains("41.1406"))
+        assertFalse(requests[1].contains("41.1456"))
+        assertTrue(requests[1].contains("41.1406"))
+    }
+
+    private fun routeResponse(line: String) = """
+        {"route":{"order":[0,1],"geometry":{"type":"MultiLineString","coordinates":[$line]},
+         "distanceMeters":500,"durationSeconds":360,"attribution":["OSRM"],
+         "legs":[{"fromIndex":0,"toIndex":1,"distanceMeters":500,"durationSeconds":360}]}}
+    """.trimIndent()
 
     private fun TestScope.awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs

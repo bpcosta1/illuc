@@ -1,3 +1,4 @@
+import { dayColor } from "../../lib/mapDayComparison";
 import { Fragment, useMemo } from "react";
 import { useStopDrag } from "./useStopDrag";
 import iconUrl from "@assets/icon.svg";
@@ -9,7 +10,7 @@ import {
   formatLocalDatePill,
   type TripDaySlot,
 } from "../../lib/dates";
-import { coordinates, dayColors, resolvePrecedingOriginForStop } from "../../lib/maps";
+import { coordinates, resolvePrecedingOriginForStop } from "../../lib/maps";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import { EditIcon } from "../Icons";
 import { StopCard } from "../StopCard";
@@ -149,7 +150,7 @@ export function TripItineraryTab({
                 <i
                   className="day-color-dot"
                   aria-hidden="true"
-                  style={{ backgroundColor: dayColors[idx % dayColors.length] }}
+                  style={{ backgroundColor: dayColor(idx) }}
                 />
                 <span className="tabular">
                   {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
@@ -180,7 +181,7 @@ export function TripItineraryTab({
       ) : (
         <div className="day-sections">
           {visibleSlots.map((slot) => {
-            const color = dayColors[daySlots.indexOf(slot) % dayColors.length];
+            const color = dayColor(daySlots.indexOf(slot));
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
             const longDate = formatLocalDateLong(slot.date);
             const displayedStops = slot.stops;

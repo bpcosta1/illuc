@@ -207,10 +207,10 @@ internal object DayRoutingEngine {
     ): List<ResolvedConnectionLeg> {
         val results = mutableListOf<ResolvedConnectionLeg>()
         val coordsByLegIndex = calculated.geometry.coordinates
-        val legByFromIndex = calculated.legs.associateBy { it.fromIndex }
         batch.connections.forEachIndexed { idx, spec ->
-            val leg = legByFromIndex[idx] ?: calculated.legs.getOrNull(idx) ?: return@forEachIndexed
-            val line = coordsByLegIndex.getOrNull(idx).orEmpty()
+            val legIndex = calculated.legs.indexOfFirst { it.fromIndex == idx && it.toIndex == idx + 1 }
+            val leg = calculated.legs.getOrNull(legIndex) ?: return@forEachIndexed
+            val line = coordsByLegIndex.getOrNull(legIndex)?.takeIf { it.size >= 2 } ?: return@forEachIndexed
             results += ResolvedConnectionLeg(
                 key = spec.key,
                 mode = spec.mode,

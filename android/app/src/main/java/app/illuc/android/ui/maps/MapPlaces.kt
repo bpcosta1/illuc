@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.api.*
@@ -66,34 +67,43 @@ internal fun ExplorePanel(
                         )
                     }
                 }
-                FilledTonalButton(
-                    enabled = !busy && (viewport != null || effectiveFallback != null),
-                    onClick = {
-                        val queries = viewport?.exploreParameters()
-                            ?: effectiveFallback?.let { listOf(it.apiParameters() + ("radiusMeters" to "2000")) }.orEmpty()
-                        if (queries.isEmpty()) {
-                            error = "Zoom in to search this area."
-                        } else {
-                            busy = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    val all = mutableListOf<PlaceLocation>()
-                                    for (query in queries) {
-                                        when (val result = viewModel.mapLookup(MapLookup.EXPLORE, query + ("category" to category.value))) {
-                                            is ApiResult.Success -> all += result.data
-                                            is ApiResult.Failure -> error = result.error.userMessage
-                                        }
-                                    }
-                                    searched = true
-                                    onResults(all.distinctBy { it.metadata?.sourceId ?: "${it.name}/${it.latitude}/${it.longitude}" })
-                                } finally {
-                                    busy = false
+                var query by remember { mutableStateOf("") }
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it.take(160) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Place name or type") },
+                )
+                fun search(area: Boolean) {
+                    val queries = if (area && viewport != null) viewport.exploreParameters()
+                        else fallback?.let { listOf(it.apiParameters() + ("radiusMeters" to "2500")) }.orEmpty()
+                    if (queries.isEmpty()) {
+                        error = "Zoom in to search this area."
+                        return
+                    }
+                    busy = true
+                    error = null
+                    onResults(emptyList())
+                    val term = query.trim().takeIf { it.length >= 2 }?.let { mapOf("q" to it) }.orEmpty()
+                    scope.launch {
+                        try {
+                            val all = mutableListOf<PlaceLocation>()
+                            for (parameters in queries) {
+                                when (val result = viewModel.mapLookup(MapLookup.EXPLORE, parameters + term + ("category" to category.value))) {
+                                    is ApiResult.Success -> all += result.data
+                                    is ApiResult.Failure -> error = result.error.userMessage
                                 }
                             }
+                            searched = true
+                            onResults(all.distinctBy { it.metadata?.sourceId ?: "${it.name}/${it.latitude}/${it.longitude}" })
+                        } finally {
+                            busy = false
                         }
-                    },
-                ) { Text(if (busy) "Searching…" else if (viewport == null) "Search near trip pins" else "Search this area") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(enabled = !busy && fallback != null, onClick = { search(false) }) { Text("Search nearby") }
+                    FilledTonalButton(enabled = !busy && viewport != null, onClick = { search(true) }) { Text("Search this area") }
+                }
+                if (busy) Text("Searching…")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (searched && !busy && error == null && results.isEmpty()) Text("No places found in this area.")
             }
@@ -105,7 +115,12 @@ internal fun ExplorePanel(
     }
 }
 
-internal data class PlaceDraft(val location: PlaceLocation, val saved: SavedPlace?, val manual: Boolean)
+internal data class PlaceDraft(
+    val location: PlaceLocation,
+    val saved: SavedPlace?,
+    val manual: Boolean,
+    val nearbyMeters: Double? = null,
+)
 
 @Composable
 internal fun MapPlaceDialog(
@@ -206,6 +221,12 @@ internal fun MapPlaceDialog(
                     }
                 } else if (point != null) {
                     Text("${point.latitude}, ${point.longitude}", style = MaterialTheme.typography.bodySmall)
+                }
+                initial.nearbyMeters?.let { meters ->
+                    val locale = LocalLocale.current.platformLocale
+                    val distance = if (meters < 1000) "${meters.toInt()} m"
+                        else String.format(locale, "%.1f km", meters / 1000)
+                    Text("$distance straight-line from the nearest visible stop", style = MaterialTheme.typography.bodySmall)
                 }
                 LocationProvenance(location)
                 location.metadata?.timeZone?.let { Text("Suggested time zone · $it") }

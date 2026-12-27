@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.illuc.android.data.auth.SecretBox
 import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.model.BaseMap
+import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.PoiCategory
 import app.illuc.android.data.model.PoiDensity
@@ -27,6 +28,17 @@ class MapAppearanceTest {
     private val baseStyle = context.assets.open("map-index-light.json").bufferedReader().use { it.readText() }
 
     @Test
+    fun `comparison keeps nonconsecutive days and recovers when trip dates change`() {
+        val days = (1..3).map { ItineraryDay("2027-05-0$it", emptyList()) }
+        assertEquals(listOf(days[0], days[2]), mapDays(days, days[1].date, listOf(days[0].date, days[2].date)))
+        assertEquals(listOf(days[1]), mapDays(days, days[1].date, listOf("2026-03-01")))
+        assertEquals(days, mapDays(days, null, null))
+        val points = listOf(listOf(-74.0, 40.0), listOf(-73.0, 41.0))
+        assertEquals(-3.5f, routeLane(points, 0, 2), 0f)
+        assertEquals(-3.5f, routeLane(points.reversed(), 1, 2), 0f)
+    }
+
+    @Test
     fun `style applies independent colors and replaces stock POIs with configured places`() {
         val appearance = MapAppearance(
             base = BaseMap.Graphite, icons = PoiIconPack.Ink, density = PoiDensity.Detailed,
@@ -40,7 +52,7 @@ class MapAppearanceTest {
         val background = layers.getValue("background").getJSONObject("paint")
         assertEquals("#242423", background.getString("background-color"))
         val places = layers.getValue("poi-places")
-        assertEquals(12, places.getInt("minzoom"))
+        assertEquals(16, places.getInt("minzoom"))
         val layout = places.getJSONObject("layout")
         assertTrue(layout.has("icon-image"))
         assertFalse(layout.has("text-field"))
@@ -69,6 +81,31 @@ class MapAppearanceTest {
                 it.getString("type") == "symbol" && isPoiLayer(it.getString("id"), it.optString("source-layer"))
             })
         }
+    }
+
+    @Test
+    fun `landmark relief and POIs progress through the shared zoom stages`() {
+        val layers = layersFor(MapAppearance())
+        assertEquals(11, layers.getValue("poi-hubs").getInt("minzoom"))
+        assertEquals(13, layers.getValue("poi-landmarks").getInt("minzoom"))
+        assertEquals(15, layers.getValue("poi-attractions").getInt("minzoom"))
+        assertEquals(17, layers.getValue("poi-places").getInt("minzoom"))
+        assertEquals("landmark-labels", layers.getValue("poi-curated-landmarks").getString("source"))
+        val ordinary = layers.getValue("building-3d")
+        val curated = layers.getValue("landmark-3d")
+        assertEquals(14.5, ordinary.getDouble("minzoom"), 0.001)
+        assertEquals("!", ordinary.getJSONArray("filter").getJSONArray(4).getString(0))
+        val overview = layers.getValue("landmark-overview")
+        assertEquals(13, overview.getInt("minzoom"))
+        assertEquals(14, curated.getInt("minzoom"))
+        assertEquals(curated.getInt("minzoom"), overview.getInt("maxzoom"))
+        val landmarkMatch = curated.getJSONArray("filter").getJSONArray(4)
+        assertEquals("any", landmarkMatch.getString(0))
+        assertEquals("==", landmarkMatch.getJSONArray(1).getString(0))
+        assertEquals("distance", landmarkMatch.getJSONArray(1).getJSONArray(1).getString(0))
+        assertEquals(16, layersFor(MapAppearance(density = PoiDensity.Quiet)).getValue("poi-hubs").getInt("maxzoom"))
+        assertEquals(13.8, catalog.midtownCamera(close = false).zoom, 0.001)
+        assertEquals(16.3, catalog.midtownCamera(close = true).zoom, 0.001)
     }
 
     @Test

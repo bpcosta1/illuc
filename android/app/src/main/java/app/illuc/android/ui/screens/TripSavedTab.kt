@@ -34,8 +34,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Route
-import app.illuc.android.data.model.SavedRoute
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -136,8 +134,6 @@ internal fun TripSavedTab(
     onSearchQueryChange: (String) -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddSavedPlace: () -> Unit,
-    onRoutes: () -> Unit,
-    onShowRoute: (SavedRoute) -> Unit,
     onEditSavedPlace: (SavedPlace) -> Unit,
     onAddPlaceToDay: (SavedPlace) -> Unit,
     onJumpToStop: (ItineraryStop) -> Unit,
@@ -421,16 +417,7 @@ internal fun TripSavedTab(
                 HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
-        item(key = "saved_routes") {
-            TextButton(onClick = onRoutes, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text("Saved routes · ${snapshot.savedRoutes.size}", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        items(snapshot.savedRoutes, key = { "route/${it.id}" }) { route ->
-            SettingsRow(route.name, "${route.waypoints.size} stops · ${route.mode.label}", Icons.Rounded.Route) {
-                onShowRoute(route)
-            }
-        }
+
     }
 }
 

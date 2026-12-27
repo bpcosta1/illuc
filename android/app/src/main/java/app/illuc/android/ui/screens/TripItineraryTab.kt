@@ -66,7 +66,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material.icons.rounded.Route
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -89,8 +88,8 @@ import app.illuc.android.ui.components.ActionMenu
 import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
-import app.illuc.android.ui.components.pressAction
 import app.illuc.android.ui.maps.DayConnectionKey
+import app.illuc.android.ui.maps.dayColor
 import app.illuc.android.ui.maps.DayRouteState
 import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.maps.point
@@ -108,7 +107,8 @@ internal fun TripItineraryTab(
     selectedDayDate: String?,
     transportStops: List<ItineraryStop>?,
     selectedStopId: String?,
-    dayRouteState: DayRouteState?,
+    dayRouteStates: Map<String, DayRouteState>,
+    routingNotice: String?,
     tickets: List<TicketWithOfflineState>,
     canEdit: Boolean,
     isMutating: Boolean,
@@ -117,7 +117,6 @@ internal fun TripItineraryTab(
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onSelectDay: (String?) -> Unit,
-    onRoute: () -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddStop: (String?) -> Unit,
     onEditDay: (ItineraryDay) -> Unit,
@@ -172,15 +171,16 @@ internal fun TripItineraryTab(
                         items(days.size + 1) { index ->
                             val date = days.getOrNull(index - 1)?.date
                             val active = selectedDayDate == date
+                            val color = date?.let { Color(dayColor(index - 1)) }
                             val (weekday, number) = if (date == null) "All" to "${days.size}d"
                                 else DateTimeFormatting.formatDayChipWeekdayAndNumber(date)
                             val bgColor by animateColorAsState(
-                                targetValue = if (active) colors.action else Color.Transparent,
+                                targetValue = if (active) color ?: colors.action else Color.Transparent,
                                 animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
                                 label = "Day chip bg",
                             )
                             val ink by animateColorAsState(
-                                targetValue = if (active) colors.onAction else colors.primaryText,
+                                targetValue = if (active && color != null) Color.White else if (active) colors.onAction else colors.primaryText,
                                 animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
                                 label = "Day chip ink",
                             )
@@ -193,11 +193,16 @@ internal fun TripItineraryTab(
                                 Text(weekday, fontSize = 12.sp, lineHeight = 16.sp,
                                     color = if (active) ink else colors.secondaryText)
                                 Text(number, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink)
+                                if (!active && color != null) Spacer(Modifier.size(14.dp, 3.dp).background(color, CircleShape))
                             }
                         }
                     }
                 }
             }
+        }
+        if (transportStops == null && routingNotice != null) item(key = "routing_notice") {
+            Text(routingNotice, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
         }
         if (transportStops != null) {
             if (transportStops.isEmpty()) {
@@ -249,7 +254,6 @@ internal fun TripItineraryTab(
             item(key = "day_meta_${activeDay.date}") {
                 DayMetadataHeader(
                     day = activeDay,
-                    onRoute = onRoute,
                     canEdit = canEdit,
                     onEditDay = { onEditDay(activeDay) },
                 )
@@ -275,7 +279,7 @@ internal fun TripItineraryTab(
                         InlineTravelConnectorRow(
                             dayDate = activeDay.date,
                             connectionKey = arrivalKey,
-                            dayRouteState = dayRouteState,
+                            dayRouteState = dayRouteStates[activeDay.date],
                             originLocation = arrivalOrigin,
                             destinationLocation = firstDestination,
                             menuBackdrop = menuBackdrop,
@@ -351,6 +355,7 @@ internal fun TripItineraryTab(
                         arrivalsOnDay = arrivals,
                     )
                     val incomingMode = precedingFromId?.let { fromId ->
+                        val dayRouteState = dayRouteStates[activeDay.date]
                         val inKey = DayConnectionKey(fromId, stop.id)
                         dayRouteState?.legsByKey?.get(inKey)?.mode
                             ?: dayRouteState?.modeOverrides?.get(inKey)
@@ -369,7 +374,7 @@ internal fun TripItineraryTab(
                                 InlineTravelConnectorRow(
                                     dayDate = activeDay.date,
                                     connectionKey = connKey,
-                                    dayRouteState = dayRouteState,
+                                    dayRouteState = dayRouteStates[activeDay.date],
                                     originLocation = exitLoc,
                                     destinationLocation = nextDestLoc,
                                     menuBackdrop = menuBackdrop,
@@ -391,6 +396,7 @@ internal fun TripItineraryTab(
                         TimelineStopItem(
                             stop = stop,
                             number = index + 1,
+                            dayTint = Color(dayColor(days.indexOf(activeDay))),
                             showDateTag = false,
                             selected = selectedStopId == stop.id,
                             conflictNote = timeConflicts[stop.id],
@@ -464,7 +470,7 @@ internal fun TripItineraryTab(
                     }
                 }
             } else {
-                days.forEach { day ->
+                days.forEachIndexed { dayIndex, day ->
                     item(key = "all_header_${day.date}") {
                         DayMetadataHeader(
                             day = day,
@@ -485,19 +491,26 @@ internal fun TripItineraryTab(
                         itemsIndexed(day.stops, key = { _, stop -> "all_${stop.id}" }) { idx, stop ->
                             val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
                             val dayArrivals = TripPlanningLogic.buildDayExtras(snapshot, day.date).arrivals
-                            val (precedingOrigin, _) = TripPlanningLogic.resolvePrecedingOrigin(
+                            val (precedingOrigin, precedingFromId) = TripPlanningLogic.resolvePrecedingOrigin(
                                 dayDate = day.date,
                                 dayStops = day.stops,
                                 stopIndex = idx,
                                 arrivalsOnDay = dayArrivals,
                             )
+                            val incomingMode = precedingFromId?.let { fromId ->
+                                val key = DayConnectionKey(fromId, stop.id)
+                                val state = dayRouteStates[day.date]
+                                state?.legsByKey?.get(key)?.mode ?: state?.modeOverrides?.get(key)
+                            } ?: RouteMode.WALKING
                             val handoff = TripPlanningLogic.buildDirectionsHandoff(
                                 destination = stop.location ?: stop.arrivalLocation,
                                 origin = precedingOrigin,
+                                mode = incomingMode,
                             )
                             TimelineStopItem(
                                 stop = stop,
                                 number = idx + 1,
+                                dayTint = Color(dayColor(dayIndex)),
                                 showDateTag = false,
                                 selected = selectedStopId == stop.id,
                                 conflictNote = null,
@@ -518,6 +531,7 @@ internal fun TripItineraryTab(
                                         location = loc,
                                         onFallbackCopy = onCopiedFeedback,
                                         origin = precedingOrigin,
+                                        mode = incomingMode,
                                     )
                                 },
                                 onCopyAddress = { addr ->
@@ -531,6 +545,25 @@ internal fun TripItineraryTab(
                                 onMoveToDay = { onMoveStopToDay(stop) },
                                 onLinkBooking = { onLinkBookingForStop(stop) },
                                 onDelete = { onDeleteStop(stop) },
+                                inlineConnector = day.stops.getOrNull(idx + 1)?.takeIf { next ->
+                                    DayRoutingEngine.stopExitPoint(stop, day.date) != null && DayRoutingEngine.stopEntrancePoint(next) != null
+                                }?.let { next ->
+                                    {
+                                        InlineTravelConnectorRow(
+                                            dayDate = day.date,
+                                            connectionKey = DayConnectionKey(stop.id, next.id),
+                                            dayRouteState = dayRouteStates[day.date],
+                                            originLocation = TripPlanningLogic.stopExitLocation(stop, day.date),
+                                            destinationLocation = next.location ?: next.arrivalLocation,
+                                            menuBackdrop = menuBackdrop,
+                                            onChangeMode = onChangeConnectionMode,
+                                            onToggleSkip = onToggleConnectionSkip,
+                                            onDirections = { loc, origin, mode ->
+                                                openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
+                                            },
+                                        )
+                                    }
+                                },
                             )
                         }
                     }
@@ -545,7 +578,6 @@ private fun DayMetadataHeader(
     day: ItineraryDay,
     canEdit: Boolean,
     onEditDay: () -> Unit,
-    onRoute: (() -> Unit)? = null,
 ) {
     val colors = LocalIllucColors.current
     Column(
@@ -567,24 +599,6 @@ private fun DayMetadataHeader(
                     .weight(1f)
                     .semantics { heading() },
             )
-            if (onRoute != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.surface,
-                    contentColor = colors.primaryText,
-                    border = BorderStroke(1.dp, colors.divider),
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp).pressAction(onRoute),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(Icons.Rounded.Route, null, Modifier.size(16.dp))
-                        Text("Route", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
             if (canEdit) {
                 IconButton(
                     onClick = onEditDay,
@@ -675,6 +689,7 @@ private fun TimelineStopItem(
     onLinkBooking: () -> Unit,
     onDelete: () -> Unit,
     inlineConnector: (@Composable () -> Unit)? = null,
+    dayTint: Color? = null,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
@@ -726,8 +741,8 @@ private fun TimelineStopItem(
     ) {
         if (!showDateTag) Surface(
             shape = CircleShape,
-            color = colors.action,
-            contentColor = colors.onAction,
+            color = dayTint ?: colors.action,
+            contentColor = if (dayTint == null) colors.onAction else Color.White,
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(26.dp),

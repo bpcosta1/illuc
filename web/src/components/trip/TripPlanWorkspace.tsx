@@ -17,14 +17,12 @@ import iconUrl from "@assets/icon.svg";
 import { isDarkMap } from "../../lib/mapAppearance";
 import type { IllucApiClient } from "../../api/client";
 import type {
-  CalculatedRoute,
   ItineraryStop,
   MapsConfig,
   PinnedLocation,
   PlaceCollection,
   RouteMode,
   SavedPlace,
-  SavedRoute,
   StopCategory,
   TripBooking,
   TripSnapshot,
@@ -42,12 +40,10 @@ import {
 import {
   buildDirectionsHandoff,
   coordinates,
-  dayColors,
   formatDistanceMeters,
   formatTravelMinutes,
   resolvePrecedingOriginForStop,
   routeModes,
-  travelSummary,
   useMapRequest,
   type Coordinates,
 } from "../../lib/maps";
@@ -96,6 +92,7 @@ import {
   DirectionsIcon,
   EditIcon,
   FitPinsIcon,
+  GlobeIcon,
   FolderIcon,
   LinkIcon,
   MapPinIcon,
@@ -108,7 +105,9 @@ import {
 import { resolvePoiVisual, type PoiVisual } from "../../lib/mapPoi";
 import { Modal } from "../Modal";
 import { Attribution, MapStyleCredits } from "../maps/Attribution";
-import type { TripWrite } from "../maps/DayRoutes";
+import type { TripWrite } from "../maps/tripWrite";
+import { ExplorePlaces } from "../maps/ExplorePlaces";
+import { dayColor, mapDaySlots, nearbyDistanceMeters, routeLane } from "../../lib/mapDayComparison";
 import { LocationSearch } from "../maps/LocationSearch";
 import {
   MapCanvas,
@@ -159,7 +158,8 @@ export interface TripPlanWorkspaceProps {
   onSilentSnapshot?: (snapshot: TripSnapshot) => void;
   onToggleBasemap: () => void;
   travelLegs?: Record<string, TravelLeg>;
-  onApplyDayRoute?: (day: TripDaySlot, mode: RouteMode, route: CalculatedRoute) => void;
+  visibleMapDates?: string[];
+  onVisibleMapDatesChange?: (dates?: string[]) => void;
   autoTravelEnabled?: boolean;
   onSetTravelMode?: (fromStopId: string, mode: RouteMode | "skip") => void;
   onToggleAutoTravel?: () => void;
@@ -207,13 +207,12 @@ type PlaceToast =
     };
 
 const noPlaces: SavedPlace[] = [];
-const noRoutes: SavedRoute[] = [];
 
 function visibleStops(days: TripDaySlot[], selectedDay: string) {
   return selectedDay === "all" ? days : days.filter((day) => day.date === selectedDay);
 }
 
-function line(points: number[][], color: string, dashed: boolean): MapLines["features"][number] {
+function line(points: number[][], color: string, casing: string, offset: number): MapLines["features"][number] {
   let previous = points[0]![0]!;
   const wrapped = points.map(([longitude, latitude]) => {
     previous = longitude! + Math.round((previous - longitude!) / 360) * 360;
@@ -222,7 +221,7 @@ function line(points: number[][], color: string, dashed: boolean): MapLines["fea
   return {
     type: "Feature",
     geometry: { type: "LineString", coordinates: wrapped },
-    properties: { color, dashed },
+    properties: { color, casing, offset },
   };
 }
 
@@ -253,6 +252,8 @@ export function TripPlanWorkspace({
   onSilentSnapshot,
   onToggleBasemap,
   travelLegs = {},
+  visibleMapDates,
+  onVisibleMapDatesChange,
   autoTravelEnabled = true,
   onSetTravelMode,
   onToggleAutoTravel,
@@ -389,7 +390,6 @@ export function TripPlanWorkspace({
       ),
     [snapshot.savedPlaces],
   );
-  const savedRoutes = snapshot.savedRoutes ?? noRoutes;
 
   const activeSelectedPlace = selectedPlace?.selection === selection ? selectedPlace : undefined;
   const placeSavedId = activeSelectedPlace?.savedPlaceId;
@@ -464,16 +464,13 @@ export function TripPlanWorkspace({
   const [addingSaved, setAddingSaved] = useState<SavedPlace>();
   const [targetDay, setTargetDay] = useState(defaultDay);
   const [copyNoteOnAdd, setCopyNoteOnAdd] = useState(false);
-  const [deleting, setDeleting] = useState<{ place?: SavedPlace; route?: SavedRoute; collection?: PlaceCollection; revision: number }>();
+  const [deleting, setDeleting] = useState<{ place?: SavedPlace; collection?: PlaceCollection; revision: number }>();
   const [collectionsForPlace, setCollectionsForPlace] = useState<SavedPlace | null>(null);
   const [collectionModal, setCollectionModal] = useState<
     { mode: "create" } | { mode: "rename"; collection: PlaceCollection } | null
   >(null);
-  const [savedRouteView, setSavedRouteView] = useState<{
-    routeId: string;
-    selection: TripPlanWorkspaceProps["selection"];
-  }>();
-  const openedRoute = savedRouteView?.selection === selection ? savedRouteView?.routeId : undefined;
+  const [showExplore, setShowExplore] = useState(false);
+  const [exploreResults, setExploreResults] = useState<PinnedLocation[]>([]);
   const [retryMap, setRetryMap] = useState(0);
   const [reloadPending, setReloadPending] = useState(false);
   const [editorMessage, setEditorMessage] = useState("");
@@ -530,7 +527,9 @@ export function TripPlanWorkspace({
   const firstMonth = days[0] && monthLabel(days[0].date);
   const lastMonth = days.length && monthLabel(days[days.length - 1]!.date);
 
-  const archive = savedRoutes.find((item) => item.id === openedRoute);
+  const mapDays = useMemo(() => mapDaySlots(days, selectedDay, visibleMapDates), [days, selectedDay, visibleMapDates]);
+  const mapDayIds = mapDays.map(slot => slot.date);
+  const comparing = mapDays.length > 1;
 
   const destination = coordinates(snapshot.trip.destination);
   const resolvedScope = useMemo(
@@ -539,13 +538,11 @@ export function TripPlanWorkspace({
   );
   const bias = resolvedScope.defaultArea?.center ?? destination ?? coordinates(savedPlaces[0]?.location);
 
-  const selectedStop = isSavedMode
-    ? undefined
-    : days
-        .flatMap((item) => item.stops)
-        .find((stop) => stop.id === selection?.stopId && (selectedDay === "all" || stop.dayDate === selectedDay || stop.end?.date === selectedDay));
+  const selectedStop = isSavedMode || !selection ? undefined : days
+    .flatMap((item) => item.stops)
+    .find((stop) => stop.id === selection.stopId);
 
-  const inspectorOpen = Boolean(!archive && (place || selectedStop));
+  const inspectorOpen = Boolean(place || selectedStop);
 
   const activeStageWidth = resizeDrag?.stageWidth ?? stageWidth;
   const panelBounds = useMemo(() => getPanelBounds(activeStageWidth), [activeStageWidth]);
@@ -727,9 +724,9 @@ export function TripPlanWorkspace({
     [wide, leftOpen, panelWidth],
   );
 
-  const pins = useMemo(() => {
+  const basePins = useMemo(() => {
     if (isSavedMode) {
-      const list: MapPin[] = filteredSavedEntries.map(({ place: saved }) => ({
+      const list: MapPin[] = filteredSavedEntries.map(({ place: saved, plannedMatches }) => ({
         id: `saved:${saved.id}`,
         title: saved.location.name,
         position: [saved.location.longitude, saved.location.latitude],
@@ -738,6 +735,7 @@ export function TripPlanWorkspace({
         variant: "poi",
         poiSymbol: resolvePoiVisual(saved.location.metadata?.category).symbol,
         saved: true,
+        cluster: !plannedMatches.length,
       }));
       if (place) {
         const selectedPinId = selectedSavedPlace ? `saved:${selectedSavedPlace.id}` : "place";
@@ -760,40 +758,41 @@ export function TripPlanWorkspace({
       return list;
     }
 
-    if (archive) {
-      return archive.waypoints.map((point, index) => ({
-        id: `archive:${index}`,
-        title: `Waypoint ${index + 1}`,
-        label: String(index + 1),
-        position: [point.longitude, point.latitude] as Coordinates,
-        color: dayColors[0]!,
-      }));
-    }
     const list: MapPin[] = [];
-    for (const [dayIndex, slot] of days.entries()) {
-      if (selectedDay !== "all" && slot.date !== selectedDay) continue;
+    for (const slot of mapDays) {
+      const dayIndex = days.indexOf(slot);
+      const color = dayColor(dayIndex);
+      const prefix = comparing ? `${dayIndex + 1}·` : "";
       for (const { kind, stop } of continuationsByDate.get(slot.date) ?? []) {
         const point = coordinates(stop.arrivalLocation);
         if (kind === "arrival" && point) {
           list.push({ id: `${stop.id}:arrival`, title: `${stop.title} arrival`, position: point,
-            label: "A", color: dayColors[dayIndex % dayColors.length]! });
+            label: `${prefix}A`, color });
         }
       }
       for (const [index, stop] of slot.stops.entries()) {
         const primary = coordinates(stop.location);
         const arrival = coordinates(stop.arrivalLocation);
-        const color = dayColors[dayIndex % dayColors.length]!;
-        if (primary) list.push({ id: stop.id, title: stop.title, position: primary, label: String(index + 1), color });
+        if (primary) list.push({ id: stop.id, title: stop.title, position: primary, label: `${prefix}${index + 1}`, color });
         if (arrival && (!stop.end || stop.end.date === slot.date)) {
           list.push({
             id: `${stop.id}:arrival`,
             title: `${stop.title} arrival`,
             position: arrival,
-            label: `${index + 1}${primary ? "b" : ""}`,
+            label: `${prefix}${index + 1}${primary ? "b" : ""}`,
             color,
           });
         }
       }
+    }
+    if (selection && selectedStop && !list.some(pin => pin.id === selectedStop.id || pin.id === `${selectedStop.id}:arrival`)) {
+      const slot = days.find(day => day.date === selectedStop.dayDate);
+      const index = slot ? days.indexOf(slot) : 0;
+      const number = (slot?.stops.indexOf(selectedStop) ?? 0) + 1;
+      list.push({
+        id: selectedStop.id, title: selectedStop.title, position: selection.point,
+        label: comparing ? `${index + 1}·${number}` : String(number), color: dayColor(index),
+      });
     }
     if (place) {
       list.push({
@@ -814,22 +813,33 @@ export function TripPlanWorkspace({
   }, [
     isSavedMode,
     filteredSavedEntries,
-    archive,
+    mapDays,
+    comparing,
     continuationsByDate,
     days,
-    selectedDay,
     place,
     selectedSavedPlace,
     activePoiVisual?.symbol,
     edit,
+    selection,
+    selectedStop,
   ]);
+
+  const pins = useMemo(() => [
+    ...basePins,
+    ...exploreResults.flatMap((location, index): MapPin[] =>
+      place?.longitude === location.longitude && place.latitude === location.latitude ? [] : [{
+        id: `explore:${index}`, title: location.name, position: [location.longitude, location.latitude],
+        label: "•", color: "#375967", variant: "poi", poiSymbol: resolvePoiVisual(location.metadata?.category).symbol,
+      }]),
+  ], [basePins, exploreResults, place]);
 
   const { defaultFitPins, hasDistantEndpoints } = useMemo(
     () =>
-      isSavedMode || archive
+      isSavedMode
         ? { defaultFitPins: pins, hasDistantEndpoints: false }
         : resolveCameraFitPins(pins, resolvedScope.distantPinIds),
-    [isSavedMode, archive, pins, resolvedScope.distantPinIds],
+    [isSavedMode, pins, resolvedScope.distantPinIds],
   );
 
   // An overnight arrival belongs to the day of the next stop.
@@ -843,33 +853,30 @@ export function TripPlanWorkspace({
     if (isSavedMode) {
       return { type: "FeatureCollection", features };
     }
-    function addRoute(value: CalculatedRoute, color: string) {
-      for (const points of value.geometry.coordinates) {
-        if (points.length >= 2) features.push(line(points, color, false));
-      }
-    }
-
-    const color = darkMap ? "#ffffff" : "#161616";
-    if (archive) {
-      addRoute(archive.route, color);
-    } else {
-      for (const slot of shownDays) {
-        for (const stop of slot.stops) {
-          const leg = inbound.get(stop.id);
-          if (leg?.route && leg.mode !== "skip") addRoute(leg.route, color);
+    const routedDays = mapDays.filter(slot => slot.stops.some(stop => {
+      const leg = inbound.get(stop.id);
+      return leg?.mode !== "skip" && leg?.route?.geometry.coordinates.some(points => points.length >= 2);
+    }));
+    for (const [index, slot] of routedDays.entries()) {
+      for (const stop of slot.stops) {
+        const leg = inbound.get(stop.id);
+        if (!leg?.route || leg.mode === "skip") continue;
+        for (const points of leg.route.geometry.coordinates) {
+          if (points.length >= 2) features.push(line(points, dayColor(days.indexOf(slot)),
+            darkMap ? "#f8f6f2" : "#ffffff", routeLane(points, index, routedDays.length)));
         }
       }
     }
     return { type: "FeatureCollection", features };
-  }, [isSavedMode, archive, shownDays, inbound, darkMap]);
+  }, [isSavedMode, days, mapDays, inbound, darkMap]);
 
   const visibleTravelTotals = useMemo(() => {
-    if (isSavedMode || archive) return null;
+    if (isSavedMode) return null;
     let totalDuration = 0;
     let totalDistance = 0;
     const modes = new Set<RouteMode>();
     let count = 0;
-    for (const slot of shownDays) {
+    for (const slot of mapDays) {
       for (const stop of slot.stops) {
         const leg = inbound.get(stop.id);
         if (leg && leg.mode !== "skip" && leg.route) {
@@ -883,7 +890,7 @@ export function TripPlanWorkspace({
     if (count === 0) return null;
     const singleMode = modes.size === 1 ? [...modes][0]! : null;
     return { totalDuration, totalDistance, singleMode };
-  }, [isSavedMode, archive, shownDays, inbound]);
+  }, [isSavedMode, mapDays, inbound]);
 
   const handlePhaseChange = useCallback((next: "loading" | "ready" | "failed") => {
     if (next === "failed" && useIndexStyle) {
@@ -1008,7 +1015,6 @@ export function TripPlanWorkspace({
     }
 
     onClearSelection();
-    setSavedRouteView(undefined);
 
     const existing = findExistingSavedPlace(location, savedPlaces);
     if (existing) {
@@ -1119,6 +1125,14 @@ export function TripPlanWorkspace({
   }
 
   function selectPin(id: string) {
+    if (id.startsWith("explore:")) {
+      const result = exploreResults[Number(id.slice("explore:".length))];
+      if (result) {
+        setShowExplore(false);
+        choosePlace(result);
+      }
+      return;
+    }
     if (id.startsWith("saved:")) {
       const saved = savedPlaces.find((item) => item.id === id.slice(6));
       if (saved) {
@@ -1132,7 +1146,6 @@ export function TripPlanWorkspace({
         setPlaceStatus("");
         setLookingUpAddress(false);
         setDayMenuPlace(null);
-        setSavedRouteView(undefined);
         if (!wide) setMobileSheet("map");
       }
       return;
@@ -1145,7 +1158,6 @@ export function TripPlanWorkspace({
     request.cancel();
     setPlace(undefined);
     setLookingUpAddress(false);
-    setSavedRouteView(undefined);
     onMapSelect(stop, pin.position);
   }
 
@@ -1394,10 +1406,11 @@ export function TripPlanWorkspace({
                 <button
                   key={slot.date}
                   data-preview-day={slot.date}
-                  aria-label={`Day ${slot.dayNumber ?? slot.date}, ${formatLocalDateLong(slot.date)}`}
+                  aria-label={`Day ${slot.dayNumber ?? days.indexOf(slot) + 1}, ${formatLocalDateLong(slot.date)}`}
                   type="button"
                   className={`plan-day-chip ${active ? "plan-day-chip--active" : ""}`}
                   aria-current={active ? "page" : undefined}
+                  style={{ "--day-color": dayColor(days.indexOf(slot)) } as CSSProperties}
                   onClick={() => onSelectDay(slot.date)}
                 >
                   <span>{pill.weekday}</span>
@@ -1429,8 +1442,8 @@ export function TripPlanWorkspace({
         <div className="plan-day-cards">
           {shownDays.map((slot) => {
             const dayIndex = days.indexOf(slot);
-            const color = dayColors[dayIndex % dayColors.length]!;
-            const isCollapsed = !drag && collapsedDays.has(slot.date);
+            const dayTint = dayColor(dayIndex);
+                const isCollapsed = !drag && collapsedDays.has(slot.date);
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
             const longDate = formatLocalDateLong(slot.date);
             const weekdayHeading =
@@ -1461,8 +1474,8 @@ export function TripPlanWorkspace({
                     aria-expanded={!isCollapsed}
                     onClick={() => toggleDayCollapsed(slot.date)}
                   >
-                    <span className="plan-day-badge tabular" style={{ backgroundColor: color }}>
-                      {slot.dayNumber ? `Day ${slot.dayNumber}` : formatLocalDatePill(slot.date).weekday}
+                    <span className="plan-day-badge tabular" style={{ backgroundColor: dayTint }}>
+                      Day {dayIndex + 1}
                     </span>
                     <span id={`plan-day-heading-${slot.date}`} className="plan-day-date tabular">
                       {slot.title || weekdayHeading}
@@ -1611,7 +1624,6 @@ export function TripPlanWorkspace({
                                   onClick={() => {
                                     if (point) {
                                       setPlace(undefined);
-                                      setSavedRouteView(undefined);
                                       onMapSelect(stop, point);
                                       if (!wide) setMobileSheet("map");
                                     } else if (canEdit) {
@@ -1621,7 +1633,7 @@ export function TripPlanWorkspace({
                                 >
                                   <span
                                     className="plan-stop-pin tabular"
-                                    style={point ? { backgroundColor: color } : undefined}
+                                    style={point ? { backgroundColor: dayTint } : undefined}
                                   >
                                     {point ? (
                                       fullIndex + 1
@@ -1799,52 +1811,10 @@ export function TripPlanWorkspace({
         </div>
       )}
       <Attribution labels={travelCredits} />
-      {savedRoutes.length > 0 && (
-        <section className="plan-card-surface map-panel" aria-label="Saved routes">
-          <div className="map-panel-heading">
-            <h3>Saved routes</h3>
-            <span className="tabular">{savedRoutes.length}</span>
-          </div>
-          <ul className="saved-map-list">
-            {savedRoutes.map((saved) => (
-              <li key={saved.id}>
-                <strong>{saved.name}</strong>
-                <p className="field-hint">
-                  {routeModes[saved.mode]} · {travelSummary(saved.route)}
-                </p>
-                <Attribution labels={saved.route.attribution} />
-                <div className="map-action-row">
-                  <button
-                    className="btn btn-secondary btn-compact"
-                    type="button"
-                    aria-pressed={openedRoute === saved.id}
-                    onClick={() => {
-                      setSavedRouteView(
-                        openedRoute === saved.id ? undefined : { routeId: saved.id, selection },
-                      );
-                      setPlace(undefined);
-                      if (!wide && openedRoute !== saved.id) setMobileSheet("map");
-                    }}
-                  >
-                    {openedRoute === saved.id ? "Close saved route" : "View saved route"}
-                  </button>
-                  {canEdit && (
-                    <button
-                      className="btn btn-ghost-danger btn-compact"
-                      type="button"
-                      onClick={() => setDeleting({ route: saved, revision: snapshot.trip.revision })}
-                    >
-                      Delete route
-                    </button>
-                  )}
-                </div>
-                {openedRoute === saved.id && (
-                  <p className="field-hint">Showing the route as saved.</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {shownDays.some(slot => slot.stops.length > 1) && (capabilities?.routing === false || !autoTravelEnabled) && (
+        <p className="field-hint">
+          {autoTravelEnabled ? "Travel estimates are unavailable." : "Automatic travel estimates are off."} Open Directions from any stop.
+        </p>
       )}
       {configError && (
         <button className="btn btn-secondary" type="button" onClick={retryConfig}>
@@ -2155,6 +2125,13 @@ export function TripPlanWorkspace({
       : undefined);
   const selectedStopBookings = selectedStop ? bookingsByStopId.get(selectedStop.id) ?? [] : [];
   const selectedStopBookingId = selectedStopBookings[0]?.id ?? selectedStop?.bookings[0]?.id;
+  const detourMeters = place && exploreResults.some(result => result === place ||
+    (result.latitude === place.latitude && result.longitude === place.longitude))
+    ? Math.min(...mapDays.flatMap(slot => slot.stops.flatMap(stop => {
+        const point = coordinates(stop.location);
+        return point ? [nearbyDistanceMeters(point, [place.longitude, place.latitude])] : [];
+      })))
+    : Infinity;
   const selectedStopDirections = useMemo(() => {
     if (!selectedStop) return null;
     const stopDay = days.find((item) => item.date === selectedStop.dayDate);
@@ -2222,7 +2199,7 @@ export function TripPlanWorkspace({
             fitKey={
               isSavedMode
                 ? `saved:${activeSavedFilter}:${activeSavedSearch}:${filteredSavedEntries.map((e) => e.place.id).join(",")}`
-                : `${selectedDay}:${archive?.id ?? ""}:${pins.length > 0}`
+                : `${mapDayIds.join(",")}:${basePins.length > 0}`
             }
             selected={
               place
@@ -2238,7 +2215,7 @@ export function TripPlanWorkspace({
                     )?.id
                   : undefined
             }
-            focus={archive ? undefined : placeFocus ?? selection}
+            focus={placeFocus ?? selection}
             pinMode={pinMode || Boolean(locatingStop)}
             selectPoiInPinMode={pinMode || Boolean(locatingStop)}
             basemapAttribution={style?.attribution}
@@ -2337,15 +2314,23 @@ export function TripPlanWorkspace({
           {hasDistantEndpoints && (
             <button
               type="button"
-              className="plan-top-pill-btn plan-full-journey-btn"
+              className="plan-top-pill-btn"
               aria-label="Show full journey"
               title="Show full journey including distant departures"
               onClick={() => mapControlsRef.current?.fitAllPins()}
             >
-              <span>Full journey</span>
+              <GlobeIcon />
             </button>
           )}
-          {canEdit && !archive && capabilities?.manualPins && !locatingStop && (
+          {import.meta.env.DEV && useIndexStyle && (
+            <>
+              <button type="button" className="plan-top-pill-btn"
+                aria-label="Midtown test camera" onClick={() => mapControlsRef.current?.midtown(false)}>NY</button>
+              <button type="button" className="plan-top-pill-btn"
+                aria-label="Midtown zoom in" onClick={() => mapControlsRef.current?.midtown(true)}>NY+</button>
+            </>
+          )}
+          {canEdit && capabilities?.manualPins && !locatingStop && (
             <button
               type="button"
               className="plan-top-pill-btn"
@@ -2380,6 +2365,54 @@ export function TripPlanWorkspace({
               onSelect={choosePlace}
               label="Search places"
             />
+          </div>
+        )}
+
+        {!locatingStop && (
+          <div className="plan-discovery-actions">
+            {days.length > 1 && !isSavedMode && onVisibleMapDatesChange && (
+              <details className="plan-map-disclosure">
+                <summary>Map days · {mapDays.length === days.length ? "All" : mapDays.length}</summary>
+                <div className="plan-map-disclosure-content" aria-label="Visible map days">
+                  <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange(days.map(slot => slot.date))}>Show all days</button>
+                  <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange()}>Follow editing day</button>
+                  {days.map((slot, index) => (
+                    <label className="plan-map-day-choice" key={slot.date}>
+                      <input type="checkbox" checked={mapDayIds.includes(slot.date)}
+                        disabled={mapDayIds.length === 1 && mapDayIds[0] === slot.date}
+                        style={{ accentColor: dayColor(index) }}
+                        onChange={(event) => onVisibleMapDatesChange(event.target.checked
+                          ? [...mapDayIds, slot.date] : mapDayIds.filter(date => date !== slot.date))}
+                      />
+                      <span className="plan-day-badge" style={{ backgroundColor: dayColor(index) }}>{index + 1}</span>
+                      {formatLocalDateLong(slot.date)}
+                    </label>
+                  ))}
+                </div>
+              </details>
+            )}
+            {capabilities?.places && online && (
+              <button type="button" className="btn btn-secondary btn-compact"
+                aria-expanded={showExplore} onClick={() => setShowExplore(value => !value)}>Explore</button>
+            )}
+            {!!exploreResults.length && (
+              <button type="button" className="btn btn-secondary btn-compact" onClick={() => {
+                if (!selectedSavedPlace && place && exploreResults.some(result =>
+                  result.longitude === place.longitude && result.latitude === place.latitude)) setPlace(undefined);
+                setExploreResults([]);
+              }}>
+                Clear results
+              </button>
+            )}
+          </div>
+        )}
+        {showExplore && !locatingStop && capabilities?.places && (
+          <div className="plan-explore-panel">
+            <ExplorePlaces api={api} bounds={mapControlsRef.current?.getBounds() ?? null} bias={bias}
+              getBounds={() => mapControlsRef.current?.getBounds() ?? null}
+              getCenter={() => mapControlsRef.current?.getCenter() ?? null}
+              capabilities={capabilities} online={online} results={exploreResults} onResults={setExploreResults}
+              onSelect={(location) => { setShowExplore(false); choosePlace(location); }} />
           </div>
         )}
 
@@ -2448,7 +2481,7 @@ export function TripPlanWorkspace({
       {wide && leftOpen && (
         <aside
           className="plan-panel plan-panel--left"
-          aria-label={isSavedMode ? "Saved places" : "Days and routes"}
+          aria-label={isSavedMode ? "Saved places" : "Days"}
         >
           <div className="plan-panel-header">
             <h2>{isSavedMode ? "Saved places" : "Itinerary"}</h2>
@@ -2678,7 +2711,7 @@ export function TripPlanWorkspace({
                       <span>Itinerary</span>
                     </button>
                   )}
-                  {canEdit && capabilities?.manualPins && !archive && (
+                  {canEdit && capabilities?.manualPins && (
                     <button
                       type="button"
                       className="plan-dock-btn"
@@ -2758,6 +2791,9 @@ export function TripPlanWorkspace({
                       </span>
                     )}
                   </div>
+                  {Number.isFinite(detourMeters) && (
+                    <span className="plan-inspector-sub">{formatDistanceMeters(detourMeters)} straight-line from the nearest visible stop</span>
+                  )}
                   {selectedSavedPlace?.notes && (
                     <p className="plan-place-dock-note">{selectedSavedPlace.notes}</p>
                   )}
@@ -2962,7 +2998,7 @@ export function TripPlanWorkspace({
         )}
         {mapVisible && mapCredits && (
           <div className="plan-map-caption" aria-label="Map attribution">
-            <Attribution labels={[...(style.attribution ?? []), ...(archive?.route.attribution ?? travelCredits)]} />
+            <Attribution labels={[...(style.attribution ?? []), ...travelCredits, ...exploreResults.flatMap(result => result.metadata?.attribution ?? [])]} />
             {style.mode === "openfreemap" && <MapStyleCredits dark={useIndexStyle} />}
           </div>
         )}
@@ -3175,19 +3211,15 @@ export function TripPlanWorkspace({
           title={
             deleting.place
               ? "Unsave place from trip?"
-              : deleting.collection
-                ? "Delete collection?"
-                : "Delete saved route?"
+              : "Delete collection?"
           }
           message={
             deleting.place
               ? `Remove "${deleting.place.location.name}" from Saved and its collections? Existing itinerary visits stay intact.`
-              : deleting.collection
-                ? `Delete "${deleting.collection.name}"? All saved places and itinerary visits stay intact.`
-                : `Remove "${deleting.route?.name}" from saved routes?`
+              : `Delete "${deleting.collection?.name}"? All saved places and itinerary visits stay intact.`
           }
           confirmLabel={
-            deleting.place ? "Unsave" : deleting.collection ? "Delete collection" : "Delete"
+            deleting.place ? "Unsave" : "Delete collection"
           }
           destructive
           busy={busy || !online}
@@ -3198,14 +3230,10 @@ export function TripPlanWorkspace({
               () =>
                 target.place
                   ? api.deleteSavedPlace(snapshot.trip.id, target.place.id, target.revision)
-                  : target.collection
-                    ? api.deleteCollection(snapshot.trip.id, target.collection.id, target.revision)
-                    : api.deleteSavedRoute(snapshot.trip.id, target.route!.id, target.revision),
+                  : api.deleteCollection(snapshot.trip.id, target.collection!.id, target.revision),
               target.place
                 ? "Saved place removed."
-                : target.collection
-                  ? `Deleted collection "${target.collection.name}".`
-                  : "Saved route deleted.",
+                : `Deleted collection "${target.collection!.name}".`,
             ).then((success) => {
               if (success && target.place && placeSavedId === target.place.id) {
                 setPlace(undefined);

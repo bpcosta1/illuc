@@ -39,6 +39,7 @@ import app.illuc.android.ui.maps.DayRouteState
 import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.maps.LegCacheKey
 import app.illuc.android.ui.maps.ResolvedConnectionLeg
+import app.illuc.android.ui.maps.RouteBatch
 import app.illuc.android.ui.maps.point
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NetworkStatusMonitor
@@ -50,6 +51,7 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +72,7 @@ class IllucViewModel(
     private var mapsConfigRefresh: Job? = null
     private val selectedTripIdFlow = MutableStateFlow<String?>(null)
     private var dayRouteJob: Job? = null
+    private var requestedRouteDates: List<String> = emptyList()
     private val legRouteCache = mutableMapOf<LegCacheKey, ResolvedConnectionLeg>()
     private val connectionModeOverrides = mutableMapOf<String, MutableMap<DayConnectionKey, RouteMode>>()
     private val skippedConnectionsByDay = mutableMapOf<String, MutableSet<DayConnectionKey>>()
@@ -263,6 +266,7 @@ class IllucViewModel(
 
     private fun clearRouteState() {
         cancelDayRoutes()
+        requestedRouteDates = emptyList()
         legRouteCache.clear()
         connectionModeOverrides.clear()
         skippedConnectionsByDay.clear()
@@ -488,13 +492,11 @@ class IllucViewModel(
 
     fun setAutoRoutingEnabled(enabled: Boolean) {
         repository.setAutoRoutingEnabled(enabled)
+        cancelDayRoutes()
         if (!enabled) {
-            cancelDayRoutes()
-            _uiState.update { it.copy(dayRouteStates = emptyMap()) }
-        } else {
-            val day = _uiState.value.selectedDayFilter
-                ?: _uiState.value.selectedTripSnapshot?.let { DateTimeFormatting.buildDisplayDays(it).firstOrNull()?.date }
-            if (day != null) ensureDayRoutes(day)
+            _uiState.update { state ->
+                state.copy(dayRouteStates = state.dayRouteStates.mapValues { (_, day) -> day.copy(loadingKeys = emptySet()) })
+            }
         }
     }
 
@@ -2138,128 +2140,110 @@ class IllucViewModel(
 
     // --- Automatic Day Routing (shared by Itinerary rows & Map view) ---
 
-    fun ensureDayRoutes(dayDate: String) {
+    fun ensureDayRoutes(dayDate: String) = ensureDayRoutes(listOf(dayDate))
+
+    fun ensureDayRoutes(dates: List<String>) {
+        cancelDayRoutes()
+        requestedRouteDates = dates.distinct()
         val state = _uiState.value
         val snapshot = state.selectedTripSnapshot ?: return
-        val day = snapshot.days.firstOrNull { it.date == dayDate }
-        val dayStops = day?.stops.orEmpty()
-        val extras = TripPlanningLogic.buildDayExtras(snapshot, dayDate)
-        val overrides = connectionModeOverrides[dayDate].orEmpty()
-        val skipped = skippedConnectionsByDay[dayDate].orEmpty()
-        val plan = DayRoutingEngine.buildDayRoutePlan(
-            dayDate = dayDate,
-            dayStops = dayStops,
-            arrivalsOnDay = extras.arrivals,
-            modeOverrides = overrides,
-            skippedKeys = skipped,
-        )
-
-        val savedLegCache = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
-        val resolvedNow = linkedMapOf<DayConnectionKey, ResolvedConnectionLeg>()
-        val missingConnections = mutableListOf<app.illuc.android.ui.maps.DayConnectionSpec>()
-
-        for (spec in plan.connections) {
-            val cacheKey = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
-            val cached = legRouteCache[cacheKey] ?: savedLegCache[cacheKey]
-            if (cached != null) {
-                resolvedNow[spec.key] = cached.copy(key = spec.key)
-            } else {
-                missingConnections += spec
-            }
-        }
-
-        val canFetchOnline = state.isOnline &&
-            state.autoRoutingEnabled &&
-            state.mapsConfig?.capabilities?.routing == true
-
-        val initialAttribution = resolvedNow.values.flatMap { it.attribution }.distinct()
-        val missingBatches = if (canFetchOnline) DayRoutingEngine.batchConnections(missingConnections) else emptyList()
-        val loadingKeys = missingBatches.flatMapTo(mutableSetOf()) { b -> b.connections.map { it.key } }
-
-        _uiState.update { cur ->
-            cur.copy(
-                dayRouteStates = cur.dayRouteStates + (
-                    dayDate to DayRouteState(
-                        dayDate = dayDate,
-                        legsByKey = resolvedNow,
-                        loadingKeys = loadingKeys,
-                        failedKeys = emptySet(),
-                        skippedKeys = skipped.toSet(),
-                        modeOverrides = overrides.toMap(),
-                        attribution = initialAttribution,
-                    )
-                    ),
-            )
-        }
-
-        cancelDayRoutes()
-        if (missingBatches.isEmpty()) return
-
         val tripId = snapshot.trip.id
+        val canFetchOnline = state.isOnline && state.autoRoutingEnabled && state.mapsConfig?.capabilities?.routing == true
+        val savedLegCache = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
+
+        val work = requestedRouteDates.associateWith { date ->
+            val overrides = connectionModeOverrides[date].orEmpty()
+            val skipped = skippedConnectionsByDay[date].orEmpty()
+            val plan = DayRoutingEngine.buildDayRoutePlan(
+                dayDate = date,
+                dayStops = snapshot.days.firstOrNull { it.date == date }?.stops.orEmpty(),
+                arrivalsOnDay = TripPlanningLogic.buildDayExtras(snapshot, date).arrivals,
+                modeOverrides = overrides,
+                skippedKeys = skipped,
+            )
+            val resolved = plan.connections.mapNotNull { spec ->
+                val key = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
+                (legRouteCache[key] ?: savedLegCache[key])?.let { spec.key to it.copy(key = spec.key) }
+            }.toMap()
+            val missing = if (canFetchOnline) plan.connections.filterNot { it.key in resolved } else emptyList()
+            val initial = DayRouteState(
+                dayDate = date,
+                legsByKey = resolved,
+                loadingKeys = missing.mapTo(mutableSetOf()) { it.key },
+                skippedKeys = skipped.toSet(),
+                modeOverrides = overrides.toMap(),
+                attribution = resolved.values.flatMap { it.attribution }.distinct(),
+            )
+            initial to DayRoutingEngine.batchConnections(missing)
+        }
+        _uiState.update { it.copy(dayRouteStates = work.mapValues { (_, value) -> value.first }) }
+        if (work.values.none { (_, batches) -> batches.isNotEmpty() }) return
+
         val generation = dayRouteGeneration
         dayRouteJob = viewModelScope.launch {
-            val accumulatedLegs = resolvedNow.toMutableMap()
-            val failedKeys = mutableSetOf<DayConnectionKey>()
+            delay(220)
+            var remaining = 48
+            var stopFetching = false
+            fun current() = dayRouteGeneration == generation && _uiState.value.selectedTripId == tripId
 
-            for (batch in missingBatches) {
-                val res = repository.calculateRoute(batch.toRouteRequest())
-                if (_uiState.value.selectedTripId != tripId || dayRouteGeneration != generation) return@launch
+            for ((date, item) in work) {
+                val (initial, batches) = item
+                val legs = initial.legsByKey.toMutableMap()
+                val failed = mutableSetOf<DayConnectionKey>()
 
-                when (res) {
-                    is ApiResult.Success -> {
-                        val extracted = DayRoutingEngine.extractResolvedLegs(batch, res.data.route)
-                        extracted.forEach { leg ->
-                            accumulatedLegs[leg.key] = leg
-                            val spec = batch.connections.firstOrNull { it.key == leg.key }
-                            if (spec != null) {
-                                legRouteCache[LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)] = leg
-                            }
-                        }
+                suspend fun resolve(batch: RouteBatch) {
+                    if (!current() || remaining <= 0 || stopFetching) return
+                    val fromCache = batch.connections.mapNotNull { spec ->
+                        val key = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
+                        legRouteCache[key]?.let { spec.key to it.copy(key = spec.key) }
+                    }.toMap()
+                    legs.putAll(fromCache)
+                    val outstanding = batch.connections.filterNot { it.key in fromCache }
+                    if (outstanding.size != batch.connections.size) {
+                        for (part in DayRoutingEngine.batchConnections(outstanding)) resolve(part)
+                        return
                     }
-                    is ApiResult.Failure -> {
-                        // Isolate unreachable legs, but never multiply a throttled or unavailable request.
-                        if (batch.connections.size > 1 && (res.error as? ApiError.ServerError)?.statusCode == 422) {
-                            for (single in batch.connections) {
-                                val singleBatch = app.illuc.android.ui.maps.RouteBatch(
-                                    mode = single.mode,
-                                    points = listOf(single.fromPoint, single.toPoint),
-                                    connections = listOf(single),
-                                )
-                                val singleRes = repository.calculateRoute(singleBatch.toRouteRequest())
-                                if (dayRouteGeneration != generation) return@launch
-                                when (singleRes) {
-                                    is ApiResult.Success -> {
-                                        DayRoutingEngine.extractResolvedLegs(singleBatch, singleRes.data.route).forEach { leg ->
-                                            accumulatedLegs[leg.key] = leg
-                                            legRouteCache[LegCacheKey.of(single.mode, single.fromPoint, single.toPoint)] = leg
-                                        }
-                                    }
-                                    is ApiResult.Failure -> failedKeys += single.key
+                    remaining--
+                    val result = repository.calculateRoute(batch.toRouteRequest())
+                    if (!current()) return
+                    when (result) {
+                        is ApiResult.Success -> {
+                            val resolved = DayRoutingEngine.extractResolvedLegs(batch, result.data.route).associateBy { it.key }
+                            for (spec in batch.connections) {
+                                val leg = resolved[spec.key]
+                                if (leg == null) {
+                                    failed += spec.key
+                                } else {
+                                    legs[leg.key] = leg
+                                    legRouteCache[LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)] = leg
+                                    if (legRouteCache.size > 256) legRouteCache.remove(legRouteCache.keys.first())
                                 }
                             }
-                        } else {
-                            batch.connections.forEach { failedKeys += it.key }
+                        }
+                        is ApiResult.Failure -> {
+                            val status = (result.error as? ApiError.ServerError)?.statusCode
+                            if (status == 422 && batch.connections.size > 1) {
+                                val middle = batch.connections.size / 2
+                                for (half in listOf(batch.connections.take(middle), batch.connections.drop(middle))) {
+                                    for (part in DayRoutingEngine.batchConnections(half)) resolve(part)
+                                }
+                            } else {
+                                batch.connections.mapTo(failed) { it.key }
+                                stopFetching = status != 422
+                            }
                         }
                     }
                 }
-            }
 
-            if (_uiState.value.selectedTripId != tripId || dayRouteGeneration != generation) return@launch
-            val finalAttribution = accumulatedLegs.values.flatMap { it.attribution }.distinct()
-            _uiState.update { cur ->
-                cur.copy(
-                    dayRouteStates = cur.dayRouteStates + (
-                        dayDate to DayRouteState(
-                            dayDate = dayDate,
-                            legsByKey = accumulatedLegs.toMap(),
-                            loadingKeys = emptySet(),
-                            failedKeys = failedKeys.toSet(),
-                            skippedKeys = skippedConnectionsByDay[dayDate].orEmpty().toSet(),
-                            modeOverrides = connectionModeOverrides[dayDate].orEmpty().toMap(),
-                            attribution = finalAttribution,
-                        )
-                        ),
+                for (batch in batches) resolve(batch)
+                if (!current()) return@launch
+                val complete = initial.copy(
+                    legsByKey = legs.toMap(),
+                    loadingKeys = emptySet(),
+                    failedKeys = failed,
+                    attribution = legs.values.flatMap { it.attribution }.distinct(),
                 )
+                _uiState.update { it.copy(dayRouteStates = it.dayRouteStates + (date to complete)) }
             }
         }
     }
@@ -2267,13 +2251,13 @@ class IllucViewModel(
     fun setConnectionMode(dayDate: String, key: DayConnectionKey, mode: RouteMode) {
         skippedConnectionsByDay[dayDate]?.remove(key)
         connectionModeOverrides.getOrPut(dayDate) { mutableMapOf() }[key] = mode
-        ensureDayRoutes(dayDate)
+        ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
     }
 
     fun toggleConnectionSkipped(dayDate: String, key: DayConnectionKey, skip: Boolean) {
         val set = skippedConnectionsByDay.getOrPut(dayDate) { mutableSetOf() }
         if (skip) set.add(key) else set.remove(key)
-        ensureDayRoutes(dayDate)
+        ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
     }
 
     // --- Account, Sessions & Settings ---
