@@ -111,7 +111,7 @@ class IllucViewModel(
                             selectedTripId = null,
                             selectedTripSnapshot = null,
                             selectedDayFilter = null,
-                            activeWorkspaceTab = TripWorkspaceTab.ITINERARY,
+                            activeWorkspaceTab = TripWorkspaceTab.PLAN,
                             mapModeActive = false,
                             tripMapOpen = false,
                             mapSelectedStopId = null,
@@ -446,7 +446,7 @@ class IllucViewModel(
                 selectedTripId = tripId,
                 selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
                 selectedDayFilter = null,
-                activeWorkspaceTab = TripWorkspaceTab.ITINERARY,
+                activeWorkspaceTab = TripWorkspaceTab.PLAN,
                 mapModeActive = false,
                 tripMapOpen = tripId != null,
                 mapSelectedStopId = null,
@@ -471,7 +471,6 @@ class IllucViewModel(
         _uiState.update {
             it.copy(
                 activeWorkspaceTab = tab,
-                mapModeActive = tab.supportsMap && it.mapModeActive,
             )
         }
     }

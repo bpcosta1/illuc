@@ -22,8 +22,8 @@ import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.ReorderDayStopsRequest
 import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
-import app.illuc.backend.itinerary.TripEventValidator
 import app.illuc.backend.itinerary.TravelPreferenceValidator
+import app.illuc.backend.itinerary.TripEventValidator
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment

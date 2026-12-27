@@ -35,6 +35,13 @@ export interface MapCameraView {
   bearing: number;
 }
 
+export interface MapCameraSnapshot {
+  center: Coordinates;
+  zoom: number;
+  pitch: number;
+  bearing: number;
+}
+
 export interface MapCanvasControls {
   fitPins: () => void;
   fitAllPins: () => void;
@@ -59,6 +66,7 @@ interface MapCanvasProps {
   focus?: { point: Coordinates };
   fitKey: string;
   initialCenter?: Coordinates | null;
+  initialCamera?: MapCameraSnapshot | null;
   cameraPadding?: CameraPadding;
   pinMode: boolean;
   selectPoiInPinMode?: boolean;
@@ -67,6 +75,7 @@ interface MapCanvasProps {
   controlsRef?: MutableRefObject<MapCanvasControls | null>;
   onPhaseChange?: (phase: "loading" | "ready" | "failed") => void;
   onCameraViewChange?: (view: MapCameraView) => void;
+  onCameraSnapshotChange?: (snapshot: MapCameraSnapshot) => void;
   onTogglePin?: () => void;
   onPin: (point: Coordinates) => void;
   onSelect: (id: string) => void;
@@ -174,9 +183,9 @@ export function MapCanvas(props: MapCanvasProps) {
   const stateRef = useRef(props);
   const mapRef = useRef<LibreMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
-  const cameraRef = useRef<{ center: Coordinates; zoom: number; pitch: number; bearing: number } | null>(null);
-  const restoreCameraRef = useRef(false);
-  const skipNextFitRef = useRef(false);
+  const cameraRef = useRef<MapCameraSnapshot | null>(props.initialCamera ?? null);
+  const restoreCameraRef = useRef(Boolean(props.initialCamera));
+  const skipNextFitRef = useRef(Boolean(props.initialCamera));
   const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [degraded, setDegraded] = useState(false);
   const [cameraState, setCameraState] = useState<{ center: string; zoom: number; pitch: number; bearing: number }>();
@@ -198,12 +207,14 @@ export function MapCanvas(props: MapCanvasProps) {
       markers.clear();
       if (map) {
         const center = map.getCenter().wrap();
-        cameraRef.current = {
+        const snapshot: MapCameraSnapshot = {
           center: [center.lng, center.lat],
           zoom: map.getZoom(),
           pitch: map.getPitch(),
           bearing: map.getBearing(),
         };
+        cameraRef.current = snapshot;
+        stateRef.current.onCameraSnapshotChange?.(snapshot);
         restoreCameraRef.current = true;
         skipNextFitRef.current = true;
       }
@@ -452,12 +463,19 @@ export function MapCanvas(props: MapCanvasProps) {
         };
         const syncCameraState = () => {
           const center = active.getCenter().wrap();
+          const point = normalizedPoint(center.lng, center.lat);
+          const zoom = Number(active.getZoom().toFixed(3));
+          const pitch = Number(active.getPitch().toFixed(1));
+          const bearing = Number(active.getBearing().toFixed(1));
           setCameraState({
-            center: normalizedPoint(center.lng, center.lat).join(","),
-            zoom: Number(active.getZoom().toFixed(3)),
-            pitch: Number(active.getPitch().toFixed(1)),
-            bearing: Number(active.getBearing().toFixed(1)),
+            center: point.join(","),
+            zoom,
+            pitch,
+            bearing,
           });
+          const snapshot: MapCameraSnapshot = { center: point, zoom, pitch, bearing };
+          cameraRef.current = snapshot;
+          stateRef.current.onCameraSnapshotChange?.(snapshot);
           reportCameraView();
         };
         active.on("pitch", reportCameraView);

@@ -45,11 +45,9 @@ import java.time.Instant
 import java.util.Base64
 
 enum class TripWorkspaceTab(val label: String, val supportsMap: Boolean = false) {
-    ITINERARY("Itinerary", true),
-    SAVED("Saved places", true),
-    TRANSPORTS("Transports"),
-    BOOKINGS("Bookings"),
-    DETAILS("Details"),
+    PLAN("Plan", true),
+    SAVED("Saved", true),
+    BOOKINGS("Bookings", false),
 }
 
 data class ConflictNotice(
@@ -746,7 +744,7 @@ data class IllucUiState(
     val selectedTripId: String? = null,
     val selectedTripSnapshot: TripSnapshot? = null,
     val selectedDayFilter: String? = null,
-    val activeWorkspaceTab: TripWorkspaceTab = TripWorkspaceTab.ITINERARY,
+    val activeWorkspaceTab: TripWorkspaceTab = TripWorkspaceTab.PLAN,
     val mapModeActive: Boolean = false,
     val tripMapOpen: Boolean = false,
     val mapSelectedStopId: String? = null,

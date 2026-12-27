@@ -556,7 +556,7 @@ function renderHarness(options: HarnessOptions = {}) {
 }
 
 describe("TripBookingsTab", () => {
-  it("renders tickets split view, My next ticket, simplified filters, collapsible Past, and Copy", async () => {
+  it("renders single chronological bookings list, inline Next pass once, drawer details, filters, collapsible Past, and Copy", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -566,57 +566,68 @@ describe("TripBookingsTab", () => {
 
     const { mocks } = renderHarness();
 
-    // Loads private tickets and displays My next ticket for Ana.
-    await screen.findByRole("region", { name: "My next ticket" });
-    expect(screen.getByRole("heading", { level: 2, name: /^Tickets$/i })).toBeInTheDocument();
+    // Loads private passes and displays Next pass inline ONCE inside the matching row (no duplicate heading or hero card).
+    const inlinePasses = await screen.findAllByRole("region", { name: "Next pass" });
+    expect(inlinePasses).toHaveLength(1);
+    expect(screen.queryByRole("heading", { level: 2, name: /^(Tickets|Bookings)$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Booking details/i })).not.toBeInTheDocument();
 
-    // Past section is collapsed by default while upcoming bookings exist.
-    const pastSummary = screen.getByText("Past (1)");
+    // Past section is collapsed by default without permanent count noise.
+    const pastSummary = screen.getByText("Past");
     expect(pastSummary.closest("details")).not.toHaveAttribute("open");
 
-    // Select Palácio da Bolsa to verify detail panel details.
-    await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
-    const detailPanel = screen.getByRole("complementary", {
+    // Select Palácio da Bolsa to open details in a drawer.
+    const bolsaRowBtn = screen.getByRole("button", { name: /Palácio da Bolsa/i });
+    await user.click(bolsaRowBtn);
+    const detailDrawer = screen.getByRole("dialog", {
       name: /Booking details for Palácio da Bolsa/i,
     });
-    expect(within(detailPanel).getByText("PB-58291")).toBeInTheDocument();
-    expect(within(detailPanel).getByText("Ana Costa")).toBeInTheDocument();
-    expect(within(detailPanel).getByText("João Silva")).toBeInTheDocument();
+    expect(within(detailDrawer).getByText("PB-58291")).toBeInTheDocument();
+    expect(within(detailDrawer).getByText("Ana Costa")).toBeInTheDocument();
+    expect(within(detailDrawer).getByText("João Silva")).toBeInTheDocument();
 
     // Copy booking reference works.
     await user.click(
-      within(detailPanel).getByRole("button", { name: "Copy booking reference PB-58291" }),
+      within(detailDrawer).getByRole("button", { name: "Copy booking reference PB-58291" }),
     );
     expect(writeText).toHaveBeenCalledWith("PB-58291");
-    await within(detailPanel).findByText("Copied");
+    await within(detailDrawer).findByText("Copied");
 
-    // View in itinerary invokes callback for linked stop.
-    await user.click(within(detailPanel).getByRole("button", { name: /View in itinerary/i }));
+    // View in plan invokes callback for linked stop and closes drawer.
+    await user.click(within(detailDrawer).getByRole("button", { name: /View in plan/i }));
     expect(mocks.onViewStop).toHaveBeenCalledWith(expect.objectContaining({ id: "stop-tour" }));
+    expect(screen.queryByRole("dialog", { name: /Booking details/i })).not.toBeInTheDocument();
 
-    // Simplified filter pills: All tickets and For you (no redundant category filters or Add transport).
+    // Re-open drawer and verify Escape closes it and restores focus to trigger.
+    await user.click(bolsaRowBtn);
+    await screen.findByRole("dialog", { name: /Booking details for Palácio da Bolsa/i });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /Booking details/i })).not.toBeInTheDocument();
+
+    // Simplified filter pills: All and Mine (no redundant category filters or Add transport).
     expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stays" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add transport/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "For you" }));
+    await user.click(screen.getByRole("button", { name: "Mine" }));
     const mineList = screen.getByRole("region", { name: "Upcoming bookings" });
     expect(within(mineList).getByRole("button", { name: /Palácio da Bolsa/i })).toBeInTheDocument();
     expect(within(mineList).queryByRole("button", { name: /Porto River/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "All tickets" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     const allList = screen.getByRole("region", { name: "Upcoming bookings" });
     expect(within(allList).getByRole("button", { name: /Porto River/i })).toBeInTheDocument();
   });
 
-  it("creates a multi-stop booking and flags confirmed time discrepancies", { timeout: 15_000 }, async () => {
+  it("creates a multi-stop booking, flags confirmed time discrepancies, and displays Outbound and Return rows", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     const { mocks } = renderHarness();
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
 
-    // Create a round-trip flight booking linked to TWO stops with a confirmed time differing from stop-out-flight.
-    await user.click(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]!);
-    const dialog = await screen.findByRole("dialog");
+    // Create a round-trip flight booking via the unified Add menu linked to TWO stops.
+    await user.click(screen.getByRole("button", { name: /^Add$/i }));
+    await user.click(screen.getByRole("menuitem", { name: /Reservation/i }));
+    const dialog = await screen.findByRole("dialog", { name: /Add booking/i });
 
     await user.type(within(dialog).getByLabelText(/^Title$/i), "TAP Roundtrip");
     await user.click(within(dialog).getByRole("radio", { name: /Flight/i }));
@@ -651,36 +662,42 @@ describe("TripBookingsTab", () => {
       }),
     );
 
-    // Detail card selects the newly created booking, shows both linked stops AND time discrepancy!
-    const detail = await screen.findByRole("complementary", {
+    // Detail drawer selects the newly created booking, shows both linked events AND time discrepancy.
+    const detail = await screen.findByRole("dialog", {
       name: /Booking details for TAP Roundtrip/i,
     });
-    expect(within(detail).getByText(/Confirmed time differs from itinerary plan/i)).toBeInTheDocument();
-    expect(within(detail).getByText(/Linked itinerary stops \(2\)/i)).toBeInTheDocument();
+    expect(within(detail).getByText(/Confirmed time differs from plan/i)).toBeInTheDocument();
+    expect(within(detail).getByText(/Linked events under this confirmation \(2\)/i)).toBeInTheDocument();
+
+    // Closing drawer reveals separate Outbound and Return rows in the chronological timeline.
+    await user.click(within(detail).getByRole("button", { name: "Close booking details" }));
+    const upcoming = screen.getByRole("region", { name: "Upcoming bookings" });
+    expect(within(upcoming).getByText("Outbound")).toBeInTheDocument();
+    expect(within(upcoming).getByText("Return")).toBeInTheDocument();
   });
 
   it("edits and deletes an existing flight booking without tickets", async () => {
     const user = userEvent.setup();
     const { mocks } = renderHarness({ selectedBookingId: "bk-flight" });
-    await screen.findByRole("region", { name: "My next ticket" });
-    const detail = await screen.findByRole("complementary", {
+    await screen.findByRole("region", { name: "Next pass" });
+    const detail = await screen.findByRole("dialog", {
       name: /Booking details for Lisbon to Paris/i,
     });
     await user.click(within(detail).getByRole("button", { name: /More actions for Lisbon to Paris/i }));
     await user.click(within(detail).getByRole("button", { name: /Edit booking/i }));
-    const editDialog = await screen.findByRole("dialog");
+    const editDialog = await screen.findByRole("dialog", { name: /Edit booking/i });
     const titleInput = within(editDialog).getByLabelText(/^Title$/i);
     await user.clear(titleInput);
     await user.type(titleInput, "TAP Roundtrip Updated");
     await user.click(within(editDialog).getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => expect(mocks.updateBooking).toHaveBeenCalledTimes(1));
-    await screen.findByRole("complementary", {
+    await screen.findByRole("dialog", {
       name: /Booking details for TAP Roundtrip Updated/i,
     });
 
     // Delete booking with NO tickets succeeds.
-    const updatedDetail = screen.getByRole("complementary", {
+    const updatedDetail = screen.getByRole("dialog", {
       name: /Booking details for TAP Roundtrip Updated/i,
     });
     await user.click(
@@ -689,7 +706,7 @@ describe("TripBookingsTab", () => {
       }),
     );
     await user.click(within(updatedDetail).getByRole("button", { name: /Delete booking/i }));
-    const confirmDelete = await screen.findByRole("dialog");
+    const confirmDelete = await screen.findByRole("dialog", { name: /Delete "TAP Roundtrip Updated"\?/i });
     await user.click(within(confirmDelete).getByRole("button", { name: /Delete booking/i }));
     await waitFor(() => expect(mocks.deleteBooking).toHaveBeenCalledTimes(1));
   });
@@ -697,16 +714,16 @@ describe("TripBookingsTab", () => {
   it("blocks deletion of a booking with attached tickets", async () => {
     const user = userEvent.setup();
     const { mocks } = renderHarness();
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
     await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
-    const bolsaDetail = screen.getByRole("complementary", {
+    const bolsaDetail = screen.getByRole("dialog", {
       name: /Booking details for Palácio da Bolsa/i,
     });
     await user.click(
       within(bolsaDetail).getByRole("button", { name: /More actions for Palácio da Bolsa/i }),
     );
     await user.click(within(bolsaDetail).getByRole("button", { name: /Delete booking/i }));
-    const blockedDialog = await screen.findByRole("dialog");
+    const blockedDialog = await screen.findByRole("dialog", { name: /Delete "Palácio da Bolsa"\?/i });
     await user.click(within(blockedDialog).getByRole("button", { name: /Delete booking/i }));
     expect(
       within(blockedDialog).getByText(/Remove all 2 attached tickets before deleting this booking/i),
@@ -717,11 +734,12 @@ describe("TripBookingsTab", () => {
   it("enforces safe sharing defaults, separate holders vs recipients, group PDF warning, file validation, and inline booking+ticket creation", async () => {
     const user = userEvent.setup();
     const { mocks } = renderHarness();
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
 
-    // Open header Upload ticket to create a new booking AND upload a PDF in one flow.
-    await user.click(screen.getByRole("button", { name: /^Upload ticket$/i }));
-    const dialog = await screen.findByRole("dialog");
+    // Open unified Add -> File or link to create a new booking AND upload a PDF in one flow.
+    await user.click(screen.getByRole("button", { name: /^Add$/i }));
+    await user.click(screen.getByRole("menuitem", { name: /File or link/i }));
+    const dialog = await screen.findByRole("dialog", { name: /Add ticket/i });
 
     await user.selectOptions(within(dialog).getByLabelText(/^Booking$/i), "__new_booking__");
     await user.type(within(dialog).getByLabelText(/Booking title/i), "Serralves Museum");
@@ -813,18 +831,21 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
     await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
 
     // Issuer link opens safely in new tab.
-    const issuerLink = screen.getByRole("link", { name: /Open Mobile Pass in issuer app/i });
+    const detail = screen.getByRole("dialog", {
+      name: /Booking details for Palácio da Bolsa/i,
+    });
+    const issuerLink = within(detail).getByRole("link", { name: /Open Mobile Pass in issuer app/i });
     expect(issuerLink).toHaveAttribute("href", "https://issuer.example/live-pass");
 
     // Opening file ticket fetches via authenticated api.getTicketFile and opens zoomable viewer!
-    await user.click(screen.getByRole("button", { name: /Open Gate Barcode for Ana Costa/i }));
+    await user.click(within(detail).getByRole("button", { name: /Open Gate Barcode for Ana Costa/i }));
     await waitFor(() => expect(mocks.getTicketFile).toHaveBeenCalledWith("trip-porto", "tk-png"));
 
-    const viewerDialog = await screen.findByRole("dialog");
+    const viewerDialog = await screen.findByRole("dialog", { name: /Gate Barcode/i });
     expect(within(viewerDialog).getByRole("img", { name: /Gate Barcode/i })).toHaveAttribute(
       "src",
       "blob:mock-ticket-url",
@@ -836,9 +857,6 @@ describe("TripBookingsTab", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-ticket-url");
 
     // Edit ticket grants while retaining current file (omits mediaType/contentBase64/url).
-    const detail = screen.getByRole("complementary", {
-      name: /Booking details for Palácio da Bolsa/i,
-    });
     await user.click(
       within(detail).getByRole("button", { name: /More actions for ticket Gate Barcode/i }),
     );
@@ -849,7 +867,7 @@ describe("TripBookingsTab", () => {
       within(barcodeActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const editTicketDialog = await screen.findByRole("dialog");
+    const editTicketDialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
     const recipientsGroup = within(editTicketDialog).getByRole("group", {
       name: "Ticket recipients",
     });
@@ -876,7 +894,7 @@ describe("TripBookingsTab", () => {
       name: "Actions for ticket Mobile Pass",
     });
     await user.click(within(mobilePassActions).getByRole("button", { name: /Delete ticket/i }));
-    const deleteDialog = await screen.findByRole("dialog");
+    const deleteDialog = await screen.findByRole("dialog", { name: /Delete ticket "Mobile Pass"\?/i });
     await user.click(within(deleteDialog).getByRole("button", { name: /Delete ticket/i }));
     await waitFor(() => expect(mocks.deleteTicket).toHaveBeenCalledWith("trip-porto", "tk-issuer", 5));
   });
@@ -919,16 +937,19 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    // Viewer cannot add/edit/delete bookings or upload tickets.
-    expect(screen.queryByRole("button", { name: /^Upload ticket$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Add ticket$/i })).not.toBeInTheDocument();
+    // Viewer cannot add/edit/delete bookings or upload passes.
+    expect(screen.queryByRole("button", { name: /^Add$/i })).not.toBeInTheDocument();
 
-    // Viewer CAN open their explicitly shared ticket, and CANNOT replace/delete Ana's upload.
-    const openBtn = await screen.findByRole("button", {
+    // Viewer CAN open their explicitly shared pass directly from inline Next pass or from drawer,
+    // and CANNOT replace/delete Ana's upload.
+    await screen.findByRole("region", { name: "Next pass" });
+    await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
+    const detail = screen.getByRole("dialog", { name: /Booking details for Palácio da Bolsa/i });
+    const openBtn = await within(detail).findByRole("button", {
       name: /Open Sofia Admission for Sofia Viewer/i,
     });
     expect(
-      screen.queryByRole("button", { name: /More actions for ticket Sofia Admission/i }),
+      within(detail).queryByRole("button", { name: /More actions for ticket Sofia Admission/i }),
     ).not.toBeInTheDocument();
 
     await user.click(openBtn);
@@ -941,16 +962,18 @@ describe("TripBookingsTab", () => {
       selectedBookingId: "bk-past",
     });
 
-    // selectedBookingId auto-expands Past and selects the past booking!
-    const pastDetail = await screen.findByRole("complementary", {
+    // selectedBookingId auto-expands Past and opens the past booking drawer.
+    const pastDetail = await screen.findByRole("dialog", {
       name: /Booking details for Airport Shuttle/i,
     });
     expect(within(pastDetail).getByText("BUS-001")).toBeInTheDocument();
+    await user.click(within(pastDetail).getByRole("button", { name: "Close booking details" }));
 
-    // Simulate stale revision when creating a booking.
+    // Simulate stale revision when creating a booking via unified Add -> Reservation.
     bumpServerRevision();
-    await user.click(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]!);
-    const dialog = await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: /^Add$/i }));
+    await user.click(screen.getByRole("menuitem", { name: /Reservation/i }));
+    const dialog = await screen.findByRole("dialog", { name: /Add booking/i });
     await user.type(within(dialog).getByLabelText(/^Title$/i), "Douro River Cruise");
     await user.click(within(dialog).getByRole("button", { name: /Save booking/i }));
 
@@ -963,17 +986,18 @@ describe("TripBookingsTab", () => {
 
     await user.click(within(dialog).getByRole("button", { name: /Save booking/i }));
     await waitFor(() => expect(mocks.createBooking).toHaveBeenCalledTimes(2));
-    await screen.findByRole("complementary", {
+    await screen.findByRole("dialog", {
       name: /Booking details for Douro River Cruise/i,
     });
 
-    // Switch offline: banner shown, write buttons disabled, Copy still works!
+    // Switch offline: banner shown, Add disabled, Copy still works!
     rerenderWith({ online: false });
     expect(screen.getByText(/You are offline\./i)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Add ticket$/i })[0]).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Add$/i })).toBeDisabled();
   });
 
   it("supports legacy fallback when snapshot.bookings is omitted and degrades gracefully when tickets return 404", async () => {
+    const user = userEvent.setup();
     const legacyStop: ItineraryStop = {
       id: "stop-legacy",
       tripId: "trip-legacy",
@@ -1006,9 +1030,11 @@ describe("TripBookingsTab", () => {
     );
 
     expect(screen.getByText("JAL889")).toBeInTheDocument();
-    expect(screen.getByText("Japan Airlines")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /JL 44 to Kansai/i }));
+    const legacyDetail = screen.getByRole("dialog", { name: /Booking details for JL 44 to Kansai/i });
+    expect(within(legacyDetail).getByText("Japan Airlines")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Open booking link for Japan Airlines/i }),
+      within(legacyDetail).getByRole("link", { name: /Open booking link for Japan Airlines/i }),
     ).toHaveAttribute("href", "https://example.com/jal889");
     unmount();
 
@@ -1020,8 +1046,12 @@ describe("TripBookingsTab", () => {
         ),
       },
     });
-    await screen.findByText(/Ticket uploads are not enabled on this server version/i);
-    expect(screen.getByRole("button", { name: /^Add ticket$/i })).toBeEnabled();
+    await screen.findByText(/Pass uploads are not enabled on this server version/i);
+    const addBtn = screen.getByRole("button", { name: /^Add$/i });
+    expect(addBtn).toBeEnabled();
+    await user.click(addBtn);
+    expect(screen.getByRole("menuitem", { name: /Reservation/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /File or link/i })).not.toBeInTheDocument();
   });
 
   it("replaces a ticket file with new ID, validates issuer URLs, and handles 403 revoked open errors", async () => {
@@ -1045,9 +1075,9 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
     await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
-    const detail = screen.getByRole("complementary", {
+    const detail = screen.getByRole("dialog", {
       name: /Booking details for Palácio da Bolsa/i,
     });
 
@@ -1062,7 +1092,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
     await user.click(within(dialog).getByRole("radio", { name: /Replace file/i }));
     const fileInput = within(dialog).getByLabelText(/Choose original file/i);
     const jpegFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "pass.jpg", {
@@ -1096,7 +1126,7 @@ describe("TripBookingsTab", () => {
     await user.click(
       within(detail).getByRole("button", { name: /Open Boarding Pass for Ana Costa/i }),
     );
-    const viewerDialog = await screen.findByRole("dialog");
+    const viewerDialog = await screen.findByRole("dialog", { name: /Boarding Pass/i });
     await within(viewerDialog).findByText(/You no longer have permission to open this ticket/i);
     await waitFor(() =>
       expect(mocks.listTickets.mock.calls.length).toBeGreaterThan(listCallsBefore),
@@ -1104,9 +1134,9 @@ describe("TripBookingsTab", () => {
     await user.click(within(viewerDialog).getByRole("button", { name: "Done" }));
 
     // Adding an issuer link ticket rejects javascript: URLs and accepts https:// URLs.
-    const ticketsRegion = within(detail).getByRole("region", { name: "Tickets" });
-    await user.click(within(ticketsRegion).getByRole("button", { name: /^Add ticket$/i }));
-    const issuerDialog = await screen.findByRole("dialog");
+    const ticketsRegion = within(detail).getByRole("region", { name: "Passes" });
+    await user.click(within(ticketsRegion).getByRole("button", { name: /Add file or link/i }));
+    const issuerDialog = await screen.findByRole("dialog", { name: /Add ticket/i });
     await user.type(within(issuerDialog).getByLabelText(/Ticket label/i), "Wallet Pass");
     await user.click(within(issuerDialog).getByRole("radio", { name: /Issuer link/i }));
     const urlInput = within(issuerDialog).getByLabelText(/Issuer ticket URL/i);
@@ -1176,11 +1206,11 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
 
     // On Shared Tour, João (editor, recipient) can open Ana's ticket but cannot replace/delete it.
     await user.click(screen.getByRole("button", { name: /Shared Tour/i }));
-    const sharedDetail = screen.getByRole("complementary", {
+    const sharedDetail = screen.getByRole("dialog", {
       name: /Booking details for Shared Tour/i,
     });
     expect(
@@ -1189,30 +1219,33 @@ describe("TripBookingsTab", () => {
     expect(
       within(sharedDetail).queryByRole("button", { name: /More actions for ticket Tour Entry/i }),
     ).not.toBeInTheDocument();
+    await user.click(within(sharedDetail).getByRole("button", { name: "Close booking details" }));
 
     // On Private Museum, João sees 0 visible tickets, attempts delete, and server refuses with 409 booking_has_tickets.
     await user.click(screen.getByRole("button", { name: /Private Museum/i }));
-    const privateDetail = screen.getByRole("complementary", {
+    const privateDetail = screen.getByRole("dialog", {
       name: /Booking details for Private Museum/i,
     });
     await user.click(
       within(privateDetail).getByRole("button", { name: /More actions for Private Museum/i }),
     );
     await user.click(within(privateDetail).getByRole("button", { name: /Delete booking/i }));
-    const confirmDelete = await screen.findByRole("dialog");
+    const confirmDelete = await screen.findByRole("dialog", { name: /Delete "Private Museum"\?/i });
     await user.click(within(confirmDelete).getByRole("button", { name: /Delete booking/i }));
     await within(confirmDelete).findByText(
       /Delete all tickets on this booking before removing the booking/i,
     );
     await user.click(within(confirmDelete).getByRole("button", { name: "Cancel" }));
+    await user.click(within(privateDetail).getByRole("button", { name: "Close booking details" }));
 
     // Failed upload leaves the booking uncreated.
     mocks.createTicket.mockRejectedValueOnce(
       new ApiError({ kind: "server", status: 500, code: "http_500", message: "Upload failed" }),
     );
 
-    await user.click(screen.getByRole("button", { name: /^Upload ticket$/i }));
-    const quickDialog = await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: /^Add$/i }));
+    await user.click(screen.getByRole("menuitem", { name: /File or link/i }));
+    const quickDialog = await screen.findByRole("dialog", { name: /Add ticket/i });
     await user.selectOptions(within(quickDialog).getByLabelText(/^Booking$/i), "__new_booking__");
     await user.type(within(quickDialog).getByLabelText(/Booking title/i), "Fado Concert");
     await user.type(within(quickDialog).getByLabelText(/Ticket label/i), "Front Row");
@@ -1225,13 +1258,13 @@ describe("TripBookingsTab", () => {
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await within(quickDialog).findByText("Upload failed");
     expect(mocks.createBooking).not.toHaveBeenCalled();
-    expect(screen.queryByRole("complementary", { name: /Fado Concert/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Fado Concert/i })).not.toBeInTheDocument();
 
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await waitFor(() => expect(mocks.createTicket).toHaveBeenCalledTimes(2));
     expect(mocks.createTicket.mock.calls[0]).toEqual(mocks.createTicket.mock.calls[1]);
     expect(mocks.createBooking).not.toHaveBeenCalled();
-    await screen.findByRole("complementary", { name: /Fado Concert/i });
+    await screen.findByRole("dialog", { name: /Fado Concert/i });
   });
 
   it("associates or updates itinerary stops directly when editing an existing ticket", async () => {
@@ -1250,9 +1283,9 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    await screen.findByRole("region", { name: "My next ticket" });
+    await screen.findByRole("region", { name: "Next pass" });
     await user.click(screen.getByRole("button", { name: /Palácio da Bolsa/i }));
-    const detail = screen.getByRole("complementary", {
+    const detail = screen.getByRole("dialog", {
       name: /Booking details for Palácio da Bolsa/i,
     });
     await user.click(
@@ -1265,7 +1298,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
     const segment = within(dialog).getByRole("combobox", { name: /Segment or visit/i });
     await user.selectOptions(segment, "stop-out-flight");
     await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));
@@ -1310,17 +1343,17 @@ describe("TripBookingsTab", () => {
       ],
     });
 
-    const nextCard = await screen.findByRole("region", { name: "My next ticket" });
-    expect(within(nextCard).getByText("2 matching tickets")).toBeInTheDocument();
-    await user.click(within(nextCard).getByRole("button", { name: "Choose ticket" }));
+    const nextCard = await screen.findByRole("region", { name: "Next pass" });
+    expect(within(nextCard).getByText(/2 matching passes/)).toBeInTheDocument();
+    await user.click(within(nextCard).getByRole("button", { name: "Choose pass" }));
 
-    const chooser = await screen.findByRole("dialog", { name: "Choose ticket" });
+    const chooser = await screen.findByRole("dialog", { name: "Choose pass" });
     expect(within(chooser).getByRole("button", { name: /Boarding PDF.*Original PDF/i })).toBeInTheDocument();
     expect(within(chooser).getByRole("link", { name: /Airline wallet link.*Issuer link \(external\)/i })).toBeInTheDocument();
     await user.click(within(chooser).getByRole("button", { name: /Close/i }));
 
     await user.click(screen.getByRole("button", { name: /Lisbon to Paris/i }));
-    const detail = screen.getByRole("complementary", { name: /Booking details for Lisbon to Paris/i });
+    const detail = screen.getByRole("dialog", { name: /Booking details for Lisbon to Paris/i });
     await user.click(within(detail).getByRole("button", { name: "Delete unavailable uploads" }));
     const confirm = await screen.findByRole("dialog", { name: "Delete unavailable uploads?" });
     await user.click(within(confirm).getByRole("button", { name: "Delete uploads" }));
@@ -1328,5 +1361,36 @@ describe("TripBookingsTab", () => {
     await waitFor(() =>
       expect(mocks.archiveUnavailableTickets).toHaveBeenCalledWith("trip-porto", "bk-flight", 4),
     );
+  });
+
+  it("hides the Mine filter when it would not narrow the bookings list", async () => {
+    renderHarness({
+      initialSnapshot: makeBaseSnapshot({
+        bookings: [
+          {
+            id: "bk-only-mine",
+            title: "Palácio da Bolsa",
+            category: "activity",
+            stopIds: ["stop-tour"],
+            start: { date: "2027-05-15", time: "12:30", timeZone: "Europe/Lisbon" },
+          },
+        ],
+      }),
+      initialTickets: [
+        {
+          id: "tk-solo",
+          bookingId: "bk-only-mine",
+          uploaderId: ANA_ID,
+          label: "Admission",
+          holderIds: [ANA_ID],
+          recipientIds: [ANA_ID],
+          mediaType: "application/pdf",
+        },
+      ],
+    });
+
+    await screen.findByRole("region", { name: "Next pass" });
+    expect(screen.queryByRole("button", { name: "Mine" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All" })).not.toBeInTheDocument();
   });
 });

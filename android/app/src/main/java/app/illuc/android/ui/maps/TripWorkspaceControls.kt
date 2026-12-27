@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -33,11 +30,9 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PersonAddAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -46,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,7 +73,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 @Composable
 internal fun TripWorkspaceHeader(
     tripTitle: String,
-    dates: String?,
     canEdit: Boolean,
     isOwner: Boolean,
     isOnline: Boolean,
@@ -111,11 +106,15 @@ internal fun TripWorkspaceHeader(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpenTripInfo)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .clickable(
+                    onClickLabel = "Open trip details",
+                    onClick = onOpenTripInfo,
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalAlignment = if (showBackButton) Alignment.CenterHorizontally else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 text = tripTitle,
@@ -130,10 +129,15 @@ internal fun TripWorkspaceHeader(
                 !canEdit -> "View only"
                 else -> offlineStatusLabel
             }
-            val subtitle = listOfNotNull(dates, status).joinToString(" · ")
-            if (subtitle.isNotBlank()) {
-                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.secondaryText,
-                    fontSize = 12.sp, lineHeight = 16.sp)
+            if (!status.isNullOrBlank()) {
+                Text(
+                    status,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = colors.secondaryText,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
             }
         }
 
@@ -150,13 +154,9 @@ internal fun TripWorkspaceHeader(
                 }
             }
             ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
-                MenuAction("Trip info & sync", Icons.Rounded.Info) {
+                MenuAction("Trip details", Icons.Rounded.Info) {
                     menuOpen = false
                     onOpenTripInfo()
-                }
-                MenuAction(if (isOwner) "Share & members" else "Trip members", Icons.Rounded.PersonAddAlt) {
-                    menuOpen = false
-                    onOpenMembers()
                 }
                 if (canEdit) {
                     MenuAction("Edit trip", Icons.Outlined.Edit) {
@@ -186,32 +186,26 @@ internal fun TripWorkspaceHeader(
 @Composable
 internal fun TripTabs(
     active: TripWorkspaceTab,
-    state: LazyListState,
-    saved: Int,
-    transports: Int,
-    bookings: Int,
     backdrop: LayerBackdrop?,
     onSelect: (TripWorkspaceTab) -> Unit,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
-    LaunchedEffect(active) {
-        val layout = state.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == active.ordinal }
-        if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
-            if (reducedMotion) state.scrollToItem(active.ordinal)
-            else state.animateScrollToItem(active.ordinal)
-        }
-    }
-    LazyRow(Modifier.fillMaxWidth().selectableGroup(), state = state,
-        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(TripWorkspaceTab.entries) { _, tab ->
-            val (icon, count) = when (tab) {
-                TripWorkspaceTab.ITINERARY -> Icons.AutoMirrored.Rounded.FormatListBulleted to 0
-                TripWorkspaceTab.SAVED -> Icons.Outlined.BookmarkBorder to saved
-                TripWorkspaceTab.TRANSPORTS -> Icons.Rounded.Flight to transports
-                TripWorkspaceTab.BOOKINGS -> Icons.Outlined.ConfirmationNumber to bookings
-                TripWorkspaceTab.DETAILS -> Icons.Rounded.Info to 0
+    val showIcons = LocalDensity.current.fontScale < 1.35f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TripWorkspaceTab.entries.forEach { tab ->
+            val icon = when (tab) {
+                TripWorkspaceTab.PLAN -> Icons.AutoMirrored.Rounded.FormatListBulleted
+                TripWorkspaceTab.SAVED -> Icons.Outlined.BookmarkBorder
+                TripWorkspaceTab.BOOKINGS -> Icons.Outlined.ConfirmationNumber
             }
             val selected = active == tab
             val targetInk = if (selected) colors.onAction else if (backdrop != null) colors.primaryText else colors.secondaryText
@@ -227,16 +221,36 @@ internal fun TripTabs(
                 label = "Trip tab fill",
             )
             val glass = if (!selected && backdrop != null) Modifier.controlGlass(backdrop, CircleShape, colors.glassSurface) else null
-            Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-                .selectable(selected, role = Role.Tab) { onSelect(tab) }, contentAlignment = Alignment.Center) {
-                Row(Modifier.then(glass ?: Modifier.background(fill, CircleShape))
-                    .heightIn(min = 34.dp).padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(icon, null, Modifier.size(15.dp), tint = ink)
-                    Text(tab.label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = ink)
-                    if (count > 0) Text(count.toString(), Modifier.background(ink.copy(alpha = 0.16f), CircleShape)
-                        .padding(horizontal = 6.dp, vertical = 1.dp), fontSize = 11.sp, lineHeight = 15.sp,
-                        fontWeight = FontWeight.Bold, color = ink)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .selectable(selected, role = Role.Tab) { onSelect(tab) }
+                    .semantics { contentDescription = tab.label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(glass ?: Modifier.background(fill, CircleShape))
+                        .heightIn(min = 38.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                ) {
+                    if (showIcons) {
+                        Icon(icon, null, Modifier.size(15.dp), tint = ink)
+                    }
+                    Text(
+                        text = tab.label,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

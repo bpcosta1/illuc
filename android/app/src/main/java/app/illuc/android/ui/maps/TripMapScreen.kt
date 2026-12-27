@@ -137,6 +137,7 @@ import app.illuc.android.ui.components.menuBackdrop
 import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.components.rememberMenuBackdrop
 import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
+import app.illuc.android.ui.screens.BookingAddHandlers
 import app.illuc.android.ui.screens.BookingDetailSheet
 import app.illuc.android.ui.screens.TicketChoicesDialog
 import app.illuc.android.ui.screens.BookingsFilter
@@ -144,7 +145,7 @@ import app.illuc.android.ui.screens.MapAppearanceSettings
 import app.illuc.android.ui.screens.PlaceCollectionsSheet
 import app.illuc.android.ui.screens.SavedFilterSelection
 import app.illuc.android.ui.screens.TripBookingsTab
-import app.illuc.android.ui.screens.TripDetailsTab
+import app.illuc.android.ui.screens.TripDetailsSheet
 import app.illuc.android.ui.screens.TripItineraryTab
 import app.illuc.android.ui.screens.TripSavedTab
 import app.illuc.android.ui.screens.filterSavedPlaces
@@ -204,6 +205,20 @@ internal fun TripMapScreen(
     val mapAppearance = uiState.mapAppearance.takeIf { !fallbackStyle && config?.style?.mode == "openfreemap" }
 
     val days = remember(snapshot) { DateTimeFormatting.buildDisplayDays(snapshot) }
+    val isUndatedTrip = remember(snapshot.trip, days.size) {
+        TripWorkspaceNav.isUndatedEmptyTrip(snapshot.trip, days.size)
+    }
+    var initialDestinationApplied by rememberSaveable(snapshot.trip.id) { mutableStateOf(false) }
+    LaunchedEffect(snapshot.trip.id, isUndatedTrip) {
+        if (!initialDestinationApplied) {
+            initialDestinationApplied = true
+            val initialDest = TripWorkspaceNav.resolveInitialDestination(snapshot, days.size)
+            if (initialDest != activeTab) {
+                viewModel.selectWorkspaceTab(initialDest)
+            }
+        }
+    }
+    var tabBackStack by remember(snapshot.trip.id) { mutableStateOf<List<TripWorkspaceTab>>(emptyList()) }
     var selectedDayDate by rememberSaveable(snapshot.trip.id) {
         val today = LocalDate.now().toString()
         mutableStateOf(
@@ -213,17 +228,12 @@ internal fun TripMapScreen(
                 ?: days.firstOrNull()?.date,
         )
     }
-    val transportStops = remember(snapshot.days) {
-        snapshot.allStops.filter { it.category == StopCategory.FLIGHT || it.category == StopCategory.TRANSIT }
-    }
-    val transportListState = rememberLazyListState()
-    val tabState = rememberLazyListState()
-    val detailsScroll = rememberScrollState()
     var selectedStopId by rememberSaveable(snapshot.trip.id) { mutableStateOf(initialStopId) }
     var selectedSavedPlaceId by rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
     var savedFilter by remember(snapshot.trip.id) { mutableStateOf<SavedFilterSelection>(SavedFilterSelection.All) }
     var savedSearchQuery by rememberSaveable(snapshot.trip.id) { mutableStateOf("") }
     var bookingsFilter by rememberSaveable(snapshot.trip.id) { mutableStateOf(BookingsFilter.ALL) }
+    var showTripDetails by rememberSaveable(snapshot.trip.id) { mutableStateOf(false) }
 
     // Hoisted list states preserve scroll positions across List <-> Map and tab switches.
     val itineraryListState = rememberLazyListState()
@@ -290,7 +300,7 @@ internal fun TripMapScreen(
         if (selectedDayDate == null) days.map { it.date } else emptyList()).distinct()
     LaunchedEffect(snapshot.trip.id, snapshot.trip.revision, routingDates, activeTab, config?.capabilities?.routing,
         isOnline, uiState.autoRoutingEnabled) {
-        if (activeTab == TripWorkspaceTab.ITINERARY) viewModel.ensureDayRoutes(routingDates)
+        if (activeTab == TripWorkspaceTab.PLAN) viewModel.ensureDayRoutes(routingDates)
         else viewModel.cancelDayRoutes()
     }
     DisposableEffect(viewModel) {
@@ -389,7 +399,7 @@ internal fun TripMapScreen(
         MapMarker("draft", "+", it, pinColorPrimary, title = placeEditor?.location?.name?.takeIf { n -> n.isNotBlank() })
     }
     val selectedHiddenStop = selectedStopId?.takeIf { selected ->
-        activeTab == TripWorkspaceTab.ITINERARY && itineraryMarkers.none { it.id == selected }
+        activeTab == TripWorkspaceTab.PLAN && itineraryMarkers.none { it.id == selected }
     }?.let { selected ->
         snapshot.allStops.firstOrNull { it.id == selected.removePrefix("arrival/") }?.let { stop ->
             val point = if (selected.startsWith("arrival/")) stop.arrivalLocation.point() else stop.location.point()
@@ -401,7 +411,7 @@ internal fun TripMapScreen(
     val allMapMarkers = activeMarkers + exploreMarkers.filterNot { it.point == draftPin?.point } +
         listOfNotNull(destinationPin, draftPin, selectedHiddenStop)
     val cameraFitPlan = remember(activeMarkers, searchScope.distantMarkerIds, fallbackDestination, activeTab, exploreResults) {
-        if (activeTab == TripWorkspaceTab.ITINERARY && exploreResults.isEmpty()) {
+        if (activeTab == TripWorkspaceTab.PLAN && exploreResults.isEmpty()) {
             SearchScopeResolver.resolveCameraFitPoints(
                 markers = activeMarkers,
                 distantMarkerIds = searchScope.distantMarkerIds,
@@ -414,7 +424,7 @@ internal fun TripMapScreen(
     }
     val fitPoints = cameraFitPlan.defaultPoints
 
-    val visibleRoutes = if (activeTab == TripWorkspaceTab.ITINERARY) visibleDays.mapNotNull { day ->
+    val visibleRoutes = if (activeTab == TripWorkspaceTab.PLAN) visibleDays.mapNotNull { day ->
         uiState.dayRouteStates[day.date]?.takeIf { it.overlayLines.isNotEmpty() }?.let { day to it }
     } else emptyList()
     val overlayLines = visibleRoutes.flatMapIndexed { index, (day, state) ->
@@ -550,10 +560,14 @@ internal fun TripMapScreen(
 
     var lastMapFilter by remember { mutableStateOf(Triple(activeTab, visibleDates, savedFilter)) }
     LaunchedEffect(activeTab, visibleDates, savedFilter) {
+        if (!activeTab.supportsMap) return@LaunchedEffect
         val next = Triple(activeTab, visibleDates, savedFilter)
         if (next != lastMapFilter) {
-            val targetPoints = selectedPoint?.let(::listOf) ?: fitPoints
-            if (targetPoints.isNotEmpty()) focusPoints(targetPoints)
+            val filterOrDayChanged = lastMapFilter.second != visibleDates || lastMapFilter.third != savedFilter
+            if (filterOrDayChanged || savedCamera == null) {
+                val targetPoints = selectedPoint?.let(::listOf) ?: fitPoints
+                if (targetPoints.isNotEmpty()) focusPoints(targetPoints)
+            }
             lastMapFilter = next
         }
     }
@@ -587,6 +601,7 @@ internal fun TripMapScreen(
 
         fun selectTab(tab: TripWorkspaceTab) {
             droppingPin = false
+            tabBackStack = TripWorkspaceNav.pushTabHistory(tabBackStack, activeTab, tab)
             viewModel.selectWorkspaceTab(tab)
         }
 
@@ -596,10 +611,17 @@ internal fun TripMapScreen(
 
         BackHandler {
             when {
+                showTripDetails -> showTripDetails = false
+                selectedBookingDetailId != null -> selectedBookingDetailId = null
                 droppingPin -> droppingPin = false
                 mapVisible && activeSelectedMarkerId != null -> clearMapSelection()
-                !isSplitPane && uiState.mapModeActive -> viewModel.setMapModeActive(false)
-                activeTab != TripWorkspaceTab.ITINERARY -> viewModel.selectWorkspaceTab(TripWorkspaceTab.ITINERARY)
+                !isSplitPane && activeTab.supportsMap && uiState.mapModeActive -> viewModel.setMapModeActive(false)
+                tabBackStack.isNotEmpty() -> {
+                    val (prev, rest) = TripWorkspaceNav.popTabHistory(tabBackStack)
+                    tabBackStack = rest
+                    if (prev != null) viewModel.selectWorkspaceTab(prev)
+                }
+                activeTab != TripWorkspaceTab.PLAN && !isUndatedTrip -> viewModel.selectWorkspaceTab(TripWorkspaceTab.PLAN)
                 else -> viewModel.closeTripMap()
             }
         }
@@ -611,7 +633,6 @@ internal fun TripMapScreen(
         fun workspaceHeader(headerBackdrop: LayerBackdrop?, tabsBackdrop: LayerBackdrop?) {
             TripWorkspaceHeader(
                 tripTitle = snapshot.trip.title,
-                dates = DateTimeFormatting.formatCompactRange(snapshot.trip.startDate, snapshot.trip.endDate),
                 canEdit = canEdit,
                 isOwner = isOwner,
                 isOnline = isOnline,
@@ -621,7 +642,7 @@ internal fun TripMapScreen(
                 backdrop = headerBackdrop,
                 menuBackdrop = menuBackdrop,
                 onBack = viewModel::closeTripMap,
-                onOpenTripInfo = { selectTab(TripWorkspaceTab.DETAILS) },
+                onOpenTripInfo = { showTripDetails = true },
                 onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
                 onOpenMembers = viewModel::openTripMembersSheet,
                 onRefresh = {
@@ -635,7 +656,7 @@ internal fun TripMapScreen(
                 onDeleteTrip = { confirmTripDelete = true },
             )
             TripTabs(
-                activeTab, tabState, snapshot.savedPlaces.size, transportStops.size, effectiveBookings.size,
+                active = activeTab,
                 backdrop = tabsBackdrop,
                 onSelect = ::selectTab,
             )
@@ -1100,11 +1121,11 @@ internal fun TripMapScreen(
                     label = "Workspace tab content",
                 ) { tab ->
                     when (tab) {
-                        TripWorkspaceTab.ITINERARY, TripWorkspaceTab.TRANSPORTS -> TripItineraryTab(
+                        TripWorkspaceTab.PLAN -> TripItineraryTab(
                             snapshot = snapshot,
                             days = days,
                             selectedDayDate = selectedDayDate,
-                            transportStops = if (tab == TripWorkspaceTab.TRANSPORTS) transportStops else null,
+                            isUndated = isUndatedTrip,
                             selectedStopId = selectedStopId,
                             dayRouteStates = uiState.dayRouteStates,
                             routingNotice = when {
@@ -1116,7 +1137,7 @@ internal fun TripMapScreen(
                             tickets = uiState.tripTickets,
                             canEdit = canEdit,
                             isMutating = uiState.isMutatingTrip,
-                            listState = if (tab == TripWorkspaceTab.TRANSPORTS) transportListState else itineraryListState,
+                            listState = itineraryListState,
                             topInset = listHeaderHeight,
                             bottomInset = lensClearance,
                             menuBackdrop = menuBackdrop,
@@ -1125,7 +1146,7 @@ internal fun TripMapScreen(
                                 selectedStopId = null
                             },
                             onOpenMap = { stopId ->
-                                selectTab(TripWorkspaceTab.ITINERARY)
+                                selectTab(TripWorkspaceTab.PLAN)
                                 if (stopId != null) {
                                     selectedStopId = stopId
                                     val cleanId = stopId.removePrefix("arrival/")
@@ -1142,6 +1163,8 @@ internal fun TripMapScreen(
                                 viewModel.setMapModeActive(true)
                             },
                             onAddStop = { dayDate -> viewModel.openNewStopEditor(dayDate) },
+                            onSetDates = { viewModel.openEditTripEditor(snapshot.trip) },
+                            onGoToSaved = { selectTab(TripWorkspaceTab.SAVED) },
                             onEditDay = { day -> viewModel.openDayEditor(day) },
                             onSelectStop = { stop ->
                                 selectedStopId = if (selectedStopId == stop.id && !isSplitPane) null else stop.id
@@ -1171,6 +1194,7 @@ internal fun TripMapScreen(
                         TripWorkspaceTab.SAVED -> TripSavedTab(
                             snapshot = snapshot,
                             days = days,
+                            isUndated = isUndatedTrip,
                             activeFilter = savedFilter,
                             searchQuery = savedSearchQuery,
                             canEdit = canEdit,
@@ -1179,6 +1203,7 @@ internal fun TripMapScreen(
                             topInset = listHeaderHeight,
                             bottomInset = lensClearance,
                             menuBackdrop = menuBackdrop,
+                            onSetDates = { viewModel.openEditTripEditor(snapshot.trip) },
                             onFilterChange = { savedFilter = it },
                             onSearchQueryChange = { savedSearchQuery = it },
                             onOpenMap = { placeId ->
@@ -1196,7 +1221,7 @@ internal fun TripMapScreen(
                             onJumpToStop = { stop ->
                                 selectedDayDate = stop.dayDate
                                 selectedStopId = stop.id
-                                viewModel.selectWorkspaceTab(TripWorkspaceTab.ITINERARY)
+                                selectTab(TripWorkspaceTab.PLAN)
                                 viewModel.setMapModeActive(false)
                             },
                             onLinkSuggestedStop = { stop, place ->
@@ -1214,46 +1239,6 @@ internal fun TripMapScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        TripWorkspaceTab.DETAILS -> TripDetailsTab(
-                            snapshot = snapshot,
-                            offlineReadiness = offlineReadiness,
-                            scroll = detailsScroll,
-                            isOnline = isOnline,
-                            isRefreshing = uiState.isRefreshingSelectedTrip || uiState.isLoadingTickets,
-                            autoRoutingEnabled = uiState.autoRoutingEnabled,
-                            routingSupportedByServer = capabilities.routing,
-                            onToggleAutoRouting = viewModel::setAutoRoutingEnabled,
-                            onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
-                            onOpenMembers = viewModel::openTripMembersSheet,
-                            onOpenOfflineMaps = { showOfflineMaps = true },
-                            onRetrySync = {
-                                viewModel.refreshSelectedTrip()
-                                if (isOnline) {
-                                    viewModel.refreshSelectedTripTickets(autoDownloadPermitted = true, retryFailed = true)
-                                    viewModel.refreshTripMembersCache()
-                                    viewModel.refreshMapsConfig()
-                                }
-                            },
-                            onRetryPasses = { viewModel.retryPendingAndFailedTickets(snapshot.trip.id) },
-                            onRetryMapsConfig = viewModel::refreshMapsConfig,
-                            onReclaimPassFiles = { viewModel.removeAllLocalTicketFilesForTrip(snapshot.trip.id) },
-                            onReclaimMapDownloads = {
-                                scope.launch {
-                                    try {
-                                        val store = OfflineTripStore(context.applicationContext)
-                                        store.clearTrip(session.namespaceKey, snapshot.trip.id)
-                                        offlineRegions = store.list(session.namespaceKey).map { it.record }
-                                        viewModel.showNotice("Removed offline map downloads. Trip data was kept.")
-                                    } catch (_: Exception) {
-                                        viewModel.showNotice("Offline map downloads could not be removed.")
-                                    } catch (_: LinkageError) {
-                                        viewModel.showNotice("Offline map storage is unavailable.")
-                                    }
-                                }
-                            },
-                            onDelete = { confirmTripDelete = true },
-                            topInset = listHeaderHeight,
-                        )
                         TripWorkspaceTab.BOOKINGS -> TripBookingsTab(
                             snapshot = snapshot,
                             tickets = uiState.tripTickets,
@@ -1269,8 +1254,20 @@ internal fun TripMapScreen(
                             bottomInset = lensClearance,
                             menuBackdrop = menuBackdrop,
                             onSelectFilter = { bookingsFilter = it },
-                            onAddBooking = { viewModel.openBookingEditor() },
-                            onAddQuickTicket = { viewModel.openTicketEditor() },
+                            addHandlers = BookingAddHandlers(
+                                openReservationEditor = {
+                                    viewModel.openBookingEditor(defaultCategory = StopCategory.ACTIVITY)
+                                },
+                                openStayEditor = {
+                                    viewModel.openBookingEditor(defaultCategory = StopCategory.LODGING)
+                                },
+                                openTransportationEditor = {
+                                    viewModel.openBookingEditor(defaultCategory = StopCategory.FLIGHT)
+                                },
+                                openFileOrLinkEditor = {
+                                    viewModel.openTicketEditor()
+                                },
+                            ),
                             onOpenBookingDetail = { booking -> selectedBookingDetailId = booking.id },
                             onOpenTicket = { booking, ticketState ->
                                 if (ticketState.ticket.isIssuerOnly) {
@@ -1282,6 +1279,7 @@ internal fun TripMapScreen(
                             onDownloadTicket = { ticketId ->
                                 viewModel.downloadTicketFile(snapshot.trip.id, ticketId, silent = false)
                             },
+                            onCopiedFeedback = viewModel::showNotice,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1439,12 +1437,62 @@ internal fun TripMapScreen(
         }
     }
 
+    if (showTripDetails) {
+        TripDetailsSheet(
+            snapshot = snapshot,
+            offlineReadiness = offlineReadiness,
+            isOnline = isOnline,
+            isRefreshing = uiState.isRefreshingSelectedTrip || uiState.isLoadingTickets,
+            autoRoutingEnabled = uiState.autoRoutingEnabled,
+            routingSupportedByServer = capabilities.routing,
+            onToggleAutoRouting = viewModel::setAutoRoutingEnabled,
+            onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
+            onOpenMembers = viewModel::openTripMembersSheet,
+            onOpenOfflineMaps = { showOfflineMaps = true },
+            onRetrySync = {
+                viewModel.refreshSelectedTrip()
+                if (isOnline) {
+                    viewModel.refreshSelectedTripTickets(autoDownloadPermitted = true, retryFailed = true)
+                    viewModel.refreshTripMembersCache()
+                    viewModel.refreshMapsConfig()
+                }
+            },
+            onRetryPasses = { viewModel.retryPendingAndFailedTickets(snapshot.trip.id) },
+            onRetryMapsConfig = viewModel::refreshMapsConfig,
+            onReclaimPassFiles = { viewModel.removeAllLocalTicketFilesForTrip(snapshot.trip.id) },
+            onReclaimMapDownloads = {
+                scope.launch {
+                    try {
+                        val store = OfflineTripStore(context.applicationContext)
+                        store.clearTrip(session.namespaceKey, snapshot.trip.id)
+                        offlineRegions = store.list(session.namespaceKey).map { it.record }
+                        viewModel.showNotice("Removed offline map downloads. Trip data was kept.")
+                    } catch (_: Exception) {
+                        viewModel.showNotice("Offline map downloads could not be removed.")
+                    } catch (_: LinkageError) {
+                        viewModel.showNotice("Offline map storage is unavailable.")
+                    }
+                }
+            },
+            onDelete = { confirmTripDelete = true },
+            onDismiss = { showTripDetails = false },
+        )
+    }
+
     addPlaceToDayTarget?.let { place ->
         AddSavedPlaceToDayDialog(
             place = place,
             availableDays = days.map { it.date },
             defaultDay = selectedDayDate ?: days.firstOrNull()?.date ?: DateTimeFormatting.defaultStopDayDate(snapshot, null),
             isOnline = isOnline,
+            onSetDates = if (canEdit && isUndatedTrip) {
+                {
+                    addPlaceToDayTarget = null
+                    viewModel.openEditTripEditor(snapshot.trip)
+                }
+            } else {
+                null
+            },
             onConfirm = { dayDate, category, copyNotes ->
                 val target = place
                 addPlaceToDayTarget = null
@@ -1498,7 +1546,7 @@ internal fun TripMapScreen(
                 onJumpToStop = { stop ->
                     selectedDayDate = stop.dayDate
                     selectedStopId = stop.id
-                    viewModel.selectWorkspaceTab(TripWorkspaceTab.ITINERARY)
+                    viewModel.selectWorkspaceTab(TripWorkspaceTab.PLAN)
                     viewModel.setMapModeActive(false)
                 },
                 onEditBooking = { viewModel.openBookingEditor(booking = booking) },

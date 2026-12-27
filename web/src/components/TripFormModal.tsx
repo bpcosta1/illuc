@@ -367,18 +367,35 @@ export function TripFormModal({
             }));
           }} />
         {destination && (
-          <div className="map-zone-suggestion" role="group" aria-label="Selected destination">
-            <strong>{destination.name}</strong>
-            {destination.address && <span>{destination.address}</span>}
-            <Attribution labels={destination.metadata?.attribution} />
-            <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({ ...prev, destination: null }))}>
-              Clear destination
-            </button>
-            {zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone && (
-              <button type="button" className="btn-link" onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: zone }))}>
-                Use {zone} as trip time zone
+          <div className="map-zone-suggestion trip-destination-confirm" role="group" aria-label="Selected destination">
+            <div className="trip-destination-confirm-main">
+              <strong>{destination.name}</strong>
+              {destination.address && <span>{destination.address}</span>}
+              <Attribution labels={destination.metadata?.attribution} />
+            </div>
+            <div className="trip-destination-confirm-actions">
+              {zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: zone }))}
+                >
+                  <GlobeIcon size={14} />
+                  <span>Use {formatTimeZoneFriendly(zone)} ({zone})</span>
+                </button>
+              ) : zone && isValidIanaTimeZone(zone) && zone === draft.homeTimeZone ? (
+                <span className="field-hint">
+                  Time zone confirmed: {formatTimeZoneFriendly(zone)} ({zone})
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => setDraft((prev) => ({ ...prev, destination: null }))}
+              >
+                Clear destination
               </button>
-            )}
+            </div>
           </div>
         )}
         {fieldErrors.filter(({ field }) => field === "destination" || field.startsWith("destination.")).map(({ field, message }) => (
@@ -552,6 +569,32 @@ export function TripFormModal({
             </p>
           )}
         </div>
+        {mode === "create" && (
+          <div className="trip-create-confirmation" role="region" aria-label="Trip creation summary">
+            <div className="trip-create-confirm-row">
+              <span className="trip-create-confirm-label">Destination</span>
+              <span className="trip-create-confirm-value">
+                {destination ? destination.name : "Not set (manual entry available anytime)"}
+              </span>
+            </div>
+            <div className="trip-create-confirm-row">
+              <span className="trip-create-confirm-label">Time zone</span>
+              <span className="trip-create-confirm-value">
+                {draft.homeTimeZone
+                  ? `${formatTimeZoneFriendly(draft.homeTimeZone)} (${draft.homeTimeZone})`
+                  : "Not set"}
+              </span>
+            </div>
+            <div className="trip-create-confirm-row">
+              <span className="trip-create-confirm-label">Dates</span>
+              <span className="trip-create-confirm-value">
+                {draft.startDate || draft.endDate
+                  ? formatDateRange(draft.startDate || null, draft.endDate || null)
+                  : "Undated - opens in Saved to collect ideas first"}
+              </span>
+            </div>
+          </div>
+        )}
       </form>
     </Modal>
   );

@@ -340,6 +340,6 @@ object DateTimeFormatting {
         if (!selectedDay.isNullOrBlank()) return selectedDay
         return snapshot.days.firstOrNull()?.date
             ?: snapshot.trip.startDate
-            ?: LocalDate.now().toString()
+            ?: ""
     }
 }

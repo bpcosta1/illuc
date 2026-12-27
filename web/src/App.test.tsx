@@ -1568,12 +1568,12 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Varsóvia 2026" });
 
-    // Navigation shell has 3 topbar tabs: Itinerary, Saved places, Tickets
-    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.replace(/\d+$/, "").trim());
-    expect(tabs).toEqual(["Itinerary", "Saved places", "Tickets"]);
+    // Navigation shell has 3 always-visible tabs without permanent counts: Plan, Saved, Bookings
+    const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.trim());
+    expect(tabs).toEqual(["Plan", "Saved", "Bookings"]);
 
-    await user.click(screen.getByRole("tab", { name: /^Saved places/i }));
-    expect(screen.getByRole("heading", { name: "Saved places" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Saved$/i }));
+    expect(screen.getByRole("complementary", { name: "Saved places" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Hide map" })).toBeVisible();
     expect(screen.getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Unplanned 1" })).toBeVisible();
@@ -1595,17 +1595,17 @@ describe("Illuc web client integration flows", () => {
       expect(screen.getByRole("button", { name: "Planned 2" })).toBeVisible();
     });
 
-    // Hiding the map collapses it across both Saved places and Itinerary
+    // Hiding the map collapses it across both Saved and Plan
     await user.click(screen.getByRole("button", { name: "Hide map" }));
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Itinerary/i }));
+    await user.click(screen.getByRole("tab", { name: /^Plan$/i }));
     expect(screen.getByRole("button", { name: "Show map" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Hide map" })).not.toBeInTheDocument();
 
-    // Returning to Saved places and clicking Save place re-opens the map with search focused
-    await user.click(screen.getByRole("tab", { name: /^Saved places/i }));
+    // Returning to Saved and clicking Save place re-opens the map with search focused
+    await user.click(screen.getByRole("tab", { name: /^Saved$/i }));
     await user.click(screen.getByRole("button", { name: "Save place" }));
     const mapSearch = await screen.findByRole("combobox", { name: "Search places" });
     await waitFor(() => expect(mapSearch).toHaveFocus());
@@ -1854,8 +1854,8 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Kyoto Rail Loop" });
 
-    // The itinerary opens beside the map
-    expect(screen.getByRole("tab", { name: /^Itinerary$/i })).toHaveAttribute("aria-selected", "true");
+    // The Plan tab opens beside the map
+    expect(screen.getByRole("tab", { name: /^Plan$/i })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "Collapse Days panel" }));
     expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand Days panel" }));
@@ -1865,17 +1865,18 @@ describe("Illuc web client integration flows", () => {
     expect(screen.queryByRole("button", {name: /Routes|Explore|Expand Places panel|Refresh itinerary|Calculate route/})).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Transport\b/i })).not.toBeInTheDocument();
 
-    // Direct View booking shortcut on the stop opens Tickets with that ticket selected
+    // Direct View booking shortcut on the stop opens Bookings with that booking drawer open
     await user.click(screen.getAllByRole("button", { name: /View (booking|ticket)/i })[0]!);
-    expect(screen.getByRole("tab", { name: /Tickets/i })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("JAL889")).toBeInTheDocument();
-    expect(screen.getAllByText("Japan Airlines").length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: "Copy booking reference JAL889" }));
+    expect(screen.getByRole("tab", { name: /^Bookings$/i })).toHaveAttribute("aria-selected", "true");
+    const drawer = await screen.findByRole("dialog", { name: /Booking details for JL 44 to Kansai/i });
+    expect(within(drawer).getByText("JAL889")).toBeInTheDocument();
+    expect(within(drawer).getAllByText("Japan Airlines").length).toBeGreaterThan(0);
+    await user.click(within(drawer).getByRole("button", { name: "Copy booking reference JAL889" }));
     expect(writeText).toHaveBeenCalledWith("JAL889");
+    await user.click(within(drawer).getByRole("button", { name: "Close booking details" }));
 
-    // Trip options menu opens Edit trip details modal with editable description and delete trip button
-    await user.click(screen.getByRole("button", { name: "Trip options" }));
-    await user.click(screen.getByRole("menuitem", { name: /Edit trip details/i }));
+    // Clicking the trip title opens Edit trip details modal with editable description and delete trip button
+    await user.click(screen.getByRole("button", { name: "Kyoto Rail Loop" }));
     const editModal = await screen.findByRole("dialog", { name: /Edit trip/i });
     expect(within(editModal).getByLabelText(/Notes & description/i)).toHaveValue("Scenic autumn loop");
     expect(within(editModal).getByRole("button", { name: /^Delete trip$/i })).toBeInTheDocument();
@@ -1990,7 +1991,7 @@ describe("Illuc web client integration flows", () => {
 
     await screen.findByRole("heading", { name: "Read Only Lisbon" });
     expect(screen.queryByRole("button", { name: /Edit trip/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
+    await user.click(screen.getByRole("tab", { name: /^Plan$/i }));
     expect(screen.queryByRole("button", { name: /Add stop/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/More actions for Alfama Walk/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Trip options" }));
@@ -2014,10 +2015,10 @@ describe("Illuc web client integration flows", () => {
     await screen.findByRole("heading", { name: "My trips" });
     expect(window.location.pathname).toBe("/");
 
-    // Opening the trip and clicking the Illuc logo in the topbar also returns home
+    // Opening the trip and clicking Back to trips in the topbar also returns home
     await user.click(screen.getByRole("button", { name: /Read Only Lisbon/i }));
     await screen.findByRole("heading", { name: "Read Only Lisbon" });
-    await user.click(screen.getByRole("link", { name: "Illuc home" }));
+    await user.click(screen.getByRole("link", { name: "Back to trips" }));
     await screen.findByRole("heading", { name: "My trips" });
     expect(window.location.pathname).toBe("/");
   });

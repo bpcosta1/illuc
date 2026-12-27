@@ -8,4 +8,4 @@ Edit [OpenAPI](../backend/openapi.yaml) first. Run `bun run api:generate` in thi
 
 ## UI checks
 
-Use the [design system](../DESIGN.md) and [shared asset credits](../assets/ui/PROVENANCE.md). Vitest uses the [DOM test setup](src/test/setup.ts). Map browser tests serve the built `dist/` directory, so rebuild after source changes. See [integration checks](../CONTRIBUTING.md#integration-checks) for both browser suites.
+Use the [design system](../DESIGN.md) and [shared asset credits](../assets/ui/PROVENANCE.md). The trip workspace uses three top-level destinations (**Plan**, **Saved**, **Bookings**), clickable trip titles for details, resizable desktop list/map panels, a single phone **List / Map** switch, and chronological Bookings with an on-demand details drawer. Vitest uses the [DOM test setup](src/test/setup.ts). Map browser tests serve the built `dist/` directory, so rebuild after source changes. See [integration checks](../CONTRIBUTING.md#integration-checks) for both browser suites.

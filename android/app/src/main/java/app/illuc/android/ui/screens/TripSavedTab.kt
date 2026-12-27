@@ -122,6 +122,7 @@ internal fun filterSavedPlaces(
 internal fun TripSavedTab(
     snapshot: TripSnapshot,
     days: List<ItineraryDay>,
+    isUndated: Boolean,
     activeFilter: SavedFilterSelection,
     searchQuery: String,
     canEdit: Boolean,
@@ -129,6 +130,7 @@ internal fun TripSavedTab(
     listState: LazyListState,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
+    onSetDates: () -> Unit,
     onFilterChange: (SavedFilterSelection) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenMap: (String?) -> Unit,
@@ -210,6 +212,48 @@ internal fun TripSavedTab(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
+        if (isUndated) {
+            item(key = "undated_trip_banner") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "No dates set yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primaryText,
+                            )
+                            Text(
+                                text = "Collect ideas here, then add dates when ready.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.secondaryText,
+                            )
+                        }
+                        if (canEdit) {
+                            TextButton(
+                                onClick = onSetDates,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text("Set dates")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Search input matching android-saved.png
         item(key = "saved_search") {
             OutlinedTextField(

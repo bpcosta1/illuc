@@ -2,7 +2,8 @@ package app.illuc.android.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,38 +14,35 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,19 +50,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
@@ -79,18 +75,14 @@ import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.FeaturedTicketItem
-import java.time.Instant
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.LaunchedEffect
 import app.illuc.android.util.TripPlanningLogic
+import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 enum class BookingsFilter(val label: String) {
     ALL("All"),
     MINE("Mine"),
-    TRANSPORT("Transport"),
-    STAYS("Stays"),
-    ACTIVITIES("Activities"),
 }
 
 @Composable
@@ -108,11 +100,11 @@ internal fun TripBookingsTab(
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
     onSelectFilter: (BookingsFilter) -> Unit,
-    onAddBooking: () -> Unit,
-    onAddQuickTicket: () -> Unit,
+    addHandlers: BookingAddHandlers,
     onOpenBookingDetail: (TripBooking) -> Unit,
     onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
     onDownloadTicket: (String) -> Unit,
+    onCopiedFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
 ) {
@@ -127,31 +119,35 @@ internal fun TripBookingsTab(
     var pastExpanded by rememberSaveable { mutableStateOf(false) }
     var addMenuOpen by remember { mutableStateOf(false) }
 
-    val filteredBookings = remember(allBookings, ticketsByBookingId, activeFilter, currentUserId) {
+    val showMineFilter = remember(tickets, members, currentUserId, snapshot.trip.memberCount, allBookings.size) {
+        BookingsTimeline.shouldOfferMineFilter(
+            tickets = tickets,
+            members = members,
+            currentUserId = currentUserId,
+            tripMemberCount = snapshot.trip.memberCount,
+            totalBookings = allBookings.size,
+        )
+    }
+    val effectiveFilter = if (showMineFilter) activeFilter else BookingsFilter.ALL
+
+    val filteredBookings = remember(allBookings, ticketsByBookingId, effectiveFilter, currentUserId) {
         allBookings.filter { booking ->
-            when (activeFilter) {
+            when (effectiveFilter) {
                 BookingsFilter.ALL -> true
                 BookingsFilter.MINE -> ticketsByBookingId[booking.id].orEmpty().any {
                     TripPlanningLogic.isTicketForUser(it.ticket, currentUserId)
                 }
-                BookingsFilter.TRANSPORT -> booking.category == StopCategory.FLIGHT || booking.category == StopCategory.TRANSIT
-                BookingsFilter.STAYS -> booking.category == StopCategory.LODGING
-                BookingsFilter.ACTIVITIES -> booking.category == StopCategory.ACTIVITY || booking.category == StopCategory.FOOD || booking.category == StopCategory.OTHER
             }
         }
     }
 
-    val (pastBookings, upcomingBookings) = remember(filteredBookings, stopsById, today) {
-        val (past, upcoming) = filteredBookings.partition { TripPlanningLogic.isBookingPast(it, stopsById, today) }
-        val sortedUpcoming = upcoming.sortedWith(
-            compareBy(
-                { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "9999-99-99" },
-                { TripPlanningLogic.bookingEffectiveTime(it, stopsById) ?: "99:99" },
-                { it.title.lowercase() },
-            ),
+    val (pastEvents, upcomingEvents) = remember(filteredBookings, stopsById, snapshot.trip.homeTimeZone, today) {
+        BookingsTimeline.buildEvents(
+            bookings = filteredBookings,
+            stopsById = stopsById,
+            tripHomeTimeZone = snapshot.trip.homeTimeZone,
+            today = today,
         )
-        val sortedPast = past.sortedByDescending { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "" }
-        sortedPast to sortedUpcoming
     }
 
     var ticketClock by remember { mutableStateOf(Instant.now()) }
@@ -163,16 +159,27 @@ internal fun TripBookingsTab(
     }
     val featuredTickets = remember(snapshot, tickets, currentUserId, filteredBookings, ticketClock) {
         val bookingIds = filteredBookings.mapTo(mutableSetOf()) { it.id }
-        TripPlanningLogic.selectRelevantTickets(snapshot, tickets.filter { it.ticket.bookingId in bookingIds }, currentUserId, ticketClock)
+        TripPlanningLogic.selectRelevantTickets(
+            snapshot = snapshot,
+            tickets = tickets.filter { it.ticket.bookingId in bookingIds },
+            currentUserId = currentUserId,
+            now = ticketClock,
+        )
     }
-    val featuredTicket = featuredTickets.singleOrNull()
+    val inlineNextPassEventId = remember(upcomingEvents, pastEvents, featuredTickets) {
+        BookingsTimeline.findInlineNextPassEventId(upcomingEvents + pastEvents, featuredTickets)
+    }
+
     var choosingTicket by remember { mutableStateOf(false) }
     if (choosingTicket && featuredTickets.isNotEmpty()) {
         TicketChoicesDialog(
             choices = featuredTickets,
             members = members,
             isOnline = isOnline,
-            onSelect = { item -> choosingTicket = false; onOpenTicket(item.booking, item.ticketState) },
+            onSelect = { item ->
+                choosingTicket = false
+                onOpenTicket(item.booking, item.ticketState)
+            },
             onDismiss = { choosingTicket = false },
         )
     }
@@ -189,92 +196,94 @@ internal fun TripBookingsTab(
         }
     }
 
+    fun triggerPassAction(item: FeaturedTicketItem) {
+        val st = item.ticketState
+        when {
+            st.ticket.isIssuerOnly -> st.ticket.url?.let { openExternalWebUrl(context, it) }
+            st.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE -> onOpenTicket(item.booking, st)
+            else -> onDownloadTicket(st.ticket.id)
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
-        // Section header: Bookings & tickets   [+ Add]
-        item(key = "bookings_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Bookings & tickets",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.primaryText,
+        if (showMineFilter || canEdit) {
+            item(key = "bookings_toolbar") {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (canEdit) {
-                    Box {
-                        IllucActionButton(
-                            onClick = { addMenuOpen = true },
-                            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                        ActionMenu(addMenuOpen, menuBackdrop, { addMenuOpen = false }) {
-                            MenuAction("Add ticket or pass (creates booking)", Icons.Outlined.ConfirmationNumber) {
-                                addMenuOpen = false
-                                onAddQuickTicket()
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    if (showMineFilter) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BookingsFilter.entries.forEach { filter ->
+                                val active = effectiveFilter == filter
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+                                    label = "Booking filter bg",
+                                )
+                                val pillInk by animateColorAsState(
+                                    targetValue = if (active) colors.onAction else colors.primaryText,
+                                    animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
+                                    label = "Booking filter ink",
+                                )
+                                Surface(
+                                    onClick = { onSelectFilter(filter) },
+                                    shape = CircleShape,
+                                    color = pillBg,
+                                    contentColor = pillInk,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .semantics { selected = active },
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = filter.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        )
+                                    }
+                                }
                             }
-                            MenuAction("Add booking / reservation", Icons.Rounded.Add) {
-                                addMenuOpen = false
-                                onAddBooking()
-                            }
                         }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
                     }
-                }
-            }
-        }
 
-        // Filter pills: All, Mine, Transport, Stays, Activities
-        item(key = "booking_filters") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(BookingsFilter.entries, key = { it.name }) { filter ->
-                    val active = activeFilter == filter
-                    val pillBg by animateColorAsState(
-                        targetValue = if (active) colors.action else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-                        label = "Booking filter bg",
-                    )
-                    val pillInk by animateColorAsState(
-                        targetValue = if (active) colors.onAction else colors.primaryText,
-                        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-                        label = "Booking filter ink",
-                    )
-                    Surface(
-                        onClick = { onSelectFilter(filter) },
-                        shape = CircleShape,
-                        color = pillBg,
-                        contentColor = pillInk,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 38.dp)
-                            .semantics { selected = active },
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            )
+                    if (canEdit) {
+                        Box {
+                            IllucActionButton(
+                                onClick = { addMenuOpen = true },
+                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Add", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                            ActionMenu(addMenuOpen, menuBackdrop, { addMenuOpen = false }) {
+                                BookingAddOption.entries.forEach { option ->
+                                    val icon = when (option) {
+                                        BookingAddOption.RESERVATION -> Icons.AutoMirrored.Rounded.ReceiptLong
+                                        BookingAddOption.STAY -> Icons.Rounded.Bed
+                                        BookingAddOption.TRANSPORTATION -> Icons.Rounded.Flight
+                                        BookingAddOption.FILE_LINK -> Icons.Outlined.ConfirmationNumber
+                                    }
+                                    MenuAction(option.label, icon) {
+                                        addMenuOpen = false
+                                        dispatchBookingAddOption(option, addHandlers)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -292,165 +301,68 @@ internal fun TripBookingsTab(
             }
         }
 
-        if (featuredTickets.size > 1) {
-            val lead = featuredTickets.first()
-            item(key = "featured_ticket_choices") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (colors.isDark) Color(0xFF1F232A) else Color(0xFF1A1B1E),
-                    contentColor = Color.White,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ConfirmationNumber,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "My next ticket",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
-                                )
-                            }
-                            Text(
-                                text = "${featuredTickets.size} matching tickets",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.78f),
-                            )
-                        }
-                        Text(
-                            text = lead.stop?.title ?: lead.booking.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Surface(
-                            onClick = { choosingTicket = true },
-                            shape = CircleShape,
-                            color = Color.White,
-                            contentColor = Color(0xFF111111),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Choose ticket", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Featured dark notched ticket card matching android-bookings.png
-        if (featuredTicket != null) {
-            item(key = "featured_ticket_${featuredTicket.ticketState.ticket.id}") {
-                MyNextTicketCard(
-                    item = featuredTicket,
-                    holderName = holderSummary(featuredTicket.ticketState.ticket.holderIds),
-                    today = today,
-                    isOnline = isOnline,
-                    onOpenBooking = { onOpenBookingDetail(featuredTicket.booking) },
-                    onPrimaryAction = {
-                        val st = featuredTicket.ticketState
-                        when {
-                            st.ticket.isIssuerOnly -> st.ticket.url?.let { openExternalWebUrl(context, it) }
-                            st.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE -> onOpenTicket(featuredTicket.booking, st)
-                            else -> onDownloadTicket(st.ticket.id)
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        // All bookings heading + count
-        item(key = "all_bookings_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (activeFilter == BookingsFilter.ALL) "All bookings" else activeFilter.label,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                val count = upcomingBookings.size
-                Text(
-                    text = if (count == 1) "1 booking" else "$count bookings",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.secondaryText,
-                )
-            }
-        }
-
-        if (upcomingBookings.isEmpty() && pastBookings.isEmpty()) {
+        if (upcomingEvents.isEmpty() && pastEvents.isEmpty()) {
             item(key = "bookings_empty") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("No bookings yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = "File hotel confirmations, train references, museum tickets, and boarding passes here - even before assigning them to a day.",
+                            text = if (effectiveFilter == BookingsFilter.MINE) "No passes shared with you yet" else "No bookings yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (effectiveFilter == BookingsFilter.MINE) {
+                                "Switch to All to see shared confirmations, or add your own file or link."
+                            } else {
+                                "Keep reservations, stays, transportation confirmations, and files or links together in chronological order."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.secondaryText,
                         )
-                        if (canEdit) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = onAddQuickTicket) { Text("+ Add ticket") }
-                                TextButton(onClick = onAddBooking) { Text("+ Add booking") }
+                        if (effectiveFilter == BookingsFilter.MINE) {
+                            TextButton(onClick = { onSelectFilter(BookingsFilter.ALL) }) {
+                                Text("Show all")
                             }
                         }
                     }
                 }
             }
         } else {
-            items(upcomingBookings, key = { it.id }) { booking ->
-                val bookingTickets = ticketsByBookingId[booking.id].orEmpty()
-                val linkedStops = booking.stopIds.mapNotNull { stopsById[it] }
-                val hasDiscrepancy = linkedStops.any { TripPlanningLogic.bookingTimeDiscrepancy(booking, it) != null }
-                BookingListRow(
-                    booking = booking,
-                    subtitle = formatBookingRowSubtitle(booking, linkedStops, today),
+            items(upcomingEvents, key = { it.id }) { event ->
+                val bookingTickets = ticketsByBookingId[event.booking.id].orEmpty()
+                val hasDiscrepancy = event.stop != null &&
+                    TripPlanningLogic.bookingTimeDiscrepancy(event.booking, event.stop) != null
+                val inlinePasses = if (event.id == inlineNextPassEventId) featuredTickets else emptyList()
+
+                BookingTimelineRow(
+                    event = event,
+                    today = today,
                     ticketCount = bookingTickets.size,
                     offlineReadyCount = bookingTickets.count { it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE },
                     hasDiscrepancy = hasDiscrepancy,
-                    onClick = { onOpenBookingDetail(booking) },
+                    inlineNextPasses = inlinePasses,
+                    holderSummary = ::holderSummary,
+                    isOnline = isOnline,
+                    onOpenDetail = { onOpenBookingDetail(event.booking) },
+                    onOpenNextPass = {
+                        if (inlinePasses.size > 1) choosingTicket = true
+                        else inlinePasses.singleOrNull()?.let(::triggerPassAction)
+                    },
+                    onCopiedReference = { code ->
+                        copyTextToClipboard(context, "Booking reference", code)
+                        onCopiedFeedback("Booking reference copied.")
+                    },
                 )
             }
         }
 
-        if (pastBookings.isNotEmpty()) {
+        if (pastEvents.isNotEmpty()) {
             item(key = "past_bookings_toggle") {
                 val chevronRotation by animateFloatAsState(
                     targetValue = if (pastExpanded) 180f else 0f,
@@ -460,13 +372,14 @@ internal fun TripBookingsTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
                         .clickable { pastExpanded = !pastExpanded }
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Past bookings (${pastBookings.size})",
+                        text = "Past bookings",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.secondaryText,
                     )
@@ -479,213 +392,28 @@ internal fun TripBookingsTab(
                 }
             }
             if (pastExpanded) {
-                items(pastBookings, key = { "past_${it.id}" }) { booking ->
-                    val bookingTickets = ticketsByBookingId[booking.id].orEmpty()
-                    val linkedStops = booking.stopIds.mapNotNull { stopsById[it] }
+                items(pastEvents, key = { "past_${it.id}" }) { event ->
+                    val bookingTickets = ticketsByBookingId[event.booking.id].orEmpty()
+                    val inlinePasses = if (event.id == inlineNextPassEventId) featuredTickets else emptyList()
                     Box(modifier = if (reducedMotion) Modifier else Modifier.animateItem()) {
-                        BookingListRow(
-                            booking = booking,
-                            subtitle = formatBookingRowSubtitle(booking, linkedStops, today),
+                        BookingTimelineRow(
+                            event = event,
+                            today = today,
                             ticketCount = bookingTickets.size,
                             offlineReadyCount = bookingTickets.count { it.offlineStatus == TicketOfflineStatus.AVAILABLE_OFFLINE },
                             hasDiscrepancy = false,
-                            onClick = { onOpenBookingDetail(booking) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MyNextTicketCard(
-    item: FeaturedTicketItem,
-    holderName: String,
-    today: LocalDate,
-    isOnline: Boolean,
-    onOpenBooking: () -> Unit,
-    onPrimaryAction: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalIllucColors.current
-    val canvasColor = colors.canvas
-    val cardBg = if (colors.isDark) Color(0xFF202022) else Color(0xFF141414)
-    val ticket = item.ticketState.ticket
-    val status = item.ticketState.offlineStatus
-
-    val dateLine = remember(item, today) {
-        val parsedDate = DateTimeFormatting.parseLocalDate(item.relevantDate)
-        val dateText = when {
-            parsedDate == null -> null
-            parsedDate == today -> "Today"
-            else -> DateTimeFormatting.formatMapDayPill(item.relevantDate!!)
-        }
-        val whenPart = listOfNotNull(dateText, item.relevantTime?.takeIf { it.isNotBlank() }).joinToString(", ")
-        listOfNotNull(
-            item.stop?.title?.takeIf { it.isNotBlank() && it != item.booking.title },
-            whenPart.takeIf { it.isNotBlank() },
-            ticket.label.takeIf { it.isNotBlank() && it != item.booking.title },
-        ).joinToString(" · ")
-    }
-
-    val statusText = when (status) {
-        TicketOfflineStatus.AVAILABLE_OFFLINE -> "Available offline"
-        TicketOfflineStatus.NOT_DOWNLOADED -> "Not downloaded"
-        TicketOfflineStatus.OUTDATED -> "Update available"
-        TicketOfflineStatus.ISSUER_ONLY -> if (isOnline) "Issuer link · online" else "Issuer link · offline"
-        TicketOfflineStatus.DOWNLOADING -> "Downloading..."
-        TicketOfflineStatus.ERROR -> "Retry download"
-    }
-
-    val buttonLabel = when {
-        ticket.isIssuerOnly -> if (isOnline) "Open issuer link" else "Reconnect for issuer link"
-        status == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Open my ticket"
-        status == TicketOfflineStatus.DOWNLOADING -> "Downloading..."
-        else -> "Download ticket"
-    }
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = cardBg,
-        contentColor = Color.White,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ConfirmationNumber,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "My next ticket",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                        )
-                    }
-                    IconButton(onClick = onOpenBooking) {
-                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "Open booking details", tint = Color.White)
-                    }
-                }
-
-                Text(
-                    text = item.booking.title,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (dateLine.isNotBlank()) {
-                    Text(
-                        text = dateLine,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.74f),
-                    )
-                }
-            }
-
-            // Ticket perforation with circular edge notches matching android-bookings.png
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp),
-            ) {
-                val centerY = size.height / 2f
-                val notchRadius = 10.dp.toPx()
-                drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
-                    start = Offset(notchRadius + 10.dp.toPx(), centerY),
-                    end = Offset(size.width - notchRadius - 10.dp.toPx(), centerY),
-                    strokeWidth = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())),
-                )
-                drawCircle(color = canvasColor, radius = notchRadius, center = Offset(0f, centerY))
-                drawCircle(color = canvasColor, radius = notchRadius, center = Offset(size.width, centerY))
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = holderName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (status == TicketOfflineStatus.AVAILABLE_OFFLINE) {
-                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        }
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.88f),
-                        )
-                    }
-                }
-
-                val buttonEnabled = (ticket.isIssuerOnly && isOnline) ||
-                    status == TicketOfflineStatus.AVAILABLE_OFFLINE ||
-                    (isOnline && status != TicketOfflineStatus.DOWNLOADING)
-
-                Surface(
-                    onClick = { if (buttonEnabled) onPrimaryAction() },
-                    shape = CircleShape,
-                    color = Color.White,
-                    contentColor = Color(0xFF111111),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 50.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                ticket.isIssuerOnly -> Icons.AutoMirrored.Rounded.OpenInNew
-                                status == TicketOfflineStatus.AVAILABLE_OFFLINE -> Icons.Outlined.ConfirmationNumber
-                                else -> Icons.Rounded.CloudDownload
+                            inlineNextPasses = inlinePasses,
+                            holderSummary = ::holderSummary,
+                            isOnline = isOnline,
+                            onOpenDetail = { onOpenBookingDetail(event.booking) },
+                            onOpenNextPass = {
+                                if (inlinePasses.size > 1) choosingTicket = true
+                                else inlinePasses.singleOrNull()?.let(::triggerPassAction)
                             },
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = buttonLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            onCopiedReference = { code ->
+                                copyTextToClipboard(context, "Booking reference", code)
+                                onCopiedFeedback("Booking reference copied.")
+                            },
                         )
                     }
                 }
@@ -695,21 +423,50 @@ private fun MyNextTicketCard(
 }
 
 @Composable
-private fun BookingListRow(
-    booking: TripBooking,
-    subtitle: String,
+private fun BookingTimelineRow(
+    event: BookingTimelineEvent,
+    today: LocalDate,
     ticketCount: Int,
     offlineReadyCount: Int,
     hasDiscrepancy: Boolean,
-    onClick: () -> Unit,
+    inlineNextPasses: List<FeaturedTicketItem>,
+    holderSummary: (List<String>) -> String,
+    isOnline: Boolean,
+    onOpenDetail: () -> Unit,
+    onOpenNextPass: () -> Unit,
+    onCopiedReference: (String) -> Unit,
 ) {
     val colors = LocalIllucColors.current
-    val context = LocalContext.current
+    val booking = event.booking
+    val dateLabel = remember(event.localDate, today) {
+        val parsed = DateTimeFormatting.parseLocalDate(event.localDate)
+        when {
+            parsed == null -> "Date not set"
+            parsed == today -> "Today"
+            else -> DateTimeFormatting.formatMapDayPill(event.localDate!!)
+        }
+    }
+    val whenLine = listOfNotNull(
+        event.legLabel,
+        dateLabel,
+        event.localTimeRange,
+        event.localTimeZone,
+    ).joinToString(" · ")
+
+    val providerLine = listOfNotNull(
+        booking.provider?.takeIf { it.isNotBlank() },
+        booking.title.takeIf { event.legLabel != null && it != event.title },
+    ).joinToString(" · ")
+
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onOpenDetail)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -722,7 +479,7 @@ private fun BookingListRow(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = bookingCategoryIcon(booking.category, booking.title),
+                        imageVector = bookingCategoryIcon(booking.category, event.title),
                         contentDescription = null,
                         tint = colors.primaryText,
                         modifier = Modifier.size(22.dp),
@@ -735,22 +492,31 @@ private fun BookingListRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = booking.title,
+                    text = event.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
                     color = colors.primaryText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = subtitle,
+                    text = whenLine,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.secondaryText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (providerLine.isNotBlank()) {
+                    Text(
+                        text = providerLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 val secondaryMeta = when {
-                    ticketCount > 0 && offlineReadyCount == ticketCount -> "$ticketCount offline ${if (ticketCount == 1) "ticket" else "tickets"}"
-                    ticketCount > 0 -> "$ticketCount ${if (ticketCount == 1) "ticket" else "tickets"}"
+                    ticketCount > 0 && offlineReadyCount == ticketCount -> "$ticketCount offline ${if (ticketCount == 1) "pass" else "passes"}"
+                    ticketCount > 0 -> "$ticketCount ${if (ticketCount == 1) "pass" else "passes"}"
                     else -> ""
                 }
                 if (secondaryMeta.isNotBlank() || hasDiscrepancy) {
@@ -774,36 +540,168 @@ private fun BookingListRow(
 
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
+                contentDescription = "Open booking details",
                 tint = colors.secondaryText,
                 modifier = Modifier.size(22.dp),
             )
         }
+
         booking.referenceCode?.takeIf { it.isNotBlank() }?.let { code ->
-            Row(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(12.dp))
-                .padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(code, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { copyTextToClipboard(context, "Booking reference", code) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surface, RoundedCornerShape(12.dp))
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = code,
+                    modifier = Modifier.weight(1f),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(
+                    onClick = { onCopiedReference(code) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
                     Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Copy")
                 }
             }
         }
+
+        if (inlineNextPasses.isNotEmpty()) {
+            HorizontalDivider(color = colors.divider)
+            InlineNextPassStrip(
+                passes = inlineNextPasses,
+                holderSummary = holderSummary,
+                isOnline = isOnline,
+                onAction = onOpenNextPass,
+            )
+        }
     }
 }
 
-private fun formatBookingRowSubtitle(
-    booking: TripBooking,
-    linkedStops: List<app.illuc.android.data.model.ItineraryStop>,
-    today: LocalDate,
-): String {
-    DateTimeFormatting.formatBookingDateRange(booking.start, booking.end, today)?.let { return it }
-    val firstStop = linkedStops.minByOrNull { it.dayDate }
-    if (firstStop != null) {
-        val dateLabel = DateTimeFormatting.formatMapDayPill(firstStop.dayDate)
-        val time = firstStop.start?.time?.takeIf { it.isNotBlank() }
-        return if (time != null) "$dateLabel · $time" else dateLabel
+@Composable
+private fun InlineNextPassStrip(
+    passes: List<FeaturedTicketItem>,
+    holderSummary: (List<String>) -> String,
+    isOnline: Boolean,
+    onAction: () -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    val lead = passes.first()
+    val ticket = lead.ticketState.ticket
+    val status = lead.ticketState.offlineStatus
+
+    val statusText = when {
+        passes.size > 1 -> "${passes.size} passes ready"
+        status == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Available offline"
+        status == TicketOfflineStatus.NOT_DOWNLOADED -> "Not downloaded"
+        status == TicketOfflineStatus.OUTDATED -> "Update available"
+        status == TicketOfflineStatus.ISSUER_ONLY -> if (isOnline) "Issuer link · online" else "Issuer link · offline"
+        status == TicketOfflineStatus.DOWNLOADING -> "Downloading..."
+        else -> "Retry download"
     }
-    return booking.provider?.takeIf { it.isNotBlank() } ?: "Unscheduled"
+
+    val buttonLabel = when {
+        passes.size > 1 -> "Choose pass"
+        ticket.isIssuerOnly -> if (isOnline) "Open issuer link" else "Offline"
+        status == TicketOfflineStatus.AVAILABLE_OFFLINE -> "Open pass"
+        status == TicketOfflineStatus.DOWNLOADING -> "Downloading..."
+        else -> "Download pass"
+    }
+
+    val buttonEnabled = passes.size > 1 ||
+        (ticket.isIssuerOnly && isOnline) ||
+        status == TicketOfflineStatus.AVAILABLE_OFFLINE ||
+        (isOnline && status != TicketOfflineStatus.DOWNLOADING)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ConfirmationNumber,
+                        contentDescription = null,
+                        tint = colors.primaryText,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Next pass",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primaryText,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (passes.size == 1 && status == TicketOfflineStatus.AVAILABLE_OFFLINE) {
+                        Icon(Icons.Rounded.Check, null, tint = colors.primaryText, modifier = Modifier.size(14.dp))
+                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.secondaryText,
+                    )
+                }
+            }
+            Text(
+                text = if (passes.size > 1) {
+                    "${lead.ticketState.ticket.label} and ${passes.size - 1} more"
+                } else {
+                    listOfNotNull(
+                        ticket.label.takeIf { it.isNotBlank() },
+                        holderSummary(ticket.holderIds),
+                    ).joinToString(" · ")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IllucActionButton(
+                onClick = { if (buttonEnabled) onAction() },
+                enabled = buttonEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = when {
+                        passes.size > 1 -> Icons.Outlined.ConfirmationNumber
+                        ticket.isIssuerOnly -> Icons.AutoMirrored.Rounded.OpenInNew
+                        status == TicketOfflineStatus.AVAILABLE_OFFLINE -> Icons.Outlined.ConfirmationNumber
+                        else -> Icons.Rounded.CloudDownload
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(buttonLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }

@@ -105,7 +105,7 @@ internal fun TripItineraryTab(
     snapshot: TripSnapshot,
     days: List<ItineraryDay>,
     selectedDayDate: String?,
-    transportStops: List<ItineraryStop>?,
+    isUndated: Boolean,
     selectedStopId: String?,
     dayRouteStates: Map<String, DayRouteState>,
     routingNotice: String?,
@@ -118,6 +118,8 @@ internal fun TripItineraryTab(
     onSelectDay: (String?) -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddStop: (String?) -> Unit,
+    onSetDates: () -> Unit,
+    onGoToSaved: () -> Unit,
     onEditDay: (ItineraryDay) -> Unit,
     onSelectStop: (ItineraryStop) -> Unit,
     onEditStop: (ItineraryStop) -> Unit,
@@ -148,12 +150,31 @@ internal fun TripItineraryTab(
     val timeConflicts = remember(activeDay?.stops) {
         activeDay?.stops?.let { TripPlanningLogic.findSameDayTimeConflicts(it) }.orEmpty()
     }
+    val activeDateSummary = remember(snapshot.trip.startDate, snapshot.trip.endDate, days, selectedDayDate) {
+        when {
+            !selectedDayDate.isNullOrBlank() -> DateTimeFormatting.formatDayHeader(selectedDayDate)
+            !snapshot.trip.startDate.isNullOrBlank() || !snapshot.trip.endDate.isNullOrBlank() ->
+                DateTimeFormatting.formatCompactRange(snapshot.trip.startDate, snapshot.trip.endDate)
+            days.isNotEmpty() -> DateTimeFormatting.formatCompactRange(days.first().date, days.last().date)
+            else -> null
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
-        if (transportStops == null && days.isNotEmpty()) {
+        if (!activeDateSummary.isNullOrBlank()) {
+            item(key = "active_plan_date") {
+                Text(
+                    text = activeDateSummary,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.secondaryText,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (days.isNotEmpty()) {
             item(key = "day_cards") {
                 val dayRowState = rememberLazyListState()
                 LaunchedEffect(selectedDayDate, days) {
@@ -200,56 +221,11 @@ internal fun TripItineraryTab(
                 }
             }
         }
-        if (transportStops == null && routingNotice != null) item(key = "routing_notice") {
+        if (routingNotice != null) item(key = "routing_notice") {
             Text(routingNotice, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
         }
-        if (transportStops != null) {
-            if (transportStops.isEmpty()) {
-                item(key = "transport_empty") {
-                    Text(
-                        text = "No flights or transit legs planned yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.secondaryText,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    )
-                }
-            } else {
-                itemsIndexed(transportStops, key = { _, stop -> "tr_${stop.id}" }) { index, stop ->
-                    val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
-                    TimelineStopItem(
-                        stop = stop,
-                        number = index + 1,
-                        showDateTag = true,
-                        selected = selectedStopId == stop.id,
-                        conflictNote = null,
-                        linkedBookings = stopBookings,
-                        ticketsByBookingId = ticketsByBookingId,
-                        tripHomeTimeZone = snapshot.trip.homeTimeZone,
-                        canEdit = canEdit,
-                        canMoveUp = false,
-                        canMoveDown = false,
-                        actionsEnabled = !isMutating,
-                        menuBackdrop = menuBackdrop,
-                        onSelect = { onSelectStop(stop) },
-                        onShowOnMap = { onOpenMap(stop.id) },
-                        directionsLabel = "Open destination",
-                        onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
-                        onCopyAddress = { addr ->
-                            copyTextToClipboard(context, "Address", addr)
-                            onCopiedFeedback("Address copied.")
-                        },
-                        onOpenTicketShortcut = onOpenTicketShortcut,
-                        onEdit = { onEditStop(stop) },
-                        onMoveUp = {},
-                        onMoveDown = {},
-                        onMoveToDay = { onMoveStopToDay(stop) },
-                        onLinkBooking = { onLinkBookingForStop(stop) },
-                        onDelete = { onDeleteStop(stop) },
-                    )
-                }
-            }
-        } else if (activeDay != null) {
+        if (activeDay != null) {
             // Single selected day (primary mockup view!)
             item(key = "day_meta_${activeDay.date}") {
                 DayMetadataHeader(
@@ -459,13 +435,35 @@ internal fun TripItineraryTab(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                     ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("No days planned yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Set trip dates or add your first stop to start building the itinerary.",
+                                text = if (isUndated) "No dates set yet" else "No stops yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (isUndated) {
+                                    "Collect ideas in Saved while dates are open, or set trip dates when you are ready to plan day by day."
+                                } else {
+                                    "Add your first stop to start building the itinerary."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.secondaryText,
                             )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (canEdit && isUndated) {
+                                    TextButton(onClick = onSetDates) { Text("Set dates") }
+                                }
+                                if (isUndated) {
+                                    TextButton(onClick = onGoToSaved) { Text("Go to Saved") }
+                                }
+                                if (canEdit) {
+                                    TextButton(onClick = { onAddStop(null) }) { Text("+ Add stop") }
+                                }
+                            }
                         }
                     }
                 }
