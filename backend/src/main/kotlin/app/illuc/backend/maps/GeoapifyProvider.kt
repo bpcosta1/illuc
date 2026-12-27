@@ -9,7 +9,13 @@ import kotlinx.serialization.json.doubleOrNull
 import java.time.ZoneId
 
 internal interface GeocodingProvider {
-    suspend fun search(query: String, bias: Coordinates?, limit: Int, autocomplete: Boolean): List<Location>
+    suspend fun search(
+        query: String,
+        bias: Coordinates?,
+        limit: Int,
+        autocomplete: Boolean,
+        bounds: PlaceArea.Bounds? = null,
+    ): List<Location>
     suspend fun reverse(point: Coordinates, limit: Int): List<Location>
 }
 
@@ -28,14 +34,23 @@ internal class GeoapifyProvider(
 ) : GeocodingProvider,
     PlacesProvider,
     RoutingProvider {
-    override suspend fun search(query: String, bias: Coordinates?, limit: Int, autocomplete: Boolean): List<Location> {
+    override suspend fun search(
+        query: String,
+        bias: Coordinates?,
+        limit: Int,
+        autocomplete: Boolean,
+        bounds: PlaceArea.Bounds?,
+    ): List<Location> {
         val path = if (autocomplete) "/v1/geocode/autocomplete" else "/v1/geocode/search"
-        val params = mapOf(
+        val params = linkedMapOf(
             "text" to query,
             "limit" to limit.toString(),
             "format" to "geojson",
             "bias" to (bias?.let { "proximity:${it.lonLat()}" } ?: "countrycode:none"),
         )
+        if (bounds != null) {
+            params["filter"] = "rect:${bounds.west},${bounds.south},${bounds.east},${bounds.north}"
+        }
         return locations(http.get(endpoint, path, params, cacheable = true), limit)
     }
 

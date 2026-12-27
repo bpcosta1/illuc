@@ -196,7 +196,6 @@ export function useDayTravel(
     const result: Record<string, TravelLeg> = {};
     for (const edge of edges) {
       const route = results.get(tripId + edge.key) ?? saved.get(edge.key);
-      if (!route && !active) continue;
       const available = edge.availableMs;
       const shortfallMinutes = route && available != null && available >= 0 && route.durationSeconds * 1000 > available
         ? Math.ceil((route.durationSeconds * 1000 - available) / 60_000)
@@ -204,7 +203,7 @@ export function useDayTravel(
       result[edge.from] = { toStopId: edge.to, mode: edge.mode, route, shortfallMinutes };
     }
     return result;
-  }, [active, edges, results, saved, tripId]);
+  }, [edges, results, saved, tripId]);
 
   // Explicit day calculations also feed the timeline and remain usable when
   // automatic provider requests are disabled.

@@ -2304,3 +2304,86 @@
     width: 48px;
   }
 }
+
+/* Issue #1: Scoped search controls, selected place summary, and full journey framing */
+.search-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+}
+
+.plan-top-bar .search-scope-bar {
+  margin-top: 0;
+  padding: 2px 8px 4px;
+}
+
+.search-scope-label {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.search-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.search-scope-chip--active {
+  background: var(--color-action);
+  color: var(--color-on-action);
+  border-color: var(--color-action);
+}
+
+.search-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.selected-place-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface-subtle);
+  font-size: 0.85rem;
+}
+
+.selected-place-summary-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.selected-place-summary-copy strong,
+.selected-place-summary-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selected-place-summary-copy span {
+  color: var(--color-text-secondary);
+}
+
+.plan-full-journey-btn {
+  padding-inline: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}

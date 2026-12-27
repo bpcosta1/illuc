@@ -224,7 +224,7 @@ export function SavedPlaceActionsMenu({
             onClick={() => ref.current?.removeAttribute("open")}
           >
             <DirectionsIcon size={15} />
-            Directions
+            Open destination
           </a>
         )}
         {plannedMatches.length > 0 && onViewInItinerary && (

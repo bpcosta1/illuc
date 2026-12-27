@@ -219,6 +219,84 @@ data class StopDraft(
         )
     }
 
+    fun withRenamedTitle(newTitle: String): StopDraft = copy(title = newTitle)
+
+    fun withSelectedLocation(place: PlaceLocation, selectedSavedPlaceId: String? = null): StopDraft {
+        val shouldPrefillTitle = title.isBlank() || (!isEditing && title == locationName)
+        return copy(
+            title = if (shouldPrefillTitle) place.name.take(200) else title,
+            locationName = place.name,
+            locationAddress = place.address.orEmpty(),
+            locationLatitude = place.latitude?.toString().orEmpty(),
+            locationLongitude = place.longitude?.toString().orEmpty(),
+            locationMetadata = place.metadata,
+            savedPlaceId = selectedSavedPlaceId,
+        )
+    }
+
+    fun withReplacedLocationName(newName: String): StopDraft {
+        if (newName == locationName) return this
+        val hasAttachedPin = locationLatitude.isNotBlank() ||
+            locationLongitude.isNotBlank() ||
+            locationMetadata != null ||
+            savedPlaceId != null
+        return if (hasAttachedPin) {
+            copy(
+                locationName = newName,
+                locationAddress = "",
+                locationLatitude = "",
+                locationLongitude = "",
+                locationMetadata = null,
+                savedPlaceId = null,
+            )
+        } else {
+            copy(locationName = newName, savedPlaceId = null)
+        }
+    }
+
+    fun withClearedLocation(): StopDraft = copy(
+        locationName = "",
+        locationAddress = "",
+        locationLatitude = "",
+        locationLongitude = "",
+        locationMetadata = null,
+        savedPlaceId = null,
+    )
+
+    fun withSelectedArrivalLocation(place: PlaceLocation): StopDraft = copy(
+        arrivalLocationName = place.name,
+        arrivalLocationAddress = place.address.orEmpty(),
+        arrivalLocationLatitude = place.latitude?.toString().orEmpty(),
+        arrivalLocationLongitude = place.longitude?.toString().orEmpty(),
+        arrivalLocationMetadata = place.metadata,
+    )
+
+    fun withReplacedArrivalLocationName(newName: String): StopDraft {
+        if (newName == arrivalLocationName) return this
+        val hasAttachedPin = arrivalLocationLatitude.isNotBlank() ||
+            arrivalLocationLongitude.isNotBlank() ||
+            arrivalLocationMetadata != null
+        return if (hasAttachedPin) {
+            copy(
+                arrivalLocationName = newName,
+                arrivalLocationAddress = "",
+                arrivalLocationLatitude = "",
+                arrivalLocationLongitude = "",
+                arrivalLocationMetadata = null,
+            )
+        } else {
+            copy(arrivalLocationName = newName)
+        }
+    }
+
+    fun withClearedArrivalLocation(): StopDraft = copy(
+        arrivalLocationName = "",
+        arrivalLocationAddress = "",
+        arrivalLocationLatitude = "",
+        arrivalLocationLongitude = "",
+        arrivalLocationMetadata = null,
+    )
+
     fun buildBookingInputs(): List<BookingReferenceInputDto> = bookings
         .filter { it.referenceCode.isNotBlank() || it.provider.isNotBlank() || it.url.isNotBlank() || it.notes.isNotBlank() }
         .map { b ->

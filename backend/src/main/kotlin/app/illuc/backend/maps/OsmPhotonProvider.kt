@@ -13,7 +13,13 @@ internal class OsmPhotonProvider(
     private val endpoint: ProviderEndpoint,
     private val http: MapProviderHttp,
 ) : GeocodingProvider {
-    override suspend fun search(query: String, bias: Coordinates?, limit: Int, autocomplete: Boolean): List<Location> {
+    override suspend fun search(
+        query: String,
+        bias: Coordinates?,
+        limit: Int,
+        autocomplete: Boolean,
+        bounds: PlaceArea.Bounds?,
+    ): List<Location> {
         val params = linkedMapOf(
             "q" to query,
             "limit" to limit.toString(),
@@ -21,6 +27,14 @@ internal class OsmPhotonProvider(
         if (bias != null) {
             params["lat"] = formatRounded(bias.latitude, decimals = 2)
             params["lon"] = formatRounded(bias.longitude, decimals = 2)
+        }
+        if (bounds != null) {
+            params["bbox"] = listOf(
+                formatRounded(bounds.west, decimals = 2),
+                formatRounded(bounds.south, decimals = 2),
+                formatRounded(bounds.east, decimals = 2),
+                formatRounded(bounds.north, decimals = 2),
+            ).joinToString(",")
         }
         return parseFeatures(http.get(endpoint, "/api", params, cacheable = true), limit)
     }

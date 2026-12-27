@@ -6,6 +6,7 @@ import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.http.StaleRevisionException
 import app.illuc.backend.http.ValidationException
 import app.illuc.backend.itinerary.ItineraryStop
+import app.illuc.backend.itinerary.Location
 import app.illuc.backend.trips.TripService
 import java.time.Clock
 import java.util.UUID
@@ -15,7 +16,7 @@ import kotlin.math.sin
 
 internal class MapService(
     configuration: MapConfig,
-    private val trips: TripService,
+    private val trips: TripService?,
     private val clock: Clock,
     private val http: MapProviderHttp = MapProviderHttp(clock),
 ) : AutoCloseable {
@@ -48,6 +49,95 @@ internal class MapService(
         session.bucket.take()
     }
 
+    suspend fun searchLocations(
+        query: String,
+        bias: Coordinates?,
+        bounds: PlaceArea.Bounds?,
+        limit: Int,
+        autocomplete: Boolean,
+        sessionId: UUID,
+    ): List<Location> {
+        val provider = geocoder ?: throw mapsUnavailable()
+        checkBudget(sessionId)
+        val upstreamLimit = maxOf(limit * 3, 18).coerceAtMost(25)
+
+        if (bias == null && bounds == null) {
+            val global = provider.search(
+                query = query,
+                bias = null,
+                limit = upstreamLimit,
+                autocomplete = autocomplete,
+                bounds = null,
+            )
+            return PlaceSearchRanking.rankAndDeduplicate(global, query, bias = null, bounds = null, limit = limit)
+        }
+
+        val effectiveCenter = bias ?: PlaceSearchRanking.boundsCenter(requireNotNull(bounds))
+        val localBounds = bounds ?: PlaceSearchRanking.defaultLocalBounds(effectiveCenter)
+
+        if (PlaceSearchRanking.isLikelyAirportCodeQuery(query)) {
+            val global = provider.search(
+                query = query,
+                bias = effectiveCenter,
+                limit = upstreamLimit,
+                autocomplete = autocomplete,
+                bounds = null,
+            )
+            val local = try {
+                provider.search(
+                    query = query,
+                    bias = effectiveCenter,
+                    limit = upstreamLimit,
+                    autocomplete = autocomplete,
+                    bounds = localBounds,
+                )
+            } catch (_: MapsException) {
+                emptyList()
+            }
+            return PlaceSearchRanking.rankAndDeduplicate(
+                candidates = local + global,
+                query = query,
+                bias = effectiveCenter,
+                bounds = localBounds,
+                limit = limit,
+            )
+        }
+
+        val local = provider.search(
+            query = query,
+            bias = effectiveCenter,
+            limit = upstreamLimit,
+            autocomplete = autocomplete,
+            bounds = localBounds,
+        )
+        val strongLocal = PlaceSearchRanking.countStrongLocalMatches(local, query, effectiveCenter, localBounds)
+        val needsFallback = strongLocal < limit ||
+            PlaceSearchRanking.looksExplicitlyQualified(query) ||
+            PlaceSearchRanking.hasPotentialAirportCodeToken(query)
+        val fallback = if (needsFallback) {
+            try {
+                provider.search(
+                    query = query,
+                    bias = effectiveCenter,
+                    limit = upstreamLimit,
+                    autocomplete = autocomplete,
+                    bounds = null,
+                )
+            } catch (_: MapsException) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        return PlaceSearchRanking.rankAndDeduplicate(
+            candidates = local + fallback,
+            query = query,
+            bias = effectiveCenter,
+            bounds = localBounds,
+            limit = limit,
+        )
+    }
+
     suspend fun calculate(request: RouteRequest, sessionId: UUID, userId: UUID): ResolvedRoute {
         if (request.waypoints.size !in 2..12) invalidMapField("waypoints", "Provide 2 to 12 waypoints.")
         if ((request.tripId == null) != (request.expectedRevision == null) ||
@@ -69,7 +159,7 @@ internal class MapService(
         val ids = stopIds.filterNotNull()
         if (ids.size != ids.distinct().size) invalidMapField("waypoints", "Each itinerary stop may appear only once.")
         val tripId = request.tripId?.let { parseMapUuid(it, "tripId") }
-        val context = tripId?.let { trips.getRoutingContext(it, userId, includeStops = ids.isNotEmpty()) }
+        val context = tripId?.let { requireNotNull(trips).getRoutingContext(it, userId, includeStops = ids.isNotEmpty()) }
         val provider = router ?: throw mapsUnavailable()
         val tripRevision = context?.revision
         if (tripRevision != null && request.expectedRevision != tripRevision) {

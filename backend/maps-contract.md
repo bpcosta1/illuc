@@ -6,6 +6,8 @@
 
 Read the style and capability flags from `GET /api/v1/maps/config` independently. A working basemap does not guarantee lookup or routing. Debounce autocomplete by 300 ms, cancel superseded calls and ignore late results. Use the committed search for submitted text. Keep a manual pin's coordinates when applying a reverse lookup. Place detail IDs belong to the current provider.
 
+`/api/v1/maps/geocode` and `/api/v1/maps/autocomplete` accept optional `latitude`/`longitude` bias and optional `west`/`south`/`east`/`north` bounds (all four required together, positive spans up to five degrees per axis). When a local scope is supplied, the server retrieves a wider local candidate pool before ranking and deduplicating so local matches are not dropped by early truncation, while preserving explicit distant place queries and airport code lookups. Clients apply one shared visible search scope across map, Saved, Add stop and edit flows (explicit area or `Anywhere`, then active day city or reliable local context excluding distant departures, then trip destination), deduplicate saved and provider results, and keep typed text separate from selected place metadata so replacing a location detaches stale coordinates while renaming a visit keeps its pin.
+
 For viewport searches, split antimeridian crossings into two requests. Bounds need positive spans of at most five degrees per axis. Preserve source metadata and credits. Time zone suggestions require an explicit choice before they affect a scheduled moment.
 
 ## Route calculation

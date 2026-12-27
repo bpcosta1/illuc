@@ -3,6 +3,7 @@ import {
   STOP_CATEGORY_LABELS,
   type ItineraryStop,
   type Location,
+  type RouteMode,
   type TripBooking,
 } from "../api/types";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -14,7 +15,7 @@ import {
   formatStopSchedule,
   type StopScheduleConflict,
 } from "../lib/dates";
-import { buildDirectionsUrl } from "../lib/maps";
+import { buildDirectionsHandoff } from "../lib/maps";
 import { useDirectionsProvider } from "../lib/theme";
 import {
   AlertIcon,
@@ -42,6 +43,7 @@ interface StopCardProps {
   canEdit?: boolean;
   tripZone?: string | null;
   previousExit?: Location | null;
+  plannedMode?: RouteMode;
   linkedBookings?: TripBooking[];
   scheduleConflict?: StopScheduleConflict;
   mapSelected?: boolean;
@@ -73,6 +75,7 @@ export function StopCard({
   canEdit = true,
   tripZone,
   previousExit,
+  plannedMode = "walking",
   linkedBookings = [],
   scheduleConflict,
   mapSelected,
@@ -91,12 +94,14 @@ export function StopCard({
   const schedule = formatStopSchedule(stop.dayDate, stop.start, stop.end, tripZone);
   const isRouteStop = Boolean(stop.arrivalLocation);
   const directionsProvider = useDirectionsProvider();
-  const directionsUrl = buildDirectionsUrl(
+  const directions = buildDirectionsHandoff(
     stop.location ?? stop.arrivalLocation,
     previousExit,
-    "walking",
+    plannedMode,
     directionsProvider,
   );
+  const directionsUrl = directions?.url ?? null;
+  const directionsLabel = directions?.label ?? "Directions";
 
   const primaryBookingId = linkedBookings[0]?.id ?? stop.bookings[0]?.id;
   const bookingDiscrepancies = linkedBookings
@@ -212,8 +217,12 @@ export function StopCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-action-subtle stop-directions-link"
-                aria-label={`Directions to ${stop.title}`}
-                title="Directions"
+                aria-label={
+                  directions?.includesOrigin
+                    ? `Directions to ${stop.title}`
+                    : `Open destination ${stop.title}`
+                }
+                title={directionsLabel}
               >
                 <DirectionsIcon size={17} />
               </a>
@@ -247,6 +256,7 @@ export function StopCard({
               busy={busy}
               canEdit={canEdit}
               directionsUrl={directionsUrl}
+              directionsLabel={directionsLabel}
               bookingId={primaryBookingId}
               onOpenBooking={onOpenBooking}
               onMoveUp={onMoveUp}

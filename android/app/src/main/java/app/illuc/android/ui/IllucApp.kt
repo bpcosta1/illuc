@@ -313,6 +313,16 @@ fun IllucApp(
                     LaunchedEffect(state.isOnline) {
                         if (state.isOnline) viewModel.refreshMapsConfig()
                     }
+                    val stopSearchScope = remember(selectedSnapshot, stopEditor.draft.dayDate) {
+                        selectedSnapshot?.let { snap ->
+                            val displayDays = app.illuc.android.util.DateTimeFormatting.buildDisplayDays(snap)
+                            app.illuc.android.ui.maps.SearchScopeResolver.resolve(
+                                snapshot = snap,
+                                days = displayDays,
+                                selectedDayDate = stopEditor.draft.dayDate.takeIf { it.isNotBlank() },
+                            )
+                        }
+                    }
                     StopEditorScreen(
                         state = stopEditor,
                         savedPlaces = selectedSnapshot?.savedPlaces.orEmpty(),
@@ -320,6 +330,7 @@ fun IllucApp(
                         tripTickets = state.tripTickets,
                         tripHomeTimeZone = selectedSnapshot?.trip?.homeTimeZone,
                         tripDestination = selectedSnapshot?.trip?.destination,
+                        searchScope = stopSearchScope,
                         isOnline = state.isOnline,
                         onUpdateDraft = viewModel::updateStopDraft,
                         onSave = viewModel::saveStopDraft,

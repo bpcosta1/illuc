@@ -415,6 +415,9 @@ internal fun TripMapScreen(
     val destination = snapshot.trip.destination
     val destinationPoint = destination.point()
     val fallbackDestination = destinationPoint.takeUnless { activeTab == TripWorkspaceTab.SAVED }
+    val searchScope = remember(snapshot, days, selectedDayDate) {
+        SearchScopeResolver.resolve(snapshot, days, selectedDayDate)
+    }
     val destinationPin = fallbackDestination?.takeIf { activeMarkers.isEmpty() }?.let {
         MapMarker("destination", "D", it, pinColorPrimary, title = destination?.name)
     }
@@ -422,7 +425,19 @@ internal fun TripMapScreen(
         MapMarker("draft", "+", it, pinColorPrimary, title = placeEditor?.location?.name?.takeIf { n -> n.isNotBlank() })
     }
     val allMapMarkers = activeMarkers + listOfNotNull(destinationPin, draftPin)
-    val fitPoints = activeMarkers.map { it.point }.withDestinationFallback(fallbackDestination)
+    val cameraFitPlan = remember(activeMarkers, searchScope.distantMarkerIds, fallbackDestination, activeTab, exploreResults) {
+        if (activeTab == TripWorkspaceTab.ITINERARY && exploreResults.isEmpty()) {
+            SearchScopeResolver.resolveCameraFitPoints(
+                markers = activeMarkers,
+                distantMarkerIds = searchScope.distantMarkerIds,
+                fallbackDestination = fallbackDestination,
+            )
+        } else {
+            val pts = activeMarkers.map { it.point }.withDestinationFallback(fallbackDestination)
+            CameraFitPlan(defaultPoints = pts, allPoints = pts, hasDistantEndpoints = false)
+        }
+    }
+    val fitPoints = cameraFitPlan.defaultPoints
 
     val validCustomRoute = customRouteOverlay?.takeIf { it.revision == null || it.revision == snapshot.trip.revision }
     // Never draw straight lines as fake routes. Only render verified routed geometry.
@@ -487,6 +502,10 @@ internal fun TripMapScreen(
             if (coord.size == 2) MapPoint(coord[1], coord[0]) else null
         }
         focusPoints((routePoints + fitPoints).distinct().ifEmpty { fitPoints })
+    }
+
+    fun fitFullJourney() {
+        focusPoints(cameraFitPlan.allPoints.ifEmpty { fitPoints })
     }
 
     fun openPlaceEditor(place: PlaceLocation, saved: SavedPlace? = null, manual: Boolean = false) {
@@ -978,6 +997,23 @@ internal fun TripMapScreen(
                         )
                     }
 
+                    // Show full journey framing pill when distant departures are excluded from default fit
+                    AnimatedVisibility(
+                        visible = cameraFitPlan.hasDistantEndpoints && exploreResults.isEmpty() && !droppingPin,
+                        enter = IllucMotion.expandEnter(reducedMotion),
+                        exit = IllucMotion.collapseExit(reducedMotion),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        BackdropGlassSurface(
+                            backdrop = mapBackdrop,
+                            shape = CircleShape,
+                        ) {
+                            TextButton(onClick = ::fitFullJourney) {
+                                Text("Show full journey")
+                            }
+                        }
+                    }
+
                     // Explore results dismissal banner
                     AnimatedVisibility(
                         visible = exploreResults.isNotEmpty(),
@@ -1041,6 +1077,7 @@ internal fun TripMapScreen(
                         selectedDayDate = selectedDayDate,
                         shownStops = shownStops,
                         selectedStopId = selectedStopId,
+                        dayRouteState = activeDayRouteState,
                         filteredSavedPlaces = filteredSavedPlaces,
                         selectedSavedPlaceId = selectedSavedPlaceId,
                         effectiveBookings = effectiveBookings,
@@ -1570,6 +1607,12 @@ internal fun TripMapScreen(
                                     showMapToolsSheet = false
                                     fitVisible()
                                 }
+                                if (cameraFitPlan.hasDistantEndpoints) {
+                                    MapToolRow(Icons.Rounded.CenterFocusStrong, "Show full journey") {
+                                        showMapToolsSheet = false
+                                        fitFullJourney()
+                                    }
+                                }
                                 if (canEdit && capabilities.manualPins) {
                                     MapToolRow(
                                         icon = Icons.Rounded.Place,
@@ -1630,7 +1673,9 @@ internal fun TripMapScreen(
                                     capabilities = capabilities,
                                     isOnline = isOnline,
                                     viewport = viewport,
-                                    fallback = selectedPoint ?: activeMarkers.firstOrNull()?.point ?: destinationPoint,
+                                    fallback = searchScope.defaultArea?.center ?: destinationPoint,
+                                    searchScope = searchScope,
+                                    savedPlaces = snapshot.savedPlaces,
                                     results = exploreResults,
                                     onResults = { results ->
                                         exploreResults = results
@@ -1641,6 +1686,10 @@ internal fun TripMapScreen(
                                     onPick = { picked ->
                                         showMapToolsSheet = false
                                         openPlaceEditor(picked)
+                                    },
+                                    onPickSaved = { saved ->
+                                        showMapToolsSheet = false
+                                        openPlaceEditor(saved.location, saved = saved)
                                     },
                                 )
                             }
@@ -1738,6 +1787,7 @@ private fun MapSelectedItemCard(
     selectedDayDate: String?,
     shownStops: List<ItineraryStop>,
     selectedStopId: String?,
+    dayRouteState: DayRouteState?,
     filteredSavedPlaces: List<SavedPlace>,
     selectedSavedPlaceId: String?,
     effectiveBookings: List<TripBooking>,
@@ -1893,7 +1943,7 @@ private fun MapSelectedItemCard(
                             Icon(Icons.Rounded.NorthEast, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Directions",
+                                text = "Open destination",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -1924,6 +1974,30 @@ private fun MapSelectedItemCard(
                     } else {
                         selectedStop.location ?: selectedStop.arrivalLocation
                     }
+                    val isArrivalPin = cardStopId?.startsWith("arrival/") == true
+                    val selectedDayArrivals = remember(snapshot, selectedStop.dayDate) {
+                        TripPlanningLogic.buildDayExtras(snapshot, selectedStop.dayDate).arrivals
+                    }
+                    val (precedingOrigin, precedingFromId) = if (!isArrivalPin && stopIndex >= 0) {
+                        TripPlanningLogic.resolvePrecedingOrigin(
+                            dayDate = selectedStop.dayDate,
+                            dayStops = dayStops,
+                            stopIndex = stopIndex,
+                            arrivalsOnDay = selectedDayArrivals,
+                        )
+                    } else {
+                        null to null
+                    }
+                    val plannedMode = precedingFromId?.let { fromId ->
+                        val connKey = DayConnectionKey(fromId, selectedStop.id)
+                        dayRouteState?.legsByKey?.get(connKey)?.mode
+                            ?: dayRouteState?.modeOverrides?.get(connKey)
+                    } ?: app.illuc.android.data.model.RouteMode.WALKING
+                    val stopDirectionsHandoff = TripPlanningLogic.buildDirectionsHandoff(
+                        destination = targetLocation,
+                        origin = precedingOrigin,
+                        mode = plannedMode,
+                    )
                     val timeRange = remember(selectedStop, snapshot.trip.homeTimeZone) {
                         DateTimeFormatting.formatStopTimeRange(
                             dayDate = selectedStop.dayDate,
@@ -2039,9 +2113,17 @@ private fun MapSelectedItemCard(
                                 )
                             }
                         }
-                        if (targetLocation != null) {
+                        if (targetLocation != null && stopDirectionsHandoff != null) {
                             IllucActionButton(
-                                onClick = { openExternalDirections(context, targetLocation, onCopiedFeedback) },
+                                onClick = {
+                                    openExternalDirections(
+                                        context = context,
+                                        location = targetLocation,
+                                        onFallbackCopy = onCopiedFeedback,
+                                        origin = precedingOrigin,
+                                        mode = plannedMode,
+                                    )
+                                },
                                 secondary = true,
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
@@ -2053,7 +2135,7 @@ private fun MapSelectedItemCard(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Directions",
+                                    text = stopDirectionsHandoff.actionLabel,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )

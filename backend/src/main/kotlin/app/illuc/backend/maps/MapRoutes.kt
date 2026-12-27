@@ -147,26 +147,39 @@ private suspend fun ApplicationCall.search(maps: MapService, autocomplete: Boole
     privateMapsResponse()
     val search = text("q", 2, 160) ?: invalidMapField("q", "Provide a search term.")
     val bias = coordinates("latitude", "longitude")
+    val bounds = optionalBounds()
     val limit = integer("limit", 8, 20)
-    val geocoder = maps.geocoder ?: throw mapsUnavailable()
-    maps.checkBudget(currentSession().id)
-    respond(MapSearchResponse(geocoder.search(search, bias, limit, autocomplete)))
+    val results = maps.searchLocations(
+        query = search,
+        bias = bias,
+        bounds = bounds,
+        limit = limit,
+        autocomplete = autocomplete,
+        sessionId = currentSession().id,
+    )
+    respond(MapSearchResponse(results))
+}
+
+private fun ApplicationCall.optionalBounds(): PlaceArea.Bounds? {
+    val fields = listOf("west", "south", "east", "north")
+    if (fields.none { query(it) != null }) return null
+    val (west, south, east, north) = fields.map { decimal(it) ?: invalidMapField(it, "All four bounds are required.") }
+    if (!Coordinates(south, west).isValid() || !Coordinates(north, east).isValid() ||
+        east - west <= 0 || east - west > 5 || north - south <= 0 || north - south > 5
+    ) {
+        invalidMapField("bounds", "Use valid coordinates with positive spans up to 5 degrees per axis.")
+    }
+    return PlaceArea.Bounds(west, south, east, north)
 }
 
 private fun ApplicationCall.placeArea(): PlaceArea {
     val center = coordinates("latitude", "longitude")
-    val bounds = listOf("west", "south", "east", "north")
-    if (bounds.any { query(it) != null }) {
+    val bounds = optionalBounds()
+    if (bounds != null) {
         if (center != null || query("radiusMeters") != null) {
             invalidMapField("bounds", "Choose either bounds or a circle.")
         }
-        val (west, south, east, north) = bounds.map { decimal(it) ?: invalidMapField(it, "All four bounds are required.") }
-        if (!Coordinates(south, west).isValid() || !Coordinates(north, east).isValid() ||
-            east - west <= 0 || east - west > 5 || north - south <= 0 || north - south > 5
-        ) {
-            invalidMapField("bounds", "Use valid coordinates with positive spans up to 5 degrees per axis.")
-        }
-        return PlaceArea.Bounds(west, south, east, north)
+        return bounds
     }
     return PlaceArea.Circle(
         center ?: invalidMapField("coordinates", "Provide a circle center or bounds."),

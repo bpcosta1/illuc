@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ItineraryStop, RouteMode } from "../../api/types";
 import { directionsProviderLabel } from "../../lib/directions";
 import {
-  buildDirectionsUrl,
+  buildDirectionsHandoff,
   formatTravelLegLabel,
   routeModes,
   stopExitLocation,
@@ -69,15 +69,15 @@ export function TravelLegConnector({
   const hasRoute = Boolean(leg && leg.mode !== "skip" && leg.route);
   const canChangeMode = Boolean(leg && routingAvailable && autoEnabled);
 
-  const origin = stopExitLocation(fromStop);
+  const origin = stopExitLocation(fromStop, toStop.dayDate);
   const destination = toStop.location ?? toStop.arrivalLocation;
-  const directionsUrl =
+  const directions =
     origin && destination
-      ? buildDirectionsUrl(destination, origin, activeMode, directionsProvider)
+      ? buildDirectionsHandoff(destination, origin, activeMode, directionsProvider)
       : null;
 
   // Hide the connector only when neither an estimate nor a Directions link can be shown.
-  if (!hasRoute && !directionsUrl) return null;
+  if (!hasRoute && !directions) return null;
 
   const label = hasRoute ? formatTravelLegLabel(activeMode, leg!.route!) : null;
   const providerName = directionsProviderLabel(directionsProvider);
@@ -144,18 +144,26 @@ export function TravelLegConnector({
         )
       )}
 
-      {directionsUrl && (
+      {directions && (
         <a
-          href={directionsUrl}
+          href={directions.url}
           target="_blank"
           rel="noopener noreferrer"
           className="travel-leg-directions-link"
-          aria-label={`Directions from ${fromStop.title} to ${toStop.title} in ${providerName}`}
-          title={`Open in ${providerName}`}
+          aria-label={
+            directions.includesOrigin
+              ? `Directions from ${fromStop.title} to ${toStop.title} in ${providerName}`
+              : `Open destination ${toStop.title} in ${providerName}`
+          }
+          title={
+            directions.includesOrigin
+              ? `Open directions in ${providerName}`
+              : `Open destination in ${providerName} (origin not supported)`
+          }
           onClick={(event) => event.stopPropagation()}
         >
           <DirectionsIcon size={14} />
-          <span>Directions</span>
+          <span>{directions.label}</span>
         </a>
       )}
 

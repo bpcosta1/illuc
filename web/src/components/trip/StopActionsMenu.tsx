@@ -18,6 +18,7 @@ export function StopActionsMenu({
   busy,
   canEdit = true,
   directionsUrl,
+  directionsLabel = "Directions",
   bookingId,
   onOpenBooking,
   onMoveUp,
@@ -32,6 +33,7 @@ export function StopActionsMenu({
   busy: boolean;
   canEdit?: boolean;
   directionsUrl?: string | null;
+  directionsLabel?: string;
   bookingId?: string;
   onOpenBooking?: (bookingId: string) => void;
   onMoveUp: (stop: ItineraryStop) => void;
@@ -94,7 +96,7 @@ export function StopActionsMenu({
             onClick={() => ref.current?.removeAttribute("open")}
           >
             <DirectionsIcon size={15} />
-            Directions
+            {directionsLabel}
           </a>
         )}
         {canEdit && (

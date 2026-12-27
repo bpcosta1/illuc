@@ -1152,12 +1152,17 @@ paths:
       tags: [Maps]
       operationId: geocode
       summary: Search for addresses and named places
+      description: Optional latitude/longitude bias or bounds (all four bounds required together, positive spans up to 5 degrees per axis) keep candidate retrieval local before ranking.
       security:
         - bearerAuth: []
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 160 } }
         - { name: latitude, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
         - { name: longitude, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: west, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: south, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: east, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: north, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 20, default: 8 } }
       responses:
         "200":
@@ -1177,12 +1182,17 @@ paths:
       tags: [Maps]
       operationId: autocompletePlaces
       summary: Search for addresses and named places
+      description: Optional latitude/longitude bias or bounds (all four bounds required together, positive spans up to 5 degrees per axis) keep candidate retrieval local before ranking.
       security:
         - bearerAuth: []
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 160 } }
         - { name: latitude, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
         - { name: longitude, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: west, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: south, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
+        - { name: east, in: query, required: false, schema: { type: number, format: double, minimum: -180, maximum: 180 } }
+        - { name: north, in: query, required: false, schema: { type: number, format: double, minimum: -90, maximum: 90 } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 20, default: 8 } }
       responses:
         "200":

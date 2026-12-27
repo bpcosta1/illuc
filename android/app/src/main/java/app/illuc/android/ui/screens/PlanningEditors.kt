@@ -138,11 +138,20 @@ internal fun openExternalWebUrl(context: Context, url: String) {
     }
 }
 
-internal fun openExternalDirections(context: Context, location: PlaceLocation, onFallbackCopy: (String) -> Unit) {
-    val uri = TripPlanningLogic.buildDirectionsUri(location) ?: return
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()))
-    } catch (_: Exception) {
+internal fun openExternalDirections(
+    context: Context,
+    location: PlaceLocation,
+    onFallbackCopy: (String) -> Unit,
+    origin: PlaceLocation? = null,
+    mode: app.illuc.android.data.model.RouteMode = app.illuc.android.data.model.RouteMode.WALKING,
+) {
+    val handoff = TripPlanningLogic.buildDirectionsHandoff(location, origin, mode) ?: return
+    val launched = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, handoff.uri.toUri()))
+    }.isSuccess || (handoff.fallbackGeoUri != null && runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, handoff.fallbackGeoUri.toUri()))
+    }.isSuccess)
+    if (!launched) {
         val text = location.address?.takeIf { it.isNotBlank() } ?: location.name
         if (text.isNotBlank()) {
             copyTextToClipboard(context, "Address", text)

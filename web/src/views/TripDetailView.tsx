@@ -17,6 +17,7 @@ import {
   type TripDaySlot,
 } from "../lib/dates";
 import { coordinates, mapError, useMapsConfig, type Coordinates } from "../lib/maps";
+import { resolveTripSearchScope } from "../lib/searchScope";
 import { useDayTravel } from "../lib/useDayTravel";
 import { useOnlineStatus } from "../lib/useOnline";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -265,6 +266,24 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
     if (activeSelectedDay === "all") return daySlots;
     return daySlots.filter((slot) => slot.date === activeSelectedDay);
   }, [daySlots, activeSelectedDay]);
+
+  const workspaceSearchScope = useMemo(
+    () => (snapshot ? resolveTripSearchScope(snapshot, daySlots, activeSelectedDay) : undefined),
+    [snapshot, daySlots, activeSelectedDay],
+  );
+
+  const stopEditorTargetDay = stopEditor
+    ? stopEditor.mode === "create"
+      ? stopEditor.defaultDayDate
+      : stopEditor.stop.dayDate
+    : undefined;
+  const stopEditorSearchScope = useMemo(
+    () =>
+      snapshot && stopEditorTargetDay
+        ? resolveTripSearchScope(snapshot, daySlots, stopEditorTargetDay)
+        : workspaceSearchScope,
+    [snapshot, daySlots, stopEditorTargetDay, workspaceSearchScope],
+  );
 
   // Share live day travel legs across both split map and full list itinerary layouts.
   const travel = useDayTravel(api, snapshot, workspaceTab === "itinerary" ? visibleSlots : [], maps.config, online);
@@ -949,6 +968,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 days={daySlots}
                 selectedDay={activeSelectedDay}
                 defaultDay={defaultAddDayDate}
+                searchScope={workspaceSearchScope}
                 selection={selection}
                 locatingStop={locatingStop}
                 online={online}
@@ -1137,10 +1157,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
             embedded
             snapshot={snapshot}
             mapsConfig={maps.config}
-            searchBias={daySlots
-              .flatMap((day) => day.stops)
-              .map((stop) => coordinates(stop.location))
-              .find(Boolean)}
+            searchBias={workspaceSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
             basemap={basemap}
             autoTravelEnabled={travel.enabled}
             onToggleAutoTravel={travel.toggle}
@@ -1219,12 +1236,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           }
           revealCoordinates={stopEditor.mode === "edit" && stopEditor.showCoordinates}
           mapsConfig={maps.config}
-          searchBias={
-            visibleSlots
-              .flatMap((day) => day.stops)
-              .map((stop) => coordinates(stop.location))
-              .find(Boolean) ?? coordinates(snapshot.trip.destination)
-          }
+          searchScope={stopEditorSearchScope}
+          searchBias={stopEditorSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
           onClose={() => setStopEditor(null)}
           onOpenBooking={openBooking}
           onSaved={(updated, savedStop) => {

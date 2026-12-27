@@ -9,7 +9,7 @@ import {
   formatLocalDatePill,
   type TripDaySlot,
 } from "../../lib/dates";
-import { coordinates, dayColors, stopExitLocation } from "../../lib/maps";
+import { coordinates, dayColors, resolvePrecedingOriginForStop } from "../../lib/maps";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import { EditIcon } from "../Icons";
 import { StopCard } from "../StopCard";
@@ -271,7 +271,24 @@ export function TripItineraryTab({
                     {displayedStops.map((stop, idx) => {
                       const fullIndex = slot.stops.indexOf(stop);
                       const nextStop = displayedStops[idx + 1];
-                      const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
+                      const arrivalStops = topContinuations
+                        .filter((item) => item.kind === "arrival")
+                        .map((item) => item.stop);
+                      const preceding = resolvePrecedingOriginForStop(
+                        slot.date,
+                        displayedStops,
+                        idx,
+                        arrivalStops,
+                      );
+                      const inboundLeg = preceding.fromStopId
+                        ? travelLegs[preceding.fromStopId]
+                        : undefined;
+                      const plannedMode: RouteMode =
+                        inboundLeg &&
+                        inboundLeg.toStopId === stop.id &&
+                        inboundLeg.mode !== "skip"
+                          ? inboundLeg.mode
+                          : "walking";
                       const rawLeg = travelLegs[stop.id];
                       const matchingLeg =
                         rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
@@ -292,7 +309,8 @@ export function TripItineraryTab({
                             busy={busy}
                             canEdit={canEdit}
                             tripZone={tripZone}
-                            previousExit={stopExitLocation(prevStop)}
+                            previousExit={preceding.origin}
+                            plannedMode={plannedMode}
                             linkedBookings={bookingsByStopId.get(stop.id)}
                             scheduleConflict={conflicts.get(stop.id)}
                             mapSelected={selectedStopId === stop.id}

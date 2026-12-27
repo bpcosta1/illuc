@@ -565,7 +565,7 @@ private fun SavedPlaceListRow(
                                 onShowOnMap()
                             }
                         }
-                        MenuAction("Directions", Icons.Rounded.Navigation) {
+                        MenuAction("Open destination", Icons.Rounded.Navigation) {
                             menuOpen = false
                             onDirections()
                         }

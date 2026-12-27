@@ -631,7 +631,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search for addresses and named places */
+        /**
+         * Search for addresses and named places
+         * @description Optional latitude/longitude bias or bounds (all four bounds required together, positive spans up to 5 degrees per axis) keep candidate retrieval local before ranking.
+         */
         get: operations["geocode"];
         put?: never;
         post?: never;
@@ -648,7 +651,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search for addresses and named places */
+        /**
+         * Search for addresses and named places
+         * @description Optional latitude/longitude bias or bounds (all four bounds required together, positive spans up to 5 degrees per axis) keep candidate retrieval local before ranking.
+         */
         get: operations["autocompletePlaces"];
         put?: never;
         post?: never;
@@ -3168,6 +3174,10 @@ export interface operations {
                 q: string;
                 latitude?: number;
                 longitude?: number;
+                west?: number;
+                south?: number;
+                east?: number;
+                north?: number;
                 limit?: number;
             };
             header?: never;
@@ -3199,6 +3209,10 @@ export interface operations {
                 q: string;
                 latitude?: number;
                 longitude?: number;
+                west?: number;
+                south?: number;
+                east?: number;
+                north?: number;
                 limit?: number;
             };
             header?: never;

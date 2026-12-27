@@ -228,6 +228,7 @@ internal fun TripItineraryTab(
                         menuBackdrop = menuBackdrop,
                         onSelect = { onSelectStop(stop) },
                         onShowOnMap = { onOpenMap(stop.id) },
+                        directionsLabel = "Open destination",
                         onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
                         onCopyAddress = { addr ->
                             copyTextToClipboard(context, "Address", addr)
@@ -269,15 +270,20 @@ internal fun TripItineraryTab(
                     val firstStop = activeDay.stops.firstOrNull()
                     if (firstStop != null) {
                         val arrivalKey = DayConnectionKey("arrival/${arrivalStop.id}", firstStop.id)
+                        val arrivalOrigin = arrivalStop.arrivalLocation
+                        val firstDestination = firstStop.location ?: firstStop.arrivalLocation
                         InlineTravelConnectorRow(
                             dayDate = activeDay.date,
                             connectionKey = arrivalKey,
                             dayRouteState = dayRouteState,
-                            destinationLocation = firstStop.location,
+                            originLocation = arrivalOrigin,
+                            destinationLocation = firstDestination,
                             menuBackdrop = menuBackdrop,
                             onChangeMode = onChangeConnectionMode,
                             onToggleSkip = onToggleConnectionSkip,
-                            onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
+                            onDirections = { loc, origin, mode ->
+                                openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
+                            },
                         )
                     }
                 }
@@ -338,21 +344,40 @@ internal fun TripItineraryTab(
                 itemsIndexed(activeDay.stops, key = { _, stop -> stop.id }) { index, stop ->
                     val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
                     val nextStop = activeDay.stops.getOrNull(index + 1)
+                    val (precedingOrigin, precedingFromId) = TripPlanningLogic.resolvePrecedingOrigin(
+                        dayDate = activeDay.date,
+                        dayStops = activeDay.stops,
+                        stopIndex = index,
+                        arrivalsOnDay = arrivals,
+                    )
+                    val incomingMode = precedingFromId?.let { fromId ->
+                        val inKey = DayConnectionKey(fromId, stop.id)
+                        dayRouteState?.legsByKey?.get(inKey)?.mode
+                            ?: dayRouteState?.modeOverrides?.get(inKey)
+                    } ?: RouteMode.WALKING
+                    val stopDirectionsHandoff = TripPlanningLogic.buildDirectionsHandoff(
+                        destination = stop.location ?: stop.arrivalLocation,
+                        origin = precedingOrigin,
+                        mode = incomingMode,
+                    )
                     val connectorSlot: (@Composable () -> Unit)? = if (nextStop != null) {
                         val connKey = DayConnectionKey(stop.id, nextStop.id)
-                        val exitPoint = DayRoutingEngine.stopExitPoint(stop, activeDay.date)
-                        val nextEntrance = DayRoutingEngine.stopEntrancePoint(nextStop)
-                        if (exitPoint != null && nextEntrance != null) {
+                        val exitLoc = TripPlanningLogic.stopExitLocation(stop, activeDay.date)
+                        val nextDestLoc = nextStop.location ?: nextStop.arrivalLocation
+                        if (exitLoc != null && nextDestLoc != null) {
                             {
                                 InlineTravelConnectorRow(
                                     dayDate = activeDay.date,
                                     connectionKey = connKey,
                                     dayRouteState = dayRouteState,
-                                    destinationLocation = nextStop.location,
+                                    originLocation = exitLoc,
+                                    destinationLocation = nextDestLoc,
                                     menuBackdrop = menuBackdrop,
                                     onChangeMode = onChangeConnectionMode,
                                     onToggleSkip = onToggleConnectionSkip,
-                                    onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
+                                    onDirections = { loc, origin, mode ->
+                                        openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
+                                    },
                                 )
                             }
                         } else {
@@ -379,7 +404,16 @@ internal fun TripItineraryTab(
                             menuBackdrop = menuBackdrop,
                             onSelect = { onSelectStop(stop) },
                             onShowOnMap = { onOpenMap(stop.id) },
-                            onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
+                            directionsLabel = stopDirectionsHandoff?.actionLabel ?: "Open destination",
+                            onDirections = { loc ->
+                                openExternalDirections(
+                                    context = context,
+                                    location = loc,
+                                    onFallbackCopy = onCopiedFeedback,
+                                    origin = precedingOrigin,
+                                    mode = incomingMode,
+                                )
+                            },
                             onCopyAddress = { addr ->
                                 copyTextToClipboard(context, "Address", addr)
                                 onCopiedFeedback("Address copied.")
@@ -450,6 +484,17 @@ internal fun TripItineraryTab(
                     } else {
                         itemsIndexed(day.stops, key = { _, stop -> "all_${stop.id}" }) { idx, stop ->
                             val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
+                            val dayArrivals = TripPlanningLogic.buildDayExtras(snapshot, day.date).arrivals
+                            val (precedingOrigin, _) = TripPlanningLogic.resolvePrecedingOrigin(
+                                dayDate = day.date,
+                                dayStops = day.stops,
+                                stopIndex = idx,
+                                arrivalsOnDay = dayArrivals,
+                            )
+                            val handoff = TripPlanningLogic.buildDirectionsHandoff(
+                                destination = stop.location ?: stop.arrivalLocation,
+                                origin = precedingOrigin,
+                            )
                             TimelineStopItem(
                                 stop = stop,
                                 number = idx + 1,
@@ -466,7 +511,15 @@ internal fun TripItineraryTab(
                                 menuBackdrop = menuBackdrop,
                                 onSelect = { onSelectStop(stop) },
                                 onShowOnMap = { onOpenMap(stop.id) },
-                                onDirections = { loc -> openExternalDirections(context, loc, onCopiedFeedback) },
+                                directionsLabel = handoff?.actionLabel ?: "Open destination",
+                                onDirections = { loc ->
+                                    openExternalDirections(
+                                        context = context,
+                                        location = loc,
+                                        onFallbackCopy = onCopiedFeedback,
+                                        origin = precedingOrigin,
+                                    )
+                                },
                                 onCopyAddress = { addr ->
                                     copyTextToClipboard(context, "Address", addr)
                                     onCopiedFeedback("Address copied.")
@@ -611,6 +664,7 @@ private fun TimelineStopItem(
     menuBackdrop: MenuBackdrop,
     onSelect: () -> Unit,
     onShowOnMap: () -> Unit,
+    directionsLabel: String = "Directions",
     onDirections: (PlaceLocation) -> Unit,
     onCopyAddress: (String) -> Unit,
     onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>, String) -> Unit,
@@ -829,7 +883,7 @@ private fun TimelineStopItem(
                         ) {
                             Icon(Icons.Rounded.Navigation, null, Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Directions")
+                            Text(directionsLabel)
                         }
                         if (target.point() != null) {
                             TextButton(
@@ -861,7 +915,7 @@ private fun TimelineStopItem(
                     MenuAction("Show on map", Icons.Outlined.Map) { menuOpen = false; onShowOnMap() }
                 }
                 if (directionsTarget != null) {
-                    MenuAction("Directions", Icons.Rounded.Navigation) {
+                    MenuAction(directionsLabel, Icons.Rounded.Navigation) {
                         menuOpen = false
                         onDirections(directionsTarget)
                     }
@@ -894,11 +948,12 @@ private fun InlineTravelConnectorRow(
     dayDate: String,
     connectionKey: DayConnectionKey,
     dayRouteState: DayRouteState?,
+    originLocation: PlaceLocation? = null,
     destinationLocation: PlaceLocation?,
     menuBackdrop: MenuBackdrop,
     onChangeMode: (String, DayConnectionKey, RouteMode) -> Unit,
     onToggleSkip: (String, DayConnectionKey, Boolean) -> Unit,
-    onDirections: (PlaceLocation) -> Unit,
+    onDirections: (PlaceLocation, PlaceLocation?, RouteMode) -> Unit,
 ) {
     val colors = LocalIllucColors.current
     var pickerOpen by remember(connectionKey) { mutableStateOf(false) }
@@ -908,6 +963,8 @@ private fun InlineTravelConnectorRow(
     val isSkipped = dayRouteState?.skippedKeys?.contains(connectionKey) == true
     val isFailed = dayRouteState?.failedKeys?.contains(connectionKey) == true
     val mode = leg?.mode ?: dayRouteState?.modeOverrides?.get(connectionKey) ?: RouteMode.WALKING
+    val handoff = TripPlanningLogic.buildDirectionsHandoff(destinationLocation, originLocation, mode)
+    val directionsActionLabel = handoff?.actionLabel ?: "Open destination"
 
     val modeIcon = when (mode) {
         RouteMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
@@ -961,12 +1018,12 @@ private fun InlineTravelConnectorRow(
                     Text("Route skipped · Tap to restore", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                 }
             }
-            destinationLocation != null -> {
+            destinationLocation != null && handoff != null -> {
                 // No invented minutes or straight lines when routing is off/failed; offer external Directions cleanly.
                 Row(
                     modifier = Modifier
                         .clickable {
-                            if (isFailed) pickerOpen = true else onDirections(destinationLocation)
+                            if (isFailed) pickerOpen = true else onDirections(destinationLocation, originLocation, mode)
                         }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -974,7 +1031,7 @@ private fun InlineTravelConnectorRow(
                 ) {
                     Icon(Icons.Rounded.Navigation, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(14.dp))
                     Text(
-                        text = if (isFailed) "Route unavailable · Directions" else "Directions",
+                        text = if (isFailed) "Route unavailable · $directionsActionLabel" else directionsActionLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
@@ -1005,13 +1062,13 @@ private fun InlineTravelConnectorRow(
                 pickerOpen = false
                 onToggleSkip(dayDate, connectionKey, !isSkipped)
             }
-            if (destinationLocation != null) {
+            if (destinationLocation != null && handoff != null) {
                 MenuAction(
-                    label = "Open external directions",
+                    label = if (handoff.includesOrigin) "Open external directions" else "Open destination",
                     icon = Icons.Rounded.Navigation,
                 ) {
                     pickerOpen = false
-                    onDirections(destinationLocation)
+                    onDirections(destinationLocation, originLocation, mode)
                 }
             }
         }

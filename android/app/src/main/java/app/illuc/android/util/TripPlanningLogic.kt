@@ -1,9 +1,9 @@
 package app.illuc.android.util
 
-import android.net.Uri
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
@@ -12,11 +12,21 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import java.time.Instant
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+
+data class DirectionsHandoff(
+    val uri: String,
+    val fallbackGeoUri: String? = null,
+    val includesOrigin: Boolean,
+    val includesMode: Boolean,
+    val actionLabel: String,
+)
 
 data class MoveStopPreview(
     val dayDelta: Long,
@@ -398,13 +408,60 @@ object TripPlanningLogic {
         }
     }
 
+    fun stopExitLocation(stop: ItineraryStop?, dayDate: String? = null): PlaceLocation? {
+        if (stop == null) return null
+        val isTransport = stop.category == StopCategory.FLIGHT || stop.category == StopCategory.TRANSIT
+        if (isTransport) {
+            if (dayDate != null && stop.end?.date != null && stop.end.date > dayDate) {
+                return null
+            }
+            return stop.arrivalLocation
+        }
+        return stop.arrivalLocation ?: stop.location
+    }
+
+    fun resolvePrecedingOrigin(
+        dayDate: String,
+        dayStops: List<ItineraryStop>,
+        stopIndex: Int,
+        arrivalsOnDay: List<ItineraryStop> = emptyList(),
+    ): Pair<PlaceLocation?, String?> {
+        if (stopIndex > 0 && stopIndex < dayStops.size) {
+            val previous = dayStops[stopIndex - 1]
+            return stopExitLocation(previous, dayDate) to previous.id
+        }
+        if (stopIndex == 0 && arrivalsOnDay.size == 1) {
+            val arrival = arrivalsOnDay.single()
+            return arrival.arrivalLocation to "arrival/${arrival.id}"
+        }
+        return null to null
+    }
+
+    private fun encodeUrlParam(raw: String): String =
+        URLEncoder.encode(raw, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
+    private fun locationQuery(location: PlaceLocation?): String? {
+        if (location == null) return null
+        val lat = location.latitude
+        val lng = location.longitude
+        if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
+            return "$lat,$lng"
+        }
+        val address = location.address?.trim().orEmpty()
+        val name = location.name.trim()
+        if (name.isNotEmpty() && address.isNotEmpty() && !address.contains(name, ignoreCase = true)) {
+            return "$name, $address"
+        }
+        return address.ifEmpty { name }.ifEmpty { null }
+    }
+
     fun buildDirectionsUri(destination: PlaceLocation): String? {
         val lat = destination.latitude
         val lng = destination.longitude
         if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
             val label = destination.name.ifBlank { destination.address.orEmpty() }
             return if (label.isNotBlank()) {
-                "geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})"
+                "geo:$lat,$lng?q=$lat,$lng(${encodeUrlParam(label)})"
             } else {
                 "geo:$lat,$lng?q=$lat,$lng"
             }
@@ -412,7 +469,49 @@ object TripPlanningLogic {
         val query = destination.address?.takeIf { it.isNotBlank() }
             ?: destination.name.takeIf { it.isNotBlank() }
             ?: return null
-        return "geo:0,0?q=${Uri.encode(query)}"
+        return "geo:0,0?q=${encodeUrlParam(query)}"
+    }
+
+    /**
+     * Builds an external directions handoff. When a preceding origin is available, uses an HTTPS
+     * directions link preserving origin, destination, and planned travel mode (with geo: fallback).
+     * When only a destination is available, uses geo: and explicitly labels it "Open destination".
+     */
+    fun buildDirectionsHandoff(
+        destination: PlaceLocation?,
+        origin: PlaceLocation? = null,
+        mode: RouteMode = RouteMode.WALKING,
+    ): DirectionsHandoff? {
+        if (destination == null) return null
+        val destQuery = locationQuery(destination) ?: return null
+        val geoUri = buildDirectionsUri(destination)
+        val originQuery = locationQuery(origin)
+        if (originQuery != null) {
+            val googleMode = when (mode) {
+                RouteMode.WALKING -> "walking"
+                RouteMode.CYCLING -> "bicycling"
+                RouteMode.DRIVING -> "driving"
+            }
+            val uri = "https://www.google.com/maps/dir/?api=1" +
+                "&origin=${encodeUrlParam(originQuery)}" +
+                "&destination=${encodeUrlParam(destQuery)}" +
+                "&travelmode=$googleMode"
+            return DirectionsHandoff(
+                uri = uri,
+                fallbackGeoUri = geoUri,
+                includesOrigin = true,
+                includesMode = true,
+                actionLabel = "Directions",
+            )
+        }
+        val targetUri = geoUri ?: return null
+        return DirectionsHandoff(
+            uri = targetUri,
+            fallbackGeoUri = null,
+            includesOrigin = false,
+            includesMode = false,
+            actionLabel = "Open destination",
+        )
     }
 
     private fun shiftMoment(moment: LocalMoment, dayDelta: Long): LocalMoment {

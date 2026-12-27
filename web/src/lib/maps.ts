@@ -194,16 +194,24 @@ function locationQuery(location?: Location | null): string | null {
   return address || name || null;
 }
 
+export interface DirectionsHandoff {
+  url: string;
+  includesOrigin: boolean;
+  includesMode: boolean;
+  label: "Directions" | "Open destination";
+}
+
 /**
- * Builds an external directions link using only coordinates or address/place name.
+ * Builds an external directions handoff describing whether origin and planned mode
+ * are preserved by the target provider, using only coordinates or address/place name.
  * Never includes stop titles, visit notes, or booking details.
  */
-export function buildDirectionsUrl(
+export function buildDirectionsHandoff(
   destination?: Location | null,
   origin?: Location | null,
   mode: RouteMode = "walking",
   provider: DirectionsProvider = readDirectionsProvider(),
-): string | null {
+): DirectionsHandoff | null {
   if (!destination) return null;
   const destCoords = coordinates(destination);
   const originCoords = coordinates(origin);
@@ -216,26 +224,52 @@ export function buildDirectionsUrl(
       destination: destQuery,
       mode: appleModeByRoute[mode],
     });
+    const includesOrigin = Boolean(originQuery);
     if (originQuery) params.set("source", originQuery);
-    return `https://maps.apple.com/directions?${params.toString()}`;
+    return {
+      url: `https://maps.apple.com/directions?${params.toString()}`,
+      includesOrigin,
+      includesMode: true,
+      label: includesOrigin ? "Directions" : "Open destination",
+    };
   }
 
   if (provider === "osm") {
     if (destCoords && originCoords) {
       const engine = osmEngineByMode[mode];
-      return `https://www.openstreetmap.org/directions?engine=${engine}&route=${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}`;
+      return {
+        url: `https://www.openstreetmap.org/directions?engine=${engine}&route=${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}`,
+        includesOrigin: true,
+        includesMode: true,
+        label: "Directions",
+      };
     }
     if (destCoords) {
-      return `https://www.openstreetmap.org/directions?to=${destCoords[1]},${destCoords[0]}`;
+      return {
+        url: `https://www.openstreetmap.org/directions?to=${destCoords[1]},${destCoords[0]}`,
+        includesOrigin: false,
+        includesMode: false,
+        label: "Open destination",
+      };
     }
-    return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(destQuery)}`;
+    return {
+      url: `https://www.openstreetmap.org/directions?to=${encodeURIComponent(destQuery)}`,
+      includesOrigin: false,
+      includesMode: false,
+      label: "Open destination",
+    };
   }
 
   if (provider === "waze") {
-    if (destCoords) {
-      return `https://waze.com/ul?ll=${destCoords[1]},${destCoords[0]}&navigate=yes`;
-    }
-    return `https://waze.com/ul?q=${encodeURIComponent(destQuery)}&navigate=yes`;
+    const url = destCoords
+      ? `https://waze.com/ul?ll=${destCoords[1]},${destCoords[0]}&navigate=yes`
+      : `https://waze.com/ul?q=${encodeURIComponent(destQuery)}&navigate=yes`;
+    return {
+      url,
+      includesOrigin: false,
+      includesMode: false,
+      label: "Open destination",
+    };
   }
 
   // Default: Google Maps
@@ -244,16 +278,61 @@ export function buildDirectionsUrl(
     destination: destQuery,
     travelmode: googleModeByRoute[mode],
   });
+  const includesOrigin = Boolean(originQuery);
   if (originQuery) params.set("origin", originQuery);
-  return `https://www.google.com/maps/dir/?${params.toString()}`;
+  return {
+    url: `https://www.google.com/maps/dir/?${params.toString()}`,
+    includesOrigin,
+    includesMode: true,
+    label: includesOrigin ? "Directions" : "Open destination",
+  };
 }
 
-export function stopExitLocation(stop?: ItineraryStop | null): Location | null {
+/**
+ * Builds an external directions link using only coordinates or address/place name.
+ * Never includes stop titles, visit notes, or booking details.
+ */
+export function buildDirectionsUrl(
+  destination?: Location | null,
+  origin?: Location | null,
+  mode: RouteMode = "walking",
+  provider: DirectionsProvider = readDirectionsProvider(),
+): string | null {
+  return buildDirectionsHandoff(destination, origin, mode, provider)?.url ?? null;
+}
+
+export function stopExitLocation(stop?: ItineraryStop | null, dayDate?: string): Location | null {
   if (!stop) return null;
   if (stop.category === "flight" || stop.category === "transit") {
+    if (dayDate && stop.end?.date && stop.end.date > dayDate) {
+      return null;
+    }
     return stop.arrivalLocation ?? null;
   }
   return stop.arrivalLocation ?? stop.location ?? null;
+}
+
+export function resolvePrecedingOriginForStop(
+  dayDate: string,
+  stopsOnDay: ItineraryStop[],
+  stopIndex: number,
+  arrivalContinuations: ItineraryStop[] = [],
+): { origin: Location | null; fromStopId?: string } {
+  if (stopIndex > 0) {
+    const prev = stopsOnDay[stopIndex - 1];
+    return {
+      origin: stopExitLocation(prev, dayDate),
+      fromStopId: prev?.id,
+    };
+  }
+  if (stopIndex === 0 && arrivalContinuations.length === 1) {
+    const arrival = arrivalContinuations[0]!;
+    return {
+      origin: arrival.arrivalLocation ?? null,
+      fromStopId: arrival.id,
+    };
+  }
+  return { origin: null };
 }
 
 export function routeKey(day: TripDaySlot | undefined, mode: RouteMode) {

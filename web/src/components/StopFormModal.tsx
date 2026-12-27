@@ -54,6 +54,7 @@ import {
   TrashIcon,
 } from "./Icons";
 import { coordinates, type Coordinates } from "../lib/maps";
+import type { ResolvedTripSearchScope } from "../lib/searchScope";
 import { Attribution } from "./maps/Attribution";
 import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
@@ -73,6 +74,7 @@ interface StopFormModalProps {
   revealCoordinates?: boolean;
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;
+  searchScope?: ResolvedTripSearchScope;
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot, savedStop: ItineraryStop) => void;
   onOpenBooking?: (bookingId: string) => void;
@@ -110,6 +112,7 @@ export function StopFormModal({
   revealCoordinates,
   mapsConfig,
   searchBias,
+  searchScope,
   onClose,
   onSaved,
   onOpenBooking,
@@ -370,13 +373,13 @@ export function StopFormModal({
 
   const handleCustomAddressChange = (key: "location" | "arrivalLocation", raw: string) => {
     setDraft((prev) => {
-      const current = prev[key];
+      // Editing the location text replaces any previously attached pin and detaches
+      // stale coordinates, address, provider metadata, and saved place identity.
       const nextLoc: LocationDraft = {
-        ...current,
         name: raw,
         address: "",
-        latitude: raw.trim() ? current.latitude : "",
-        longitude: raw.trim() ? current.longitude : "",
+        latitude: "",
+        longitude: "",
         metadata: undefined,
       };
       return {
@@ -836,7 +839,8 @@ export function StopFormModal({
           <LocationSearch
             api={api}
             capabilities={mapsConfig?.capabilities}
-            bias={coordinates(initialStop?.location) ?? searchBias}
+            scope={searchScope}
+            bias={searchScope?.defaultArea?.center ?? coordinates(initialStop?.location) ?? searchBias}
             savedPlaces={savedPlaces}
             allowCustomInput
             hideLabel
@@ -846,7 +850,7 @@ export function StopFormModal({
                 ? "Search or type departure station, airport, or address"
                 : "Search or type any place or address"
             }
-            value={draft.location.address || draft.location.name}
+            value={draft.location.name}
             onValueChange={(next) => handleCustomAddressChange("location", next)}
             onSelectSaved={(savedId) => {
               const found = savedPlaces.find((item) => item.id === savedId);
@@ -854,8 +858,24 @@ export function StopFormModal({
             }}
             onSelect={(location) => pickLocation("location", location, null)}
           />
+          {(draft.location.address || (draft.location.latitude && draft.location.longitude)) && (
+            <div className="selected-place-summary" role="status">
+              <div className="selected-place-summary-copy">
+                <strong>{draft.location.name}</strong>
+                {draft.location.address && draft.location.address !== draft.location.name && (
+                  <span>{draft.location.address}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn-link"
+                onClick={() => handleCustomAddressChange("location", "")}
+              >
+                Clear place
+              </button>
+            </div>
+          )}
           {linkedSavedPlace && <p className="field-hint">Linked to saved place: {linkedSavedPlace.location.name}</p>}
-          <Attribution labels={draft.location.metadata?.attribution} />
           {suggestZone("location", "start")}
           {errorFor("location") && (
             <p className="field-error" role="alert">
@@ -917,13 +937,14 @@ export function StopFormModal({
               <LocationSearch
                 api={api}
                 capabilities={mapsConfig?.capabilities}
-                bias={coordinates(initialStop?.arrivalLocation) ?? searchBias}
+                scope={searchScope}
+                bias={searchScope?.defaultArea?.center ?? coordinates(initialStop?.arrivalLocation) ?? searchBias}
                 savedPlaces={savedPlaces}
                 allowCustomInput
                 hideLabel
                 label="Arrival place or address"
                 placeholder="Search or type arrival station, airport, or address"
-                value={draft.arrivalLocation.address || draft.arrivalLocation.name}
+                value={draft.arrivalLocation.name}
                 onValueChange={(next) => handleCustomAddressChange("arrivalLocation", next)}
                 onSelectSaved={(savedId) => {
                   const found = savedPlaces.find((item) => item.id === savedId);
@@ -931,6 +952,25 @@ export function StopFormModal({
                 }}
                 onSelect={(location) => pickLocation("arrivalLocation", location)}
               />
+              {(draft.arrivalLocation.address ||
+                (draft.arrivalLocation.latitude && draft.arrivalLocation.longitude)) && (
+                <div className="selected-place-summary" role="status">
+                  <div className="selected-place-summary-copy">
+                    <strong>{draft.arrivalLocation.name}</strong>
+                    {draft.arrivalLocation.address &&
+                      draft.arrivalLocation.address !== draft.arrivalLocation.name && (
+                        <span>{draft.arrivalLocation.address}</span>
+                      )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => handleCustomAddressChange("arrivalLocation", "")}
+                  >
+                    Clear place
+                  </button>
+                </div>
+              )}
               {suggestZone("arrivalLocation", "end")}
               {showCoordinates && (
                 <div className="field-grid-2">

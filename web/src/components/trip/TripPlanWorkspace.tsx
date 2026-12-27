@@ -40,17 +40,22 @@ import {
   type TripDaySlot,
 } from "../../lib/dates";
 import {
-  buildDirectionsUrl,
+  buildDirectionsHandoff,
   coordinates,
   dayColors,
   formatDistanceMeters,
   formatTravelMinutes,
+  resolvePrecedingOriginForStop,
   routeModes,
-  stopExitLocation,
   travelSummary,
   useMapRequest,
   type Coordinates,
 } from "../../lib/maps";
+import {
+  resolveCameraFitPins,
+  resolveTripSearchScope,
+  type ResolvedTripSearchScope,
+} from "../../lib/searchScope";
 import {
   BALANCED_PANEL_WIDTH,
   resolvePanelWidth,
@@ -136,6 +141,7 @@ export interface TripPlanWorkspaceProps {
   days: TripDaySlot[];
   selectedDay: string;
   defaultDay: string;
+  searchScope?: ResolvedTripSearchScope;
   selection?: { stopId: string; point: Coordinates };
   locatingStop?: ItineraryStop;
   online: boolean;
@@ -229,6 +235,7 @@ export function TripPlanWorkspace({
   days,
   selectedDay: committedDay,
   defaultDay,
+  searchScope: providedSearchScope,
   selection,
   locatingStop,
   online,
@@ -516,7 +523,6 @@ export function TripPlanWorkspace({
     return map;
   }, [snapshot.bookings]);
 
-  const day = days.find((item) => item.date === selectedDay) ?? (days.length === 1 ? days[0] : undefined);
   const shownDays = useMemo(() => visibleStops(days, selectedDay), [days, selectedDay]);
   const monthLabel = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", {
     timeZone: "UTC", month: "long", year: "numeric",
@@ -527,11 +533,11 @@ export function TripPlanWorkspace({
   const archive = savedRoutes.find((item) => item.id === openedRoute);
 
   const destination = coordinates(snapshot.trip.destination);
-  const bias =
-    day?.stops.map((stop) => coordinates(stop.location)).find(Boolean) ??
-    days.flatMap((item) => item.stops).map((stop) => coordinates(stop.location)).find(Boolean) ??
-    destination ??
-    coordinates(savedPlaces[0]?.location);
+  const resolvedScope = useMemo(
+    () => providedSearchScope ?? resolveTripSearchScope(snapshot, days, selectedDay),
+    [providedSearchScope, snapshot, days, selectedDay],
+  );
+  const bias = resolvedScope.defaultArea?.center ?? destination ?? coordinates(savedPlaces[0]?.location);
 
   const selectedStop = isSavedMode
     ? undefined
@@ -817,6 +823,14 @@ export function TripPlanWorkspace({
     activePoiVisual?.symbol,
     edit,
   ]);
+
+  const { defaultFitPins, hasDistantEndpoints } = useMemo(
+    () =>
+      isSavedMode || archive
+        ? { defaultFitPins: pins, hasDistantEndpoints: false }
+        : resolveCameraFitPins(pins, resolvedScope.distantPinIds),
+    [isSavedMode, archive, pins, resolvedScope.distantPinIds],
+  );
 
   // An overnight arrival belongs to the day of the next stop.
   const inbound = useMemo(() => new Map(
@@ -1530,8 +1544,25 @@ export function TripPlanWorkspace({
                           );
                           const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
                           const isSelected = selection?.stopId === stop.id;
-                          const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
                           const nextStop = displayedStops[idx + 1];
+                          const arrivalStops = topContinuations
+                            .filter((item) => item.kind === "arrival")
+                            .map((item) => item.stop);
+                          const preceding = resolvePrecedingOriginForStop(
+                            slot.date,
+                            displayedStops,
+                            idx,
+                            arrivalStops,
+                          );
+                          const inboundLeg = preceding.fromStopId
+                            ? travelLegs[preceding.fromStopId]
+                            : undefined;
+                          const plannedMode: RouteMode =
+                            inboundLeg &&
+                            inboundLeg.toStopId === stop.id &&
+                            inboundLeg.mode !== "skip"
+                              ? inboundLeg.mode
+                              : "walking";
                           const stopBookings = bookingsByStopId.get(stop.id) ?? [];
                           const primaryBookingId = stopBookings[0]?.id ?? stop.bookings[0]?.id;
                           const stopConflict = conflicts.get(stop.id);
@@ -1542,12 +1573,14 @@ export function TripPlanWorkspace({
                             stop.category === "lodging" && stop.end?.date
                               ? diffIsoDays(stop.start?.date || stop.dayDate, stop.end.date)
                               : null;
-                          const directionsUrl = buildDirectionsUrl(
+                          const directions = buildDirectionsHandoff(
                             stop.location ?? stop.arrivalLocation,
-                            stopExitLocation(prevStop),
-                            "walking",
+                            preceding.origin,
+                            plannedMode,
                             directionsProvider,
                           );
+                          const directionsUrl = directions?.url ?? null;
+                          const directionsLabel = directions?.label ?? "Directions";
                           const rawLeg = travelLegs[stop.id];
                           const matchingLeg =
                             rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
@@ -1679,6 +1712,7 @@ export function TripPlanWorkspace({
                                       busy={busy}
                                       canEdit={canEdit}
                                       directionsUrl={directionsUrl}
+                                      directionsLabel={directionsLabel}
                                       bookingId={primaryBookingId}
                                       onOpenBooking={onOpenBooking}
                                       onMoveUp={onMoveUpStop}
@@ -1938,7 +1972,9 @@ export function TripPlanWorkspace({
               const isSelected = selectedSavedPlace?.id === item.id;
               const subtitle = formatPlaceSubtitle(item.location);
               const visual = resolvePoiVisual(item.location.metadata?.category);
-              const directionsUrl = buildDirectionsUrl(item.location, undefined, "walking", directionsProvider);
+              const directionsUrl =
+                buildDirectionsHandoff(item.location, undefined, "walking", directionsProvider)
+                  ?.url ?? null;
               return (
                 <li
                   key={item.id}
@@ -2119,16 +2155,31 @@ export function TripPlanWorkspace({
       : undefined);
   const selectedStopBookings = selectedStop ? bookingsByStopId.get(selectedStop.id) ?? [] : [];
   const selectedStopBookingId = selectedStopBookings[0]?.id ?? selectedStop?.bookings[0]?.id;
-  const selectedStopDirectionsUrl = selectedStop
-    ? buildDirectionsUrl(
-        selectedStop.location ?? selectedStop.arrivalLocation,
-        undefined,
-        "walking",
-        directionsProvider,
-      )
-    : null;
-  const selectedPlaceDirectionsUrl = place
-    ? buildDirectionsUrl(place, undefined, "walking", directionsProvider)
+  const selectedStopDirections = useMemo(() => {
+    if (!selectedStop) return null;
+    const stopDay = days.find((item) => item.date === selectedStop.dayDate);
+    const stopIdx = stopDay ? stopDay.stops.findIndex((item) => item.id === selectedStop.id) : -1;
+    const arrivalStops = (continuationsByDate.get(selectedStop.dayDate) ?? [])
+      .filter((item) => item.kind === "arrival")
+      .map((item) => item.stop);
+    const preceding =
+      stopDay && stopIdx >= 0
+        ? resolvePrecedingOriginForStop(stopDay.date, stopDay.stops, stopIdx, arrivalStops)
+        : { origin: null };
+    const inboundLeg = preceding.fromStopId ? travelLegs[preceding.fromStopId] : undefined;
+    const plannedMode: RouteMode =
+      inboundLeg && inboundLeg.toStopId === selectedStop.id && inboundLeg.mode !== "skip"
+        ? inboundLeg.mode
+        : "walking";
+    return buildDirectionsHandoff(
+      selectedStop.location ?? selectedStop.arrivalLocation,
+      preceding.origin,
+      plannedMode,
+      directionsProvider,
+    );
+  }, [selectedStop, days, continuationsByDate, travelLegs, directionsProvider]);
+  const selectedPlaceDirections = place
+    ? buildDirectionsHandoff(place, undefined, "walking", directionsProvider)
     : null;
   const savedSummaryLabel = activeCollection
     ? activeCollection.name
@@ -2160,8 +2211,9 @@ export function TripPlanWorkspace({
             styleUrl={styleUrl!}
             appearance={useIndexStyle ? mapAppearance : undefined}
             pins={pins}
+            fitPins={defaultFitPins}
             lines={lines}
-            initialCenter={destination}
+            initialCenter={resolvedScope.defaultArea?.center ?? destination}
             cameraPadding={cameraPadding}
             hideBuiltInActions
             controlsRef={mapControlsRef}
@@ -2282,6 +2334,17 @@ export function TripPlanWorkspace({
           >
             <FitPinsIcon />
           </button>
+          {hasDistantEndpoints && (
+            <button
+              type="button"
+              className="plan-top-pill-btn plan-full-journey-btn"
+              aria-label="Show full journey"
+              title="Show full journey including distant departures"
+              onClick={() => mapControlsRef.current?.fitAllPins()}
+            >
+              <span>Full journey</span>
+            </button>
+          )}
           {canEdit && !archive && capabilities?.manualPins && !locatingStop && (
             <button
               type="button"
@@ -2303,7 +2366,13 @@ export function TripPlanWorkspace({
             <LocationSearch
               api={api}
               capabilities={online ? capabilities : undefined}
+              scope={resolvedScope}
               bias={bias}
+              getViewportBounds={
+                mapVisible && mapPhase === "ready"
+                  ? () => mapControlsRef.current?.getBounds() ?? null
+                  : undefined
+              }
               shortcut
               focusToken={effectiveFocusSearchToken || undefined}
               savedPlaces={savedPlaces}
@@ -2573,17 +2642,17 @@ export function TripPlanWorkspace({
                   )}
                 </div>
                 <div className="plan-dock-actions plan-dock-actions--labeled">
-                  {selectedStopDirectionsUrl && (
+                  {selectedStopDirections && (
                     <a
-                      href={selectedStopDirectionsUrl}
+                      href={selectedStopDirections.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="plan-dock-btn"
-                      aria-label="Directions"
-                      title="Directions"
+                      aria-label={selectedStopDirections.label}
+                      title={selectedStopDirections.label}
                     >
                       <DirectionsIcon size={15} />
-                      <span>Directions</span>
+                      <span>{selectedStopDirections.label}</span>
                     </a>
                   )}
                   {selectedStopBookingId && onOpenBooking && (
@@ -2709,17 +2778,17 @@ export function TripPlanWorkspace({
                   )}
                 </div>
                 <div className="plan-dock-actions plan-dock-actions--labeled">
-                  {selectedPlaceDirectionsUrl && (
+                  {selectedPlaceDirections && (
                     <a
-                      href={selectedPlaceDirectionsUrl}
+                      href={selectedPlaceDirections.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="plan-dock-btn"
-                      aria-label="Directions"
-                      title="Directions"
+                      aria-label={selectedPlaceDirections.label}
+                      title={selectedPlaceDirections.label}
                     >
                       <DirectionsIcon size={15} />
-                      <span>Directions</span>
+                      <span>{selectedPlaceDirections.label}</span>
                     </a>
                   )}
                   {canEdit && (selectedSavedPlace || capabilities?.savedPlaces) && (

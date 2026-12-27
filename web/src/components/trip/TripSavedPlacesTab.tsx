@@ -10,6 +10,7 @@ import type {
 import { formatLocalDateLong, type TripDaySlot } from "../../lib/dates";
 import { resolvePoiVisual } from "../../lib/mapPoi";
 import { buildDirectionsUrl } from "../../lib/maps";
+import { useDirectionsProvider } from "../../lib/theme";
 import {
   buildSavedPlaceEntries,
   computeSavedFilterCounts,
@@ -81,6 +82,7 @@ export function TripSavedPlacesTab({
   onViewStop,
 }: TripSavedPlacesTabProps) {
   const dayFieldId = useId();
+  const directionsProvider = useDirectionsProvider();
   const [internalSearch, setInternalSearch] = useState("");
   const search = controlledSearch ?? internalSearch;
   const setSearch = onSearchChange ?? setInternalSearch;
@@ -308,7 +310,7 @@ export function TripSavedPlacesTab({
           {filteredEntries.map(({ place, plannedMatches, suggestedMatches, collections: placeCollections }) => {
             const subtitle = formatPlaceSubtitle(place.location);
             const visual = resolvePoiVisual(place.location.metadata?.category);
-            const directionsUrl = buildDirectionsUrl(place.location);
+            const directionsUrl = buildDirectionsUrl(place.location, undefined, "walking", directionsProvider);
             return (
               <li key={place.id} className="saved-place-row">
                 <button

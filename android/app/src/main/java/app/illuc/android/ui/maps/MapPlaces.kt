@@ -24,20 +24,33 @@ internal fun ExplorePanel(
     isOnline: Boolean,
     viewport: MapBounds?,
     fallback: MapPoint?,
+    searchScope: ResolvedTripSearchScope? = null,
+    savedPlaces: List<SavedPlace> = emptyList(),
     results: List<PlaceLocation>,
     onResults: (List<PlaceLocation>) -> Unit,
     viewModel: IllucViewModel,
     onPick: (PlaceLocation) -> Unit,
+    onPickSaved: ((SavedPlace) -> Unit)? = null,
 ) {
     var category by remember { mutableStateOf(ExploreCategory.SIGHTS) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var searched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val effectiveFallback = searchScope?.defaultArea?.center ?: fallback
 
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (isOnline && (capabilities.autocomplete || capabilities.geocoding)) item(key = "address") {
-            LocationSearch(capabilities, viewModel::mapLookup, onPick, fallback)
+            LocationSearch(
+                capabilities = capabilities,
+                lookup = viewModel::mapLookup,
+                onSelect = onPick,
+                bias = effectiveFallback,
+                scope = searchScope,
+                viewport = viewport,
+                savedPlaces = savedPlaces,
+                onSelectSaved = onPickSaved,
+            )
         }
         if (!isOnline || !capabilities.places) item(key = "status") {
             Text(if (!isOnline) "Connect to the internet to look up places." else "Explore categories are unavailable on this server.")
@@ -54,10 +67,10 @@ internal fun ExplorePanel(
                     }
                 }
                 FilledTonalButton(
-                    enabled = !busy && (viewport != null || fallback != null),
+                    enabled = !busy && (viewport != null || effectiveFallback != null),
                     onClick = {
                         val queries = viewport?.exploreParameters()
-                            ?: fallback?.let { listOf(it.apiParameters() + ("radiusMeters" to "2000")) }.orEmpty()
+                            ?: effectiveFallback?.let { listOf(it.apiParameters() + ("radiusMeters" to "2000")) }.orEmpty()
                         if (queries.isEmpty()) {
                             error = "Zoom in to search this area."
                         } else {

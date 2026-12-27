@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
 import type { PinnedLocation } from "../../api/types";
-import { pinExtent, type Coordinates } from "../../lib/maps";
+import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
 import { styleMap } from "../../lib/mapStyle";
 import { poiImage, symbols, type SymbolName } from "../../lib/poiIcons";
@@ -36,7 +36,9 @@ export interface MapCameraView {
 
 export interface MapCanvasControls {
   fitPins: () => void;
+  fitAllPins: () => void;
   getCenter: () => Coordinates | null;
+  getBounds: () => MapBounds | null;
   zoomIn: () => void;
   zoomOut: () => void;
   toggle3D: () => void;
@@ -49,6 +51,7 @@ interface MapCanvasProps {
   styleUrl: string;
   appearance?: MapAppearance;
   pins: MapPin[];
+  fitPins?: MapPin[];
   lines: MapLines;
   selected?: string;
   focus?: { point: Coordinates };
@@ -90,8 +93,9 @@ function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
   }
 }
 
-function mapExtent({ pins, lines }: MapCanvasProps) {
-  const points = pins.map((pin) => pin.position);
+function mapExtent({ pins, fitPins, lines }: MapCanvasProps, includeAllPins = false) {
+  const targetPins = includeAllPins ? pins : (fitPins ?? pins);
+  const points = targetPins.map((pin) => pin.position);
   for (const feature of lines.features) {
     if (feature.properties.dashed) continue;
     for (const [longitude, latitude] of feature.geometry.coordinates) {
@@ -219,14 +223,15 @@ export function MapCanvas(props: MapCanvasProps) {
       if (disposed || failed || !containerRef.current) return;
       setWorkerUrl(workerUrl);
       setPhase("loading");
-      const { pins, initialCenter } = stateRef.current;
+      const { pins, fitPins, initialCenter } = stateRef.current;
+      const initialPins = fitPins && fitPins.length > 0 ? fitPins : pins;
       const restored = restoreCameraRef.current ? cameraRef.current : null;
       const active = new Map({
         container: containerRef.current,
         style: styleUrl,
         transformStyle: appearance ? (_, style) => styleMap(style, appearance) : undefined,
-        center: restored?.center ?? pins[0]?.position ?? initialCenter ?? [0, 20],
-        zoom: restored?.zoom ?? (pins.length ? 13 : initialCenter ? 12 : 2),
+        center: restored?.center ?? initialPins[0]?.position ?? initialCenter ?? [0, 20],
+        zoom: restored?.zoom ?? (initialPins.length ? 13 : initialCenter ? 12 : 2),
         pitch: restored?.pitch ?? 0,
         bearing: restored?.bearing ?? 0,
         maxPitch: maxMapPitch,
@@ -492,12 +497,27 @@ export function MapCanvas(props: MapCanvasProps) {
     controlsRef.current = {
       fitPins: () => {
         if (mapRef.current) {
-          fit(mapRef.current, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
+          fit(mapRef.current, mapExtent(stateRef.current, false), stateRef.current.cameraPadding ?? defaultPadding);
+        }
+      },
+      fitAllPins: () => {
+        if (mapRef.current) {
+          fit(mapRef.current, mapExtent(stateRef.current, true), stateRef.current.cameraPadding ?? defaultPadding);
         }
       },
       getCenter: () => {
         const center = mapRef.current?.getCenter().wrap();
         return center ? normalizedPoint(center.lng, center.lat) : null;
+      },
+      getBounds: () => {
+        const bounds = mapRef.current?.getBounds();
+        if (!bounds) return null;
+        return {
+          west: bounds.getWest(),
+          south: bounds.getSouth(),
+          east: bounds.getEast(),
+          north: bounds.getNorth(),
+        };
       },
       zoomIn: () => {
         mapRef.current?.zoomIn({ duration: prefersReducedMotion() ? 0 : 180 });

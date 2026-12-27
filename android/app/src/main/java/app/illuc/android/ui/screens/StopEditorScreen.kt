@@ -77,6 +77,7 @@ import app.illuc.android.ui.components.TimeZoneQuickPick
 import app.illuc.android.ui.components.stopCategoryIcon
 import app.illuc.android.ui.maps.LocationProvenance
 import app.illuc.android.ui.maps.LocationSearch
+import app.illuc.android.ui.maps.ResolvedTripSearchScope
 import app.illuc.android.ui.maps.TimeZoneSuggestion
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.state.StopDraft
@@ -94,13 +95,14 @@ private enum class StopTimeTarget { START, END }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StopEditorScreen(
+internal fun StopEditorScreen(
     state: StopEditorUiState,
     savedPlaces: List<SavedPlace>,
     tripBookings: List<TripBooking> = emptyList(),
     tripTickets: List<TicketWithOfflineState> = emptyList(),
     tripHomeTimeZone: String?,
     tripDestination: PlaceLocation?,
+    searchScope: ResolvedTripSearchScope? = null,
     isOnline: Boolean,
     onUpdateDraft: ((StopDraft) -> StopDraft) -> Unit,
     onSave: () -> Unit,
@@ -364,38 +366,17 @@ fun StopEditorScreen(
             initiallyOpen = !draft.isEditing,
             savedPlaces = savedPlaces,
             tripDestination = tripDestination,
+            searchScope = searchScope,
             capabilities = mapsCapabilities,
             online = isOnline,
             lookup = onLocationLookup,
             onSelected = { place ->
-                onUpdateDraft {
-                    it.copy(
-                        title = it.title.ifBlank { place.name.take(200) },
-                        locationName = place.name,
-                        locationAddress = place.address.orEmpty(),
-                        locationLatitude = place.latitude?.toString().orEmpty(),
-                        locationLongitude = place.longitude?.toString().orEmpty(),
-                        locationMetadata = place.metadata,
-                        // Picking a different geocoded venue replaces the saved place link.
-                        savedPlaceId = null,
-                    )
-                }
+                onUpdateDraft { it.withSelectedLocation(place, selectedSavedPlaceId = null) }
             },
             onSelectedSavedPlace = { saved ->
-                val place = saved.location
-                onUpdateDraft {
-                    it.copy(
-                        title = it.title.ifBlank { place.name.take(200) },
-                        locationName = place.name,
-                        locationAddress = place.address.orEmpty(),
-                        locationLatitude = place.latitude?.toString().orEmpty(),
-                        locationLongitude = place.longitude?.toString().orEmpty(),
-                        locationMetadata = place.metadata,
-                        // Link explicitly; do NOT silently copy saved notes.
-                        savedPlaceId = saved.id,
-                    )
-                }
+                onUpdateDraft { it.withSelectedLocation(saved.location, selectedSavedPlaceId = saved.id) }
             },
+            onClearPlace = { onUpdateDraft { it.withClearedLocation() } },
             onUseZone = { zone -> onUpdateDraft { it.copy(startTimeZone = zone) } },
         )
 
@@ -439,7 +420,7 @@ fun StopEditorScreen(
 
         IllucLabeledTextField(
             value = draft.title,
-            onValueChange = { v -> onUpdateDraft { it.copy(title = v) } },
+            onValueChange = { v -> onUpdateDraft { it.withRenamedTitle(v) } },
             label = "Stop title *",
             placeholder = {
                 Text(
@@ -738,7 +719,7 @@ fun StopEditorScreen(
 
             IllucLabeledTextField(
                 value = draft.locationName,
-                onValueChange = { v -> onUpdateDraft { it.copy(locationName = v, savedPlaceId = null) } },
+                onValueChange = { v -> onUpdateDraft { it.withReplacedLocationName(v) } },
                 label = "Place name",
                 placeholder = { Text("e.g. Warsaw Chopin Airport (WAW)") },
                 singleLine = true,
@@ -810,7 +791,7 @@ fun StopEditorScreen(
             )
             IllucLabeledTextField(
                 value = draft.arrivalLocationName,
-                onValueChange = { v -> onUpdateDraft { it.copy(arrivalLocationName = v) } },
+                onValueChange = { v -> onUpdateDraft { it.withReplacedArrivalLocationName(v) } },
                 label = "Arrival place name",
                 placeholder = { Text("e.g. Haneda Airport Terminal 3 (HND)") },
                 singleLine = true,
@@ -831,21 +812,21 @@ fun StopEditorScreen(
             )
             StopLocationLookup(
                 place = draft.buildArrivalLocation(),
+                savedPlaces = savedPlaces,
                 tripDestination = tripDestination,
+                searchScope = searchScope,
                 capabilities = mapsCapabilities,
                 online = isOnline,
                 lookup = onLocationLookup,
                 onSelected = { place ->
                     showCoordinates = true
-                    onUpdateDraft {
-                        it.copy(
-                            arrivalLocationName = place.name, arrivalLocationAddress = place.address.orEmpty(),
-                            arrivalLocationLatitude = place.latitude?.toString().orEmpty(),
-                            arrivalLocationLongitude = place.longitude?.toString().orEmpty(),
-                            arrivalLocationMetadata = place.metadata,
-                        )
-                    }
+                    onUpdateDraft { it.withSelectedArrivalLocation(place) }
                 },
+                onSelectedSavedPlace = { saved ->
+                    showCoordinates = true
+                    onUpdateDraft { it.withSelectedArrivalLocation(saved.location) }
+                },
+                onClearPlace = { onUpdateDraft { it.withClearedArrivalLocation() } },
                 onUseZone = { zone -> onUpdateDraft { it.copy(endTimeZone = zone) } },
             )
 
@@ -1034,11 +1015,13 @@ private fun StopLocationLookup(
     savedPlaces: List<SavedPlace> = emptyList(),
     place: PlaceLocation?,
     tripDestination: PlaceLocation?,
+    searchScope: ResolvedTripSearchScope? = null,
     capabilities: MapCapabilities?,
     online: Boolean,
     lookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onSelected: (PlaceLocation) -> Unit,
     onSelectedSavedPlace: ((SavedPlace) -> Unit)? = null,
+    onClearPlace: (() -> Unit)? = null,
     onUseZone: (String) -> Unit,
 ) {
     var searchOpen by remember { mutableStateOf(initiallyOpen && place == null) }
@@ -1050,12 +1033,27 @@ private fun StopLocationLookup(
     var savedOpen by remember { mutableStateOf(false) }
     val searchable = online && capabilities != null && (capabilities.autocomplete || capabilities.geocoding)
     if (searchable && searchOpen) {
-        LocationSearch(requireNotNull(capabilities), lookup, { onSelected(it); searchOpen = false },
-            point ?: tripDestination.point(), onBookmarks = if (savedPlaces.isEmpty()) null else ({ savedOpen = true }))
+        LocationSearch(
+            capabilities = requireNotNull(capabilities),
+            lookup = lookup,
+            onSelect = { onSelected(it); searchOpen = false },
+            bias = searchScope?.defaultArea?.center ?: point ?: tripDestination.point(),
+            scope = searchScope,
+            savedPlaces = savedPlaces,
+            onSelectSaved = { saved ->
+                if (onSelectedSavedPlace != null) onSelectedSavedPlace(saved)
+                else onSelected(saved.location)
+                searchOpen = false
+            },
+            onBookmarks = if (savedPlaces.isEmpty()) null else ({ savedOpen = true }),
+        )
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (searchable) TextButton(onClick = { searchOpen = true }) { Text("Look up a place") }
+            if (searchable) TextButton(onClick = { searchOpen = true }) { Text(if (place != null) "Replace place" else "Look up a place") }
             if (savedPlaces.isNotEmpty()) TextButton(onClick = { savedOpen = true }) { Text("Saved places") }
+            if (place != null && onClearPlace != null) {
+                TextButton(onClick = { onClearPlace(); searchOpen = true }) { Text("Clear") }
+            }
         }
     }
     if (savedOpen) {
