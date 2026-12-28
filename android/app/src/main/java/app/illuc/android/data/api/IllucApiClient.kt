@@ -794,6 +794,68 @@ class IllucApiClient(
         }
     }
 
+    suspend fun writeStay(
+        session: ActiveSession,
+        tripId: String,
+        stayId: String?,
+        request: WriteStayRequest,
+        now: Instant,
+    ): ApiResult<TripSnapshot> = writeTripEvent(
+        session, savedPath(tripId, "stays", stayId), stayId == null, json.encodeToString(request), now,
+    ) { json.decodeFromString<StayMutationResponse>(it).snapshot }
+
+    suspend fun writeTransport(
+        session: ActiveSession,
+        tripId: String,
+        transportId: String?,
+        request: WriteTransportRequest,
+        now: Instant,
+    ): ApiResult<TripSnapshot> = writeTripEvent(
+        session, savedPath(tripId, "transports", transportId), transportId == null, json.encodeToString(request), now,
+    ) { json.decodeFromString<TransportMutationResponse>(it).snapshot }
+
+    suspend fun writeDayOrigin(
+        session: ActiveSession,
+        tripId: String,
+        date: String,
+        request: WriteDayOriginRequest,
+        now: Instant,
+    ): ApiResult<TripSnapshot> = writeTripEvent(
+        session, "${savedPath(tripId, "days", date)}/origin", false, json.encodeToString(request), now,
+    ) { json.decodeFromString<TripSnapshotDto>(it) }
+
+    private suspend fun writeTripEvent(
+        session: ActiveSession,
+        path: String,
+        create: Boolean,
+        payload: String,
+        now: Instant,
+        decode: (String) -> TripSnapshotDto,
+    ): ApiResult<TripSnapshot> = execute(
+        authorizedRequest(session.serverUrl, session.token, path)
+            .method(if (create) "POST" else "PUT", payload.toRequestBody(jsonMediaType))
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200 || code == 201) ApiResult.Success(decode(body).toDomain(now), etag = etag)
+        else parseError(code, body)
+    }
+
+    suspend fun deleteTripEvent(
+        session: ActiveSession,
+        tripId: String,
+        collection: String,
+        id: String,
+        revision: Long,
+        now: Instant,
+    ): ApiResult<TripSnapshot> = execute(
+        authorizedRequest(session.serverUrl, session.token, "${savedPath(tripId, collection, id)}?expectedRevision=$revision")
+            .delete()
+            .build(),
+    ) { code, body, etag ->
+        if (code == 200) ApiResult.Success(json.decodeFromString<TripSnapshotDto>(body).toDomain(now), etag = etag)
+        else parseError(code, body)
+    }
+
     suspend fun createBooking(
         serverUrl: String,
         token: String,

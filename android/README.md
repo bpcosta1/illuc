@@ -14,6 +14,11 @@ Check **Trip details** (tap the trip title or open **Trip details** from the thr
 
 Open a trip card to access the three always-visible destinations across the top: **Plan**, **Saved**, and **Bookings**. Undated trips open in **Saved** with a **Set dates** action so you can collect ideas before scheduling days. In **Plan** and **Saved**, switch between **List** and **Map** at the bottom; wide screens show both together. Editors can use the round action beside the switch to add a stop or find a place, or open **Add** in **Bookings** for a reservation, stay, transportation, or file/link. When place search is unavailable, the action opens manual entry.
 
+**Activity** and **Food & drink** add visits to a day. **Stay** records a property and its dates, with optional times and a tentative status. Its property is the default starting point from the morning after check-in through checkout day. Use **Change** on the day to choose a different origin and **Directions to stop 1** to open navigation. **Transportation** groups one or more reserved segments, each with its own local dates, optional times and time zones. Journeys added from **Bookings** start with **Show on itinerary** off.
+
+A connected refresh caches stays, journeys, day origins and booking links for offline reading. Ticket originals still follow the ticket's access and offline download settings.
+
+Use **Details** to review notes, members, offline availability and travel estimates. From My trips, open **Settings** to search preferences, preview the app theme and map style, or turn on Reduce transparency.
 Tap the trip title (or choose **Trip details** in the three-dot menu) to review notes, members, offline availability, and travel estimates. From My trips, open **Settings** to search preferences, preview the app theme and map style, or turn on Reduce transparency.
 
 ## Requirements

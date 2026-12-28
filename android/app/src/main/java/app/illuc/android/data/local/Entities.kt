@@ -43,6 +43,7 @@ data class TripEntity(
     val ownerJson: String? = null,
     @ColumnInfo(defaultValue = "1")
     val memberCount: Int = 1,
+    val tripEventsJson: String? = null,
 )
 
 @Entity(
@@ -160,6 +161,7 @@ data class TripDayEntity(
     val date: String,
     val title: String?,
     val notes: String?,
+    val originJson: String? = null,
 )
 
 @Entity(
@@ -219,6 +221,8 @@ data class TripBookingEntity(
     val endDate: String?,
     val endTime: String?,
     val endTimeZone: String?,
+    val stayIdsJson: String? = null,
+    val transportIdsJson: String? = null,
 )
 
 // Intentionally not cascade-linked to trips: snapshot replacement uses INSERT OR REPLACE on trips,
@@ -248,6 +252,9 @@ data class PrivateTicketEntity(
     val localFileName: String? = null,
     val localVerifiedBytes: Long? = null,
     val localVerifiedMediaType: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
 )
 
 // Cached separately from TripSnapshot so holder and access names remain readable offline.

@@ -166,9 +166,7 @@ export function deriveDayTransportEvents(
       };
       if (depDate === dayDate) {
         departures.push(entry);
-      } else if (arrDate === dayDate && depDate != null && depDate < dayDate) {
-        overnightArrivals.push(entry);
-      } else if (depDate == null && arrDate === dayDate) {
+      } else if (arrDate === dayDate) {
         overnightArrivals.push(entry);
       }
     });

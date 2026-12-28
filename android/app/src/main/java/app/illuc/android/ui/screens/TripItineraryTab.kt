@@ -97,6 +97,9 @@ import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.ui.theme.TabularTimeStyle
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TripEventPlanning
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.util.TripPlanningLogic
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -120,6 +123,9 @@ internal fun TripItineraryTab(
     onAddStop: (String?) -> Unit,
     onSetDates: () -> Unit,
     onGoToSaved: () -> Unit,
+    onStay: (TripStay) -> Unit,
+    onTransport: (TripTransport) -> Unit,
+    onChangeOrigin: (String) -> Unit,
     onEditDay: (ItineraryDay) -> Unit,
     onSelectStop: (ItineraryStop) -> Unit,
     onEditStop: (ItineraryStop) -> Unit,
@@ -235,6 +241,11 @@ internal fun TripItineraryTab(
                 )
             }
 
+            item(key = "events_${activeDay.date}") {
+                DayEventRows(snapshot, activeDay, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin, onCopiedFeedback)
+            }
+            val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, activeDay.date)
+
             // Cross-day arrivals landing today
             val arrivals = dayExtras?.arrivals.orEmpty()
             arrivals.forEach { arrivalStop ->
@@ -313,7 +324,7 @@ internal fun TripItineraryTab(
                             )
                             if (canEdit) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = { onAddStop(activeDay.date) }) { Text("+ Add stop") }
+                                    TextButton(onClick = { onAddStop(activeDay.date) }) { Text("+ Add to day") }
                                     TextButton(onClick = { onEditDay(activeDay) }) { Text("Edit day title & note") }
                                 }
                             }
@@ -324,12 +335,14 @@ internal fun TripItineraryTab(
                 itemsIndexed(activeDay.stops, key = { _, stop -> stop.id }) { index, stop ->
                     val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
                     val nextStop = activeDay.stops.getOrNull(index + 1)
-                    val (precedingOrigin, precedingFromId) = TripPlanningLogic.resolvePrecedingOrigin(
+                    val (legacyOrigin, legacyFromId) = TripPlanningLogic.resolvePrecedingOrigin(
                         dayDate = activeDay.date,
                         dayStops = activeDay.stops,
                         stopIndex = index,
                         arrivalsOnDay = arrivals,
                     )
+                    val precedingOrigin = if (index == 0) resolvedOrigin.location else legacyOrigin
+                    val precedingFromId = if (index == 0) resolvedOrigin.key else legacyFromId
                     val incomingMode = precedingFromId?.let { fromId ->
                         val dayRouteState = dayRouteStates[activeDay.date]
                         val inKey = DayConnectionKey(fromId, stop.id)
@@ -425,6 +438,16 @@ internal fun TripItineraryTab(
                 }
             }
         } else {
+            val undatedStays = snapshot.stays.filter { it.checkInDate == null && it.checkOutDate == null }
+            undatedStays.forEach { stay ->
+                item(key = "undated_stay_${stay.id}") { StayEventRow(stay, onStay) }
+            }
+            val unscheduledJourneys = snapshot.transports.filter { journey ->
+                journey.showOnItinerary && journey.segments.none { it.departureDate != null || it.arrivalDate != null }
+            }
+            unscheduledJourneys.forEach { journey ->
+                item(key = "unscheduled_journey_${journey.id}") { JourneyEventRow(journey, onTransport) }
+            }
             // All days overview
             if (days.isEmpty()) {
                 item(key = "no_days_trip") {
@@ -476,6 +499,10 @@ internal fun TripItineraryTab(
                             onEditDay = { onEditDay(day) },
                         )
                     }
+                    item(key = "all_events_${day.date}") {
+                        DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin, onCopiedFeedback)
+                    }
+                    val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
                     if (day.stops.isEmpty()) {
                         item(key = "all_empty_${day.date}") {
                             Text(
@@ -489,12 +516,14 @@ internal fun TripItineraryTab(
                         itemsIndexed(day.stops, key = { _, stop -> "all_${stop.id}" }) { idx, stop ->
                             val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
                             val dayArrivals = TripPlanningLogic.buildDayExtras(snapshot, day.date).arrivals
-                            val (precedingOrigin, precedingFromId) = TripPlanningLogic.resolvePrecedingOrigin(
+                            val (legacyOrigin, legacyFromId) = TripPlanningLogic.resolvePrecedingOrigin(
                                 dayDate = day.date,
                                 dayStops = day.stops,
                                 stopIndex = idx,
                                 arrivalsOnDay = dayArrivals,
                             )
+                            val precedingOrigin = if (idx == 0) resolvedOrigin.location else legacyOrigin
+                            val precedingFromId = if (idx == 0) resolvedOrigin.key else legacyFromId
                             val incomingMode = precedingFromId?.let { fromId ->
                                 val key = DayConnectionKey(fromId, stop.id)
                                 val state = dayRouteStates[day.date]

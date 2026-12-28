@@ -14,12 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.ui.semantics.selected
-import app.illuc.android.ui.components.ActionMenu
 import app.illuc.android.ui.components.menuBackdrop
 import app.illuc.android.ui.components.rememberMenuBackdrop
-import app.illuc.android.ui.components.MenuAction
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -444,42 +441,16 @@ internal fun StopEditorScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.secondaryText,
             )
-            var otherCategories by remember { mutableStateOf(false) }
-            val quick = listOf(StopCategory.ACTIVITY, StopCategory.FOOD)
-            fun selectCategory(category: StopCategory) {
-                onUpdateDraft { prev ->
-                    if (category == StopCategory.LODGING && prev.endDate.isBlank()) {
-                        val nextDay = DateTimeFormatting.addDays(prev.startDate.ifBlank { prev.dayDate }, 1L)
-                        prev.copy(
-                            category = category,
-                            endDate = nextDay ?: prev.dayDate,
-                        )
-                    } else {
-                        prev.copy(category = category)
-                    }
-                }
-                if (category == StopCategory.FLIGHT || category == StopCategory.TRANSIT) {
-                    showEndMoment = true
-                    showArrivalSection = true
-                } else if (category == StopCategory.LODGING) {
-                    showEndMoment = true
-                }
-                otherCategories = false
-            }
+            val categories = listOf(StopCategory.ACTIVITY, StopCategory.FOOD)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                quick.forEach { category ->
-                    CategoryChip(category, draft.category == category, Modifier.weight(1f)) {
-                        selectCategory(category)
-                    }
-                }
-                Box(Modifier.weight(1f)) {
-                    val current = draft.category.takeUnless { it in quick }
-                    CategoryChip(current, current != null, Modifier.fillMaxWidth(), dropdown = true) {
-                        otherCategories = true
-                    }
-                    ActionMenu(otherCategories, menuBackdrop, { otherCategories = false }) {
-                        StopCategory.entries.filterNot { it in quick }.forEach { category ->
-                            MenuAction(category.label, stopCategoryIcon(category)) { selectCategory(category) }
+                if (draft.category !in categories && draft.category != StopCategory.OTHER) {
+                    Text(draft.category.label, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    categories.forEach { category ->
+                        val selected = draft.category == category ||
+                            (draft.category == StopCategory.OTHER && category == StopCategory.ACTIVITY)
+                        CategoryChip(category, selected, Modifier.weight(1f)) {
+                            onUpdateDraft { it.copy(category = category) }
                         }
                     }
                 }
@@ -985,10 +956,9 @@ internal fun StopEditorScreen(
 
 @Composable
 private fun CategoryChip(
-    category: StopCategory?,
+    category: StopCategory,
     active: Boolean,
     modifier: Modifier,
-    dropdown: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
@@ -1001,9 +971,8 @@ private fun CategoryChip(
     ) {
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-            if (!dropdown && category != null) Icon(stopCategoryIcon(category), null, Modifier.size(16.dp))
-            Text(category?.label ?: "More", style = MaterialTheme.typography.labelLarge)
-            if (dropdown) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp))
+            Icon(stopCategoryIcon(category), null, Modifier.size(16.dp))
+            Text(category.label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

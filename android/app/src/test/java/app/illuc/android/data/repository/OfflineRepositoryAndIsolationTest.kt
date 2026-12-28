@@ -17,9 +17,13 @@ import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TripRole
 import app.illuc.android.ui.maps.OfflineMapCleaner
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TripEventPlanning
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
@@ -493,6 +497,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration3To4,
                     IllucDatabase.migration4To5,
                     IllucDatabase.migration5To6,
+                    IllucDatabase.migration6To7,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -541,7 +546,7 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV5 = Room.databaseBuilder(context, IllucDatabase::class.java, v4Name)
-                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6)
+                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6, IllucDatabase.migration6To7)
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -587,7 +592,7 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV6 = Room.databaseBuilder(context, IllucDatabase::class.java, v5Name)
-                    .addMigrations(IllucDatabase.migration5To6)
+                    .addMigrations(IllucDatabase.migration5To6, IllucDatabase.migration6To7)
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -596,6 +601,10 @@ class OfflineRepositoryAndIsolationTest {
                     assertNull(saved.stopId)
                     assertNull(saved.validFrom)
                     assertNull(saved.validUntil)
+                    assertNull(saved.transportSegmentId)
+                    assertEquals("[\"u-1\"]", saved.recipientIdsJson)
+                    assertEquals("t-legacy.pdf", saved.localFileName)
+                    assertFalse(migratedV6.illucDao().getTrip("ns1", "trip-v5")!!.mapsSynced)
                 } finally {
                     migratedV6.close()
                 }
@@ -608,7 +617,7 @@ class OfflineRepositoryAndIsolationTest {
     }
 
     @Test
-    fun `empty named days, collections, trip bookings, and savedPlaceId survive offline cold restart`() = runTest {
+    fun `trip events and private ticket associations refresh and survive offline cold restart`() = runTest {
         val dbName = "planning-offline-test.db"
         context.deleteDatabase(dbName)
         val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
@@ -616,7 +625,7 @@ class OfflineRepositoryAndIsolationTest {
 
         val planningSnapshotJson = """
             {
-              "snapshotVersion": 1,
+              "snapshotVersion": 2,
               "generatedAt": "2026-05-10T10:00:00Z",
               "trips": [
                 {
@@ -645,12 +654,37 @@ class OfflineRepositoryAndIsolationTest {
                   "collections": [
                     { "id": "col-rainy", "name": "Rainy day", "placeIds": ["place-bolsa"] }
                   ],
+                  "stays": [
+                    {
+                      "id": "stay-porto", "tripId": "trip-porto", "title": "Porto Hotel",
+                      "checkInDate": "2026-05-14", "checkOutDate": "2026-05-18",
+                      "checkOutTime": "11:00", "timeZone": "Europe/Lisbon",
+                      "location": { "name": "Porto Hotel", "address": "Rua das Flores" },
+                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
+                    }
+                  ],
+                  "transports": [
+                    {
+                      "id": "journey-1", "tripId": "trip-porto", "title": "Overnight flight",
+                      "mode": "plane", "showOnItinerary": false,
+                      "segments": [
+                        {
+                          "id": "segment-1", "position": 0,
+                          "departureDate": "2026-05-13", "departureTime": "23:00", "departureTimeZone": "America/New_York",
+                          "arrivalDate": "2026-05-14", "arrivalTime": "11:00", "arrivalTimeZone": "Europe/Lisbon"
+                        }
+                      ],
+                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
+                    }
+                  ],
                   "bookings": [
                     {
                       "id": "bk-bolsa",
                       "title": "Palacio da Bolsa",
                       "category": "activity",
                       "stopIds": ["stop-bolsa"],
+                      "stayIds": ["stay-porto"],
+                      "transportIds": ["journey-1"],
                       "provider": "Bolsa Porto",
                       "referenceCode": "BOLSA-22",
                       "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" }
@@ -661,6 +695,7 @@ class OfflineRepositoryAndIsolationTest {
                       "date": "2026-05-14",
                       "title": "Rest & arrival",
                       "notes": "Take it slow after the flight.",
+                      "origin": { "mode": "custom", "location": { "name": "Campanhã" } },
                       "stops": []
                     },
                     {
@@ -678,14 +713,37 @@ class OfflineRepositoryAndIsolationTest {
                           "savedPlaceId": "place-bolsa",
                           "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" },
                           "notes": "Meet at main door.",
-                          "bookings": [],
+                          "stays": [
+                    {
+                      "id": "stay-porto", "tripId": "trip-porto", "title": "Porto Hotel",
+                      "checkInDate": "2026-05-14", "checkOutDate": "2026-05-18",
+                      "checkOutTime": "11:00", "timeZone": "Europe/Lisbon",
+                      "location": { "name": "Porto Hotel", "address": "Rua das Flores" },
+                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
+                    }
+                  ],
+                  "transports": [
+                    {
+                      "id": "journey-1", "tripId": "trip-porto", "title": "Overnight flight",
+                      "mode": "plane", "showOnItinerary": false,
+                      "segments": [
+                        {
+                          "id": "segment-1", "position": 0,
+                          "departureDate": "2026-05-13", "departureTime": "23:00", "departureTimeZone": "America/New_York",
+                          "arrivalDate": "2026-05-14", "arrivalTime": "11:00", "arrivalTimeZone": "Europe/Lisbon"
+                        }
+                      ],
+                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
+                    }
+                  ],
+                  "bookings": [],
                           "createdAt": "2026-05-01T10:00:00Z",
                           "updatedAt": "2026-05-10T10:00:00Z"
                         }
                       ]
                     }
                   ],
-                  "snapshotVersion": 1,
+                  "snapshotVersion": 2,
                   "generatedAt": "2026-05-10T10:00:00Z"
                 }
               ]
@@ -698,8 +756,27 @@ class OfflineRepositoryAndIsolationTest {
                 val repo1 = IllucRepository(IllucApiClient(), db1.illucDao(), store)
                 server.enqueue(jsonResponse(200, SERVER_INFO_JSON))
                 server.enqueue(jsonResponse(200, LOGIN_SESSION_1_JSON))
-                server.enqueue(jsonResponse(200, planningSnapshotJson))
-                assertTrue(repo1.signIn(baseUrl, "alice", "pw", "Phone") is SignInResult.Success)
+                val allTrips = Json.parseToJsonElement(planningSnapshotJson).jsonObject
+                val updated = allTrips.getValue("trips").jsonArray.single().jsonObject
+                val initial = JsonObject(
+                    (updated - setOf("stays", "transports", "bookings", "days")) +
+                        ("trip" to JsonObject(updated.getValue("trip").jsonObject + ("revision" to JsonPrimitive(4)))) +
+                        ("days" to JsonArray(emptyList())),
+                )
+                server.enqueue(jsonResponse(200, JsonObject(allTrips + ("trips" to JsonArray(listOf(initial)))).toString()))
+                val signedIn = repo1.signIn(baseUrl, "alice", "pw", "Phone")
+                assertTrue(signedIn is SignInResult.Success)
+                assertNull((signedIn as SignInResult.Success).initialSyncWarning)
+                assertTrue(requireNotNull(repo1.observeTripSnapshot("trip-porto").first()).stays.isEmpty())
+
+                server.enqueue(jsonResponse(200, updated.toString()))
+                assertTrue(repo1.refreshTrip("trip-porto") is ApiResult.Success)
+                server.enqueue(jsonResponse(200, """
+                    {"tickets":[{"id":"ticket-1","bookingId":"bk-bolsa","uploaderId":"user-1",
+                    "label":"Boarding pass","holderIds":["user-1"],"recipientIds":["user-1"],
+                    "transportId":"journey-1","transportSegmentId":"segment-1","url":"https://issuer.example/pass"}]}
+                """.trimIndent()))
+                assertTrue(repo1.refreshTripTickets("trip-porto") is ApiResult.Success)
             } finally {
                 db1.close()
             }
@@ -718,7 +795,7 @@ class OfflineRepositoryAndIsolationTest {
                 assertTrue(restDay.stops.isEmpty())
 
                 val displayDays = DateTimeFormatting.buildDisplayDays(snap)
-                assertEquals(3, displayDays.size)
+                assertEquals(listOf(14, 15, 16, 17, 18), displayDays.map { it.date.takeLast(2).toInt() })
                 assertEquals("Rest & arrival", displayDays[0].title)
                 assertEquals("Old town & riverside", displayDays[1].title)
 
@@ -726,6 +803,21 @@ class OfflineRepositoryAndIsolationTest {
                 assertEquals(listOf("place-bolsa"), snap.collections.single().placeIds)
                 assertEquals("BOLSA-22", snap.bookings.single().referenceCode)
                 assertEquals(listOf("stop-bolsa"), snap.bookings.single().stopIds)
+                assertEquals(listOf("stay-porto"), snap.bookings.single().stayIds)
+                assertEquals(listOf("journey-1"), snap.bookings.single().transportIds)
+                assertEquals("Campanhã", TripEventPlanning.resolveDayOrigin(snap, "2026-05-14").label)
+                assertEquals(null, TripEventPlanning.resolveDayOrigin(snap, "2026-05-19").label)
+                for (day in 15..18) {
+                    assertEquals("Porto Hotel", TripEventPlanning.resolveDayOrigin(snap, "2026-05-$day").label)
+                }
+                assertEquals("11:00", snap.stays.single().checkOutTime)
+                val journey = snap.transports.single()
+                assertFalse(journey.showOnItinerary)
+                assertEquals("America/New_York", journey.segments.single().departureTimeZone)
+                assertEquals("2026-05-14", journey.segments.single().arrivalDate)
+                val ticket = repo2.observeTripTickets("trip-porto").first().single().ticket
+                assertEquals("segment-1", ticket.transportSegmentId)
+                assertEquals(listOf("user-1"), ticket.recipientIds)
                 val stop = snap.allStops.single()
                 assertEquals("place-bolsa", stop.savedPlaceId)
                 // Saved place notes and visit notes stay completely independent.

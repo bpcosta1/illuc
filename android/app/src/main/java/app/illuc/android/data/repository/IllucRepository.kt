@@ -20,6 +20,9 @@ import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.api.UpdateStopPayload
 import app.illuc.android.data.api.UpdateTripMemberRequestDto
 import app.illuc.android.data.api.UpdateTripPayload
+import app.illuc.android.data.api.WriteDayOriginRequest
+import app.illuc.android.data.api.WriteStayRequest
+import app.illuc.android.data.api.WriteTransportRequest
 import app.illuc.android.data.api.WriteBookingRequestDto
 import app.illuc.android.data.api.WriteCollectionRequestDto
 import app.illuc.android.data.api.WriteDayRequestDto
@@ -73,6 +76,9 @@ import app.illuc.android.data.model.TripCollaboratorRole
 import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripRole
+import app.illuc.android.data.model.BookingCategory
+import app.illuc.android.data.model.CachedTripEvents
+import app.illuc.android.data.model.DayOrigin
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
 import app.illuc.android.data.model.UserSummary
@@ -864,6 +870,30 @@ class IllucRepository(
         }
     }
 
+    suspend fun writeStay(tripId: String, stayId: String?, request: WriteStayRequest) =
+        writeTripEvent { session, now -> apiClient.writeStay(session, tripId, stayId, request, now) }
+
+    suspend fun writeTransport(tripId: String, transportId: String?, request: WriteTransportRequest) =
+        writeTripEvent { session, now -> apiClient.writeTransport(session, tripId, transportId, request, now) }
+
+    suspend fun writeDayOrigin(tripId: String, date: String, request: WriteDayOriginRequest) =
+        writeTripEvent { session, now -> apiClient.writeDayOrigin(session, tripId, date, request, now) }
+
+    suspend fun deleteTripEvent(tripId: String, collection: String, id: String, revision: Long) =
+        writeTripEvent { session, now -> apiClient.deleteTripEvent(session, tripId, collection, id, revision, now) }
+
+    private suspend fun writeTripEvent(block: suspend (ActiveSession, Instant) -> ApiResult<TripSnapshot>): ApiResult<TripSnapshot> {
+        val session = requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        val result = block(session, now)
+        if (activeSession.value != session) return notSignedInFailure()
+        when (result) {
+            is ApiResult.Success -> persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+            is ApiResult.Failure -> handleAuthFailureIfNeeded(session, result.error)
+        }
+        return result
+    }
+
     suspend fun createBooking(
         tripId: String,
         request: WriteBookingRequestDto,
@@ -953,6 +983,9 @@ class IllucRepository(
                             mediaType = ticket.mediaType,
                             sizeBytes = ticket.sizeBytes,
                             stopId = ticket.stopId,
+                            stayId = ticket.stayId,
+                            transportId = ticket.transportId,
+                            transportSegmentId = ticket.transportSegmentId,
                             validFrom = ticket.validFrom,
                             validUntil = ticket.validUntil,
                             localFileName = prior?.localFileName,
@@ -1510,13 +1543,14 @@ class IllucRepository(
     private fun TripSnapshot.toTripDayEntities(namespaceKey: String): List<TripDayEntity> =
         days.mapNotNull { day ->
             val hasMetadata = !day.title.isNullOrBlank() || !day.notes.isNullOrBlank()
-            if (hasMetadata || day.stops.isNotEmpty()) {
+            if (hasMetadata || day.stops.isNotEmpty() || day.origin != null) {
                 TripDayEntity(
                     namespaceKey = namespaceKey,
                     tripId = trip.id,
                     date = day.date,
                     title = day.title?.takeIf { it.isNotBlank() },
                     notes = day.notes?.takeIf { it.isNotBlank() },
+                    originJson = day.origin?.let { cacheJson.encodeToString(it) },
                 )
             } else {
                 null
@@ -1545,6 +1579,8 @@ class IllucRepository(
                 title = booking.title,
                 category = booking.category.apiValue,
                 stopIdsJson = cacheJson.encodeToString(booking.stopIds),
+                stayIdsJson = cacheJson.encodeToString(booking.stayIds),
+                transportIdsJson = cacheJson.encodeToString(booking.transportIds),
                 provider = booking.provider,
                 referenceCode = booking.referenceCode,
                 url = booking.url,
@@ -1585,6 +1621,7 @@ class IllucRepository(
         generatedAt = generatedAt,
         lastRefreshedAtEpochMillis = refreshedAtMillis,
         mapsSynced = true,
+        tripEventsJson = cacheJson.encodeToString(CachedTripEvents(stays, transports)),
         destinationJson = trip.destination?.let { cacheJson.encodeToString(it) },
         role = trip.role.apiValue,
         ownerJson = trip.owner?.let { cacheJson.encodeToString(it) },
@@ -1728,6 +1765,7 @@ class IllucRepository(
                 stops = stopsByDate[date].orEmpty().sortedBy { it.position },
                 title = meta?.title,
                 notes = meta?.notes,
+                origin = meta?.originJson?.let { cacheJson.decodeFromString<DayOrigin>(it) },
             )
         }
 
@@ -1761,7 +1799,9 @@ class IllucRepository(
                 TripBooking(
                     id = entity.id,
                     title = entity.title,
-                    category = StopCategory.fromApi(entity.category),
+                    category = BookingCategory.fromApi(entity.category),
+                    stayIds = entity.stayIdsJson?.let { cacheJson.decodeFromString<List<String>>(it) }.orEmpty(),
+                    transportIds = entity.transportIdsJson?.let { cacheJson.decodeFromString<List<String>>(it) }.orEmpty(),
                     stopIds = try {
                         cacheJson.decodeFromString<List<String>>(entity.stopIdsJson)
                     } catch (_: Exception) {
@@ -1776,7 +1816,10 @@ class IllucRepository(
                 )
             }
 
+        val events = tripEntity.tripEventsJson?.let { cacheJson.decodeFromString<CachedTripEvents>(it) }
         return TripSnapshot(
+            stays = events?.stays.orEmpty(),
+            transports = events?.transports.orEmpty(),
             trip = Trip(
                 id = tripEntity.id,
                 title = tripEntity.title,
@@ -1836,6 +1879,9 @@ class IllucRepository(
         url = url,
         mediaType = mediaType,
         stopId = stopId,
+        stayId = stayId,
+        transportId = transportId,
+        transportSegmentId = transportSegmentId,
         validFrom = validFrom,
         validUntil = validUntil,
         sizeBytes = sizeBytes,

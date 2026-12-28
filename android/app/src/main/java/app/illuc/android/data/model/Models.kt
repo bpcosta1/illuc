@@ -7,8 +7,8 @@ enum class StopCategory(val apiValue: String, val label: String) {
     FLIGHT("flight", "Flight"),
     TRANSIT("transit", "Transit"),
     LODGING("lodging", "Lodging"),
-    FOOD("food", "Food"),
-    OTHER("other", "Other");
+    FOOD("food", "Food & drink"),
+    OTHER("other", "Activity");
 
     companion object {
         fun fromApi(value: String): StopCategory =
@@ -212,7 +212,7 @@ data class PlaceCollection(
 data class TripBooking(
     val id: String,
     val title: String,
-    val category: StopCategory,
+    val category: BookingCategory,
     val stopIds: List<String> = emptyList(),
     val provider: String? = null,
     val referenceCode: String? = null,
@@ -220,6 +220,8 @@ data class TripBooking(
     val notes: String? = null,
     val start: LocalMoment? = null,
     val end: LocalMoment? = null,
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
 )
 
 data class Ticket(
@@ -235,6 +237,9 @@ data class Ticket(
     val stopId: String? = null,
     val validFrom: String? = null,
     val validUntil: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
 ) {
     val hasFile: Boolean
         get() = !mediaType.isNullOrBlank()
@@ -302,6 +307,7 @@ data class ItineraryDay(
     val stops: List<ItineraryStop>,
     val title: String? = null,
     val notes: String? = null,
+    val origin: DayOrigin? = null,
 )
 
 @kotlinx.serialization.Serializable
@@ -350,6 +356,8 @@ data class TripSnapshot(
     val collections: List<PlaceCollection> = emptyList(),
     val bookings: List<TripBooking> = emptyList(),
     val travelLegPreferences: List<TravelLegPreference> = emptyList(),
+    val stays: List<TripStay> = emptyList(),
+    val transports: List<TripTransport> = emptyList(),
 ) {
     val allStops: List<ItineraryStop>
         get() = days.flatMap { it.stops }

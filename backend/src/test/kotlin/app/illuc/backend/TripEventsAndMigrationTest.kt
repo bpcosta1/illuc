@@ -542,6 +542,23 @@ class TripEventsAndMigrationTest {
                 assertEquals(listOf(transportRes.transport.id), pkgBooking.transportIds)
                 rev = multiBookingSnap.trip.revision
 
+                val legacyBookingUpdate = client.put("$base/bookings/${pkgBooking.id}") {
+                    header(HttpHeaders.Authorization, ownerBearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        WriteBookingRequest(
+                            expectedRevision = rev,
+                            title = "Full Package",
+                            category = BookingCategory.TRANSPORT,
+                            stopIds = pkgBooking.stopIds,
+                            referenceCode = "PKG-999",
+                        ),
+                    )
+                }.body<TripSnapshot>()
+                assertEquals(pkgBooking.stayIds, legacyBookingUpdate.bookings.first { it.id == pkgBooking.id }.stayIds)
+                assertEquals(pkgBooking.transportIds, legacyBookingUpdate.bookings.first { it.id == pkgBooking.id }.transportIds)
+                rev = legacyBookingUpdate.trip.revision
+
                 // Attach ticket bound specifically to segment 1.
                 val ticketSnap = client.post("$base/bookings/${pkgBooking.id}/tickets") {
                     header(HttpHeaders.Authorization, ownerBearer)
@@ -558,6 +575,24 @@ class TripEventsAndMigrationTest {
                     )
                 }.body<TripSnapshot>()
                 rev = ticketSnap.trip.revision
+
+                val ticketBeforeLegacyEdit = client.get("$base/tickets") {
+                    header(HttpHeaders.Authorization, ownerBearer)
+                }.body<TicketListResponse>().tickets.single()
+                val legacyTicketUpdate = client.put("$base/tickets/${ticketBeforeLegacyEdit.id}") {
+                    header(HttpHeaders.Authorization, ownerBearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        WriteTicketRequest(
+                            expectedRevision = rev,
+                            label = ticketBeforeLegacyEdit.label,
+                            holderIds = ticketBeforeLegacyEdit.holderIds,
+                            recipientIds = ticketBeforeLegacyEdit.recipientIds,
+                            relevance = TicketRelevance(),
+                        ),
+                    )
+                }.body<TripSnapshot>()
+                rev = legacyTicketUpdate.trip.revision
 
                 // Update transport keeping seg1Id and changing showOnItinerary=true; verify ticket still references seg1Id!
                 val updatedTransport = client.put("$base/transports/${transportRes.transport.id}") {

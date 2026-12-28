@@ -2540,8 +2540,8 @@ components:
         title: { type: string }
         category: { $ref: "#/components/schemas/BookingCategory" }
         stopIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
-        stayIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
-        transportIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+        stayIds: { type: array, description: "Omit on update to keep existing stay links. Send an empty array to clear them.", uniqueItems: true, items: { type: string, format: uuid } }
+        transportIds: { type: array, description: "Omit on update to keep existing transportation links. Send an empty array to clear them.", uniqueItems: true, items: { type: string, format: uuid } }
         provider: { type: string, nullable: true }
         referenceCode: { type: string, nullable: true }
         url: { type: string, nullable: true }
@@ -2588,12 +2588,13 @@ components:
         contentBase64: { type: string, format: byte, description: "Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original." }
         relevance:
           type: object
-          description: Omit on edit to retain the current relevance. An empty object clears it.
+          description: Omit on edit to retain the current relevance. Use replaceEventLink to clear a stay or transportation link explicitly.
           properties:
             stopId: { type: string, format: uuid, nullable: true, description: "Adds the stop to the booking if needed." }
             stayId: { type: string, format: uuid, nullable: true, description: "Adds the stay to the booking if needed." }
             transportId: { type: string, format: uuid, nullable: true, description: "Adds the transportation to the booking if needed." }
             transportSegmentId: { type: string, format: uuid, nullable: true, description: "Binds the pass to a specific transportation segment." }
+            replaceEventLink: { type: boolean, description: "Allow an empty event selection to clear a stay or transportation link." }
             validFrom: { type: string, format: date-time, nullable: true }
             validUntil: { type: string, format: date-time, nullable: true }
         newBooking:

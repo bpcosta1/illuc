@@ -373,6 +373,8 @@ fun IllucApp(
                     BookingEditorSheet(
                         state = bookingEditor,
                         allStops = selectedSnapshot?.allStops.orEmpty(),
+                        stays = selectedSnapshot?.stays.orEmpty(),
+                        transports = selectedSnapshot?.transports.orEmpty(),
                         isOnline = state.isOnline,
                         onUpdate = viewModel::updateBookingEditor,
                         onSave = viewModel::saveBooking,
@@ -385,6 +387,8 @@ fun IllucApp(
                     TicketEditorSheet(
                         state = ticketEditor,
                         allStops = selectedSnapshot?.allStops.orEmpty(),
+                        stays = selectedSnapshot?.stays.orEmpty(),
+                        transports = selectedSnapshot?.transports.orEmpty(),
                         members = state.tripMembersCache,
                         currentUserId = session.userId,
                         currentUserDisplayName = session.displayName.ifBlank { session.username },

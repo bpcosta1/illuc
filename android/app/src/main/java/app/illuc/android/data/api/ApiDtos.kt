@@ -1,5 +1,9 @@
 package app.illuc.android.data.api
 
+import app.illuc.android.data.model.BookingCategory
+import app.illuc.android.data.model.DayOrigin
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.data.model.BookingReference
 import app.illuc.android.data.model.CreatedTripInvitation
 import app.illuc.android.data.model.HealthInfo
@@ -398,10 +402,12 @@ data class ItineraryDayDto(
     val stops: List<ItineraryStopDto> = emptyList(),
     val title: String? = null,
     val notes: String? = null,
+    val origin: DayOrigin? = null,
 ) {
     fun toDomain() = ItineraryDay(
         date = date,
         stops = stops.sortedBy { it.position }.map { it.toDomain() },
+        origin = origin,
         title = title,
         notes = notes,
     )
@@ -432,12 +438,16 @@ data class TripBookingDto(
     val notes: String? = null,
     val start: LocalMomentDto? = null,
     val end: LocalMomentDto? = null,
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
 ) {
     fun toDomain() = TripBooking(
         id = id,
         title = title,
-        category = StopCategory.fromApi(category),
+        category = BookingCategory.fromApi(category),
         stopIds = stopIds,
+        stayIds = stayIds,
+        transportIds = transportIds,
         provider = provider,
         referenceCode = referenceCode,
         url = url,
@@ -461,6 +471,9 @@ data class TicketDto(
     val stopId: String? = null,
     val validFrom: String? = null,
     val validUntil: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
 ) {
     fun toDomain() = Ticket(
         id = id,
@@ -475,6 +488,9 @@ data class TicketDto(
         stopId = stopId,
         validFrom = validFrom,
         validUntil = validUntil,
+        stayId = stayId,
+        transportId = transportId,
+        transportSegmentId = transportSegmentId,
     )
 }
 
@@ -568,6 +584,8 @@ data class TripSnapshotDto(
     val collections: List<PlaceCollectionDto> = emptyList(),
     val bookings: List<TripBookingDto> = emptyList(),
     val travelLegPreferences: List<TravelLegPreferenceDto> = emptyList(),
+    val stays: List<TripStay> = emptyList(),
+    val transports: List<TripTransport> = emptyList(),
 ) {
     fun toDomain(lastRefreshedAt: Instant? = null) = TripSnapshot(
         trip = trip.toDomain(),
@@ -580,6 +598,8 @@ data class TripSnapshotDto(
         collections = collections.map { it.toDomain() },
         bookings = bookings.map { it.toDomain() },
         travelLegPreferences = travelLegPreferences.map { it.toDomain() },
+        stays = stays,
+        transports = transports,
     )
 }
 
@@ -744,6 +764,8 @@ data class WriteBookingRequestDto(
     val notes: String? = null,
     val start: LocalMomentDto? = null,
     val end: LocalMomentDto? = null,
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
 )
 
 @Serializable
@@ -751,10 +773,20 @@ data class TicketRelevanceDto(
     val stopId: String? = null,
     val validFrom: String? = null,
     val validUntil: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
+    val replaceEventLink: Boolean = false,
 )
 
 @Serializable
-data class NewTicketBookingDto(val title: String, val category: String, val stopIds: List<String>)
+data class NewTicketBookingDto(
+    val title: String,
+    val category: String,
+    val stopIds: List<String>,
+    val stayIds: List<String> = emptyList(),
+    val transportIds: List<String> = emptyList(),
+)
 
 @Serializable
 data class WriteTicketRequestDto(

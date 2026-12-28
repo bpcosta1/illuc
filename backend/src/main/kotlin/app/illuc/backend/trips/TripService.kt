@@ -824,8 +824,8 @@ class TripService(
         return database.inTransaction { conn ->
             repository.lockTripForUpdate(conn, tripId, userId, request.expectedRevision, minRole = TripRole.EDITOR)
             validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
-            validateStaysBelongToTrip(conn, tripId, validated.stayIds, "stayIds")
-            validateTransportsBelongToTrip(conn, tripId, validated.transportIds, "transportIds")
+            validateStaysBelongToTrip(conn, tripId, validated.stayIds.orEmpty(), "stayIds")
+            validateTransportsBelongToTrip(conn, tripId, validated.transportIds.orEmpty(), "transportIds")
             repository.insertBooking(
                 conn = conn,
                 id = UUID.randomUUID(),
@@ -833,8 +833,8 @@ class TripService(
                 title = validated.title,
                 category = request.category,
                 stopIds = validated.stopIds,
-                stayIds = validated.stayIds,
-                transportIds = validated.transportIds,
+                stayIds = validated.stayIds.orEmpty(),
+                transportIds = validated.transportIds.orEmpty(),
                 provider = validated.provider,
                 referenceCode = validated.referenceCode,
                 url = validated.url,
@@ -862,8 +862,8 @@ class TripService(
                 throw NotFoundException("Booking '$bookingId' was not found in trip '$tripId'.")
             }
             validateStopsBelongToTrip(conn, tripId, validated.stopIds, "stopIds")
-            validateStaysBelongToTrip(conn, tripId, validated.stayIds, "stayIds")
-            validateTransportsBelongToTrip(conn, tripId, validated.transportIds, "transportIds")
+            validateStaysBelongToTrip(conn, tripId, validated.stayIds.orEmpty(), "stayIds")
+            validateTransportsBelongToTrip(conn, tripId, validated.transportIds.orEmpty(), "transportIds")
             repository.updateBooking(
                 conn = conn,
                 tripId = tripId,
@@ -912,8 +912,8 @@ class TripService(
     private data class ValidatedWriteBooking(
         val title: String,
         val stopIds: List<UUID>,
-        val stayIds: List<UUID>,
-        val transportIds: List<UUID>,
+        val stayIds: List<UUID>?,
+        val transportIds: List<UUID>?,
         val provider: String?,
         val referenceCode: String?,
         val url: String?,
@@ -927,8 +927,8 @@ class TripService(
         Validation.validateExpectedRevision(request.expectedRevision, errors)
         val title = Validation.validateRequiredText(request.title, "title", 200, errors)
         val stopIds = Validation.parseUuidList(request.stopIds, "stopIds", MAX_STOPS_PER_BOOKING, errors)
-        val stayIds = Validation.parseUuidList(request.stayIds, "stayIds", MAX_STOPS_PER_BOOKING, errors)
-        val transportIds = Validation.parseUuidList(request.transportIds, "transportIds", MAX_STOPS_PER_BOOKING, errors)
+        val stayIds = request.stayIds?.let { Validation.parseUuidList(it, "stayIds", MAX_STOPS_PER_BOOKING, errors) }
+        val transportIds = request.transportIds?.let { Validation.parseUuidList(it, "transportIds", MAX_STOPS_PER_BOOKING, errors) }
         val provider = Validation.normalizeOptionalText(request.provider, "provider", 200, errors)
         val referenceCode = Validation.normalizeOptionalText(request.referenceCode, "referenceCode", 120, errors)
         val url = Validation.validateHttpUrl(request.url, "url", 2048, errors)

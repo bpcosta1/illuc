@@ -5,6 +5,7 @@ import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketOfflineStatus
@@ -271,7 +272,7 @@ object TripPlanningLogic {
                     projected += TripBooking(
                         id = ref.id,
                         title = ref.provider?.takeIf { it.isNotBlank() } ?: stop.title,
-                        category = stop.category,
+                        category = BookingCategory.fromApi(stop.category.apiValue),
                         stopIds = listOf(stop.id),
                         provider = ref.provider,
                         referenceCode = ref.referenceCode,
@@ -309,21 +310,70 @@ object TripPlanningLogic {
         return null
     }
 
-    fun bookingEffectiveDate(booking: TripBooking, stopsById: Map<String, ItineraryStop>): String? {
-        booking.start?.date?.let { return it }
-        return booking.stopIds.mapNotNull { stopsById[it]?.dayDate }.minOrNull()
+    private data class BookingEvent(
+        val date: String,
+        val start: LocalMoment?,
+        val end: LocalMoment?,
+        val endDate: String? = end?.date,
+        val stop: ItineraryStop? = null,
+        val stayId: String? = null,
+        val transportId: String? = null,
+        val segmentId: String? = null,
+    )
+
+    private fun bookingEvents(
+        booking: TripBooking,
+        stopsById: Map<String, ItineraryStop>,
+        snapshot: TripSnapshot?,
+    ): List<BookingEvent> = buildList {
+        booking.stopIds.mapNotNull(stopsById::get).forEach {
+            add(BookingEvent(it.dayDate, it.start, it.end, stop = it))
+        }
+        fun moment(date: String?, time: String?, zone: String?) =
+            if (date != null && time != null) LocalMoment(date, time, zone) else null
+        snapshot?.stays?.filter { it.id in booking.stayIds }?.forEach { stay ->
+            val date = stay.checkInDate ?: stay.checkOutDate ?: return@forEach
+            add(BookingEvent(
+                date,
+                moment(stay.checkInDate, stay.checkInTime, stay.timeZone),
+                moment(stay.checkOutDate, stay.checkOutTime, stay.timeZone),
+                endDate = stay.checkOutDate,
+                stayId = stay.id,
+            ))
+        }
+        snapshot?.transports?.filter { it.id in booking.transportIds }?.forEach { transport ->
+            transport.segments.forEach segment@{ segment ->
+                val date = segment.departureDate ?: segment.arrivalDate ?: return@segment
+                add(BookingEvent(
+                    date,
+                    moment(segment.departureDate, segment.departureTime, segment.departureTimeZone),
+                    moment(segment.arrivalDate, segment.arrivalTime, segment.arrivalTimeZone),
+                    endDate = segment.arrivalDate,
+                    transportId = transport.id,
+                    segmentId = segment.id,
+                ))
+            }
+        }
     }
 
-    fun bookingEffectiveTime(booking: TripBooking, stopsById: Map<String, ItineraryStop>): String? {
-        booking.start?.time?.let { return it }
-        return booking.stopIds.mapNotNull { stopsById[it]?.start?.time }.minOrNull()
-    }
+    private fun firstBookingEvent(booking: TripBooking, stopsById: Map<String, ItineraryStop>, snapshot: TripSnapshot?) =
+        bookingEvents(booking, stopsById, snapshot).minWithOrNull(compareBy({ it.date }, { it.start?.time ?: "99:99" }))
 
-    fun isBookingPast(booking: TripBooking, stopsById: Map<String, ItineraryStop>, today: LocalDate): Boolean {
+    fun bookingEffectiveDate(booking: TripBooking, stopsById: Map<String, ItineraryStop>, snapshot: TripSnapshot? = null): String? =
+        booking.start?.date ?: firstBookingEvent(booking, stopsById, snapshot)?.date
+
+    fun bookingEffectiveTime(booking: TripBooking, stopsById: Map<String, ItineraryStop>, snapshot: TripSnapshot? = null): String? =
+        booking.start?.time ?: firstBookingEvent(booking, stopsById, snapshot)?.start?.time
+
+    fun isBookingPast(
+        booking: TripBooking,
+        stopsById: Map<String, ItineraryStop>,
+        today: LocalDate,
+        snapshot: TripSnapshot? = null,
+    ): Boolean {
         val endOrStart = DateTimeFormatting.parseLocalDate(booking.end?.date)
             ?: DateTimeFormatting.parseLocalDate(booking.start?.date)
-            ?: booking.stopIds.mapNotNull { stopsById[it]?.end?.date ?: stopsById[it]?.dayDate }
-                .mapNotNull { DateTimeFormatting.parseLocalDate(it) }
+            ?: bookingEvents(booking, stopsById, snapshot).mapNotNull { DateTimeFormatting.parseLocalDate(it.endDate ?: it.date) }
                 .maxOrNull()
             ?: return false
         return endOrStart.isBefore(today)
@@ -346,7 +396,6 @@ object TripPlanningLogic {
         val stopsById = snapshot.allStops.associateBy { it.id }
         val tripZone = snapshot.trip.homeTimeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() }
             ?: ZoneId.systemDefault()
-        data class Event(val date: String, val start: LocalMoment?, val end: LocalMoment?, val stop: ItineraryStop? = null)
         data class Candidate(val item: FeaturedTicketItem, val holderRank: Int, val start: Instant, val specificity: Int)
         fun instant(moment: LocalMoment): Instant? = runCatching {
             val zone = moment.timeZone?.let(ZoneId::of) ?: tripZone
@@ -360,17 +409,24 @@ object TripPlanningLogic {
             if ((validFrom != null && now < validFrom) || (validUntil != null && now >= validUntil)) return@mapNotNull null
             if (stopId != null && ticket.stopId != null && ticket.stopId != stopId) return@mapNotNull null
             val booking = bookingsById[ticket.bookingId] ?: return@mapNotNull null
-            val events = booking.stopIds.asSequence()
-                .filter { (ticket.stopId == null || it == ticket.stopId) && (stopId == null || it == stopId) }
-                .mapNotNull(stopsById::get)
-                .map { Event(it.dayDate, it.start, it.end, it) }.toList()
-                .ifEmpty {
-                    val date = booking.start?.date ?: booking.end?.date
-                    if (ticket.stopId != null || stopId != null || date == null) emptyList()
-                    else listOf(Event(date, booking.start, booking.end))
-                }
+            val hasEventLink = ticket.stopId != null || ticket.stayId != null || ticket.transportId != null
+            val events = bookingEvents(booking, stopsById, snapshot).filter { event ->
+                (stopId == null || event.stop?.id == stopId) &&
+                    (ticket.stopId == null || event.stop?.id == ticket.stopId) &&
+                    (ticket.stayId == null || event.stayId == ticket.stayId) &&
+                    (ticket.transportId == null || event.transportId == ticket.transportId) &&
+                    (ticket.transportSegmentId == null || event.segmentId == ticket.transportSegmentId)
+            }.ifEmpty {
+                val date = booking.start?.date ?: booking.end?.date
+                if (hasEventLink || stopId != null || date == null) emptyList()
+                else listOf(BookingEvent(date, booking.start, booking.end))
+            }
             val (event, start) = events.mapNotNull eventWindow@{ event ->
-                val end = instant(event.end ?: event.start ?: LocalMoment(event.date, "23:59")) ?: return@eventWindow null
+                val eventEnd = event.end
+                    ?: event.endDate?.let { LocalMoment(it, "23:59", event.start?.timeZone) }
+                    ?: event.start
+                    ?: LocalMoment(event.date, "23:59")
+                val end = instant(eventEnd) ?: return@eventWindow null
                 if (end < now) return@eventWindow null
                 val start = instant(event.start ?: LocalMoment(event.date, "00:00", event.end?.timeZone)) ?: return@eventWindow null
                 event to start
@@ -379,7 +435,7 @@ object TripPlanningLogic {
                 FeaturedTicketItem(booking, state, event.start?.date ?: event.date, event.start?.time, event.stop),
                 holderRank = if (ticket.holderIds.isEmpty()) 1 else 0,
                 start = start,
-                specificity = if (ticket.stopId == null) 1 else 0,
+                specificity = if (hasEventLink) 0 else 1,
             )
         }
         val byRelevance = compareBy<Candidate>({ it.holderRank }, { it.start }, { it.specificity })

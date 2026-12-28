@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TripMemberCacheEntity::class,
         TravelLegPreferenceEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -185,6 +185,20 @@ abstract class IllucDatabase : RoomDatabase() {
 
         internal val migration6To7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN tripEventsJson TEXT")
+                db.execSQL("ALTER TABLE trip_days ADD COLUMN originJson TEXT")
+                db.execSQL("ALTER TABLE trip_bookings ADD COLUMN stayIdsJson TEXT")
+                db.execSQL("ALTER TABLE trip_bookings ADD COLUMN transportIdsJson TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN stayId TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN transportId TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN transportSegmentId TEXT")
+                db.execSQL("UPDATE stops SET category = 'activity' WHERE category = 'other'")
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
+        internal val migration7To8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE stops ADD COLUMN durationMinutes INTEGER")
                 db.execSQL(
                     """
@@ -222,6 +236,7 @@ abstract class IllucDatabase : RoomDatabase() {
                 migration4To5,
                 migration5To6,
                 migration6To7,
+                migration7To8,
             )
             .build()
     }

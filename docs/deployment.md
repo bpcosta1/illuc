@@ -130,6 +130,10 @@ docker compose pull && docker compose up -d
 
 The `data` and `secrets` volumes persist across upgrades. Flyway applies schema migrations on startup.
 
+## Trip planning upgrades
+
+Flyway V9 moves lodging and reserved journeys into dedicated stays and transportation records and maps the old Other stop category to Activity. It retains linked confirmations, ticket IDs and access grants. Existing journeys stay visible in the itinerary. Incomplete stays remain available for review with their recorded dates and times. New clients read these records in snapshot version 2. Update Android to see migrated stays and journeys, then refresh while connected before using the trip offline.
+
 ## Ticket storage and upgrades
 
 Existing confirmation IDs are retained when migrating stop references to trip bookings. Use a matching server and client for new planning features. Restoring an older release requires its pre-upgrade backup.

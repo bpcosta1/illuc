@@ -207,6 +207,10 @@ object DateTimeFormatting {
             byDate[day.date] = day.copy(stops = day.stops.sortedBy { it.position })
         }
 
+        for (date in TripEventPlanning.eventDates(snapshot)) {
+            byDate.putIfAbsent(date, ItineraryDay(date = date, stops = emptyList()))
+        }
+
         val start = parseLocalDate(snapshot.trip.startDate)
         val end = parseLocalDate(snapshot.trip.endDate)
         if (start != null && end != null && !end.isBefore(start)) {

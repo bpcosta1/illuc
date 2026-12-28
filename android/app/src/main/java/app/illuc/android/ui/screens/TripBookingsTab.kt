@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
@@ -101,6 +103,8 @@ internal fun TripBookingsTab(
     menuBackdrop: MenuBackdrop,
     onSelectFilter: (BookingsFilter) -> Unit,
     addHandlers: BookingAddHandlers,
+    onStay: (TripStay) -> Unit,
+    onTransport: (TripTransport) -> Unit,
     onOpenBookingDetail: (TripBooking) -> Unit,
     onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
     onDownloadTicket: (String) -> Unit,
@@ -287,6 +291,23 @@ internal fun TripBookingsTab(
                         }
                     }
                 }
+            }
+        }
+
+        if (canEdit && snapshot.snapshotVersion >= 2) {
+            item(key = "add_trip_events") {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                }
+            }
+        }
+        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.STAYS) {
+            snapshot.stays.forEach { stay ->
+                item(key = "booking_stay_${stay.id}") { StayEventRow(stay, onStay) }
+            }
+        }
+        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.TRANSPORT) {
+            snapshot.transports.forEach { journey ->
+                item(key = "booking_journey_${journey.id}") { JourneyEventRow(journey, onTransport) }
             }
         }
 

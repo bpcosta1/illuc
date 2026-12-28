@@ -31,7 +31,7 @@ Use the [bundled travel photos](assets/photos/drawable-nodpi) as decorative trip
 
 1. **Sign in** with a username and password. Android also asks for the server URL. Use a scenic photo and a compact sign-in form. Show connection failures separately from a wrong password.
 2. **Trips** features the current or next trip. Separate upcoming and past trips. Use "New trip" for creation. For an empty account show "Where to next?" with one clear action. Never seed fake bookings or accounts.
-3. **Itinerary** groups stops by local day. Use "Add stop", an ordered timeline, a compact date selector and plainly readable times, addresses and booking references. Put place lookup first in Add stop and fill in a blank title from the chosen place. Expose editing, reordering and removal without requiring gestures. Confirm destructive actions. Keep drafts on failure.
+3. **Itinerary** groups stops by local day. Use an add menu with Activity, Food & drink, Stay and Transportation, an ordered timeline, a compact date selector and plainly readable times, addresses and booking references. Put place lookup first when adding a visit and fill in a blank title from the chosen place. Expose editing, reordering and removal without requiring gestures. Confirm destructive actions. Keep drafts on failure.
 4. On phones use one column, native back navigation and bottom sheets or full-screen forms. On wide screens use the available width for a trip list or day navigation beside details. Use inline feedback for offline, saving and conflict states.
 
 On web, the logo links to My trips. The three-dot account menu offers Settings and Sign out. Use the full settings page for Account, Devices, Appearance and Instance. Keep the theme preference in Appearance.
