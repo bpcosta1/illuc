@@ -43,7 +43,7 @@ const returnStop: ItineraryStop = {
 const roundTripBooking: TripBooking = {
   id: "bk-rt",
   title: "TAP Roundtrip",
-  category: "flight",
+  category: "transport",
   stopIds: ["stop-out", "stop-ret"],
   provider: "TAP Air Portugal",
   referenceCode: "TAP-999",
@@ -52,7 +52,7 @@ const roundTripBooking: TripBooking = {
 const stayBooking: TripBooking = {
   id: "bk-stay",
   title: "Porto River",
-  category: "lodging",
+  category: "stay",
   stopIds: [],
   provider: "Ribeira",
   referenceCode: "HTL-2027",
@@ -158,11 +158,11 @@ describe("bookingsTimeline and bookingsEntryPoints", () => {
     expect(openPassForm).toHaveBeenCalledTimes(1);
   });
 
-  it("opens baseline lodging and flight forms when dedicated editors are unavailable", () => {
+  it("opens confirmation forms when dedicated editors are unavailable", () => {
     const openReservationForm = vi.fn();
     const handlers = { openReservationForm, openPassForm: vi.fn() };
     dispatchBookingAddAction("stay", handlers);
     dispatchBookingAddAction("transportation", handlers);
-    expect(openReservationForm.mock.calls).toEqual([["lodging"], ["flight"]]);
+    expect(openReservationForm.mock.calls).toEqual([["stay"], ["transport"]]);
   });
 });

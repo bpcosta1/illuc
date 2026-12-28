@@ -1,6 +1,7 @@
 package app.illuc.android.util
 
 import app.illuc.android.data.model.ItineraryDay
+import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.StopCategory
@@ -744,6 +745,7 @@ object SchedulePlanningEngine {
         bookedStopIds: Set<String> = emptySet(),
         tripHomeTimeZone: String? = null,
         stays: List<StayOriginSource> = DayOriginAdapter.extractBaselineStayOrigins(allDays),
+        snapshot: TripSnapshot? = null,
     ): CandidateNeighborPreview {
         val others = targetDayStops.filter { it.id != candidate.id }
         val insertIndex = when {
@@ -816,7 +818,11 @@ object SchedulePlanningEngine {
                 )
             }
         } else {
-            val origin = DayOriginAdapter.resolveDayOriginForDate(candidate.dayDate, candidate, allDays, stays)
+            val origin = if (snapshot == null) {
+                DayOriginAdapter.resolveDayOriginForDate(candidate.dayDate, candidate, allDays, stays)
+            } else {
+                TripEventPlanning.routingOrigin(snapshot, candidate.dayDate)
+            }
             if (origin?.kind == DayOriginKind.ARRIVAL && origin.readyMoment != null) {
                 previousTitle = origin.sourceStop?.title ?: origin.title
                 val toEndpoint = TravelEndpoints.stop(candidate.id)
@@ -890,6 +896,7 @@ object SchedulePlanningEngine {
         nextStartDate: String?,
         nextEndDate: String?,
         shiftFlexibleDays: Boolean,
+        snapshot: TripSnapshot? = null,
     ): FixedConfirmationShiftAnalysis {
         val prevStart = trip.startDate.orEmpty()
         val prevEnd = trip.endDate.orEmpty()
@@ -919,11 +926,21 @@ object SchedulePlanningEngine {
         }
 
         val fixedOutside = fixedStops.filter { isOutside(it.dayDate) }
+        val datedEvents = buildList {
+            snapshot?.stays.orEmpty().forEach { stay ->
+                add(stay.title to listOfNotNull(stay.checkInDate, stay.checkOutDate))
+            }
+            snapshot?.transports.orEmpty().forEach { journey ->
+                add(journey.title to journey.segments.flatMap { listOfNotNull(it.departureDate, it.arrivalDate) })
+            }
+        }.filter { (_, dates) -> dates.isNotEmpty() }
+        val eventsOutside = datedEvents.filter { (_, dates) -> dates.any(::isOutside) }
+        val fixedCount = fixedStops.size + datedEvents.size
         val willSplit = hasDateChange &&
             shiftFlexibleDays &&
             startDeltaDays != null &&
             startDeltaDays != 0L &&
-            fixedStops.isNotEmpty() &&
+            fixedCount > 0 &&
             flexibleStops.isNotEmpty()
 
         val warnings = mutableListOf<String>()
@@ -933,11 +950,16 @@ object SchedulePlanningEngine {
             val noun = if (fixedOutside.size == 1) "confirmation falls" else "confirmations fall"
             warnings += "${fixedOutside.size} fixed $noun outside the new dates ($names$extra). Reservation dates and times stay unchanged unless you edit them directly."
         }
+        if (hasDateChange && eventsOutside.isNotEmpty()) {
+            val titles = eventsOutside.take(3).joinToString(", ") { (title, _) -> title }
+            val extra = if (eventsOutside.size > 3) " and ${eventsOutside.size - 3} more" else ""
+            warnings += "Stay and transportation dates outside the new trip range include $titles$extra."
+        }
         if (willSplit) {
             val flexNoun = if (flexibleStops.size == 1) "plan" else "plans"
-            val fixedNoun = if (fixedStops.size == 1) "confirmation" else "confirmations"
-            val poss = if (fixedStops.size == 1) "its" else "their"
-            warnings += "Shifting ${flexibleStops.size} flexible $flexNoun leaves ${fixedStops.size} fixed $fixedNoun on $poss original dates, which can create date mismatches."
+            val fixedNoun = if (fixedCount == 1) "event" else "events"
+            val poss = if (fixedCount == 1) "its" else "their"
+            warnings += "Shifting ${flexibleStops.size} flexible $flexNoun leaves $fixedCount dated $fixedNoun on $poss original dates, which can create date mismatches."
         }
 
         return FixedConfirmationShiftAnalysis(

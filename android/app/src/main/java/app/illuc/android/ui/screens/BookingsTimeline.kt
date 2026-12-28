@@ -1,25 +1,18 @@
 package app.illuc.android.ui.screens
 
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
-import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripMember
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.FeaturedTicketItem
 import app.illuc.android.util.TripPlanningLogic
 import java.time.LocalDate
 
-/**
- * Unified Add menu choices in Bookings (issue #6).
- *
- * Integration seam with #3 (domain & editors):
- * - RESERVATION wires to openBookingEditor(defaultCategory = StopCategory.ACTIVITY).
- * - STAY wires to handlers.openStayEditor (baseline: openBookingEditor(LODGING); #3 can swap to Stay editor).
- * - TRANSPORTATION wires to handlers.openTransportationEditor (baseline: openBookingEditor(FLIGHT); #3 can swap to Transportation editor).
- * - FILE_LINK wires to openTicketEditor().
- */
 enum class BookingAddOption(val label: String, val subtitle: String) {
     RESERVATION("Reservation", "Dining, tour, or general confirmation"),
     STAY("Stay", "Hotel, apartment, or lodging confirmation"),
@@ -55,6 +48,11 @@ data class BookingTimelineEvent(
     val localTimeRange: String?,
     val localTimeZone: String?,
     val isPast: Boolean,
+    val stay: TripStay? = null,
+    val journey: TripTransport? = null,
+    val segmentId: String? = null,
+    val route: String? = null,
+    val standalone: Boolean = false,
 )
 
 /**
@@ -68,9 +66,61 @@ object BookingsTimeline {
         stopsById: Map<String, ItineraryStop>,
         tripHomeTimeZone: String?,
         today: LocalDate = LocalDate.now(),
+        stays: List<TripStay> = emptyList(),
+        journeys: List<TripTransport> = emptyList(),
+        showUnlinked: Boolean = true,
     ): Pair<List<BookingTimelineEvent>, List<BookingTimelineEvent>> {
         val raw = mutableListOf<BookingTimelineEvent>()
-        for (booking in bookings) {
+        val stayIds = bookings.flatMapTo(mutableSetOf()) { it.stayIds }
+        val journeyIds = bookings.flatMapTo(mutableSetOf()) { it.transportIds }
+        val standalone = if (showUnlinked) {
+            stays.filterNot { it.id in stayIds }.map {
+                TripBooking("stay:${it.id}", it.title, BookingCategory.STAY, stayIds = listOf(it.id))
+            } + journeys.filterNot { it.id in journeyIds }.map {
+                TripBooking("transport:${it.id}", it.title, BookingCategory.TRANSPORT, transportIds = listOf(it.id))
+            }
+        } else {
+            emptyList()
+        }
+        val standaloneIds = standalone.mapTo(mutableSetOf()) { it.id }
+        val staysById = stays.associateBy { it.id }
+        val journeysById = journeys.associateBy { it.id }
+        for (booking in bookings + standalone) {
+            val eventStart = raw.size
+            for (stay in booking.stayIds.mapNotNull(staysById::get)) {
+                val date = stay.checkInDate ?: stay.checkOutDate
+                val end = DateTimeFormatting.parseLocalDate(stay.checkOutDate ?: date)
+                val range = listOfNotNull(
+                    formatEndpoint(stay.checkInDate, stay.checkInTime, stay.timeZone),
+                    formatEndpoint(stay.checkOutDate, stay.checkOutTime, stay.timeZone),
+                ).joinToString(" - ")
+                raw += BookingTimelineEvent(
+                    "${booking.id}:stay:${stay.id}", booking, null, null, stay.title,
+                    date ?: "9999-99-99", stay.checkInTime ?: "99:99", date,
+                    range.ifBlank { null }, null, end?.isBefore(today) == true,
+                    stay = stay, route = stay.location?.address, standalone = booking.id in standaloneIds,
+                )
+            }
+            for (journey in booking.transportIds.mapNotNull(journeysById::get)) {
+                journey.segments.sortedBy { it.position }.forEachIndexed { index, segment ->
+                    val date = segment.departureDate ?: segment.arrivalDate
+                    val end = DateTimeFormatting.parseLocalDate(segment.arrivalDate ?: date)
+                    val range = listOfNotNull(
+                        formatEndpoint(segment.departureDate, segment.departureTime, segment.departureTimeZone),
+                        formatEndpoint(segment.arrivalDate, segment.arrivalTime, segment.arrivalTimeZone),
+                    ).joinToString(" → ")
+                    val route = listOfNotNull(segment.departureLocation?.name, segment.arrivalLocation?.name)
+                        .joinToString(" → ")
+                    raw += BookingTimelineEvent(
+                        "${booking.id}:segment:${segment.id}", booking, null,
+                        if (journey.segments.size > 1) "Leg ${index + 1} of ${journey.segments.size}" else null,
+                        journey.title, date ?: "9999-99-99", segment.departureTime ?: "99:99", date,
+                        range.ifBlank { null }, null, end?.isBefore(today) == true,
+                        journey = journey, segmentId = segment.id, route = route.ifBlank { null },
+                        standalone = booking.id in standaloneIds,
+                    )
+                }
+            }
             val linkedStops = booking.stopIds
                 .mapNotNull { stopsById[it] }
                 .sortedWith(
@@ -82,6 +132,7 @@ object BookingsTimeline {
                     ),
                 )
 
+            if (linkedStops.isEmpty() && raw.size > eventStart) continue
             if (linkedStops.size > 1) {
                 linkedStops.forEachIndexed { index, stop ->
                     val legLabel = when {
@@ -159,6 +210,16 @@ object BookingsTimeline {
     ): String? {
         val lead = featuredTickets.firstOrNull() ?: return null
         val targetBookingId = lead.booking.id
+        val ticket = lead.ticketState.ticket
+        val targetSegmentId = lead.segmentId ?: ticket.transportSegmentId
+        val targetStayId = lead.stayId ?: ticket.stayId
+        if (targetSegmentId != null || targetStayId != null) {
+            events.firstOrNull {
+                it.booking.id == targetBookingId &&
+                    ((targetSegmentId != null && it.segmentId == targetSegmentId) ||
+                        (targetStayId != null && it.stay?.id == targetStayId))
+            }?.let { return it.id }
+        }
         val targetStopId = lead.stop?.id ?: lead.ticketState.ticket.stopId
         if (!targetStopId.isNullOrBlank()) {
             val exact = events.firstOrNull {
@@ -189,6 +250,9 @@ object BookingsTimeline {
         val hasMultipleMembers = tripMemberCount > 1 || members.size > 1
         return hasMultipleMembers && tickets.any { entry -> entry.ticket.holderIds.any { it != currentUserId } }
     }
+
+    private fun formatEndpoint(date: String?, time: String?, zone: String?): String? =
+        date?.let { listOfNotNull(DateTimeFormatting.formatMapDayPill(it), time, DateTimeFormatting.shortZoneLabel(zone)).joinToString(" ") }
 
     private fun formatLocalTimeRange(start: LocalMoment?, end: LocalMoment?): String? {
         val startTime = start?.time?.takeIf { it.isNotBlank() }

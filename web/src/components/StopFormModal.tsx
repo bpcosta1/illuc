@@ -384,7 +384,7 @@ export function StopFormModal({
   const position = candidate.start && (startChanged || !sameDay)
     ? chronologicalInsertIndex(others, candidate.start)
     : sameDay ? initialStop?.position ?? others.length : others.length;
-  const previewLegs = useCandidateTravel(candidate, targetDayStops, days, position, travelPreferences, estimatePreviewLegs);
+  const previewLegs = useCandidateTravel(candidate, targetDayStops, days, position, travelPreferences, estimatePreviewLegs, scheduleSnapshot);
   const neighborPreview = previewCandidateNeighbors({
     candidate,
     targetDayStops,

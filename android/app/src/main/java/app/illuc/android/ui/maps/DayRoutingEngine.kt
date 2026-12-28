@@ -14,6 +14,8 @@ import app.illuc.android.util.DayOrigin
 import app.illuc.android.util.DayOriginAdapter
 import app.illuc.android.util.DayOriginKind
 import app.illuc.android.util.StayOriginSource
+import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.util.TripEventPlanning
 import app.illuc.android.util.TravelEndpoints
 import app.illuc.android.util.TravelLegEstimateStatus
 import app.illuc.android.util.TravelLegSummary
@@ -135,6 +137,7 @@ internal object DayRoutingEngine {
         allDays: List<ItineraryDay> = emptyList(),
         stays: List<StayOriginSource>? = null,
         preferences: List<TravelLegPreference> = emptyList(),
+        snapshot: TripSnapshot? = null,
     ): DayRoutePlan {
         val connections = mutableListOf<DayConnectionSpec>()
         val descriptors = mutableListOf<DayConnectionDescriptor>()
@@ -158,7 +161,9 @@ internal object DayRoutingEngine {
 
         val firstStop = dayStops.firstOrNull()
         val resolvedOrigin: DayOrigin? = if (firstStop != null) {
-            if (allDays.isNotEmpty() || stays != null) {
+            if (snapshot != null) {
+                TripEventPlanning.routingOrigin(snapshot, dayDate)
+            } else if (allDays.isNotEmpty() || stays != null) {
                 DayOriginAdapter.resolveDayOriginForDate(
                     dayDate = dayDate,
                     firstStop = firstStop,

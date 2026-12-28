@@ -111,7 +111,6 @@ import app.illuc.android.data.api.AddSavedPlace
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.ItineraryDay
-import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.MapCapabilities
 import app.illuc.android.data.model.MapsConfig
@@ -160,6 +159,7 @@ import app.illuc.android.ui.state.TripWorkspaceTab
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.TripEventPlanning
 import app.illuc.android.util.TripPlanningLogic
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -1265,7 +1265,7 @@ internal fun TripMapScreen(
                             onSelectFilter = { bookingsFilter = it },
                             addHandlers = BookingAddHandlers(
                                 openReservationEditor = {
-                                    viewModel.openBookingEditor(defaultCategory = BookingCategory.ACTIVITY)
+                                    viewModel.openBookingEditor(defaultCategory = StopCategory.ACTIVITY)
                                 },
                                 openStayEditor = {
                                     viewModel.openStayEditor()
@@ -2043,7 +2043,10 @@ private fun MapSelectedItemCard(
                     val selectedDayArrivals = remember(snapshot, selectedStop.dayDate) {
                         TripPlanningLogic.buildDayExtras(snapshot, selectedStop.dayDate).arrivals
                     }
-                    val (precedingOrigin, precedingFromId) = if (!isArrivalPin && stopIndex >= 0) {
+                    val (precedingOrigin, precedingFromId) = if (!isArrivalPin && stopIndex == 0) {
+                        val origin = TripEventPlanning.resolveDayOrigin(snapshot, selectedStop.dayDate)
+                        origin.location to origin.key
+                    } else if (!isArrivalPin && stopIndex > 0) {
                         TripPlanningLogic.resolvePrecedingOrigin(
                             dayDate = selectedStop.dayDate,
                             dayStops = dayStops,
@@ -2057,7 +2060,7 @@ private fun MapSelectedItemCard(
                         val dayRouteState = dayRouteStates[selectedStop.dayDate]
                         val connKey = DayConnectionKey(fromId, selectedStop.id)
                         dayRouteState?.legsByKey?.get(connKey)?.mode
-                            ?: dayRouteState?.modeOverrides?.get(connKey)
+                            ?: dayRouteState?.modeByKey?.get(connKey)?.toRouteModeOrNull()
                     } ?: app.illuc.android.data.model.RouteMode.WALKING
                     val stopDirectionsHandoff = TripPlanningLogic.buildDirectionsHandoff(
                         destination = targetLocation,

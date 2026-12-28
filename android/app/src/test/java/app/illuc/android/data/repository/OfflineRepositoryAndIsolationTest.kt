@@ -16,6 +16,8 @@ import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TripRole
 import app.illuc.android.ui.maps.OfflineMapCleaner
+import app.illuc.android.ui.maps.DayRoutingEngine
+import app.illuc.android.ui.screens.BookingsTimeline
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripEventPlanning
 import kotlinx.coroutines.flow.first
@@ -749,7 +751,7 @@ class OfflineRepositoryAndIsolationTest {
                   ],
                   "travelLegPreferences": [
                     {
-                      "fromEndpoint": "stay:hotel-a",
+                      "fromEndpoint": "stay:stay-porto",
                       "toEndpoint": "stop:stop-bolsa",
                       "mode": "transit",
                       "manualDurationMinutes": 25,
@@ -780,30 +782,6 @@ class OfflineRepositoryAndIsolationTest {
                           "durationMinutes": 45,
                           "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" },
                           "notes": "Meet at main door.",
-                          "stays": [
-                    {
-                      "id": "stay-porto", "tripId": "trip-porto", "title": "Porto Hotel",
-                      "checkInDate": "2026-05-14", "checkOutDate": "2026-05-18",
-                      "checkOutTime": "11:00", "timeZone": "Europe/Lisbon",
-                      "location": { "name": "Porto Hotel", "address": "Rua das Flores" },
-                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
-                    }
-                  ],
-                  "transports": [
-                    {
-                      "id": "journey-1", "tripId": "trip-porto", "title": "Overnight flight",
-                      "mode": "plane", "showOnItinerary": false,
-                      "segments": [
-                        {
-                          "id": "segment-1", "position": 0,
-                          "departureDate": "2026-05-13", "departureTime": "23:00", "departureTimeZone": "America/New_York",
-                          "arrivalDate": "2026-05-14", "arrivalTime": "11:00", "arrivalTimeZone": "Europe/Lisbon"
-                        }
-                      ],
-                      "createdAt": "2026-05-01T10:00:00Z", "updatedAt": "2026-05-10T10:00:00Z"
-                    }
-                  ],
-                  "bookings": [],
                           "createdAt": "2026-05-01T10:00:00Z",
                           "updatedAt": "2026-05-10T10:00:00Z"
                         }
@@ -889,10 +867,31 @@ class OfflineRepositoryAndIsolationTest {
                 assertEquals("place-bolsa", stop.savedPlaceId)
                 assertEquals(45, stop.durationMinutes)
                 val preference = snap.travelLegPreferences.single()
-                assertEquals("stay:hotel-a", preference.fromEndpoint)
+                assertEquals("stay:stay-porto", preference.fromEndpoint)
                 assertEquals("stop:stop-bolsa", preference.toEndpoint)
                 assertEquals("transit", preference.mode.apiValue)
                 assertEquals(25, preference.manualDurationMinutes)
+                val routePlan = DayRoutingEngine.buildDayRoutePlan(
+                    dayDate = stop.dayDate,
+                    dayStops = listOf(stop),
+                    preferences = snap.travelLegPreferences,
+                    snapshot = snap,
+                )
+                assertEquals("stay:stay-porto", routePlan.dayOrigin?.endpointKey)
+                assertNull(routePlan.dayOrigin?.readyMoment)
+                assertEquals(25, routePlan.manualTransitMinutesByKey.values.single())
+                val (past, upcoming) = BookingsTimeline.buildEvents(
+                    bookings = snap.bookings,
+                    stopsById = snap.allStops.associateBy { it.id },
+                    tripHomeTimeZone = snap.trip.homeTimeZone,
+                    today = java.time.LocalDate.parse("2026-05-14"),
+                    stays = snap.stays,
+                    journeys = snap.transports,
+                )
+                assertTrue(past.isEmpty())
+                assertEquals(listOf("Overnight flight", "Porto Hotel", stop.title), upcoming.map { it.title })
+                assertEquals(ticket.transportSegmentId, upcoming.first().segmentId)
+                assertTrue(upcoming.all { it.booking.id == "bk-bolsa" })
                 // Saved place notes and visit notes stay completely independent.
                 assertEquals("Book the English tour.", snap.savedPlaces.single().notes)
                 assertEquals("Meet at main door.", stop.notes)

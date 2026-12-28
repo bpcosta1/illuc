@@ -123,6 +123,7 @@ export function TripFormModal({
       draft.startDate,
       draft.endDate,
       effectiveShiftFlexible,
+      snapshot,
     );
   }, [mode, snapshot, conflict?.reloadedTrip, draft.startDate, draft.endDate, effectiveShiftFlexible]);
 

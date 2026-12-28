@@ -323,6 +323,7 @@ fun TripEditorScreen(
                     draft.startDate,
                     draft.endDate,
                     draft.shiftFlexibleDays,
+                    snapshot,
                 ).warningLines
             }
             FixedConfirmationShiftCard(warnings = warnings)

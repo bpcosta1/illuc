@@ -404,6 +404,7 @@ try {
   assert.equal(await homeTz.inputValue(), "Warsaw, Poland");
 
   // Save trip and verify IANA persistence
+  await dialog.getByRole("checkbox", { name: "Confirm destination and time zone" }).check();
   await dialog.getByRole("button", { name: "Create trip" }).click();
   await page.getByRole("heading", { name: "Warsaw to Tokyo Summer" }).waitFor();
   const savedTrip = [...trips.values()][0]?.trip;

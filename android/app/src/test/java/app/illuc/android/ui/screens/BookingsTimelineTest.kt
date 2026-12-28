@@ -1,5 +1,6 @@
 package app.illuc.android.ui.screens
 
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
@@ -61,7 +62,7 @@ class BookingsTimelineTest {
     private val roundTripBooking = TripBooking(
         id = "bk-rt",
         title = "TAP Roundtrip",
-        category = StopCategory.FLIGHT,
+        category = BookingCategory.TRANSPORT,
         stopIds = listOf("stop-out", "stop-ret"),
         provider = "TAP Air Portugal",
         referenceCode = "TAP-999",
@@ -70,7 +71,7 @@ class BookingsTimelineTest {
     private val stayBooking = TripBooking(
         id = "bk-stay",
         title = "Porto River",
-        category = StopCategory.LODGING,
+        category = BookingCategory.STAY,
         stopIds = emptyList(),
         provider = "Ribeira",
         referenceCode = "HTL-2027",

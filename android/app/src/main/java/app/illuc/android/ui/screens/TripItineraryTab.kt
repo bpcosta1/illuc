@@ -314,7 +314,7 @@ internal fun TripItineraryTab(
             }
 
             item(key = "events_${activeDay.date}") {
-                DayEventRows(snapshot, activeDay, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin, onCopiedFeedback)
+                DayEventRows(snapshot, activeDay, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
             }
             val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, activeDay.date)
 
@@ -528,7 +528,7 @@ internal fun TripItineraryTab(
                         TravelTotalsBanner(dayRouteStates[day.date]?.orderedLegSummaries.orEmpty(), Modifier.padding(horizontal = 16.dp))
                     }
                     item(key = "all_events_${day.date}") {
-                        DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin, onCopiedFeedback)
+                        DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
                     }
                     val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
                     if (day.stops.isEmpty()) {

@@ -502,7 +502,7 @@ internal fun CandidateSchedulePreview(
     fun preview(estimates: Map<Pair<String, String>, TravelLegSummary>) =
         SchedulePlanningEngine.previewCandidateNeighbors(
             candidate, dayStops, snapshot.days, explicitPosition, estimates,
-            snapshot.travelLegPreferences, bookedIds, snapshot.trip.homeTimeZone,
+            snapshot.travelLegPreferences, bookedIds, snapshot.trip.homeTimeZone, snapshot = snapshot,
         )
 
     val initial = preview(emptyMap())
@@ -514,6 +514,7 @@ internal fun CandidateSchedulePreview(
             dayStops = stops,
             allDays = snapshot.days,
             preferences = snapshot.travelLegPreferences,
+            snapshot = snapshot,
         )
         val descriptors = dayPlan.descriptors.filter { it.key.fromStopId == candidate.id || it.key.toStopId == candidate.id }
         val keys = descriptors.map { it.key }.toSet()

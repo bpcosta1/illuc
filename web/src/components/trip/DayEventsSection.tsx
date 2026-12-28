@@ -67,7 +67,7 @@ export function DayEventsTopSection({
   const showUnsetOrigin =
     canEdit && Boolean(onChangeOrigin) &&
     (origin.source === "override_none" ||
-      (origin.source === "none" && (snapshot.stays?.length || snapshot.transports?.length) && stopsOnDay.length > 0));
+      (origin.source === "none" && (snapshot.stays?.length || snapshot.transports?.length) && snapshot.days.some((day) => day.date === dayDate && day.stops.length > 0)));
 
   const hasAny =
     showOriginRow ||

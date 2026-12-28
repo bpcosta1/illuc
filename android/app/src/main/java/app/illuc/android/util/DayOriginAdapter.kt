@@ -17,13 +17,7 @@ object TravelEndpoints {
 }
 
 /**
- * Stable stay-origin input accepted by [DayOriginAdapter].
- *
- * Integration note for #3 (stays/lodging model):
- * - Baseline calls [DayOriginAdapter.extractBaselineStayOrigins] using lodging stops.
- * - When #3 introduces dedicated `TripSnapshot.stays`, map each stay to [StayOriginSource]
- *   with `stayId = stay.id`, `title = stay.title`, `checkInDate`, `checkOutDate`, `location`
- *   and pass that list directly to [DayOriginAdapter.resolveDayOriginForDate].
+ * Stay information from a legacy lodging stop.
  */
 data class StayOriginSource(
     val stayId: String,
@@ -37,6 +31,7 @@ data class StayOriginSource(
 enum class DayOriginKind {
     STAY,
     ARRIVAL,
+    CUSTOM,
 }
 
 data class DayOrigin(

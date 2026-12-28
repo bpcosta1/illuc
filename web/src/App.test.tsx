@@ -1263,15 +1263,16 @@ describe("Illuc web client integration flows", () => {
       expect(screen.queryByText("Airport Express Train")).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("tab", { name: /Tickets/i }));
-    await user.click(screen.getByRole("button", { name: /^Add transportation$/i }));
+    await user.click(screen.getByRole("tab", { name: /^Bookings$/i }));
+    await user.click(screen.getByRole("button", { name: /^Add$/i }));
+    await user.click(screen.getByRole("menuitem", { name: /^Transportation/i }));
     const filedJourney = await screen.findByRole("dialog");
     expect(within(filedJourney).getByLabelText(/Show on itinerary/i)).not.toBeChecked();
     await user.click(within(filedJourney).getByRole("radio", { name: /^Train$/i }));
     await user.type(within(filedJourney).getByLabelText(/Journey title/i), "Reserved airport train");
     await user.click(within(filedJourney).getByRole("button", { name: /^Add transportation$/i }));
     await screen.findByText("Reserved airport train");
-    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
+    await user.click(screen.getByRole("tab", { name: /^Plan$/i }));
     expect(screen.queryByText("Reserved airport train")).not.toBeInTheDocument();
   });
 

@@ -608,7 +608,7 @@ describe("TripBookingsTab", () => {
     // Simplified filter pills: All and Mine (no redundant category filters or Add transport).
     expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stays" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Add transportation/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Add$/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Mine" }));
     const mineList = screen.getByRole("region", { name: "Upcoming bookings" });

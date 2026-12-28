@@ -883,6 +883,7 @@ export function analyzeFixedConfirmationShift(
   nextStartDate: string,
   nextEndDate: string,
   shiftFlexibleDays: boolean,
+  events?: Pick<TripSnapshot, "stays" | "transports">,
 ): FixedConfirmationShiftAnalysis {
   const prevStart = trip.startDate ?? "";
   const prevEnd = trip.endDate ?? "";
@@ -918,11 +919,22 @@ export function analyzeFixedConfirmationShift(
     return isOutside(shifted);
   });
 
+  const datedEvents = [
+    ...(events?.stays ?? []).map((stay) => ({
+      title: stay.title, dates: [stay.checkInDate, stay.checkOutDate],
+    })),
+    ...(events?.transports ?? []).map((journey) => ({
+      title: journey.title,
+      dates: journey.segments.flatMap((segment) => [segment.departureDate, segment.arrivalDate]),
+    })),
+  ].filter((event) => event.dates.some(Boolean));
+  const eventsOutside = datedEvents.filter((event) => event.dates.some((date) => date && isOutside(date)));
+
   const willSplitFixedFromFlexible = Boolean(
     hasDateChange &&
       shiftFlexibleDays &&
       startDeltaDays &&
-      fixedStops.length > 0 &&
+      fixedStops.length + datedEvents.length > 0 &&
       flexibleStops.length > 0,
   );
 
@@ -937,9 +949,15 @@ export function analyzeFixedConfirmationShift(
       `${fixedOutsideNewDates.length} fixed ${fixedOutsideNewDates.length === 1 ? "confirmation falls" : "confirmations fall"} outside the new dates (${names}${extra}). Reservation dates and times stay unchanged unless you edit them directly.`,
     );
   }
+  if (hasDateChange && eventsOutside.length > 0) {
+    const titles = eventsOutside.slice(0, 3).map((event) => event.title).join(", ");
+    const extra = eventsOutside.length > 3 ? ` and ${eventsOutside.length - 3} more` : "";
+    warningLines.push(`Stay and transportation dates outside the new trip range include ${titles}${extra}.`);
+  }
   if (willSplitFixedFromFlexible) {
+    const fixedCount = fixedStops.length + datedEvents.length;
     warningLines.push(
-      `Shifting ${flexibleStops.length} flexible ${flexibleStops.length === 1 ? "plan" : "plans"} leaves ${fixedStops.length} fixed ${fixedStops.length === 1 ? "confirmation" : "confirmations"} on ${fixedStops.length === 1 ? "its" : "their"} original dates, which can create date mismatches.`,
+      `Shifting ${flexibleStops.length} flexible ${flexibleStops.length === 1 ? "plan" : "plans"} leaves ${fixedCount} dated ${fixedCount === 1 ? "event" : "events"} on ${fixedCount === 1 ? "its" : "their"} original dates, which can create date mismatches.`,
     );
   }
 

@@ -58,6 +58,8 @@ data class FeaturedTicketItem(
     val relevantDate: String?,
     val relevantTime: String?,
     val stop: ItineraryStop? = null,
+    val stayId: String? = null,
+    val segmentId: String? = null,
 )
 
 object TripPlanningLogic {
@@ -432,7 +434,7 @@ object TripPlanningLogic {
                 event to start
             }.minByOrNull { it.second } ?: return@mapNotNull null
             Candidate(
-                FeaturedTicketItem(booking, state, event.start?.date ?: event.date, event.start?.time, event.stop),
+                FeaturedTicketItem(booking, state, event.start?.date ?: event.date, event.start?.time, event.stop, event.stayId, event.segmentId),
                 holderRank = if (ticket.holderIds.isEmpty()) 1 else 0,
                 start = start,
                 specificity = if (hasEventLink) 0 else 1,

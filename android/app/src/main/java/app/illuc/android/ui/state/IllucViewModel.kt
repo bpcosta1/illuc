@@ -2280,6 +2280,7 @@ class IllucViewModel(
                 arrivalsOnDay = TripPlanningLogic.buildDayExtras(snapshot, date).arrivals,
                 allDays = snapshot.days,
                 preferences = snapshot.travelLegPreferences,
+                snapshot = snapshot,
             )
             val resolved = plan.connections.mapNotNull { spec ->
                 val key = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)

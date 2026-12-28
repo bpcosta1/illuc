@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.TransportMode
@@ -32,12 +31,8 @@ internal fun DayEventRows(
     onStay: (TripStay) -> Unit,
     onTransport: (TripTransport) -> Unit,
     onChangeOrigin: (String) -> Unit,
-    onNotice: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val origin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
-    val originLocation = origin.location
-    val destination = day.stops.firstOrNull()?.let { it.location ?: it.arrivalLocation }
     val hasOverride = day.origin != null
     if (origin.label != null || (canEdit && (hasOverride || day.stops.isNotEmpty()))) {
         EventCard(origin.label?.let { "Start from · $it" } ?: "Day origin") {
@@ -45,11 +40,6 @@ internal fun DayEventRows(
             if (origin.overlappingStays.size > 1) Text("Overlapping stays", style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canEdit) TextButton(onClick = { onChangeOrigin(day.date) }) { Text("Change") }
-                if (originLocation != null && destination != null) {
-                    TextButton(onClick = { openExternalDirections(context, destination, onNotice, originLocation) }) {
-                        Text("Directions to stop 1")
-                    }
-                }
             }
         }
     }

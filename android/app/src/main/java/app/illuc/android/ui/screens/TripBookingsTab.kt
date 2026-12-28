@@ -145,12 +145,23 @@ internal fun TripBookingsTab(
         }
     }
 
-    val (pastEvents, upcomingEvents) = remember(filteredBookings, stopsById, snapshot.trip.homeTimeZone, today) {
+    fun openEvent(event: BookingTimelineEvent) {
+        when {
+            !event.standalone -> onOpenBookingDetail(event.booking)
+            event.stay != null -> onStay(event.stay)
+            event.journey != null -> onTransport(event.journey)
+        }
+    }
+
+    val (pastEvents, upcomingEvents) = remember(filteredBookings, stopsById, snapshot, today, effectiveFilter) {
         BookingsTimeline.buildEvents(
             bookings = filteredBookings,
             stopsById = stopsById,
             tripHomeTimeZone = snapshot.trip.homeTimeZone,
             today = today,
+            stays = snapshot.stays,
+            journeys = snapshot.transports,
+            showUnlinked = effectiveFilter == BookingsFilter.ALL,
         )
     }
 
@@ -294,23 +305,6 @@ internal fun TripBookingsTab(
             }
         }
 
-        if (canEdit && snapshot.snapshotVersion >= 2) {
-            item(key = "add_trip_events") {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                }
-            }
-        }
-        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.STAYS) {
-            snapshot.stays.forEach { stay ->
-                item(key = "booking_stay_${stay.id}") { StayEventRow(stay, onStay) }
-            }
-        }
-        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.TRANSPORT) {
-            snapshot.transports.forEach { journey ->
-                item(key = "booking_journey_${journey.id}") { JourneyEventRow(journey, onTransport) }
-            }
-        }
-
         if (!ticketsError.isNullOrBlank()) {
             item(key = "tickets_error") {
                 Text(
@@ -370,7 +364,7 @@ internal fun TripBookingsTab(
                     inlineNextPasses = inlinePasses,
                     holderSummary = ::holderSummary,
                     isOnline = isOnline,
-                    onOpenDetail = { onOpenBookingDetail(event.booking) },
+                    onOpenDetail = { openEvent(event) },
                     onOpenNextPass = {
                         if (inlinePasses.size > 1) choosingTicket = true
                         else inlinePasses.singleOrNull()?.let(::triggerPassAction)
@@ -426,7 +420,7 @@ internal fun TripBookingsTab(
                             inlineNextPasses = inlinePasses,
                             holderSummary = ::holderSummary,
                             isOnline = isOnline,
-                            onOpenDetail = { onOpenBookingDetail(event.booking) },
+                            onOpenDetail = { openEvent(event) },
                             onOpenNextPass = {
                                 if (inlinePasses.size > 1) choosingTicket = true
                                 else inlinePasses.singleOrNull()?.let(::triggerPassAction)
@@ -475,6 +469,7 @@ private fun BookingTimelineRow(
     ).joinToString(" · ")
 
     val providerLine = listOfNotNull(
+        event.route,
         booking.provider?.takeIf { it.isNotBlank() },
         booking.title.takeIf { event.legLabel != null && it != event.title },
     ).joinToString(" · ")

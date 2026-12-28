@@ -1,6 +1,8 @@
 package app.illuc.android.util
 
 import app.illuc.android.data.model.DayOriginMode
+import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripStay
@@ -16,6 +18,8 @@ internal data class ResolvedDayOrigin(
     val location: PlaceLocation?,
     val overlappingStays: List<TripStay> = emptyList(),
     val tentative: Boolean = false,
+    val readyMoment: LocalMoment? = null,
+    val sourceStop: ItineraryStop? = null,
 )
 
 internal object TripEventPlanning {
@@ -41,9 +45,9 @@ internal object TripEventPlanning {
         val stays = staysOvernight(snapshot, date)
         when (override?.mode) {
             DayOriginMode.NONE -> return ResolvedDayOrigin(null, null, null)
-            DayOriginMode.CUSTOM -> return ResolvedDayOrigin("origin/$date", override.location?.name, override.location)
+            DayOriginMode.CUSTOM -> return ResolvedDayOrigin("origin:$date", override.location?.name, override.location)
             DayOriginMode.STAY -> snapshot.stays.firstOrNull { it.id == override.stayId }?.let {
-                return ResolvedDayOrigin("stay/${it.id}", it.location?.name ?: it.title, it.location, tentative = it.tentative)
+                return ResolvedDayOrigin("stay:${it.id}", it.location?.name ?: it.title, it.location, tentative = it.tentative)
             }
             null -> Unit
         }
@@ -51,14 +55,39 @@ internal object TripEventPlanning {
         val arrival = arrivals.firstOrNull { it.segment.arrivalLocation != null } ?: arrivals.firstOrNull()
         if (arrival != null) {
             val location = arrival.segment.arrivalLocation
-            return ResolvedDayOrigin("arrival/${arrival.segment.id}", location?.name ?: arrival.journey.title, location, stays)
+            val segment = arrival.segment
+            val ready = segment.arrivalTime?.let { time ->
+                segment.arrivalDate?.let { LocalMoment(it, time, segment.arrivalTimeZone) }
+            }
+            return ResolvedDayOrigin(
+                "arrival:${segment.id}", location?.name ?: arrival.journey.title, location, stays, readyMoment = ready,
+            )
         }
         val legacy = TripPlanningLogic.buildDayExtras(snapshot, date).arrivals.singleOrNull()
         if (legacy != null) {
-            return ResolvedDayOrigin("arrival/${legacy.id}", legacy.arrivalLocation?.name ?: legacy.title, legacy.arrivalLocation)
+            return ResolvedDayOrigin("arrival:${legacy.id}", legacy.arrivalLocation?.name ?: legacy.title, legacy.arrivalLocation, readyMoment = legacy.end, sourceStop = legacy)
         }
-        val stay = stays.firstOrNull() ?: return ResolvedDayOrigin(null, null, null)
-        return ResolvedDayOrigin("stay/${stay.id}", stay.location?.name ?: stay.title, stay.location, stays, stay.tentative)
+        val stay = stays.firstOrNull()
+        if (stay == null) {
+            val legacyStay = DayOriginAdapter.extractBaselineStayOrigins(snapshot.days)
+                .singleOrNull { it.checkInDate < date && date <= it.checkOutDate }
+            return if (legacyStay == null) ResolvedDayOrigin(null, null, null) else ResolvedDayOrigin(
+                TravelEndpoints.stay(legacyStay.stayId), legacyStay.title, legacyStay.location,
+                sourceStop = legacyStay.sourceStop,
+            )
+        }
+        return ResolvedDayOrigin("stay:${stay.id}", stay.location?.name ?: stay.title, stay.location, stays, stay.tentative)
+    }
+
+    fun routingOrigin(snapshot: TripSnapshot, date: String): DayOrigin? {
+        val origin = resolveDayOrigin(snapshot, date)
+        val key = origin.key ?: return null
+        val kind = when (key.substringBefore(':')) {
+            "stay" -> DayOriginKind.STAY
+            "arrival" -> DayOriginKind.ARRIVAL
+            else -> DayOriginKind.CUSTOM
+        }
+        return DayOrigin(kind, key, key, origin.label ?: "Day start", origin.location, origin.readyMoment, origin.sourceStop)
     }
 
     fun eventDates(snapshot: TripSnapshot): Set<String> = buildSet {

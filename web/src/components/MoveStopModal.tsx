@@ -115,13 +115,13 @@ export function MoveStopModal({
   } : null, [validTargetDate, stop, cleanTargetDay, targetPosition, clearTimes, movePreview]);
   const preferences = travelPreferences ?? snapshot.travelLegPreferences;
   const previewLegs = useCandidateTravel(
-    candidate, targetDayOthers, snapshot.days, targetPosition, preferences, estimatePreviewLegs,
+    candidate, targetDayOthers, snapshot.days, targetPosition, preferences, estimatePreviewLegs, snapshot
   );
   const neighborPreview = candidate && previewCandidateNeighbors({
     candidate,
     targetDayStops: targetDayOthers,
     allDays: snapshot.days,
-    snapshot: snapshot,
+    snapshot,
     explicitPosition: targetPosition,
     travelLegsByKey: previewLegs ?? new Map(),
     preferences,
