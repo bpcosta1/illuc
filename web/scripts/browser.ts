@@ -118,7 +118,7 @@ try {
   assert.equal(await homeTz.inputValue(), "Warsaw, Poland");
   await dialog.getByRole("button", { name: "Create trip" }).click();
   await page.getByRole("heading", { name: "Autumn in Kyoto" }).waitFor();
-  await page.getByRole("button", { name: /^Add stop on .*Oct.*10/ }).first().click();
+  await page.getByRole("button", { name: /^Add to .*Oct.*10/ }).first().click();
   await page.getByRole("menuitem", { name: "Activity", exact: true }).click();
   await dialog.getByLabel(/Stop name/).fill("Nishiki Market");
   await dialog.getByLabel("Time of stop").click();

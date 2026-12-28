@@ -86,11 +86,14 @@ export function DayEventsTopSection({
     origin.source !== "override_none" &&
     Boolean(origin.label);
 
-  const showOverriddenNoneRow = origin.source === "override_none" && canEdit && Boolean(onChangeOrigin);
+  const showUnsetOrigin =
+    canEdit && Boolean(onChangeOrigin) &&
+    (origin.source === "override_none" ||
+      (origin.source === "none" && (snapshot.stays?.length || snapshot.transports?.length) && stopsOnDay.length > 0));
 
   const hasAny =
     showOriginRow ||
-    showOverriddenNoneRow ||
+    showUnsetOrigin ||
     transportEvents.overnightArrivals.length > 0 ||
     stayEvents.checkOuts.length > 0 ||
     transportEvents.departures.length > 0 ||
@@ -177,14 +180,16 @@ export function DayEventsTopSection({
         </div>
       )}
 
-      {showOverriddenNoneRow && (
+      {showUnsetOrigin && (
         <div className="day-continuation day-continuation--origin">
           <div className="day-continuation-main" style={{ cursor: "default" }}>
             <span className="day-continuation-icon" aria-hidden="true">
               <MapPinIcon size={15} />
             </span>
             <span className="day-continuation-copy">
-              <span className="day-continuation-kicker">Starting point hidden for this day</span>
+              <span className="day-continuation-kicker">
+                {origin.source === "override_none" ? "Starting point hidden for this day" : "No starting point set"}
+              </span>
             </span>
           </div>
           <button

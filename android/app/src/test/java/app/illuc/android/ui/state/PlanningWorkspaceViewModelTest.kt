@@ -10,7 +10,7 @@ import app.illuc.android.data.auth.SecureSessionStore
 import app.illuc.android.data.local.IllucDatabase
 import app.illuc.android.data.local.LocalTicketFileStore
 import app.illuc.android.data.model.ItineraryDay
-import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.ui.maps.DayConnectionKey
@@ -243,7 +243,7 @@ class PlanningWorkspaceViewModelTest {
         vm.updateTicketEditor {
             it.copy(
                 bookingTitle = "Palacio da Bolsa",
-                bookingCategory = StopCategory.ACTIVITY,
+                bookingCategory = BookingCategory.ACTIVITY,
                 bookingStopIds = setOf("s1"),
                 label = "Guided tour - Alice",
                 selectedFileName = "bolsa.pdf",

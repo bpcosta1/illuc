@@ -1252,7 +1252,9 @@ export interface components {
             title: string;
             category: components["schemas"]["BookingCategory"];
             stopIds: string[];
+            /** @description Omit on update to keep existing stay links. Send an empty array to clear them. */
             stayIds?: string[];
+            /** @description Omit on update to keep existing transportation links. Send an empty array to clear them. */
             transportIds?: string[];
             provider?: string | null;
             referenceCode?: string | null;
@@ -1305,7 +1307,7 @@ export interface components {
              * @description Original file, up to 8 MiB decoded. Omit file and URL on update to retain the original.
              */
             contentBase64?: string;
-            /** @description Omit on edit to retain the current relevance. An empty object clears it. */
+            /** @description Omit on edit to retain the current relevance. Use replaceEventLink to clear a stay or transportation link explicitly. */
             relevance?: {
                 /**
                  * Format: uuid
@@ -1327,6 +1329,8 @@ export interface components {
                  * @description Binds the pass to a specific transportation segment.
                  */
                 transportSegmentId?: string | null;
+                /** @description Allow an empty event selection to clear a stay or transportation link. */
+                replaceEventLink?: boolean;
                 /** Format: date-time */
                 validFrom?: string | null;
                 /** Format: date-time */

@@ -52,6 +52,7 @@ internal data class TicketRelevance(
     val transportSegmentId: String? = null,
     val validFrom: String? = null,
     val validUntil: String? = null,
+    val replaceEventLink: Boolean = false,
 )
 
 @Serializable

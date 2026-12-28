@@ -594,10 +594,10 @@ describe("TripBookingsTab", () => {
     await user.click(within(detailPanel).getByRole("button", { name: /View in itinerary/i }));
     expect(mocks.onViewStop).toHaveBeenCalledWith(expect.objectContaining({ id: "stop-tour" }));
 
-    // Simplified filter pills: All tickets and For you (no redundant category filters or Add transport).
+    // Simplified filter pills: All tickets and For you (the editor action is still available).
     expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stays" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Add transport/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add transportation/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "For you" }));
     const mineList = screen.getByRole("region", { name: "Upcoming bookings" });
@@ -619,7 +619,7 @@ describe("TripBookingsTab", () => {
     const dialog = await screen.findByRole("dialog");
 
     await user.type(within(dialog).getByLabelText(/^Title$/i), "TAP Roundtrip");
-    await user.click(within(dialog).getByRole("radio", { name: /Flight/i }));
+    await user.click(within(dialog).getByRole("radio", { name: /^Transportation$/i }));
     await user.type(within(dialog).getByLabelText(/Provider/i), "TAP Air Portugal");
     await user.type(within(dialog).getByLabelText(/Booking reference/i), "TAP-999");
 
@@ -644,7 +644,7 @@ describe("TripBookingsTab", () => {
       expect.objectContaining({
         expectedRevision: 4,
         title: "TAP Roundtrip",
-        category: "flight",
+        category: "transport",
         stopIds: ["stop-out-flight", "stop-return-flight"],
         provider: "TAP Air Portugal",
         referenceCode: "TAP-999",
@@ -1266,8 +1266,8 @@ describe("TripBookingsTab", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
-    const segment = within(dialog).getByRole("combobox", { name: /Segment or visit/i });
-    await user.selectOptions(segment, "stop-out-flight");
+    const segment = within(dialog).getByRole("combobox", { name: /Segment, stay, or visit/i });
+    await user.selectOptions(segment, "stop:stop-out-flight");
     await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));
 
     await waitFor(() => expect(mocks.updateTicket).toHaveBeenCalledTimes(1));

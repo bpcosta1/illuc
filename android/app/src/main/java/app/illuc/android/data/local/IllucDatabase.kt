@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PrivateTicketEntity::class,
         TripMemberCacheEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -182,12 +182,26 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration6To7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN tripEventsJson TEXT")
+                db.execSQL("ALTER TABLE trip_days ADD COLUMN originJson TEXT")
+                db.execSQL("ALTER TABLE trip_bookings ADD COLUMN stayIdsJson TEXT")
+                db.execSQL("ALTER TABLE trip_bookings ADD COLUMN transportIdsJson TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN stayId TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN transportId TEXT")
+                db.execSQL("ALTER TABLE private_tickets ADD COLUMN transportSegmentId TEXT")
+                db.execSQL("UPDATE stops SET category = 'activity' WHERE category = 'other'")
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
             DATABASE_NAME,
         )
-            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6, migration6To7)
             .build()
     }
 }

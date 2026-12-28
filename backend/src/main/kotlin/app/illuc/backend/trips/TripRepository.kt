@@ -1556,8 +1556,8 @@ class TripRepository(
         start: ValidatedMoment?,
         end: ValidatedMoment?,
         now: Instant,
-        stayIds: List<UUID> = emptyList(),
-        transportIds: List<UUID> = emptyList(),
+        stayIds: List<UUID>? = null,
+        transportIds: List<UUID>? = null,
     ): Boolean {
         val updated = conn.prepareStatement(
             """
@@ -1597,8 +1597,8 @@ class TripRepository(
         }
         if (!updated) return false
         replaceBookingStopLinks(conn, bookingId, stopIds)
-        eventRepository.replaceBookingStayLinks(conn, bookingId, stayIds)
-        eventRepository.replaceBookingTransportLinks(conn, bookingId, transportIds)
+        if (stayIds != null) eventRepository.replaceBookingStayLinks(conn, bookingId, stayIds)
+        if (transportIds != null) eventRepository.replaceBookingTransportLinks(conn, bookingId, transportIds)
         return true
     }
 

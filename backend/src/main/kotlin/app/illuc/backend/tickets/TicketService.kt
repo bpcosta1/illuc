@@ -101,11 +101,12 @@ internal class TicketService(private val database: Database, private val clock: 
                 val stopId: String?,
                 val stayId: String?,
                 val transportId: String?,
+                val transportSegmentId: String?,
                 val holderIds: List<String>,
             )
             val oldTicket = if (replacing) {
                 conn.prepareStatement(
-                    "SELECT booking_id, stop_id, stay_id, transport_id, holder_ids FROM tickets WHERE trip_id = ? AND id = ? AND uploader_id = ?",
+                    "SELECT booking_id, stop_id, stay_id, transport_id, transport_segment_id, holder_ids FROM tickets WHERE trip_id = ? AND id = ? AND uploader_id = ?",
                 ).use { stmt ->
                     stmt.setObject(1, tripId)
                     stmt.setObject(2, target)
@@ -117,6 +118,7 @@ internal class TicketService(private val database: Database, private val clock: 
                             stopId = rs.getString("stop_id"),
                             stayId = rs.getString("stay_id"),
                             transportId = rs.getString("transport_id"),
+                            transportSegmentId = rs.getString("transport_segment_id"),
                             holderIds = rs.ids("holder_ids"),
                         )
                     }
@@ -133,6 +135,11 @@ internal class TicketService(private val database: Database, private val clock: 
             val transportSegmentId = request.relevance?.transportSegmentId?.let {
                 Validation.parseUuidList(listOf(it), "transportSegmentId", 1, errors).singleOrNull()
             }
+            if (listOf(stopId != null, stayId != null, transportId != null || transportSegmentId != null).count { it } > 1) {
+                errors.add(FieldError("relevance", "Choose a single event for the ticket."))
+            }
+            val preserveNewLink = request.relevance?.replaceEventLink != true &&
+                stopId == null && stayId == null && transportId == null && transportSegmentId == null
             val bookingId = if (newBooking != null) {
                 val title = Validation.validateRequiredText(newBooking.title, "newBooking.title", 200, errors)
                 val stops = Validation.parseUuidList(newBooking.stopIds, "newBooking.stopIds", 200, errors)
@@ -180,14 +187,14 @@ internal class TicketService(private val database: Database, private val clock: 
                 }
                 transportId = ownerTransport
             }
-            if (stopId != null && request.relevance.stopId != oldTicket?.stopId) {
+            if (stopId != null && stopId.toString() != oldTicket?.stopId) {
                 if (!trips.findExistingStopIds(conn, tripId, listOf(stopId)).contains(stopId) ||
                     !trips.changeBookingLink(conn, tripId, stopId, bookingId, link = true, limit = 200)
                 ) {
                     invalidTicket("stopId", "Choose a stop in this trip. A booking can link to at most 200 stops.")
                 }
             }
-            if (stayId != null && request.relevance.stayId != oldTicket?.stayId) {
+            if (stayId != null && stayId.toString() != oldTicket?.stayId) {
                 if (!events.findExistingStayIds(conn, tripId, listOf(stayId)).contains(stayId) ||
                     !events.changeStayBookingLink(conn, tripId, stayId, bookingId, link = true, limit = 200)
                 ) {
@@ -237,9 +244,12 @@ internal class TicketService(private val database: Database, private val clock: 
                 var index = 5
                 if (!replacing || request.relevance != null) {
                     stmt.setObject(index++, stopId)
-                    stmt.setObject(index++, stayId)
-                    stmt.setObject(index++, transportId)
-                    stmt.setObject(index++, transportSegmentId)
+                    stmt.setObject(index++, if (preserveNewLink) oldTicket?.stayId?.let(UUID::fromString) else stayId)
+                    stmt.setObject(index++, if (preserveNewLink) oldTicket?.transportId?.let(UUID::fromString) else transportId)
+                    stmt.setObject(
+                        index++,
+                        if (preserveNewLink) oldTicket?.transportSegmentId?.let(UUID::fromString) else transportSegmentId,
+                    )
                     stmt.setObject(index++, ticketInstant(request.relevance?.validFrom, "validFrom")?.atOffset(ZoneOffset.UTC))
                     stmt.setObject(index++, ticketInstant(request.relevance?.validUntil, "validUntil")?.atOffset(ZoneOffset.UTC))
                 }

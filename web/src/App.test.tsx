@@ -18,6 +18,8 @@ import type {
   TripInvitationInfo,
   TripMember,
   TripSnapshot,
+  TripTransport,
+  WriteTransportRequest,
   UpdateStopRequest,
   UpdateTripRequest,
   UserProfile,
@@ -34,6 +36,7 @@ interface MockTripEntry {
   savedPlaces?: SavedPlace[];
   collections?: PlaceCollection[];
   bookings?: TripBooking[];
+  transports?: TripTransport[];
   members?: TripMember[];
   tripInvitations?: Array<TripInvitationInfo & { token: string }>;
 }
@@ -97,7 +100,8 @@ function buildSnapshot(entry: MockTripEntry): TripSnapshot {
     savedPlaces: [...(entry.savedPlaces ?? [])],
     collections: [...(entry.collections ?? [])],
     ...(entry.bookings !== undefined ? { bookings: [...entry.bookings] } : {}),
-    snapshotVersion: 1,
+    transports: entry.transports ?? [],
+    snapshotVersion: 2,
     generatedAt: "2026-10-01T12:00:00Z",
   };
 }
@@ -656,6 +660,30 @@ function installMockApi(initial?: Partial<MockBackendState>) {
       }
     }
 
+    const transportMatch = /^\/api\/v1\/trips\/([^/]+)\/transports$/.exec(url.pathname);
+    if (transportMatch && method === "POST") {
+      const entry = state.trips.get(transportMatch[1]!);
+      if (!entry) return jsonResponse({ code: "not_found", message: "Trip not found." }, 404);
+      const req = body as unknown as WriteTransportRequest;
+      if (req.expectedRevision !== entry.trip.revision) {
+        return jsonResponse({ code: "stale_revision", message: "Stale revision.", currentRevision: entry.trip.revision }, 409);
+      }
+      const transport: TripTransport = {
+        id: nextUuid(),
+        tripId: entry.trip.id,
+        title: req.title,
+        mode: req.mode,
+        showOnItinerary: req.showOnItinerary ?? true,
+        notes: req.notes,
+        segments: req.segments.map((segment, position) => ({ ...segment, id: nextUuid(), position })),
+        createdAt: entry.trip.createdAt,
+        updatedAt: entry.trip.updatedAt,
+      };
+      entry.transports = [...(entry.transports ?? []), transport];
+      entry.trip.revision += 1;
+      return jsonResponse({ transport, snapshot: buildSnapshot(entry) }, 201);
+    }
+
     const createStopMatch = /^\/api\/v1\/trips\/([^/]+)\/stops$/.exec(url.pathname);
     if (createStopMatch && method === "POST") {
       const entry = state.trips.get(createStopMatch[1]!);
@@ -1126,7 +1154,7 @@ describe("Illuc web client integration flows", () => {
     expect(window.localStorage.getItem("illuc.sessionToken")).toBeNull();
   });
 
-  it("supports creating a trip, adding an overnight flight with bookings, reordering, moving across days, and deleting", { timeout: 45_000 }, async () => {
+  it("creates a trip and an overnight journey, then reorders, moves and deletes visits", { timeout: 45_000 }, async () => {
     const user = userEvent.setup();
     installMockApi();
     window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
@@ -1153,66 +1181,48 @@ describe("Illuc web client integration flows", () => {
     // Collapse the map to edit the full day-by-day itinerary view
     await user.click(screen.getByRole("button", { name: "Hide map" }));
 
-    // Add an overnight flight on Day 1 via the compact category menu
-    await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
-    const categoryMenu = await screen.findByRole("menu", { name: /Add stop to Sat, Oct 10, 2026/i });
-    await user.click(within(categoryMenu).getByRole("menuitem", { name: /^Flight$/i }));
-    const stopDialog = await screen.findByRole("dialog");
-    await user.type(within(stopDialog).getByLabelText(/Stop name/i), "TP 1042 to Haneda");
+    const addToSaturday = () => user.click(screen.getByRole("button", { name: /Add to Sat, Oct 10, 2026/i }));
+    const dayMenu = () => screen.findByRole("menu", { name: /Add to Sat, Oct 10, 2026/i });
+    await addToSaturday();
+    const categoryMenu = await dayMenu();
+    expect(within(categoryMenu).getAllByRole("menuitem")).toHaveLength(4);
+    await user.click(within(categoryMenu).getByRole("menuitem", { name: /^Transportation$/i }));
 
-    await user.click(within(stopDialog).getByLabelText(/Include departure time/i));
-    const timeInputs = within(stopDialog).getAllByLabelText(/Local time/i);
-    await user.clear(timeInputs[0]!);
-    await user.type(timeInputs[0]!, "22:15");
+    const journeyDialog = await screen.findByRole("dialog");
+    await user.type(within(journeyDialog).getByLabelText(/Journey title/i), "TP 1042 to Haneda");
+    await user.click(within(journeyDialog).getByRole("radio", { name: /^Plane$/i }));
+    expect(within(journeyDialog).getByLabelText(/Show on itinerary/i)).toBeChecked();
+    await user.type(within(journeyDialog).getByLabelText(/Departure time \(optional\)/i), "22:15");
+    const arrivalDate = within(journeyDialog).getByLabelText(/^Arrival date$/i);
+    await user.clear(arrivalDate);
+    await user.type(arrivalDate, "2026-10-11");
+    await user.type(within(journeyDialog).getByLabelText(/Arrival time \(optional\)/i), "17:40");
+    const arrivalZone = within(journeyDialog).getByLabelText(/^Arrival time zone$/i);
+    await user.clear(arrivalZone);
+    await user.type(arrivalZone, "Asia/Tokyo");
+    await user.tab();
+    await user.click(within(journeyDialog).getByRole("button", { name: /^Add transportation$/i }));
 
-    await user.click(within(stopDialog).getByLabelText(/Include arrival time/i));
-    await user.click(within(stopDialog).getByRole("button", { name: /Set arrival \+1 day/i }));
-    const updatedTimeInputs = within(stopDialog).getAllByLabelText(/Local time/i);
-    await user.clear(updatedTimeInputs[1]!);
-    await user.type(updatedTimeInputs[1]!, "17:40");
-    const tzInputs = within(stopDialog).getAllByLabelText(/^Time zone$/i);
-    await user.clear(tzInputs[1]!);
-    await user.type(tzInputs[1]!, "Asia/Tokyo");
-
-    await user.type(
-      within(stopDialog).getByLabelText(/Departure place or address/i),
-      "Lisbon Airport",
-    );
-    await user.type(within(stopDialog).getByLabelText(/Arrival place or address/i), "Haneda Airport");
-    await user.type(within(stopDialog).getByLabelText(/^Notes$/i), "Board at Gate 42");
-
-    await user.click(within(stopDialog).getByRole("button", { name: /Add reference/i }));
-    await user.type(within(stopDialog).getByLabelText(/Reference code/i), "ZX94KP");
-    await user.type(within(stopDialog).getByLabelText(/Provider/i), "TAP Air Portugal");
-
-    await user.click(within(stopDialog).getByRole("button", { name: /^Add to (Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)$/i }));
-
-    // Verify rendered flight schedule, +1 day badge, duration, locations, notes, and booking shortcut
-    await screen.findByText("TP 1042 to Haneda");
-    expect(screen.getByText("22:15 GMT+1")).toBeInTheDocument();
-    expect(screen.getByText("17:40 GMT+9")).toBeInTheDocument();
-    expect(screen.getByText("+1 day")).toBeInTheDocument();
-    expect(screen.getByText("11h 25m")).toBeInTheDocument();
-    expect(screen.getByText("Lisbon Airport")).toBeInTheDocument();
-    expect(screen.getByText("Haneda Airport")).toBeInTheDocument();
-    expect(screen.getByText("Board at Gate 42")).toBeInTheDocument();
-    expect(screen.getByText("ZX94KP")).toBeInTheDocument();
-    // Arrival continuation appears on Day 2 for the overnight flight without duplicating the stop.
+    await screen.findAllByText("TP 1042 to Haneda");
     await user.click(screen.getByRole("button", { name: /All days/i }));
     expect(screen.getByText(/Arrives 17:40/i)).toBeInTheDocument();
-    expect(screen.getByText(/From Day 1/i)).toBeInTheDocument();
 
-    // Add a second stop on Day 1 so we can test non-gesture reordering
-    await user.click(screen.getByRole("button", { name: /Add stop on Sat, Oct 10, 2026/i }));
-    const secondCatMenu = await screen.findByRole("menu", { name: /Add stop to Sat, Oct 10, 2026/i });
-    await user.click(within(secondCatMenu).getByRole("menuitem", { name: /^Transit$/i }));
+    await addToSaturday();
+    await user.click(within(await dayMenu()).getByRole("menuitem", { name: /^Activity$/i }));
+    const firstVisit = await screen.findByRole("dialog");
+    await user.type(within(firstVisit).getByLabelText(/Stop name/i), "Airport observation deck");
+    await user.click(within(firstVisit).getByRole("button", { name: /^Add to Saturday$/i }));
+    await screen.findByText("Airport observation deck");
+
+    await addToSaturday();
+    await user.click(within(await dayMenu()).getByRole("menuitem", { name: /^Activity$/i }));
     const secondDialog = await screen.findByRole("dialog");
     await user.type(within(secondDialog).getByLabelText(/Stop name/i), "Airport Express Train");
     await user.click(within(secondDialog).getByRole("button", { name: /^Add to (Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)$/i }));
 
     await screen.findByText("Airport Express Train");
 
-    // Reorder: move Airport Express Train up above TP 1042
+    // Reorder: move Airport Express Train up above the observation deck
     let trainMenu = screen.getByLabelText("More actions for Airport Express Train").closest("details")!;
     await user.click(screen.getByLabelText("More actions for Airport Express Train"));
     expect(within(trainMenu).getByRole("button", { name: "Move up" })).toBeEnabled();
@@ -1223,7 +1233,7 @@ describe("Illuc web client integration flows", () => {
     await user.click(within(trainMenu).getByRole("button", { name: "Move up" }));
     await waitFor(() => {
       const headings = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
-      expect(headings).toEqual(["Airport Express Train", "TP 1042 to Haneda"]);
+      expect(headings).toEqual(["Airport Express Train", "Airport observation deck"]);
     });
 
     // Move Airport Express Train to Day 2 (2026-10-11)
@@ -1251,6 +1261,17 @@ describe("Illuc web client integration flows", () => {
     await waitFor(() => {
       expect(screen.queryByText("Airport Express Train")).not.toBeInTheDocument();
     });
+
+    await user.click(screen.getByRole("tab", { name: /Tickets/i }));
+    await user.click(screen.getByRole("button", { name: /^Add transportation$/i }));
+    const filedJourney = await screen.findByRole("dialog");
+    expect(within(filedJourney).getByLabelText(/Show on itinerary/i)).not.toBeChecked();
+    await user.click(within(filedJourney).getByRole("radio", { name: /^Train$/i }));
+    await user.type(within(filedJourney).getByLabelText(/Journey title/i), "Reserved airport train");
+    await user.click(within(filedJourney).getByRole("button", { name: /^Add transportation$/i }));
+    await screen.findByText("Reserved airport train");
+    await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
+    expect(screen.queryByText("Reserved airport train")).not.toBeInTheDocument();
   });
 
   it("preserves unsaved stop drafts on 409 stale_revision conflict and recovers cleanly after reload", { timeout: 15_000 }, async () => {
@@ -1645,8 +1666,8 @@ describe("Illuc web client integration flows", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Sintra Day Trip" });
 
-    await user.click(screen.getAllByRole("button", { name: /Add stop/i })[0]!);
-    const catMenu = await screen.findByRole("menu", { name: /Add stop to/i });
+    await user.click(screen.getAllByRole("button", { name: /^Add to /i })[0]!);
+    const catMenu = await screen.findByRole("menu", { name: /^Add to /i });
     await user.click(within(catMenu).getByRole("menuitem", { name: /^Activity$/i }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Stop name/i), "Quinta da Regaleira");
@@ -1991,7 +2012,7 @@ describe("Illuc web client integration flows", () => {
     await screen.findByRole("heading", { name: "Read Only Lisbon" });
     expect(screen.queryByRole("button", { name: /Edit trip/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /^Itinerary$/i }));
-    expect(screen.queryByRole("button", { name: /Add stop/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add to /i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/More actions for Alfama Walk/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Trip options" }));
     await user.click(screen.getByRole("menuitem", { name: /^Trip details$/i }));
@@ -2283,8 +2304,8 @@ describe("Illuc web client integration flows", () => {
     await user.click(screen.getByRole("button", { name: "Hide map" }));
 
     // Add a stop at 11:30 -> should be placed between Morning Coffee (09:00) and Afternoon Museum (14:00).
-    await user.click(screen.getByRole("button", { name: /Add stop on/i }));
-    const catMenu = await screen.findByRole("menu", { name: /Add stop to/i });
+    await user.click(screen.getByRole("button", { name: /^Add to /i }));
+    const catMenu = await screen.findByRole("menu", { name: /^Add to /i });
     await user.click(within(catMenu).getByRole("menuitem", { name: /^Activity$/i }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Stop name/i), "Midday Walk");

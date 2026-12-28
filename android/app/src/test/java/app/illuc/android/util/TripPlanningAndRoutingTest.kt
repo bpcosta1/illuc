@@ -13,6 +13,7 @@ import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.SavedPlace
 import app.illuc.android.data.model.SavedRoute
 import app.illuc.android.data.model.SavedRouteWaypoint
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketOfflineStatus
@@ -229,7 +230,7 @@ class TripPlanningAndRoutingTest {
                 ItineraryDay("2026-05-18", emptyList(), title = "Departure day"),
             ),
             generatedAt = "2026-05-01T00:00:00Z",
-            bookings = listOf(TripBooking("b1", "Tour", StopCategory.ACTIVITY, listOf("s-booked"))),
+            bookings = listOf(TripBooking("b1", "Tour", BookingCategory.ACTIVITY, listOf("s-booked"))),
         )
         val preview = TripPlanningLogic.previewTripDateChange(snap, "2026-05-15", "2026-05-17")
         assertEquals(1L, preview.startDeltaDays)
@@ -327,7 +328,7 @@ class TripPlanningAndRoutingTest {
         val booking = TripBooking(
             id = "b1",
             title = "Palacio da Bolsa",
-            category = StopCategory.ACTIVITY,
+            category = BookingCategory.ACTIVITY,
             stopIds = listOf("s1"),
             start = LocalMoment("2026-05-15", "12:30", "Europe/Lisbon"),
         )
@@ -335,7 +336,7 @@ class TripPlanningAndRoutingTest {
         assertNotNull(mismatch)
         assertTrue(mismatch!!.contains("12:30"))
 
-        val pastBooking = TripBooking("b-past", "Past Train", StopCategory.TRANSIT, start = LocalMoment("2026-05-10", "09:00"))
+        val pastBooking = TripBooking("b-past", "Past Train", BookingCategory.TRANSPORT, start = LocalMoment("2026-05-10", "09:00"))
         val snap = TripSnapshot(
             trip = Trip("t1", "Porto", null, "2026-05-10", "2026-05-18", "Europe/Lisbon", 1, "2026-05-01T00:00:00Z", "2026-05-01T00:00:00Z"),
             days = listOf(ItineraryDay("2026-05-15", listOf(stop))),
@@ -364,8 +365,8 @@ class TripPlanningAndRoutingTest {
             days = listOf(outbound, visit, returning).map { ItineraryDay(it.dayDate, listOf(it)) },
             generatedAt = "",
             bookings = listOf(
-                TripBooking("flight", "Round trip", StopCategory.FLIGHT, stopIds = listOf(outbound.id, returning.id)),
-                TripBooking("museum", "Museum", StopCategory.ACTIVITY, stopIds = listOf(visit.id)),
+                TripBooking("flight", "Round trip", BookingCategory.TRANSPORT, stopIds = listOf(outbound.id, returning.id)),
+                TripBooking("museum", "Museum", BookingCategory.ACTIVITY, stopIds = listOf(visit.id)),
             ),
         )
         fun pass(id: String, booking: String, stop: String?, holder: String = "ana", access: List<String> = listOf("ana"),

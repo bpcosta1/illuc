@@ -143,6 +143,8 @@ import app.illuc.android.ui.screens.BookingsFilter
 import app.illuc.android.ui.screens.MapAppearanceSettings
 import app.illuc.android.ui.screens.PlaceCollectionsSheet
 import app.illuc.android.ui.screens.SavedFilterSelection
+import app.illuc.android.ui.screens.AddTripEventDialog
+import app.illuc.android.ui.screens.TripEventEditorSheet
 import app.illuc.android.ui.screens.TripBookingsTab
 import app.illuc.android.ui.screens.TripDetailsTab
 import app.illuc.android.ui.screens.TripItineraryTab
@@ -224,6 +226,8 @@ internal fun TripMapScreen(
     var savedFilter by remember(snapshot.trip.id) { mutableStateOf<SavedFilterSelection>(SavedFilterSelection.All) }
     var savedSearchQuery by rememberSaveable(snapshot.trip.id) { mutableStateOf("") }
     var bookingsFilter by rememberSaveable(snapshot.trip.id) { mutableStateOf(BookingsFilter.ALL) }
+    var chooseTripEvent by rememberSaveable(snapshot.trip.id) { mutableStateOf(false) }
+    var addEventDate by rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
 
     // Hoisted list states preserve scroll positions across List <-> Map and tab switches.
     val itineraryListState = rememberLazyListState()
@@ -635,7 +639,7 @@ internal fun TripMapScreen(
                 onDeleteTrip = { confirmTripDelete = true },
             )
             TripTabs(
-                activeTab, tabState, snapshot.savedPlaces.size, transportStops.size, effectiveBookings.size,
+                activeTab, tabState, snapshot.savedPlaces.size, transportStops.size + snapshot.transports.size, effectiveBookings.size,
                 backdrop = tabsBackdrop,
                 onSelect = ::selectTab,
             )
@@ -1141,7 +1145,13 @@ internal fun TripMapScreen(
                                 }
                                 viewModel.setMapModeActive(true)
                             },
-                            onAddStop = { dayDate -> viewModel.openNewStopEditor(dayDate) },
+                            onAddStop = { dayDate ->
+                                addEventDate = dayDate
+                                chooseTripEvent = true
+                            },
+                            onStay = { viewModel.openStayEditor(stay = it) },
+                            onTransport = { viewModel.openTransportEditor(transport = it) },
+                            onChangeOrigin = viewModel::openDayOriginEditor,
                             onEditDay = { day -> viewModel.openDayEditor(day) },
                             onSelectStop = { stop ->
                                 selectedStopId = if (selectedStopId == stop.id && !isSplitPane) null else stop.id
@@ -1271,6 +1281,10 @@ internal fun TripMapScreen(
                             onSelectFilter = { bookingsFilter = it },
                             onAddBooking = { viewModel.openBookingEditor() },
                             onAddQuickTicket = { viewModel.openTicketEditor() },
+                            onAddTransport = { viewModel.openTransportEditor(fromBookings = true) },
+                            onAddStay = { viewModel.openStayEditor() },
+                            onStay = { viewModel.openStayEditor(stay = it) },
+                            onTransport = { viewModel.openTransportEditor(transport = it) },
                             onOpenBookingDetail = { booking -> selectedBookingDetailId = booking.id },
                             onOpenTicket = { booking, ticketState ->
                                 if (ticketState.ticket.isIssuerOnly) {
@@ -1363,11 +1377,47 @@ internal fun TripMapScreen(
                     onMapChange = { droppingPin = false; viewModel.setMapModeActive(it) },
                     onAction = {
                         if (activeTab == TripWorkspaceTab.SAVED) addPlace()
-                        else viewModel.openNewStopEditor(selectedDayDate)
+                        else if (activeTab == TripWorkspaceTab.TRANSPORTS && snapshot.snapshotVersion >= 2) {
+                            viewModel.openTransportEditor(selectedDayDate)
+                        } else {
+                            addEventDate = selectedDayDate
+                            chooseTripEvent = true
+                        }
                     },
                 )
             }
         }
+    }
+
+    if (chooseTripEvent) {
+        AddTripEventDialog(
+            onVisit = {
+                chooseTripEvent = false
+                viewModel.openNewStopEditor(addEventDate, it)
+            },
+            onStay = {
+                chooseTripEvent = false
+                viewModel.openStayEditor(addEventDate)
+            },
+            onTransport = {
+                chooseTripEvent = false
+                viewModel.openTransportEditor(addEventDate)
+            },
+            supportsTripEvents = snapshot.snapshotVersion >= 2,
+            onClose = { chooseTripEvent = false },
+        )
+    }
+
+    uiState.tripEventEditor?.takeIf { it.tripId == snapshot.trip.id }?.let { editor ->
+        TripEventEditorSheet(
+            state = editor,
+            snapshot = snapshot,
+            canEdit = canEdit,
+            isOnline = isOnline,
+            onChange = viewModel::updateTripEventDraft,
+            onSave = viewModel::saveTripEvent,
+            onClose = viewModel::closeTripEventEditor,
+        )
     }
 
     // --- Confirmation Dialogs & Auxiliary Sheets ---

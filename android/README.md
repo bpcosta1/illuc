@@ -14,6 +14,10 @@ Check **Details → Available offline** before departure to see separate readine
 
 Open a trip card and scroll the tabs across the top to reach **Itinerary**, **Saved places**, **Transports**, **Bookings** and **Details**. In Itinerary and Saved places, switch between List and Map at the bottom. Wide screens show both together. Editors can use the round action beside the switch to add a stop or find a place. When place search is unavailable, the action opens manual entry.
 
+**Activity** and **Food & drink** add visits to a day. **Stay** records a property and its dates, with optional times and a tentative status. Its property is the default starting point from the morning after check-in through checkout day. Use **Change** on the day to choose a different origin and **Directions to stop 1** to open navigation. **Transportation** groups one or more reserved segments, each with its own local dates, optional times and time zones. Journeys added from **Bookings** start with **Show on itinerary** off.
+
+A connected refresh caches stays, journeys, day origins and booking links for offline reading. Ticket originals still follow the ticket's access and offline download settings.
+
 Use **Details** to review notes, members, offline availability and travel estimates. From My trips, open **Settings** to search preferences, preview the app theme and map style, or turn on Reduce transparency.
 
 ## Requirements

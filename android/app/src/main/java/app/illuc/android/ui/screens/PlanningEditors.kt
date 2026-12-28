@@ -95,6 +95,9 @@ import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.BookingCategory
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketOfflineStatus
@@ -177,12 +180,11 @@ internal fun savedPlaceCategoryIcon(place: PlaceLocation): ImageVector {
     }
 }
 
-internal fun bookingCategoryIcon(category: StopCategory, title: String = ""): ImageVector = when (category) {
-    StopCategory.FLIGHT -> Icons.Rounded.Flight
-    StopCategory.TRANSIT -> Icons.Rounded.DirectionsTransit
-    StopCategory.LODGING -> Icons.Rounded.Bed
-    StopCategory.FOOD -> Icons.Rounded.Restaurant
-    StopCategory.ACTIVITY -> {
+internal fun bookingCategoryIcon(category: BookingCategory, title: String = ""): ImageVector = when (category) {
+    BookingCategory.TRANSPORT -> Icons.Rounded.DirectionsTransit
+    BookingCategory.STAY -> Icons.Rounded.Bed
+    BookingCategory.FOOD -> Icons.Rounded.Restaurant
+    BookingCategory.ACTIVITY -> {
         val lower = title.lowercase()
         if ("museum" in lower || "palácio" in lower || "palace" in lower || "tour" in lower) {
             Icons.Rounded.Museum
@@ -190,7 +192,7 @@ internal fun bookingCategoryIcon(category: StopCategory, title: String = ""): Im
             Icons.Rounded.Explore
         }
     }
-    StopCategory.OTHER -> Icons.Rounded.ConfirmationNumber
+    BookingCategory.OTHER -> Icons.Rounded.ConfirmationNumber
 }
 
 @Composable
@@ -489,7 +491,7 @@ fun AddSavedPlaceToDayDialog(
                 )
                 Text("Category", style = MaterialTheme.typography.labelLarge, color = colors.secondaryText)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(StopCategory.entries, key = { it.apiValue }) { item ->
+                    items(listOf(StopCategory.ACTIVITY, StopCategory.FOOD), key = { it.apiValue }) { item ->
                         FilterChip(
                             selected = category == item,
                             onClick = { category = item },
@@ -602,6 +604,8 @@ fun BookingDetailSheet(
     val context = LocalContext.current
     val stopsById = remember(snapshot) { snapshot.allStops.associateBy { it.id } }
     val linkedStops = remember(booking.stopIds, stopsById) { booking.stopIds.mapNotNull { stopsById[it] } }
+    val linkedStays = snapshot.stays.filter { it.id in booking.stayIds }
+    val linkedJourneys = snapshot.transports.filter { it.id in booking.transportIds }
     val membersById = remember(members) { members.associateBy { it.user.id } }
     var confirmArchive by remember { mutableStateOf(false) }
     if (confirmArchive) {
@@ -762,23 +766,27 @@ fun BookingDetailSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Linked itinerary stops",
+                        text = "Linked events",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     if (canEdit && isOnline) {
                         TextButton(onClick = { onDismiss(); onEditBooking() }) {
-                            Text(if (linkedStops.isEmpty()) "Link to stop" else "Edit stops")
+                            Text("Edit links")
                         }
                     }
                 }
-                if (linkedStops.isEmpty()) {
+                if (linkedStops.isEmpty() && linkedStays.isEmpty() && linkedJourneys.isEmpty()) {
                     Text(
-                        text = "Not linked to an itinerary stop yet.",
+                        text = "No linked events yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText,
                     )
                 } else {
+                    linkedStays.forEach { stay -> Text("Stay · ${stay.title}", style = MaterialTheme.typography.bodyMedium) }
+                    linkedJourneys.forEach { journey ->
+                        Text("Transportation · ${journey.title}", style = MaterialTheme.typography.bodyMedium)
+                    }
                     linkedStops.forEach { stop ->
                         val discrepancy = TripPlanningLogic.bookingTimeDiscrepancy(booking, stop)
                         Surface(
@@ -881,9 +889,15 @@ fun BookingDetailSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.primaryText,
                             )
-                            ticket.stopId?.let { id ->
-                                Text(linkedStops.firstOrNull { it.id == id }?.title ?: "Unlinked segment", style = MaterialTheme.typography.bodySmall)
+                            val eventTitle = when {
+                                ticket.stayId != null -> snapshot.stays.firstOrNull { it.id == ticket.stayId }?.title
+                                ticket.transportId != null -> snapshot.transports.firstOrNull { it.id == ticket.transportId }?.let { journey ->
+                                    val segment = journey.segments.firstOrNull { it.id == ticket.transportSegmentId }
+                                    if (segment == null) journey.title else "${journey.title} · Segment ${segment.position + 1}"
+                                }
+                                else -> stopsById[ticket.stopId]?.title
                             }
+                            eventTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1016,6 +1030,8 @@ internal fun TicketOfflineBadge(status: TicketOfflineStatus) {
 fun BookingEditorSheet(
     state: BookingEditorUiState,
     allStops: List<ItineraryStop>,
+    stays: List<TripStay>,
+    transports: List<TripTransport>,
     isOnline: Boolean,
     onUpdate: ((BookingEditorUiState) -> BookingEditorUiState) -> Unit,
     onSave: () -> Unit,
@@ -1092,7 +1108,7 @@ fun BookingEditorSheet(
         )
         Text("Category", style = MaterialTheme.typography.labelLarge, color = colors.secondaryText)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(StopCategory.entries, key = { it.apiValue }) { cat ->
+            items(BookingCategory.entries, key = { it.apiValue }) { cat ->
                 FilterChip(
                     selected = state.category == cat,
                     onClick = { onUpdate { it.copy(category = cat) } },
@@ -1175,10 +1191,24 @@ fun BookingEditorSheet(
             maxLines = 5,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Link to itinerary stops (optional)", style = MaterialTheme.typography.titleSmall)
-        if (allStops.isEmpty()) {
+        Text("Link to events (optional)", style = MaterialTheme.typography.titleSmall)
+        stays.forEach { stay ->
+            FilterChip(
+                selected = stay.id in state.stayIds,
+                onClick = { onUpdate { it.copy(stayIds = it.stayIds.toggle(stay.id)) } },
+                label = { Text("Stay · ${stay.title}") },
+            )
+        }
+        transports.forEach { journey ->
+            FilterChip(
+                selected = journey.id in state.transportIds,
+                onClick = { onUpdate { it.copy(transportIds = it.transportIds.toggle(journey.id)) } },
+                label = { Text("Transportation · ${journey.title}") },
+            )
+        }
+        if (allStops.isEmpty() && stays.isEmpty() && transports.isEmpty()) {
             Text(
-                text = "You can save this reservation now and link it to stops later.",
+                text = "You can link this confirmation to events later.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.secondaryText,
             )
@@ -1223,6 +1253,8 @@ fun BookingEditorSheet(
 fun TicketEditorSheet(
     state: TicketEditorUiState,
     allStops: List<ItineraryStop>,
+    stays: List<TripStay>,
+    transports: List<TripTransport>,
     members: List<TripMember>,
     currentUserId: String,
     currentUserDisplayName: String,
@@ -1330,7 +1362,7 @@ fun TicketEditorSheet(
             )
             Text("Category", style = MaterialTheme.typography.labelLarge, color = colors.secondaryText)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(StopCategory.entries, key = { it.apiValue }) { cat ->
+                items(BookingCategory.entries, key = { it.apiValue }) { cat ->
                     FilterChip(
                         selected = state.bookingCategory == cat,
                         onClick = { onUpdate { it.copy(bookingCategory = cat) } },
@@ -1351,8 +1383,36 @@ fun TicketEditorSheet(
 
         HorizontalDivider(color = colors.divider)
 
-        Text("Segment or visit (optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        FilterChip(selected = state.stopId == null, onClick = { onUpdate { it.copy(stopId = null) } }, label = { Text("Entire booking") })
+        Text("Segment, stay, or visit (optional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        fun select(stopId: String? = null, stayId: String? = null, transportId: String? = null, segmentId: String? = null) {
+            onUpdate { it.copy(stopId = stopId, stayId = stayId, transportId = transportId, transportSegmentId = segmentId) }
+        }
+        FilterChip(
+            selected = state.stopId == null && state.stayId == null && state.transportId == null,
+            onClick = { select() },
+            label = { Text("Entire booking") },
+        )
+        stays.forEach { stay ->
+            FilterChip(
+                selected = state.stayId == stay.id,
+                onClick = { select(stayId = stay.id) },
+                label = { Text("Stay · ${stay.title}") },
+            )
+        }
+        transports.forEach { journey ->
+            FilterChip(
+                selected = state.transportId == journey.id && state.transportSegmentId == null,
+                onClick = { select(transportId = journey.id) },
+                label = { Text(journey.title) },
+            )
+            journey.segments.sortedBy { it.position }.forEach { segment ->
+                FilterChip(
+                    selected = state.transportSegmentId == segment.id,
+                    onClick = { select(transportId = journey.id, segmentId = segment.id) },
+                    label = { Text("${journey.title} · Segment ${segment.position + 1}") },
+                )
+            }
+        }
         if (state.stopId != null && allStops.none { it.id == state.stopId }) {
             Text("Previous stop (unavailable)", style = MaterialTheme.typography.bodySmall)
         }
@@ -1361,7 +1421,7 @@ fun TicketEditorSheet(
             allStops.forEach { stop ->
                 FilterChip(
                     selected = state.stopId == stop.id,
-                    onClick = { onUpdate { it.copy(stopId = stop.id) } },
+                    onClick = { select(stopId = stop.id) },
                     label = { Text("${stop.title} · ${DateTimeFormatting.formatMapDayPill(stop.dayDate)}") },
                 )
             }
@@ -1873,3 +1933,5 @@ fun PlanningMoveStopDialog(
         },
     )
 }
+
+private fun Set<String>.toggle(id: String): Set<String> = if (id in this) this - id else this + id

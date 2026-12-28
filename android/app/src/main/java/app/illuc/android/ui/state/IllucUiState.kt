@@ -28,6 +28,7 @@ import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
+import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Ticket
@@ -509,8 +510,10 @@ data class BookingEditorUiState(
     val bookingId: String? = null,
     val baseRevision: Long,
     val title: String = "",
-    val category: StopCategory = StopCategory.ACTIVITY,
+    val category: BookingCategory = BookingCategory.ACTIVITY,
     val stopIds: Set<String> = emptySet(),
+    val stayIds: Set<String> = emptySet(),
+    val transportIds: Set<String> = emptySet(),
     val provider: String = "",
     val referenceCode: String = "",
     val url: String = "",
@@ -543,6 +546,8 @@ data class BookingEditorUiState(
             title = title.trim(),
             category = category.apiValue,
             stopIds = stopIds.toList(),
+            stayIds = stayIds.toList(),
+            transportIds = transportIds.toList(),
             provider = provider.trim().ifEmpty { null },
             referenceCode = referenceCode.trim().ifEmpty { null },
             url = url.trim().ifEmpty { null },
@@ -561,6 +566,8 @@ data class BookingEditorUiState(
                 title = booking.title,
                 category = booking.category,
                 stopIds = booking.stopIds.toSet(),
+                stayIds = booking.stayIds.toSet(),
+                transportIds = booking.transportIds.toSet(),
                 provider = booking.provider.orEmpty(),
                 referenceCode = booking.referenceCode.orEmpty(),
                 url = booking.url.orEmpty(),
@@ -585,9 +592,12 @@ data class TicketEditorUiState(
     val ticketId: String? = null,
     val baseRevision: Long,
     val bookingTitle: String = "",
-    val bookingCategory: StopCategory = StopCategory.ACTIVITY,
+    val bookingCategory: BookingCategory = BookingCategory.ACTIVITY,
     val bookingStopIds: Set<String> = emptySet(),
     val stopId: String? = null,
+    val stayId: String? = null,
+    val transportId: String? = null,
+    val transportSegmentId: String? = null,
     val validFrom: String = "",
     val validUntil: String = "",
     val label: String = "",
@@ -617,7 +627,15 @@ data class TicketEditorUiState(
             url = if (useIssuerLink) url.trim().ifEmpty { null } else null,
             mediaType = if (useIssuerLink) null else selectedMediaType,
             contentBase64 = if (!useIssuerLink && bytes != null) Base64.getEncoder().encodeToString(bytes) else null,
-            relevance = TicketRelevanceDto(stopId, validFromInstant, validUntilInstant),
+            relevance = TicketRelevanceDto(
+                stopId = stopId,
+                validFrom = validFromInstant,
+                validUntil = validUntilInstant,
+                stayId = stayId,
+                transportId = transportId,
+                transportSegmentId = transportSegmentId,
+                replaceEventLink = true,
+            ),
             newBooking = if (createsBooking) NewTicketBookingDto(bookingTitle.trim(), bookingCategory.apiValue, bookingStopIds.toList()) else null,
         )
     }
@@ -633,6 +651,9 @@ data class TicketEditorUiState(
             bookingCategory == other.bookingCategory &&
             bookingStopIds == other.bookingStopIds &&
             stopId == other.stopId &&
+            stayId == other.stayId &&
+            transportId == other.transportId &&
+            transportSegmentId == other.transportSegmentId &&
             validFrom == other.validFrom &&
             validUntil == other.validUntil &&
             label == other.label &&
@@ -677,6 +698,9 @@ data class TicketEditorUiState(
                 baseRevision = revision,
                 bookingStopIds = bookingStopIds,
                 stopId = ticket.stopId,
+                stayId = ticket.stayId,
+                transportId = ticket.transportId,
+                transportSegmentId = ticket.transportSegmentId,
                 validFrom = ticket.validFrom?.let(::ticketLocalDateTime).orEmpty(),
                 validUntil = ticket.validUntil?.let(::ticketLocalDateTime).orEmpty(),
                 label = ticket.label,
@@ -754,6 +778,7 @@ data class IllucUiState(
     val toastMessage: String? = null,
     val tripEditor: TripEditorUiState? = null,
     val stopEditor: StopEditorUiState? = null,
+    val tripEventEditor: TripEventEditorState? = null,
     val moveStopDialog: MoveStopDialogState? = null,
     val dayEditor: DayEditorUiState? = null,
     val collectionEditor: CollectionEditorUiState? = null,

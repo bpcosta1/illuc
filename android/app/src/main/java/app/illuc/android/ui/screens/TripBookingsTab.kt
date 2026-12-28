@@ -64,7 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.BookingCategory
+import app.illuc.android.data.model.TripStay
+import app.illuc.android.data.model.TripTransport
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
@@ -110,6 +112,10 @@ internal fun TripBookingsTab(
     onSelectFilter: (BookingsFilter) -> Unit,
     onAddBooking: () -> Unit,
     onAddQuickTicket: () -> Unit,
+    onAddTransport: () -> Unit,
+    onAddStay: () -> Unit,
+    onStay: (TripStay) -> Unit,
+    onTransport: (TripTransport) -> Unit,
     onOpenBookingDetail: (TripBooking) -> Unit,
     onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
     onDownloadTicket: (String) -> Unit,
@@ -134,23 +140,23 @@ internal fun TripBookingsTab(
                 BookingsFilter.MINE -> ticketsByBookingId[booking.id].orEmpty().any {
                     TripPlanningLogic.isTicketForUser(it.ticket, currentUserId)
                 }
-                BookingsFilter.TRANSPORT -> booking.category == StopCategory.FLIGHT || booking.category == StopCategory.TRANSIT
-                BookingsFilter.STAYS -> booking.category == StopCategory.LODGING
-                BookingsFilter.ACTIVITIES -> booking.category == StopCategory.ACTIVITY || booking.category == StopCategory.FOOD || booking.category == StopCategory.OTHER
+                BookingsFilter.TRANSPORT -> booking.category == BookingCategory.TRANSPORT
+                BookingsFilter.STAYS -> booking.category == BookingCategory.STAY
+                BookingsFilter.ACTIVITIES -> booking.category in setOf(BookingCategory.ACTIVITY, BookingCategory.FOOD, BookingCategory.OTHER)
             }
         }
     }
 
-    val (pastBookings, upcomingBookings) = remember(filteredBookings, stopsById, today) {
-        val (past, upcoming) = filteredBookings.partition { TripPlanningLogic.isBookingPast(it, stopsById, today) }
+    val (pastBookings, upcomingBookings) = remember(filteredBookings, stopsById, today, snapshot) {
+        val (past, upcoming) = filteredBookings.partition { TripPlanningLogic.isBookingPast(it, stopsById, today, snapshot) }
         val sortedUpcoming = upcoming.sortedWith(
             compareBy(
-                { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "9999-99-99" },
-                { TripPlanningLogic.bookingEffectiveTime(it, stopsById) ?: "99:99" },
+                { TripPlanningLogic.bookingEffectiveDate(it, stopsById, snapshot) ?: "9999-99-99" },
+                { TripPlanningLogic.bookingEffectiveTime(it, stopsById, snapshot) ?: "99:99" },
                 { it.title.lowercase() },
             ),
         )
-        val sortedPast = past.sortedByDescending { TripPlanningLogic.bookingEffectiveDate(it, stopsById) ?: "" }
+        val sortedPast = past.sortedByDescending { TripPlanningLogic.bookingEffectiveDate(it, stopsById, snapshot) ?: "" }
         sortedPast to sortedUpcoming
     }
 
@@ -278,6 +284,25 @@ internal fun TripBookingsTab(
                         }
                     }
                 }
+            }
+        }
+
+        if (canEdit && snapshot.snapshotVersion >= 2) {
+            item(key = "add_trip_events") {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onAddStay, enabled = isOnline) { Text("Add stay") }
+                    TextButton(onClick = onAddTransport, enabled = isOnline) { Text("Add transportation") }
+                }
+            }
+        }
+        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.STAYS) {
+            snapshot.stays.forEach { stay ->
+                item(key = "booking_stay_${stay.id}") { StayEventRow(stay, onStay) }
+            }
+        }
+        if (activeFilter == BookingsFilter.ALL || activeFilter == BookingsFilter.TRANSPORT) {
+            snapshot.transports.forEach { journey ->
+                item(key = "booking_journey_${journey.id}") { JourneyEventRow(journey, onTransport) }
             }
         }
 

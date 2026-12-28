@@ -669,7 +669,7 @@ try {
   await providerMap.getByRole("button", { name: "Fit pins" }).waitFor();
   await providerMap.getByText("Warsaw local style").waitFor();
   await providerLeft.getByRole("button", { name: /Day 1/ }).first().click();
-  await providerLeft.getByRole("button", { name: /^Add stop on/ }).click();
+  await providerLeft.getByRole("button", { name: /^Add to/ }).click();
   await providerLeft.getByRole("menuitem", { name: "Activity", exact: true }).click();
   dialog = providerPage.getByRole("dialog");
   await dialog.getByLabel(/Trip day/).waitFor();

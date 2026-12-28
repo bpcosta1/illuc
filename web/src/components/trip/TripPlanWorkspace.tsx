@@ -2189,7 +2189,7 @@ export function TripPlanWorkspace({
       plannedMode,
       directionsProvider,
     );
-  }, [selectedStop, days, continuationsByDate, travelLegs, directionsProvider]);
+  }, [selectedStop, days, continuationsByDate, travelLegs, directionsProvider, snapshot]);
   const selectedPlaceDirections = place
     ? buildDirectionsHandoff(place, undefined, "walking", directionsProvider)
     : null;

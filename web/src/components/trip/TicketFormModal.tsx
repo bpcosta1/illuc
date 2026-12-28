@@ -379,7 +379,7 @@ export function TicketFormModal({
         if (eventTarget.startsWith("transport:")) {
           return { stopId: null, stayId: null, transportId: eventTarget.slice(10), transportSegmentId: null };
         }
-        return { stopId: null, stayId: null, transportId: null, transportSegmentId: null };
+        return { stopId: null, stayId: null, transportId: null, transportSegmentId: null, replaceEventLink: true };
       })();
 
       const payload: WriteTicketRequest = {
