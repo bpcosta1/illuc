@@ -1,11 +1,10 @@
-import { MomentField } from "./Pickers";
+import { DateRangeField } from "./DateRangePicker";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type { FieldError, MapsConfig, Trip, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   analyzeTripDateChange,
-  computeTripDayCount,
   formatDateRange,
   getBrowserTimeZone,
   isValidIanaTimeZone,
@@ -260,7 +259,6 @@ export function TripFormModal({
   };
 
   const browserTimeZone = getBrowserTimeZone();
-  const plannedDayCount = computeTripDayCount(draft.startDate, draft.endDate);
 
   const saveButtonLabel = saving
     ? "Saving..."
@@ -428,50 +426,17 @@ export function TripFormModal({
           )}
         </div>
 
-        <div className="field-grid-2">
-          <div className="field">
-            <label htmlFor={`${formId}-start`} className="field-label">
-              Start date
-            </label>
-            <MomentField
-              id={`${formId}-start`}
-              type="date"
-              value={draft.startDate}
-              onChange={(value) => setDraft((prev) => ({ ...prev, startDate: value }))}
-              aria-invalid={Boolean(errorFor("startDate"))}
-            />
-            {errorFor("startDate") && (
-              <p className="field-error" role="alert">
-                {errorFor("startDate")}
-              </p>
-            )}
-          </div>
-
-          <div className="field">
-            <label htmlFor={`${formId}-end`} className="field-label">
-              End date
-            </label>
-            <MomentField
-              id={`${formId}-end`}
-              type="date"
-              value={draft.endDate}
-              min={draft.startDate || undefined}
-              onChange={(value) => setDraft((prev) => ({ ...prev, endDate: value }))}
-              aria-invalid={Boolean(errorFor("endDate"))}
-            />
-            {errorFor("endDate") && (
-              <p className="field-error" role="alert">
-                {errorFor("endDate")}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {plannedDayCount && (
-          <p className="field-hint tabular">
-            Trip length: {plannedDayCount} {plannedDayCount === 1 ? "day" : "days"}
-          </p>
-        )}
+        <DateRangeField
+          id={`${formId}-dates`}
+          label="Dates"
+          startDate={draft.startDate}
+          endDate={draft.endDate}
+          onChange={({ startDate, endDate }) =>
+            setDraft((prev) => ({ ...prev, startDate, endDate }))
+          }
+          error={errorFor("startDate") ?? errorFor("endDate")}
+          aria-invalid={Boolean(errorFor("startDate") || errorFor("endDate"))}
+        />
 
         {mode === "edit" &&
           dateChangeAnalysis?.hasDateChange &&

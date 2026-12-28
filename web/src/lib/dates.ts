@@ -219,6 +219,16 @@ export function formatDateRange(startDate?: string | null, endDate?: string | nu
   return `${monthDayYearFormatter.format(startUtc)} - ${monthDayYearFormatter.format(endUtc)}`;
 }
 
+export function formatCompactDateRange(startDate?: string | null, endDate?: string | null): string {
+  const start = startDate && isoDateToUtcDate(startDate);
+  const end = endDate && isoDateToUtcDate(endDate);
+  if (start && end && start < end && start.getUTCFullYear() === end.getUTCFullYear()
+    && start.getUTCMonth() === end.getUTCMonth()) {
+    return `${monthDayFormatter.format(start)}-${end.getUTCDate()}, ${end.getUTCFullYear()}`;
+  }
+  return formatDateRange(startDate, endDate);
+}
+
 export function computeTripDayCount(
   startDate?: string | null,
   endDate?: string | null,

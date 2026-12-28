@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { StyleSpecification } from "maplibre-gl";
 import indexStyle from "@assets/ui/map-index-light.json";
 import { baseMaps, defaultMap, iconPacks, mapStorageKey, readMapAppearance, type MapAppearance } from "./mapAppearance";
-import { styleMap } from "./mapStyle";
+import {
+  adaptiveGlobeProjection,
+  computeGlobeMinZoom,
+  isOnVisibleHemisphere,
+  maxPitchForZoom,
+  pitchFlattenEndZoom,
+  pitchFlattenStartZoom,
+  styleMap,
+  withAdaptiveGlobe,
+} from "./mapStyle";
 import { poiImage, symbols, type SymbolName } from "./poiIcons";
 
 function styled(patch: Partial<MapAppearance> = {}) {
@@ -90,6 +99,36 @@ describe("map appearance", () => {
       expect(landmark).toHaveProperty("filter.4.1.1.0", "distance");
       expect(style.light).toMatchObject({ anchor: "viewport" });
       expect(style.sky).toBeDefined();
+      expect(style.sky).toHaveProperty("atmosphere-blend");
+      expect(style.projection).toEqual(adaptiveGlobeProjection);
     }
+  });
+
+  it("applies adaptive globe fallback to custom styles without overriding an explicit projection", () => {
+    const plain = { version: 8, sources: {}, layers: [] } as StyleSpecification;
+    expect(withAdaptiveGlobe(plain).projection).toEqual(adaptiveGlobeProjection);
+    const explicit = { ...plain, projection: { type: "mercator" } } as StyleSpecification;
+    expect(withAdaptiveGlobe(explicit).projection).toEqual({ type: "mercator" });
+  });
+
+  it("scales globe minZoom proportionally and flattens 3D pitch at low zoom", () => {
+    expect(computeGlobeMinZoom(null)).toBe(1);
+    expect(computeGlobeMinZoom({ clientWidth: 390, clientHeight: 844 })).toBe(0.6);
+    expect(computeGlobeMinZoom({ clientWidth: 1440, clientHeight: 900 })).toBe(1.1);
+    expect(computeGlobeMinZoom({ clientWidth: 2560, clientHeight: 1440 })).toBe(1.6);
+
+    expect(maxPitchForZoom(12)).toBe(65);
+    expect(maxPitchForZoom(pitchFlattenStartZoom)).toBe(65);
+    expect(maxPitchForZoom((pitchFlattenStartZoom + pitchFlattenEndZoom) / 2)).toBe(32.5);
+    expect(maxPitchForZoom(pitchFlattenEndZoom)).toBe(0);
+    expect(maxPitchForZoom(1.5)).toBe(0);
+  });
+
+  it("distinguishes camera-facing and far-side hemisphere coordinates on the globe", () => {
+    // New York and Lisbon are both visible when centered over the North Atlantic.
+    expect(isOnVisibleHemisphere([-40, 40], [-74, 40.7])).toBe(true);
+    expect(isOnVisibleHemisphere([-40, 40], [-9.1, 38.7])).toBe(true);
+    // Sydney is on the opposite side of the Earth from the North Atlantic.
+    expect(isOnVisibleHemisphere([-40, 40], [151.2, -33.9])).toBe(false);
   });
 });

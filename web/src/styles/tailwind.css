@@ -1,0 +1,35 @@
+/* Incremental Tailwind CSS v4 setup (no Preflight so legacy stylesheets remain untouched).
+ * Maps Tailwind design tokens directly onto Illuc CSS variables from tokens.css.
+ */
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities";
+
+@theme inline {
+  --color-canvas: var(--color-canvas);
+  --color-surface: var(--color-surface);
+  --color-surface-subtle: var(--color-surface-subtle);
+  --color-text-primary: var(--color-text-primary);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-divider: var(--color-divider);
+  --color-action: var(--color-action);
+  --color-action-hover: var(--color-action-hover);
+  --color-action-active: var(--color-action-active);
+  --color-on-action: var(--color-on-action);
+  --color-selected: var(--color-selected);
+  --color-danger: var(--color-danger);
+  --color-danger-hover: var(--color-danger-hover);
+  --color-danger-surface: var(--color-danger-surface);
+  --color-danger-border: var(--color-danger-border);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-field: var(--radius-field);
+  --radius-button: var(--radius-button);
+  --radius-surface: var(--radius-surface);
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-dialog: var(--shadow-dialog);
+  --shadow-glass: var(--shadow-glass);
+}

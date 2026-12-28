@@ -4,9 +4,7 @@ import type { FieldError, MapsConfig, PinnedLocation, Trip, TripSnapshot } from 
 import { useAuth } from "../../lib/auth";
 import {
   analyzeTripDateChange,
-  computeTripDayCount,
   formatDateRange,
-  formatLocalDateLong,
   getBrowserTimeZone,
   isValidIanaTimeZone,
 } from "../../lib/dates";
@@ -22,15 +20,13 @@ import { analyzeFixedConfirmationShift } from "../../lib/schedulePlanning";
 import { formatTimeZoneFriendly } from "../../lib/timezones";
 import {
   AlertIcon,
-  CalendarIcon,
   CloseIcon,
   GlobeIcon,
   MapPinIcon,
   RefreshIcon,
   TrashIcon,
-  UsersIcon,
 } from "../Icons";
-import { MomentField } from "../Pickers";
+import { DateRangeField } from "../DateRangePicker";
 import { TimeZoneCombobox } from "../TimeZoneCombobox";
 import { Attribution } from "../maps/Attribution";
 import { LocationSearch } from "../maps/LocationSearch";
@@ -40,18 +36,13 @@ interface TripDetailsTabProps {
   snapshot: TripSnapshot;
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;
-  basemap: boolean;
-  autoTravelEnabled?: boolean;
-  onToggleAutoTravel?: () => void;
   embedded?: boolean;
   canEdit?: boolean;
   isOwner?: boolean;
   online?: boolean;
-  onToggleBasemap: () => void;
   onSaved: (snapshot: TripSnapshot) => void;
   onReloadLatest: () => Promise<TripSnapshot | null>;
   onDeleteTrip: () => void;
-  onOpenShare: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }
 
@@ -95,18 +86,13 @@ export function TripDetailsTab({
   snapshot,
   mapsConfig,
   searchBias,
-  basemap,
-  autoTravelEnabled,
-  onToggleAutoTravel,
   embedded = false,
   canEdit = true,
   isOwner = true,
   online = true,
-  onToggleBasemap,
   onSaved,
   onReloadLatest,
   onDeleteTrip,
-  onOpenShare,
   onDirtyChange,
 }: TripDetailsTabProps) {
   const { api } = useAuth();
@@ -170,7 +156,6 @@ export function TripDetailsTab({
   const destination = draft.destination === undefined ? savedDestination : draft.destination;
   const zone = destination?.metadata?.timeZone;
   const browserTimeZone = getBrowserTimeZone();
-  const plannedDayCount = computeTripDayCount(draft.startDate, draft.endDate);
   const dateChangeAnalysis = useMemo(
     () =>
       analyzeTripDateChange(
@@ -214,7 +199,6 @@ export function TripDetailsTab({
   const searchEnabled = Boolean(
     online && (mapsConfig?.capabilities.autocomplete || mapsConfig?.capabilities.geocoding),
   );
-  const usableStyle = mapsConfig?.style.mode !== "disabled" && Boolean(mapsConfig?.style.url);
 
   const errorFor = (field: string): string | undefined =>
     fieldErrors.find((item) => item.field === field)?.message;
@@ -342,18 +326,14 @@ export function TripDetailsTab({
       className={embedded ? "trip-details-embedded" : "container trip-tab-page trip-details-page"}
       aria-label="Trip details view"
     >
-      <div className="trip-tab-toolbar">
-        <div className="trip-details-heading">
-          {!embedded && <h2 className="workspace-page-title">Trip details</h2>}
-          {!canEdit && <p className="meta-text">View only - you cannot edit this trip.</p>}
+      {(!embedded || !canEdit) && (
+        <div className="trip-tab-toolbar">
+          <div className="trip-details-heading">
+            {!embedded && <h2 className="workspace-page-title">Trip details</h2>}
+            {!canEdit && <p className="meta-text">View only - you cannot edit this trip.</p>}
+          </div>
         </div>
-        <div className="trip-details-actions">
-          <button type="button" className="btn btn-secondary btn-compact" onClick={onOpenShare}>
-            <UsersIcon size={16} />
-            <span>{isOwner ? "Manage members" : "View members"}</span>
-          </button>
-        </div>
-      </div>
+      )}
 
       <form
         id={formId}
@@ -535,64 +515,18 @@ export function TripDetailsTab({
             ))}
         </div>
 
-        <div className="field-grid-2">
-          <div className="field">
-            <label htmlFor={`${formId}-start`} className="field-label">
-              Start date
-            </label>
-            {canEdit ? (
-              <MomentField
-                id={`${formId}-start`}
-                type="date"
-                value={draft.startDate}
-                onChange={(value) => setDraft((prev) => ({ ...prev, startDate: value }))}
-                aria-invalid={Boolean(errorFor("startDate"))}
-              />
-            ) : (
-              <div className="details-readonly-field tabular">
-                <CalendarIcon size={16} className="details-field-icon" />
-                <span>{trip.startDate ? formatLocalDateLong(trip.startDate) : "Not set"}</span>
-              </div>
-            )}
-            {errorFor("startDate") && (
-              <p className="field-error" role="alert">
-                {errorFor("startDate")}
-              </p>
-            )}
-          </div>
-
-          <div className="field">
-            <label htmlFor={`${formId}-end`} className="field-label">
-              End date
-            </label>
-            {canEdit ? (
-              <MomentField
-                id={`${formId}-end`}
-                type="date"
-                value={draft.endDate}
-                min={draft.startDate || undefined}
-                onChange={(value) => setDraft((prev) => ({ ...prev, endDate: value }))}
-                aria-invalid={Boolean(errorFor("endDate"))}
-              />
-            ) : (
-              <div className="details-readonly-field tabular">
-                <CalendarIcon size={16} className="details-field-icon" />
-                <span>{trip.endDate ? formatLocalDateLong(trip.endDate) : "Not set"}</span>
-              </div>
-            )}
-            {errorFor("endDate") && (
-              <p className="field-error" role="alert">
-                {errorFor("endDate")}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {plannedDayCount && (
-          <p className="field-hint tabular">
-            Trip length: {plannedDayCount} {plannedDayCount === 1 ? "day" : "days"}
-          </p>
-        )}
+        <DateRangeField
+          id={`${formId}-dates`}
+          label="Dates"
+          startDate={draft.startDate}
+          endDate={draft.endDate}
+          readOnly={!canEdit}
+          onChange={({ startDate, endDate }) =>
+            setDraft((prev) => ({ ...prev, startDate, endDate }))
+          }
+          error={errorFor("startDate") ?? errorFor("endDate")}
+          aria-invalid={Boolean(errorFor("startDate") || errorFor("endDate"))}
+        />
 
         {canEdit &&
           dateChangeAnalysis.hasDateChange &&
@@ -756,52 +690,25 @@ export function TripDetailsTab({
         )}
       </form>
 
-      {(usableStyle || mapsConfig?.capabilities.routing) && (
-        <details className="map-privacy details-map-privacy">
-          <summary>Map privacy, routing &amp; basemap</summary>
-          <p>
-            Basemap requests share your IP address and visible map area with the tile host.
-            Searches share your query or area with the configured provider. Automatic travel
-            estimates share only stop coordinates (never titles, notes, or bookings) with the
-            routing provider.
-          </p>
-          <div className="map-action-row">
-            {usableStyle && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-compact"
-                onClick={onToggleBasemap}
-              >
-                {basemap ? "Hide basemap" : "Show basemap"}
-              </button>
-            )}
-            {mapsConfig?.capabilities.routing && onToggleAutoTravel && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-compact"
-                aria-pressed={Boolean(autoTravelEnabled)}
-                onClick={onToggleAutoTravel}
-              >
-                {autoTravelEnabled
-                  ? "Disable automatic travel times"
-                  : "Enable automatic travel times"}
-              </button>
-            )}
-          </div>
-        </details>
-      )}
-
       {isOwner && (
-        <div className="details-danger-zone">
-          <button
-            type="button"
-            className="details-delete-btn"
-            onClick={onDeleteTrip}
-          >
-            <TrashIcon size={16} />
-            <span>Delete trip</span>
-          </button>
-        </div>
+        <section className="details-danger-zone" aria-label="Danger zone">
+          <div className="details-danger-header">
+            <div className="details-danger-copy">
+              <h3 className="details-danger-title">Danger zone</h3>
+              <p className="details-danger-desc">
+                Permanently delete this trip along with all stops, saved places, and bookings.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="details-delete-btn"
+              onClick={onDeleteTrip}
+            >
+              <TrashIcon size={15} />
+              <span>Delete trip</span>
+            </button>
+          </div>
+        </section>
       )}
     </div>
   );

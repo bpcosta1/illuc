@@ -8,6 +8,7 @@ import {
   computeTripDayCount,
   findBookingTimeDiscrepancy,
   findDayScheduleConflicts,
+  formatCompactDateRange,
   formatDateRange,
   formatStopSchedule,
   inspectLocalMomentDst,
@@ -42,6 +43,8 @@ describe("dates utilities", () => {
   });
 
   it("formats calendar date ranges cleanly across same-year and cross-year trips", () => {
+    expect(formatCompactDateRange("2027-05-04", "2027-05-08")).toBe("May 4-8, 2027");
+    expect(formatCompactDateRange("2026-12-29", "2027-01-03")).toBe("Dec 29, 2026 - Jan 3, 2027");
     expect(formatDateRange("2026-10-10", "2026-10-14")).toBe("Oct 10 - Oct 14, 2026");
     expect(formatDateRange("2026-12-29", "2027-01-03")).toBe("Dec 29, 2026 - Jan 3, 2027");
     expect(formatDateRange("2026-10-10", "2026-10-10")).toBe("Oct 10, 2026");

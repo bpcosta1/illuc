@@ -76,6 +76,7 @@ export function AddStopCategoryButton({
   }, [open]);
 
   const handleChoose = (choice: AddTripChoice) => {
+    triggerRef.current?.focus();
     setOpen(false);
     if (onSelectChoice) {
       onSelectChoice(choice);

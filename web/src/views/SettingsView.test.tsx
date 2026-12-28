@@ -263,8 +263,15 @@ describe("SettingsView revamp", () => {
 
     const appearancePanel = screen.getByRole("tabpanel", { name: "Appearance" });
     await user.click(within(appearancePanel).getByRole("button", { name: "Dark" }));
-    await user.click(within(appearancePanel).getByRole("button", { name: "Coast" }));
-    await user.click(within(appearancePanel).getByRole("button", { name: "Ink" }));
+    expect(within(appearancePanel).queryByRole("region", { name: "Map appearance" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Account" }));
+    await user.click(within(accountPanel).getByRole("button", { name: /Maps & directions/ }));
+    expect(screen.getByRole("tab", { name: "Maps & directions" })).toHaveFocus();
+    const maps = within(screen.getByRole("tabpanel", { name: "Maps & directions" }));
+    await user.click(maps.getByRole("button", { name: /^Base map/ }));
+    await user.click(maps.getByRole("button", { name: "Coast" }));
+    await user.click(maps.getByRole("button", { name: /^Place icons/ }));
+    await user.click(maps.getByRole("button", { name: "Ink" }));
 
     // Return to Account and confirm the visual summary reflects the new preferences
     await user.click(screen.getByRole("tab", { name: "Account" }));
@@ -294,7 +301,7 @@ describe("SettingsView revamp", () => {
     expect(within(instancePanel).queryByText(/Provision user account/i)).not.toBeInTheDocument();
   });
 
-  it("lets the user choose their preferred directions provider in Appearance and persists it", async () => {
+  it("lets the user choose their preferred directions provider in Maps & directions and persists it", async () => {
     const user = userEvent.setup();
     window.localStorage.removeItem("illuc.directionsProvider");
     installSettingsApi();
@@ -303,18 +310,18 @@ describe("SettingsView revamp", () => {
 
     const view = render(<App />);
 
-    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
-    const appearancePanel = screen.getByRole("tabpanel", { name: "Appearance" });
+    await user.click(await screen.findByRole("tab", { name: "Maps & directions" }));
+    const mapsPanel = screen.getByRole("tabpanel", { name: "Maps & directions" });
 
     // Defaults to Google Maps
-    expect(within(appearancePanel).getByRole("button", { name: /^Google Maps/i })).toHaveAttribute(
+    expect(within(mapsPanel).getByRole("button", { name: /^Google Maps/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
 
     // Selecting Apple Maps persists to localStorage
-    await user.click(within(appearancePanel).getByRole("button", { name: /^Apple Maps/i }));
-    expect(within(appearancePanel).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
+    await user.click(within(mapsPanel).getByRole("button", { name: /^Apple Maps/i }));
+    expect(within(mapsPanel).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -323,9 +330,9 @@ describe("SettingsView revamp", () => {
     // Survives remount
     view.unmount();
     render(<App />);
-    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
-    const reloadedAppearance = screen.getByRole("tabpanel", { name: "Appearance" });
-    expect(within(reloadedAppearance).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
+    await user.click(await screen.findByRole("tab", { name: "Maps & directions" }));
+    const reloadedMaps = screen.getByRole("tabpanel", { name: "Maps & directions" });
+    expect(within(reloadedMaps).getByRole("button", { name: /^Apple Maps/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

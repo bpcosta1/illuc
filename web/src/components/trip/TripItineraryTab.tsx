@@ -108,7 +108,6 @@ export function TripItineraryTab({
   onKeepConflict,
   autoTravelEnabled = true,
   onSetTravelMode,
-  onToggleAutoTravel,
   onReorder,
   activeSelectedDay: committedDay,
   defaultAddDayDate,
@@ -544,25 +543,6 @@ export function TripItineraryTab({
       )}
 
       <Attribution labels={Object.values(travelLegs).flatMap(leg => leg.route?.attribution ?? [])} />
-      {routingAvailable && onToggleAutoTravel && (
-        <details className="map-privacy">
-          <summary>Travel estimates &amp; coordinate sharing</summary>
-          <p>
-            Automatic travel times share only stop coordinates with the routing provider (never
-            titles, notes, or bookings).
-          </p>
-          <button
-            type="button"
-            className="btn btn-secondary btn-compact"
-            aria-pressed={autoTravelEnabled}
-            onClick={onToggleAutoTravel}
-          >
-            {autoTravelEnabled
-              ? "Disable automatic travel times"
-              : "Enable automatic travel times"}
-          </button>
-        </details>
-      )}
     </div>
   );
 }

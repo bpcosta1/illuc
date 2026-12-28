@@ -79,6 +79,7 @@ describe("TripMembersPopover", () => {
 
     const joaoRow = within(dialog).getByText("João Silva").closest("li")!;
     await user.click(within(joaoRow).getByRole("button", { name: "Editor" }));
+    expect(within(dialog).queryByRole("menuitem", { name: /Make owner/i })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("menuitem", { name: /Remove from trip/i }));
 
     const confirm = await within(dialog).findByRole("alertdialog", { name: "Confirm member removal" });

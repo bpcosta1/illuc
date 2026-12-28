@@ -16,6 +16,7 @@ import {
   ContrastIcon,
   DevicesIcon,
   KeyIcon,
+  MapIcon,
   ServerIcon,
   ShieldIcon,
 } from "./Icons";
@@ -34,7 +35,7 @@ export function AccountSettings({
   onPasswordChanged,
 }: AccountSettingsProps) {
   const { api, user, session, isAdmin, serverInfo, updateUserProfile } = useAuth();
-  const { preference, mapAppearance } = useTheme();
+  const { preference, mapAppearance, reduceTransparency } = useTheme();
   const formId = useId();
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
@@ -356,13 +357,27 @@ export function AccountSettings({
                     }`}
                   />
                 ))}
-                <img
-                  className="settings-mini-map"
-                  src={mapBackgrounds[mapAppearance.base]}
-                  alt=""
-                />
               </div>
               <h4>{formatThemeLabel(preference)} theme</h4>
+              <p>{reduceTransparency ? "Reduced transparency" : "Default transparency"}</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="settings-summary-tile"
+            onClick={() => onOpenSection?.("Maps & directions")}
+          >
+            <div className="settings-summary-tile-top">
+              <span className="settings-summary-tile-label">
+                <MapIcon size={18} />
+                Maps &amp; directions
+              </span>
+              <ChevronRightIcon size={18} className="settings-chevron" />
+            </div>
+            <div className="settings-summary-tile-body">
+              <img className="settings-mini-map" src={mapBackgrounds[mapAppearance.base]} alt="" />
+              <h4>{mapAppearance.density} density</h4>
               <p>
                 {mapAppearance.base} map · {mapAppearance.icons} icons
               </p>

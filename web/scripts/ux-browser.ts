@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "playwright";
+import type { Trip, TripBooking, TripSnapshot, TripTransport, WriteBookingRequest, WriteTransportRequest } from "../src/api/types";
 
 const scriptDir = fileURLToPath(new URL(".", import.meta.url));
 const distDir = resolve(scriptDir, "../dist");
@@ -19,41 +20,10 @@ const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-interface MockTrip {
-  id: string;
-  title: string;
-  description: string | null;
-  startDate: string | null;
-  endDate: string | null;
-  homeTimeZone: string | null;
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-  role: "owner" | "editor" | "viewer";
-  memberCount: number;
-}
-
-interface MockStop {
-  id: string;
-  tripId: string;
-  dayDate: string;
-  position: number;
-  category: string;
-  title: string;
-  start: { date: string; time: string; timeZone?: string | null } | null;
-  end: { date: string; time: string; timeZone?: string | null } | null;
-  location: { name: string; address?: string | null; latitude?: number | null; longitude?: number | null } | null;
-  arrivalLocation: { name: string; address?: string | null; latitude?: number | null; longitude?: number | null } | null;
-  notes: string | null;
-  bookings: Array<{
-    id: string;
-    provider?: string | null;
-    referenceCode: string;
-    url?: string | null;
-    notes?: string | null;
-  }>;
-  createdAt: string;
-  updatedAt: string;
+interface MockTripEntry {
+  trip: Trip;
+  transports: TripTransport[];
+  bookings: TripBooking[];
 }
 
 async function startStaticServer() {
@@ -132,28 +102,14 @@ try {
   page.on("pageerror", (err) => pageErrors.push(err));
 
   let idSeq = 1;
-  const trips = new Map<string, { trip: MockTrip; stops: MockStop[] }>();
-
-  const buildSnapshot = (entry: { trip: MockTrip; stops: MockStop[] }) => {
-    const byDay = new Map<string, MockStop[]>();
-    for (const stop of entry.stops) {
-      const list = byDay.get(stop.dayDate) ?? [];
-      list.push(stop);
-      byDay.set(stop.dayDate, list);
-    }
-    const days = [...byDay.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, stops]) => ({
-        date,
-        stops: [...stops].sort((a, b) => a.position - b.position),
-      }));
-    return {
-      trip: { ...entry.trip },
-      days,
-      snapshotVersion: 1,
-      generatedAt: "2026-07-01T12:00:00Z",
-    };
-  };
+  const nextId = () => `00000000-0000-4000-8000-${String(idSeq++).padStart(12, "0")}`;
+  const trips = new Map<string, MockTripEntry>();
+  const buildSnapshot = (entry: MockTripEntry): TripSnapshot => ({
+    ...entry,
+    days: [],
+    snapshotVersion: 1,
+    generatedAt: "2026-07-01T12:00:00Z",
+  });
 
   await page.route("**/api/v1/**", async (route) => {
     const req = route.request();
@@ -257,12 +213,12 @@ try {
     }
     if (p === "/api/v1/trips" && method === "GET") {
       return json({
-        trips: [...trips.values()].map((e) => ({ ...e.trip, stopCount: e.stops.length })),
+        trips: [...trips.values()].map((entry) => ({ ...entry.trip, stopCount: 0 })),
       });
     }
     if (p === "/api/v1/trips" && method === "POST") {
-      const id = `00000000-0000-4000-8000-${String(idSeq++).padStart(12, "0")}`;
-      const trip: MockTrip = {
+      const id = nextId();
+      const trip: Trip = {
         id,
         title: String(body?.title ?? ""),
         description: (body?.description as string | null) ?? null,
@@ -275,11 +231,20 @@ try {
         role: "owner",
         memberCount: 1,
       };
-      const entry = { trip, stops: [] as MockStop[] };
+      const entry: MockTripEntry = { trip, transports: [], bookings: [] };
       trips.set(id, entry);
       return json(buildSnapshot(entry), 201);
     }
 
+    const tripMembersMatch = /^\/api\/v1\/trips\/([^/]+)\/members$/.exec(p);
+    if (tripMembersMatch && method === "GET") {
+      return json({
+        tripId: tripMembersMatch[1],
+        myRole: "owner",
+        members: [{ user: { id: "admin-1", username: "admin", displayName: "Admin" }, role: "owner", joinedAt: "2026-07-14T12:00:00Z" }],
+        pendingInvitations: [],
+      });
+    }
     const tripMatch = /^\/api\/v1\/trips\/([^/]+)$/.exec(p);
     if (tripMatch && method === "GET") {
       const entry = trips.get(tripMatch[1]!);
@@ -287,32 +252,37 @@ try {
       return json(buildSnapshot(entry));
     }
 
-    const stopCreateMatch = /^\/api\/v1\/trips\/([^/]+)\/stops$/.exec(p);
-    if (stopCreateMatch && method === "POST") {
-      const entry = trips.get(stopCreateMatch[1]!);
+    const transportCreateMatch = /^\/api\/v1\/trips\/([^/]+)\/transports$/.exec(p);
+    if (transportCreateMatch && method === "POST") {
+      const entry = trips.get(transportCreateMatch[1]!);
       if (!entry) return json({ code: "not_found", message: "Not found" }, 404);
-      const stop: MockStop = {
-        id: `10000000-0000-4000-8000-${String(idSeq++).padStart(12, "0")}`,
+      const request = req.postDataJSON() as WriteTransportRequest;
+      assert.equal(request.expectedRevision, entry.trip.revision);
+      const transport: TripTransport = {
+        id: nextId(),
         tripId: entry.trip.id,
-        dayDate: String(body?.dayDate ?? "2026-07-15"),
-        position: entry.stops.length,
-        category: String(body?.category ?? "activity"),
-        title: String(body?.title ?? ""),
-        start: (body?.start as MockStop["start"]) ?? null,
-        end: (body?.end as MockStop["end"]) ?? null,
-        location: (body?.location as MockStop["location"]) ?? null,
-        arrivalLocation: (body?.arrivalLocation as MockStop["arrivalLocation"]) ?? null,
-        notes: (body?.notes as string | null) ?? null,
-        bookings: ((body?.bookingChanges as {create?: MockStop["bookings"]})?.create ?? []).map((b) => ({
-          ...b,
-          id: b.id || `20000000-0000-4000-8000-${String(idSeq++).padStart(12, "0")}`,
-        })),
-        createdAt: "2026-07-01T12:00:00Z",
-        updatedAt: "2026-07-01T12:00:00Z",
+        title: request.title,
+        mode: request.mode,
+        showOnItinerary: request.showOnItinerary ?? true,
+        notes: request.notes,
+        segments: request.segments.map((segment, position) => ({ ...segment, id: nextId(), position })),
+        createdAt: entry.trip.createdAt,
+        updatedAt: entry.trip.updatedAt,
       };
-      entry.stops.push(stop);
+      entry.transports.push(transport);
       entry.trip.revision += 1;
-      return json({ stop, snapshot: buildSnapshot(entry) }, 201);
+      return json({ transport, snapshot: buildSnapshot(entry) }, 201);
+    }
+
+    const bookingsMatch = /^\/api\/v1\/trips\/([^/]+)\/bookings$/.exec(p);
+    if (bookingsMatch && method === "POST") {
+      const entry = trips.get(bookingsMatch[1]!);
+      if (!entry) return json({ code: "not_found", message: "Not found" }, 404);
+      const { expectedRevision, ...booking } = req.postDataJSON() as WriteBookingRequest;
+      assert.equal(expectedRevision, entry.trip.revision);
+      entry.bookings.push({ ...booking, id: nextId(), stopIds: booking.stopIds ?? [] });
+      entry.trip.revision += 1;
+      return json(buildSnapshot(entry), 201);
     }
 
     return json({ code: "not_found", message: `Unhandled ${method} ${p}` }, 404);
@@ -351,13 +321,25 @@ try {
   await page.getByRole("heading", { name: "Where to next?" }).waitFor();
   await inspectLayout(page, "02-empty-journal-light");
 
-  async function theme(name: "Light" | "Dark") {
+  async function openSettings() {
+    if (new URL(page.url()).pathname.startsWith("/trips/")) {
+      await page.getByRole("link", { name: "Back to trips" }).click();
+      await page.getByRole("heading", { name: /My trips|Where to next\?/ }).waitFor();
+    }
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("button", { name: "Settings" }).click();
+  }
+
+  async function theme(name: "Light" | "Dark") {
+    await openSettings();
     await page.getByRole("tab", { name: "Appearance" }).click();
     await page.getByRole("button", { name, exact: true }).click();
     await page.waitForFunction(value => document.documentElement.dataset.resolvedTheme === value, name.toLowerCase());
-    await inspectLayout(page, "settings-" + name);
+    await inspectLayout(page, `settings-${name}-${page.viewportSize()?.width}`);
+    await page.getByRole("tab", { name: "Maps & directions" }).click();
+    await page.getByRole("button", { name: /^Base map/ }).click();
+    await page.getByRole("button", { name: "Porcelain", exact: true }).waitFor();
+    await inspectLayout(page, `maps-settings-${name}-${page.viewportSize()?.width}`);
     await page.goBack();
   }
   await theme("Dark");
@@ -367,13 +349,15 @@ try {
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
   await dialog.getByLabel(/Trip name/).fill("Warsaw to Tokyo Summer");
-  await dialog.getByLabel(/Start date/).fill("2026-07-15");
-  await dialog.getByRole("button", { name: "Choose date" }).last().click();
-  const calendar = page.getByRole("grid");
+  await dialog.getByRole("button", { name: /^Dates$/ }).click();
+  const datePopover = page.getByRole("dialog", { name: /Choose dates/ });
+  await datePopover.getByLabel(/Start date/).fill("2026-07-15");
+  const calendar = datePopover.getByRole("grid");
   await calendar.waitFor();
   await inspectLayout(page, "trip-end-calendar-dark");
-  await calendar.getByText("18", { exact: true }).click();
-  assert.equal(await dialog.getByLabel(/End date/).inputValue(), "2026-07-18");
+  await datePopover.getByLabel(/End date/).fill("2026-07-18");
+  assert.equal(await datePopover.getByLabel(/End date/).inputValue(), "2026-07-18");
+  await datePopover.getByRole("button", { name: "Done" }).click();
 
   const homeTz = dialog.getByRole("combobox", { name: "Home time zone" });
   await homeTz.click();
@@ -409,28 +393,24 @@ try {
   await page.getByRole("heading", { name: "Warsaw to Tokyo Summer" }).waitFor();
   const savedTrip = [...trips.values()][0]?.trip;
   assert.equal(savedTrip?.homeTimeZone, "Europe/Warsaw");
-  await page.getByText("Warsaw, Poland").waitFor({state: "attached"});
 
-  // 3. Add an overnight flight using departure & arrival TimeZoneComboboxes
-  await page.getByRole("button", { name: /Add stop on .*Jul 15/ }).first().click();
+  // 3. Add an overnight flight using the transportation editor.
+  await page.getByRole("button", { name: "Add to Wed, Jul 15, 2026" }).click();
+  const dayMenu = page.getByRole("menu", { name: "Add to Wed, Jul 15, 2026" });
+  await dayMenu.getByRole("menuitem", { name: "Transportation" }).click();
   await dialog.waitFor();
-  if (await dialog.getByText("Enter manually").isVisible()) await dialog.getByText("Enter manually").click();
-  await dialog.getByRole("radio", { name: "Flight" }).click();
-  await dialog.getByLabel(/Stop title/).fill("LO 79 Warsaw to Narita");
-  await dialog.getByLabel(/Include departure time/).check();
-  const timeInputs = dialog.getByLabel("Local time");
-  await timeInputs.nth(0).fill("22:50");
-
-  await dialog.getByLabel(/Include arrival time/).check();
-  await dialog.getByRole("button", { name: "Set arrival +1 day" }).click();
-  await timeInputs.nth(1).fill("18:30");
+  await dialog.getByRole("radio", { name: "Plane" }).click();
+  const journeyTitle = "LO 79 Warsaw to Narita";
+  await dialog.getByLabel("Journey title").fill(journeyTitle);
+  await dialog.getByLabel("Departure time (optional)").fill("22:50");
+  await dialog.getByLabel("Arrival date").fill("2026-07-16");
+  await dialog.getByLabel("Arrival time (optional)").fill("18:30");
 
   // Search arrival zone by alias "Kyoto" -> Tokyo, Japan (Asia/Tokyo, UTC+9)
-  const stopTzInputs = dialog.getByRole("combobox", { name: "Time zone" });
-  assert.equal(await stopTzInputs.nth(0).inputValue(), "Warsaw, Poland");
-  await stopTzInputs.nth(1).scrollIntoViewIfNeeded();
-  await stopTzInputs.nth(1).click();
-  await stopTzInputs.nth(1).fill("Kyoto");
+  const departureZone = dialog.getByRole("combobox", { name: "Departure time zone" });
+  const arrivalZone = dialog.getByRole("combobox", { name: "Arrival time zone" });
+  assert.equal(await departureZone.inputValue(), "Warsaw, Poland");
+  await arrivalZone.fill("Kyoto");
   await assertListboxWithinViewport(page, "stop-editor-dark-arrival-tz");
   const arrivalFirst = await page
     .getByRole("listbox", { name: "Time zones" })
@@ -445,29 +425,45 @@ try {
   );
   await inspectLayout(page, "04-stop-editor-dark-arrival-tz");
   await page.keyboard.press("Enter");
-  assert.equal(await stopTzInputs.nth(1).inputValue(), "Tokyo, Japan");
+  assert.equal(await arrivalZone.inputValue(), "Tokyo, Japan");
 
-  await dialog.getByLabel(/Departure place name/).fill("Warsaw Chopin Airport (WAW)");
-  await dialog.getByLabel(/Arrival place name/).fill("Narita International Airport (NRT)");
-  await dialog.getByRole("button", { name: "Add booking" }).click();
-  await dialog.getByLabel(/Reference code/).fill("WAW79K");
-  await dialog.getByLabel(/Provider/).fill("LOT Polish Airlines");
-  await dialog.getByRole("button", { name: /^Add to / }).click();
+  await dialog.getByRole("combobox", { name: "Departure endpoint" }).fill("Warsaw Chopin Airport (WAW)");
+  await dialog.getByRole("combobox", { name: "Arrival endpoint" }).fill("Narita International Airport (NRT)");
+  await dialog.getByRole("button", { name: "Add transportation" }).click();
+  await page.getByText(journeyTitle, { exact: true }).first().waitFor();
+  const segment = [...trips.values()][0]?.transports[0]?.segments[0];
+  assert.equal(segment?.departureTimeZone, "Europe/Warsaw");
+  assert.equal(segment?.arrivalTimeZone, "Asia/Tokyo");
+  assert.equal(segment?.arrivalDate, "2026-07-16");
 
-  await page.locator(".plan-stop-title").filter({ hasText: "LO 79 Warsaw to Narita" }).waitFor();
   await inspectLayout(page, "05-plan-detail-dark");
   await page.getByRole("button", { name: "Hide map" }).click();
   await inspectLayout(page, "06-trip-detail-dark");
 
-  // Copy booking code works
-  await page.getByRole("button", { name: "Copy booking reference WAW79K" }).click();
+  // Link a booking to the journey and verify its reference can be copied.
+  await page.getByRole("tab", { name: "Bookings" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Reservation/ }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill("LOT flight confirmation");
+  await dialog.getByLabel("Booking reference").fill("WAW79K");
+  await dialog.getByLabel("Provider or subtitle").fill("LOT Polish Airlines");
+  await dialog.getByRole("checkbox", { name: new RegExp(journeyTitle) }).check();
+  await dialog.getByRole("button", { name: "Save booking" }).click();
+  const bookingDetails = page.getByRole("dialog", { name: "Booking details for LOT flight confirmation" });
+  await bookingDetails.waitFor();
+  await inspectLayout(page, "booking-details-dark");
+  await bookingDetails.getByRole("button", { name: "Copy booking reference WAW79K" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(copied, "WAW79K");
+  const [bookedTrip] = trips.values();
+  assert.deepEqual(bookedTrip?.bookings[0]?.transportIds, [bookedTrip?.transports[0]?.id]);
+  await bookingDetails.getByRole("button", { name: "Close booking details" }).click();
 
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("tab", { name: "Plan" }).click();
+  await openSettings();
   await inspectLayout(page, "settings-account");
   await page.getByRole("tab", { name: "Devices" }).click();
+  await page.getByText("Pixel 9", { exact: true }).waitFor();
   const sessionsText = await page.getByRole("tabpanel").textContent();
   assert(!sessionsText?.toLowerCase().includes("bearer"));
   await inspectLayout(page, "07-sessions-dark");
@@ -475,7 +471,7 @@ try {
   await theme("Light");
   await inspectLayout(page, "08-trip-detail-light");
 
-  // 4. Mobile 375x812 verification (trip detail + edit trip combobox + stop editor combobox)
+  // 4. Mobile trip detail and time zone picker verification at 375×812.
   await page.setViewportSize({ width: 375, height: 812 });
   await theme("Dark");
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "dark");
@@ -484,7 +480,7 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
   await inspectLayout(page, "10-trip-detail-mobile-light");
 
-  await page.getByRole("button", { name: "Edit trip" }).click();
+  await page.getByRole("button", { name: "Warsaw to Tokyo Summer" }).click();
   await dialog.waitFor();
   const mobileHomeTz = dialog.getByRole("combobox", { name: "Home time zone" });
   await mobileHomeTz.click();

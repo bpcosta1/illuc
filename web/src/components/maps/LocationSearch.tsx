@@ -32,6 +32,7 @@ export function LocationSearch({
   focusToken,
   onSelect,
   shortcut = false,
+  showPlatformShortcuts = false,
   savedPlaces = [],
   onSelectSaved,
   allowCustomInput = false,
@@ -49,6 +50,7 @@ export function LocationSearch({
   hideLabel?: boolean;
   focusToken?: number;
   shortcut?: boolean;
+  showPlatformShortcuts?: boolean;
   savedPlaces?: SavedPlace[];
   onSelectSaved?: (id: string) => void;
   onSelect: (location: PinnedLocation) => void;
@@ -343,6 +345,7 @@ export function LocationSearch({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={expanded}
+          aria-keyshortcuts={shortcut ? "Control+K Meta+K" : undefined}
           aria-activedescendant={expanded && options[active] ? id + "-" + active : undefined}
           type="text"
           className="input"
@@ -404,7 +407,11 @@ export function LocationSearch({
             <CloseIcon size={16} />
           </button>
         ) : (
-          shortcut && <kbd>Ctrl + K</kbd>
+          shortcut && (showPlatformShortcuts ? (
+            <span className="map-search-shortcuts" aria-hidden="true">
+              <kbd>⌘ K</kbd><kbd>Ctrl K</kbd>
+            </span>
+          ) : <kbd>Ctrl + K</kbd>)
         )}
       </div>
 

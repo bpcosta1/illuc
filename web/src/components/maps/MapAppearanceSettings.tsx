@@ -1,5 +1,5 @@
 import catalog from "../../../../assets/ui/map-appearance.json";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTheme } from "../../lib/theme";
 import { useAuth } from "../../lib/auth";
 import { useMapsConfig } from "../../lib/maps";
@@ -7,7 +7,7 @@ import { baseMaps, categories, defaultMap, densities, iconPacks, isDarkMap, type
 import { labelColor, poiImage, symbols, type SymbolName } from "../../lib/poiIcons";
 import { DEFAULT_BASEMAP_ATTRIBUTION } from "../../lib/mapPoi";
 import { mapBackgrounds } from "../../lib/settingsHelpers";
-import { CheckIcon, RefreshIcon } from "../Icons";
+import { CheckIcon, ChevronRightIcon, CompassIcon, MapIcon, MapPinIcon, RefreshIcon, SlidersIcon } from "../Icons";
 import { Attribution, MapStyleCredits } from "./Attribution";
 import "../../styles/map-appearance.css";
 
@@ -23,7 +23,8 @@ function MapPreview({ settings }: { settings: MapAppearance }) {
   return (
     <div className="appearance-preview" data-expanded={expanded}>
       <div className="appearance-preview-pan" role="region" aria-label="Map preview of Porto">
-        <svg viewBox={expanded ? "0 0 960 680" : "0 252 960 352"} role="img"
+        <svg viewBox={expanded ? "0 0 960 680" : "0 272 960 218"} role="img"
+          preserveAspectRatio="xMidYMid slice"
           aria-label={`${settings.base} with ${settings.icons} icons, ${settings.density} density`}>
           <image href={mapBackgrounds[settings.base]} width="960" height="680" />
           {sample.map(([x, y, icon, name, level, anchor]) => {
@@ -59,6 +60,28 @@ function MapPreview({ settings }: { settings: MapAppearance }) {
   );
 }
 
+function MapOptionRow({ icon, label, value, children }: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="map-option-row">
+      <h4>
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {icon}
+          {label}
+          <span>{value}</span>
+          <ChevronRightIcon size={16} />
+        </button>
+      </h4>
+      {expanded && children}
+    </div>
+  );
+}
+
 export function MapAppearanceSettings() {
   const { mapAppearance: settings, setMapAppearance } = useTheme();
   const { api } = useAuth();
@@ -66,19 +89,13 @@ export function MapAppearanceSettings() {
   function update(patch: Partial<MapAppearance>) {
     setMapAppearance({ ...settings, ...patch });
   }
-  const summaryParts = [
-    settings.base,
-    `${settings.icons} icons`,
-    `${settings.density} density`,
-    ...(settings.labels ? [] : ["Labels hidden"]),
-  ];
 
   return (
     <section className="settings-card map-appearance" aria-label="Map appearance">
       <div className="appearance-row map-appearance-head">
         <div>
-          <h3>Map</h3>
-          <p className="settings-card-subcopy">{summaryParts.join(" · ")}</p>
+          <h3>Map appearance</h3>
+          <p className="settings-card-subcopy">Saved on this browser, independent of the app theme.</p>
         </div>
         <button type="button" className="map-appearance-reset" onClick={() => setMapAppearance(defaultMap)}>
           <RefreshIcon size={15} />
@@ -89,40 +106,38 @@ export function MapAppearanceSettings() {
         {config.style.mode === "custom" ? "This server uses a custom map." : "Maps are disabled on this server."} These preferences apply to built-in OpenFreeMap maps.
       </p>}
       <MapPreview settings={settings} />
-      <h4>Base map</h4>
-      <div className="map-options" role="group" aria-label="Base map">
-        {baseMaps.map(base => (
-          <button key={base} type="button" aria-pressed={settings.base === base} onClick={() => update({ base })}>
-            <img src={mapBackgrounds[base]} alt="" />
-            <span>{base}<CheckIcon size={16}/></span>
-          </button>
-        ))}
-      </div>
-      <h4>Point of interest icons</h4>
-      <div className="map-options map-icons" role="group" aria-label="Point of interest icons">
-        {iconPacks.map(icons => (
-          <button key={icons} type="button" aria-pressed={settings.icons === icons} onClick={() => update({ icons })}>
-            <span className="icon-samples">{(["museum", "coffee", "tree"] as const).map(icon =>
-              <img key={icon} width="27" height="27" src={poiImage(icon, icons, false)} alt="" />)}</span>
-            <span>{icons}<CheckIcon size={16}/></span>
-          </button>
-        ))}
-      </div>
-      <div className="appearance-row map-details">
-        <div className="appearance-row">
-          <h4>Place density</h4>
-          <div className="map-density" role="group" aria-label="Place density">
-            {densities.map(density => (
-              <button key={density} type="button" aria-pressed={settings.density === density} onClick={() => update({ density })}>{density}</button>
-            ))}
-          </div>
+      <MapOptionRow icon={<MapIcon size={18} />} label="Base map" value={settings.base}>
+        <div className="map-options" role="group" aria-label="Base map">
+          {baseMaps.map(base => (
+            <button key={base} type="button" aria-pressed={settings.base === base} onClick={() => update({ base })}>
+              <img src={mapBackgrounds[base]} alt="" />
+              <span>{base}<CheckIcon size={16}/></span>
+            </button>
+          ))}
         </div>
+      </MapOptionRow>
+      <MapOptionRow icon={<CompassIcon size={18} />} label="Place icons" value={settings.icons}>
+        <div className="map-options map-icons" role="group" aria-label="Point of interest icons">
+          {iconPacks.map(icons => (
+            <button key={icons} type="button" aria-pressed={settings.icons === icons} onClick={() => update({ icons })}>
+              <span className="icon-samples">{(["museum", "coffee", "tree"] as const).map(icon =>
+                <img key={icon} width="27" height="27" src={poiImage(icon, icons, false)} alt="" />)}</span>
+              <span>{icons}<CheckIcon size={16}/></span>
+            </button>
+          ))}
+        </div>
+      </MapOptionRow>
+      <MapOptionRow icon={<SlidersIcon size={18} />} label="Label density" value={settings.density}>
+        <div className="map-density" role="group" aria-label="Place density">
+          {densities.map(density => (
+            <button key={density} type="button" aria-pressed={settings.density === density} onClick={() => update({ density })}>{density}</button>
+          ))}
+        </div>
+      </MapOptionRow>
+      <MapOptionRow icon={<MapPinIcon size={18} />} label="Place names &amp; categories" value={settings.labels ? "Names on" : "Names off"}>
         <button type="button" role="switch" aria-checked={settings.labels} onClick={() => update({ labels: !settings.labels })}>
-          Show place names <span />
+          Show place names <span className="settings-switch-track" />
         </button>
-      </div>
-      <div className="appearance-row map-details">
-        <h4>Categories</h4>
         <div className="map-categories" role="group" aria-label="Categories">
           {categories.map(category => {
             const active = settings.categories.includes(category);
@@ -135,7 +150,7 @@ export function MapAppearanceSettings() {
             );
           })}
         </div>
-      </div>
+      </MapOptionRow>
       <MapStyleCredits dark />
     </section>
   );

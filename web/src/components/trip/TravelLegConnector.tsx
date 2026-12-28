@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ItineraryStop, Location, RouteMode, TravelLegMode } from "../../api/types";
 import { directionsProviderLabel } from "../../lib/directions";
 import { stopEndpointKey, type DayOrigin } from "../../lib/dayOrigins";
@@ -15,6 +16,7 @@ import {
 } from "../../lib/schedulePlanning";
 import { useDirectionsProvider } from "../../lib/theme";
 import type { TravelLeg } from "../../lib/useDayTravel";
+import { useFloatingMenu } from "../../lib/useFloatingMenu";
 import {
   AlertIcon,
   BikeIcon,
@@ -74,29 +76,29 @@ export function TravelLegConnector({
   variant = "compact",
 }: TravelLegConnectorProps) {
   const [open, setOpen] = useState(false);
+  const [expandedIssue, setExpandedIssue] = useState<string>();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [customTransitInput, setCustomTransitInput] = useState<string | null>(null);
   const transitMinutesInput =
     customTransitInput ?? (leg?.manualDurationMinutes ? String(leg.manualDurationMinutes) : "20");
   const rootRef = useRef<HTMLDivElement>(null);
   const directionsProvider = useDirectionsProvider();
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  const handleCloseMenu = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  const floating = useFloatingMenu({
+    open,
+    triggerRef,
+    menuRef,
+    align: "start",
+    offset: 6,
+    preferredMaxHeight: 420,
+    flipThreshold: 320,
+    onClose: handleCloseMenu,
+  });
 
   const fromEndpoint =
     leg?.fromEndpoint ??
@@ -164,19 +166,49 @@ export function TravelLegConnector({
     setOpen(false);
   };
 
+  const hasPicker = Boolean(canEdit && fromEndpoint);
+  const directionsLink = directions && (
+    <a
+      href={directions.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={hasPicker ? "travel-leg-menu-item" : "travel-leg-directions-link"}
+      role={hasPicker ? "menuitem" : undefined}
+      aria-label={
+        directions.includesOrigin
+          ? `Directions from ${fromTitle} to ${toStop.title} in ${providerName}`
+          : `Open destination ${toStop.title} in ${providerName}`
+      }
+      title={
+        directions.includesOrigin
+          ? `Open directions in ${providerName}`
+          : `Open destination in ${providerName} (origin not supported)`
+      }
+      onClick={(event) => event.stopPropagation()}
+    >
+      <DirectionsIcon size={14} />
+      <span>{directions.label}</span>
+    </a>
+  );
+  const uncertain = scheduleIssue?.severity === "unknown" && !conflictKept;
+  const showIssue = !uncertain || expandedIssue === scheduleIssue?.id;
+  const issueLabel = scheduleIssue?.kind === "unknown_duration" ? "Duration missing"
+    : scheduleIssue?.kind === "unknown_zone" ? "Time zone missing" : "Check travel time";
+
   return (
     <div
       className={`travel-leg-connector travel-leg-connector--${variant}`}
       ref={rootRef}
     >
       <div className="travel-leg-main-row">
-        {canEdit && fromEndpoint ? (
+        {hasPicker ? (
           <div className="travel-leg-picker">
             <button
               type="button"
               className={`travel-leg-trigger tabular${
                 isFailed || isMissingLocation ? " travel-leg-trigger--warn" : ""
               }`}
+              ref={triggerRef}
               aria-haspopup="menu"
               aria-expanded={open}
               aria-label={`Travel from ${fromTitle} to ${toStop.title}: ${primaryLabel}`}
@@ -190,90 +222,96 @@ export function TravelLegConnector({
               <ChevronDownIcon size={13} />
             </button>
 
-            {open && (
-              <div
-                className="travel-leg-menu"
-                role="menu"
-                aria-label={`Travel mode to ${toStop.title}`}
-                onClick={(event) => event.stopPropagation()}
-              >
-                <div className="travel-leg-menu-heading">
-                  Travel from {fromTitle} to {toStop.title}
-                </div>
-                {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
+            {open && typeof document !== "undefined" &&
+              createPortal(
+                <div
+                  ref={menuRef}
+                  className="travel-leg-menu"
+                  data-placement={floating?.placement ?? "bottom"}
+                  style={floating?.style}
+                  role="menu"
+                  aria-label={`Travel mode to ${toStop.title}`}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="travel-leg-menu-heading">
+                    Travel from {fromTitle} to {toStop.title}
+                  </div>
+                  {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
+                    <button
+                      key={modeOption}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={activeMode === modeOption}
+                      className={`travel-leg-menu-item ${activeMode === modeOption ? "travel-leg-menu-item--active" : ""}`}
+                      onClick={() => applyChoice(modeOption)}
+                    >
+                      <ModeIcon mode={modeOption} size={15} />
+                      <span>{routeModes[modeOption]}</span>
+                      {activeMode === modeOption && (
+                        <CheckIcon size={14} className="travel-leg-check" />
+                      )}
+                    </button>
+                  ))}
+
+                  {directionsLink}
+                  <div className="travel-leg-menu-divider" />
+                  <div className="travel-leg-transit-section">
+                    <span className="travel-leg-menu-subheading">
+                      Public transport (manual minutes)
+                    </span>
+                    <div className="travel-leg-transit-presets">
+                      {MANUAL_TRANSIT_PRESETS.map((minutes) => (
+                        <button
+                          key={minutes}
+                          type="button"
+                          className={`pill tabular${
+                            activeMode === "transit" && leg?.manualDurationMinutes === minutes
+                              ? " pill--selected"
+                              : ""
+                          }`}
+                          onClick={() => applyChoice("transit", minutes)}
+                        >
+                          {minutes}m
+                        </button>
+                      ))}
+                    </div>
+                    <div className="travel-leg-transit-custom">
+                      <input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        step={1}
+                        aria-label="Manual public transport minutes"
+                        className="input input--compact tabular"
+                        value={transitMinutesInput}
+                        onChange={(event) => setCustomTransitInput(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        disabled={!validManualMinutes}
+                        onClick={() => applyChoice("transit", parsedManualMinutes)}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="travel-leg-menu-divider" />
                   <button
-                    key={modeOption}
                     type="button"
                     role="menuitemradio"
-                    aria-checked={activeMode === modeOption}
-                    className={`travel-leg-menu-item ${activeMode === modeOption ? "travel-leg-menu-item--active" : ""}`}
-                    onClick={() => applyChoice(modeOption)}
+                    aria-checked={isSkipped}
+                    className={`travel-leg-menu-item ${isSkipped ? "travel-leg-menu-item--active" : ""}`}
+                    onClick={() => applyChoice(isSkipped ? "walking" : "skip")}
                   >
-                    <ModeIcon mode={modeOption} size={15} />
-                    <span>{routeModes[modeOption]}</span>
-                    {activeMode === modeOption && (
-                      <CheckIcon size={14} className="travel-leg-check" />
-                    )}
+                    <ClockIcon size={15} />
+                    <span>{isSkipped ? "Restore travel estimate" : "Skip this leg"}</span>
+                    {isSkipped && <CheckIcon size={14} className="travel-leg-check" />}
                   </button>
-                ))}
-
-                <div className="travel-leg-menu-divider" />
-                <div className="travel-leg-transit-section">
-                  <span className="travel-leg-menu-subheading">
-                    Public transport (manual minutes)
-                  </span>
-                  <div className="travel-leg-transit-presets">
-                    {MANUAL_TRANSIT_PRESETS.map((minutes) => (
-                      <button
-                        key={minutes}
-                        type="button"
-                        className={`pill tabular${
-                          activeMode === "transit" && leg?.manualDurationMinutes === minutes
-                            ? " pill--selected"
-                            : ""
-                        }`}
-                        onClick={() => applyChoice("transit", minutes)}
-                      >
-                        {minutes}m
-                      </button>
-                    ))}
-                  </div>
-                  <div className="travel-leg-transit-custom">
-                    <input
-                      type="number"
-                      min={1}
-                      max={1440}
-                      step={1}
-                      aria-label="Manual public transport minutes"
-                      className="input input--compact tabular"
-                      value={transitMinutesInput}
-                      onChange={(event) => setCustomTransitInput(event.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-compact"
-                      disabled={!validManualMinutes}
-                      onClick={() => applyChoice("transit", parsedManualMinutes)}
-                    >
-                      Apply
-                    </button>
-                  </div>
-                </div>
-
-                <div className="travel-leg-menu-divider" />
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={isSkipped}
-                  className={`travel-leg-menu-item ${isSkipped ? "travel-leg-menu-item--active" : ""}`}
-                  onClick={() => applyChoice(isSkipped ? "walking" : "skip")}
-                >
-                  <ClockIcon size={15} />
-                  <span>{isSkipped ? "Restore travel estimate" : "Skip this leg"}</span>
-                  {isSkipped && <CheckIcon size={14} className="travel-leg-check" />}
-                </button>
-              </div>
-            )}
+                </div>,
+                document.body,
+              )}
           </div>
         ) : (
           <span className="travel-leg-static tabular">
@@ -282,27 +320,19 @@ export function TravelLegConnector({
           </span>
         )}
 
-        {directions && (
-          <a
-            href={directions.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="travel-leg-directions-link"
-            aria-label={
-              directions.includesOrigin
-                ? `Directions from ${fromTitle} to ${toStop.title} in ${providerName}`
-                : `Open destination ${toStop.title} in ${providerName}`
-            }
-            title={
-              directions.includesOrigin
-                ? `Open directions in ${providerName}`
-                : `Open destination in ${providerName} (origin not supported)`
-            }
-            onClick={(event) => event.stopPropagation()}
+        {!hasPicker && directionsLink}
+        {uncertain && (
+          <button
+            type="button"
+            className="travel-leg-uncertainty"
+            aria-expanded={showIssue}
+            title={scheduleIssue.message}
+            onClick={() => setExpandedIssue(showIssue ? undefined : scheduleIssue.id)}
           >
-            <DirectionsIcon size={14} />
-            <span>{directions.label}</span>
-          </a>
+            <AlertIcon size={14} />
+            {issueLabel}
+            <ChevronDownIcon size={13} />
+          </button>
         )}
 
         {!scheduleIssue && leg?.shortfallMinutes != null && (
@@ -315,7 +345,7 @@ export function TravelLegConnector({
         )}
       </div>
 
-      {scheduleIssue && (
+      {scheduleIssue && showIssue && (
         conflictKept ? (
           <div className="travel-leg-kept-row" role="status">
             <span className="pill tabular">

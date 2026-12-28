@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import apple from "../assets/directions/apple-maps.webp";
+import google from "../assets/directions/google-maps.webp";
+import osm from "../assets/directions/openstreetmap.png";
+import waze from "../assets/directions/waze.webp";
 import iconUrl from "@assets/icon.svg";
 import type { SessionInfo } from "../api/types";
 import { AccountSettings } from "../components/AccountSettings";
@@ -8,7 +12,7 @@ import {
   CheckIcon,
   ContrastIcon,
   DevicesIcon,
-  DirectionsIcon,
+  MapIcon,
   MoonIcon,
   ServerIcon,
   ShieldIcon,
@@ -19,15 +23,19 @@ import { MapAppearanceSettings } from "../components/maps/MapAppearanceSettings"
 import { SessionsSettings } from "../components/SessionsSettings";
 import { UserMenu } from "../components/UserMenu";
 import { useAuth } from "../lib/auth";
-import { DIRECTIONS_PROVIDERS, directionsProviderLabel } from "../lib/directions";
+import { DIRECTIONS_PROVIDERS } from "../lib/directions";
 import type { AdminSummary, SettingsSection } from "../lib/settingsHelpers";
 import { useTheme } from "../lib/theme";
 import "../styles/settings.css";
+
+const providerIcons = { apple, google, osm, waze };
+const tabId = (name: SettingsSection) => "settings-" + name.replace(" & ", "-");
 
 const sections = [
   ["Account", UserIcon],
   ["Devices", DevicesIcon],
   ["Appearance", ContrastIcon],
+  ["Maps & directions", MapIcon],
   ["Instance", ShieldIcon],
 ] as const;
 
@@ -43,11 +51,19 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
   const [adminSummary, setAdminSummary] = useState<AdminSummary | null>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const { serverInfo, isAdmin } = useAuth();
-  const { preference, resolved, setPreference, directionsProvider, setDirectionsProvider } = useTheme();
+  const {
+    preference, resolved, setPreference, reduceTransparency, setReduceTransparency,
+    directionsProvider, setDirectionsProvider,
+  } = useTheme();
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [section]);
+
+  function openSection(next: SettingsSection) {
+    setSection(next);
+    document.getElementById(tabId(next))?.focus();
+  }
 
   const handlePasswordChanged = useCallback(() => {
     setSessions((prev) => (prev ? prev.filter((item) => item.current) : prev));
@@ -130,7 +146,8 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                 {sections.map(([name, Icon]) => (
                   <button
                     key={name}
-                    id={`settings-${name}`}
+                    id={tabId(name)}
+                    aria-label={name}
                     type="button"
                     role="tab"
                     aria-selected={section === name}
@@ -139,7 +156,9 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                     onClick={() => setSection(name)}
                   >
                     <Icon size={19} />
-                    {name}
+                    {name === "Maps & directions"
+                      ? <span>Maps<span className="settings-tab-suffix"> &amp; directions</span></span>
+                      : name}
                   </button>
                 ))}
               </div>
@@ -148,7 +167,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
             <section
               role="tabpanel"
               id="settings-panel"
-              aria-labelledby={`settings-${section}`}
+              aria-labelledby={tabId(section)}
               className="settings-panel"
             >
               <h2 className="settings-panel-title">{section}</h2>
@@ -156,7 +175,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
               {section === "Account" && (
                 <AccountSettings
                   sessions={sessions}
-                  onOpenSection={setSection}
+                  onOpenSection={openSection}
                   onPasswordChanged={handlePasswordChanged}
                 />
               )}
@@ -203,19 +222,38 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                     </div>
                   </section>
 
+                  <button
+                    className="settings-card transparency-setting"
+                    type="button"
+                    role="switch"
+                    aria-checked={reduceTransparency}
+                    aria-labelledby="transparency-title"
+                    aria-describedby="transparency-description"
+                    onClick={() => setReduceTransparency(!reduceTransparency)}
+                  >
+                    <span>
+                      <span className="settings-card-heading" id="transparency-title">Reduce transparency</span>
+                      <span className="settings-card-subcopy" id="transparency-description">
+                        Use solid backgrounds for floating controls and menus.
+                      </span>
+                    </span>
+                    <span className="settings-switch-track" />
+                  </button>
+                </div>
+              )}
+
+              {section === "Maps & directions" && (
+                <div className="settings-content">
                   <MapAppearanceSettings />
 
-                  <section className="settings-card" aria-label="Directions">
+                  <section className="settings-card directions-card" aria-label="Directions">
                     <div className="settings-card-header">
                       <div>
                         <h3 className="settings-card-heading">Open directions in</h3>
                         <p className="settings-card-subcopy">
-                          Preferred map app for directions across all trips on this browser.
+                          Choose the app that opens when you select Directions.
                         </p>
                       </div>
-                      <span className="settings-chip">
-                        {directionsProviderLabel(directionsProvider)}
-                      </span>
                     </div>
                     <div
                       className="directions-provider-choices"
@@ -229,21 +267,13 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                             key={option.id}
                             type="button"
                             className="directions-provider-choice"
+                            title={option.description}
                             aria-pressed={selected}
                             onClick={() => setDirectionsProvider(option.id)}
                           >
-                            <span className="directions-provider-icon" aria-hidden="true">
-                              <DirectionsIcon size={18} />
-                            </span>
-                            <span className="directions-provider-copy">
-                              <strong>{option.label}</strong>
-                              <span>{option.description}</span>
-                            </span>
-                            {selected && (
-                              <span className="directions-provider-check" aria-hidden="true">
-                                <CheckIcon size={16} />
-                              </span>
-                            )}
+                            <img src={providerIcons[option.id]} width={28} height={28} alt="" />
+                            {option.label}
+                            {selected && <CheckIcon size={16} />}
                           </button>
                         );
                       })}

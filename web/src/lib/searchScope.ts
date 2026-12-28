@@ -183,12 +183,14 @@ function extractCityFromLocation(location?: Location | null): string | undefined
       const segment = parts[i]!.replace(/\b\d{4,6}(-\d{4})?\b/g, "").trim();
       // Skip 2-letter US state codes like "NY" when a city precedes them
       if (/^[A-Z]{2}$/.test(segment) && i > 1) continue;
-      if (segment.length >= 2) return segment;
+      if (segment.length >= 2 && /\p{L}/u.test(segment)) return segment;
     }
   }
   if (parts.length === 2) {
     const first = parts[0]!.replace(/\b\d{4,6}(-\d{4})?\b/g, "").trim();
     const second = parts[1]!.replace(/\b\d{4,6}(-\d{4})?\b/g, "").trim();
+    // A house number after the street is not a city (Rua das Carmelitas, 144).
+    if (/^\d+[a-z]?(?:[-/]\d+[a-z]?)?$/i.test(parts[1]!)) return undefined;
     if (/\d/.test(parts[0]!) || STREET_HINT_REGEX.test(first)) {
       if (second.length >= 2) return second;
     }

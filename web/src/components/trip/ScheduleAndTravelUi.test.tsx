@@ -5,6 +5,7 @@ import type { TripDaySlot } from "../../lib/dates";
 import { stopEndpointKey } from "../../lib/dayOrigins";
 import { travelPairKey } from "../../lib/schedulePlanning";
 import type { TravelLeg } from "../../lib/useDayTravel";
+import { DayTravelSummary } from "./TravelTotalsBanner";
 import { TravelLegConnector } from "./TravelLegConnector";
 import { TripItineraryTab } from "./TripItineraryTab";
 
@@ -28,6 +29,25 @@ function makeStop(overrides: Partial<ItineraryStop> & { id: string; title: strin
 }
 
 describe("TravelLegConnector and itinerary parity (#4)", () => {
+  it("groups walking and cycling by mode and preserves the incomplete estimate warning", () => {
+    const toggle = vi.fn();
+    const legs = (["walking", "cycling", "walking", "driving"] as const).map((mode, index) => ({
+      mode,
+      fromEndpoint: "stop:" + index,
+      toEndpoint: "stop:" + (index + 1),
+      toStopId: String(index + 1),
+      status: mode === "driving" ? "failed" as const : "estimated" as const,
+      durationSeconds: [540, 420, 840, null][index] ?? null,
+      distanceMeters: null,
+    }));
+    render(<DayTravelSummary legs={legs} stopCount={5} collapsed={false} onToggle={toggle} />);
+    const summary = screen.getByRole("button", { expanded: true });
+    expect(summary).toHaveAccessibleName(/5 stops.*Walking 23 min.*Cycling 7 min.*1 leg unestimated/);
+    expect(summary).not.toHaveAccessibleName(/Driving/);
+    fireEvent.click(summary);
+    expect(toggle).toHaveBeenCalledOnce();
+  });
+
   it("retains mode alternatives and manual public transport input when walking fails or routing is disabled", () => {
     const onSetMode = vi.fn<
       (
@@ -80,6 +100,8 @@ describe("TravelLegConnector and itinerary parity (#4)", () => {
     fireEvent.click(trigger);
 
     // All alternatives remain available even on route failure / routing disabled
+    expect(screen.getByRole("menuitem", { name: /Directions from Morning cafe to Castle entry/ }))
+      .toHaveAttribute("href", expect.stringContaining("google.com/maps/dir/"));
     expect(screen.getByRole("menuitemradio", { name: "Driving" })).toBeVisible();
     expect(screen.getByRole("menuitemradio", { name: "Cycling" })).toBeVisible();
     expect(screen.getByRole("menuitemradio", { name: "Skip this leg" })).toBeVisible();
@@ -89,6 +111,34 @@ describe("TravelLegConnector and itinerary parity (#4)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(onSetMode).toHaveBeenCalledWith("stop:s1", "transit", 25, "stop:s2");
+  });
+
+  it("keeps uncertain timing compact and makes the explanation and actions available", () => {
+    const source = makeStop({ id: "cafe", title: "Cafe" });
+    const target = makeStop({ id: "park", title: "Park" });
+    const keep = vi.fn();
+    render(
+      <TravelLegConnector
+        fromStop={source}
+        toStop={target}
+        routingAvailable
+        autoEnabled
+        onSetMode={vi.fn()}
+        onKeepConflict={keep}
+        scheduleIssue={{
+          id: "unknown", kind: "unknown_duration", severity: "unknown", direction: "leg",
+          fromEndpoint: "stop:cafe", fromTitle: source.title, toEndpoint: "stop:park",
+          toTitle: target.title, toStopId: target.id, sourceIsFixed: false, targetIsFixed: false,
+          message: "Duration not set for Cafe.",
+        }}
+      />,
+    );
+    const disclosure = screen.getByRole("button", { name: "Duration missing", expanded: false });
+    expect(screen.queryByText("Duration not set for Cafe.")).toBeNull();
+    fireEvent.click(disclosure);
+    expect(screen.getByText("Duration not set for Cafe.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Keep conflict" }));
+    expect(keep).toHaveBeenCalledWith("unknown");
   });
 
   it("shows equivalent 8-minute shortfall warning and actions in both single-day and all-day views", () => {
@@ -217,5 +267,64 @@ describe("TravelLegConnector and itinerary parity (#4)", () => {
     expect(screen.getByText(/8 min short for Booked museum/i)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Keep conflict" }));
     expect(onKeepConflict).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the route time estimate menu upwards when near the bottom of the viewport", () => {
+    const fromStop = makeStop({
+      id: "s-bottom-1",
+      title: "Hotel",
+      location: { name: "Hotel", latitude: 40.75, longitude: -73.99 },
+    });
+    const toStop = makeStop({
+      id: "s-bottom-2",
+      title: "Park",
+      location: { name: "Park", latitude: 40.754, longitude: -73.984 },
+    });
+    const leg: TravelLeg = {
+      date: "2026-05-15",
+      fromEndpoint: stopEndpointKey("s-bottom-1"),
+      toEndpoint: stopEndpointKey("s-bottom-2"),
+      toStopId: "s-bottom-2",
+      fromTitle: "Hotel",
+      toTitle: "Park",
+      mode: "walking",
+      durationSeconds: 960,
+      distanceMeters: 1030,
+      status: "estimated",
+    };
+
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+
+    render(
+      <TravelLegConnector
+        fromStop={fromStop}
+        toStop={toStop}
+        leg={leg}
+        routingAvailable
+        autoEnabled
+        onSetMode={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /Travel from Hotel to Park/i });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      x: 40,
+      y: 720,
+      top: 720,
+      bottom: 754,
+      left: 40,
+      right: 220,
+      width: 180,
+      height: 34,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole("menu", { name: /Travel mode to Park/i });
+    expect(menu).toHaveAttribute("data-placement", "top");
+
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });
   });
 });

@@ -10,6 +10,7 @@ import type {
 import { useAuth } from "../../lib/auth";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { formatRelativeTimestamp } from "../../lib/dates";
+import { useFloatingMenu } from "../../lib/useFloatingMenu";
 import {
   AlertIcon,
   CheckIcon,
@@ -19,13 +20,111 @@ import {
   InstagramIcon,
   LinkIcon,
   LogOutIcon,
+  PlusIcon,
   ShareIcon,
-  ShieldIcon,
   TelegramIcon,
   TrashIcon,
   UsersIcon,
   WhatsAppIcon,
 } from "../Icons";
+
+function MemberRoleMenu({
+  member,
+  roleLabel,
+  open,
+  busy,
+  onToggle,
+  onClose,
+  onRoleChange,
+  onRequestRemove,
+}: {
+  member: TripMember;
+  roleLabel: string;
+  open: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onRoleChange: (nextRole: TripCollaboratorRole) => void;
+  onRequestRemove: () => void;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const floating = useFloatingMenu({
+    open,
+    triggerRef,
+    menuRef,
+    align: "end",
+    offset: 6,
+    preferredMaxHeight: 240,
+    flipThreshold: 190,
+    onClose,
+  });
+
+  return (
+    <div className="trip-role-anchor">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="trip-role-pill trip-role-pill--btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={busy}
+        onClick={onToggle}
+      >
+        <span>{roleLabel}</span>
+        <ChevronDownIcon size={13} />
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          className="trip-role-menu"
+          data-placement={floating?.placement ?? "bottom"}
+          style={floating?.style}
+          role="menu"
+          aria-label={`Role for ${member.user.username}`}
+        >
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={member.role === "editor"}
+            className={`trip-pop-item ${member.role === "editor" ? "trip-pop-item--active" : ""}`}
+            disabled={busy}
+            onClick={() => onRoleChange("editor")}
+          >
+            <span>Editor</span>
+            <span className="trip-pop-meta">Edit stops &amp; tickets</span>
+            {member.role === "editor" && <CheckIcon size={14} />}
+          </button>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={member.role === "viewer"}
+            className={`trip-pop-item ${member.role === "viewer" ? "trip-pop-item--active" : ""}`}
+            disabled={busy}
+            onClick={() => onRoleChange("viewer")}
+          >
+            <span>Viewer</span>
+            <span className="trip-pop-meta">Own tickets only</span>
+            {member.role === "viewer" && <CheckIcon size={14} />}
+          </button>
+          <div className="trip-pop-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="trip-pop-item trip-pop-item--danger"
+            disabled={busy}
+            onClick={onRequestRemove}
+          >
+            <TrashIcon size={14} />
+            <span>Remove from trip</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function initials(name: string) {
   return name
@@ -42,6 +141,7 @@ const AVATAR_TONES = ["av-0", "av-1", "av-2", "av-3", "av-4"] as const;
 interface TripMembersPopoverProps {
   trip: TripSnapshot["trip"];
   open: boolean;
+  showAvatars?: boolean;
   onOpenChange: (open: boolean) => void;
   onMembershipChanged: () => void;
   onLeftTrip: () => void;
@@ -50,6 +150,7 @@ interface TripMembersPopoverProps {
 export function TripMembersPopover({
   trip,
   open,
+  showAvatars = false,
   onOpenChange,
   onMembershipChanged,
   onLeftTrip,
@@ -57,6 +158,7 @@ export function TripMembersPopover({
   const { api, user: currentUser } = useAuth();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const loadedHeaderKey = useRef("");
 
   const [data, setData] = useState<TripMembersResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,8 +169,6 @@ export function TripMembersPopover({
   const [openRoleUserId, setOpenRoleUserId] = useState<string | null>(null);
   const [removeCandidate, setRemoveCandidate] = useState<TripMember | null>(null);
   const [revokeOnRemove, setRevokeOnRemove] = useState(true);
-  const [transferCandidate, setTransferCandidate] = useState<TripMember | null>(null);
-  const [transferring, setTransferring] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -101,21 +201,23 @@ export function TripMembersPopover({
     }
   }, [api, trip.id]);
 
-  // Load members when popover opens
+  // Refresh the member list when opening, and load the header avatars on the Plan.
   useEffect(() => {
-    if (!open) return;
+    const headerKey = `${trip.id}:${trip.memberCount}:${trip.role}`;
+    if (!open && (!showAvatars || loadedHeaderKey.current === headerKey)) return;
     let cancelled = false;
     api
       .listTripMembers(trip.id)
       .then((response) => {
         if (!cancelled) {
+          loadedHeaderKey.current = headerKey;
           setData(response);
           setError(null);
           setLoading(false);
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled && open) {
+        if (!cancelled) {
           setError(isApiError(err) ? err.message : "Could not load trip members.");
           setLoading(false);
         }
@@ -123,11 +225,10 @@ export function TripMembersPopover({
     return () => {
       cancelled = true;
     };
-  }, [api, trip.id, trip.revision, open]);
+  }, [api, trip.id, trip.memberCount, trip.role, open, showAvatars]);
 
   const closePopover = useCallback(() => {
     setOpenRoleUserId(null);
-    setTransferCandidate(null);
     setConfirmLeave(false);
     setRemoveCandidate(null);
     onOpenChange(false);
@@ -186,27 +287,6 @@ export function TripMembersPopover({
       setError(isApiError(err) ? err.message : "Could not remove member.");
     } finally {
       setBusyId(null);
-    }
-  };
-
-  const handleConfirmTransfer = async () => {
-    if (!transferCandidate) return;
-    setTransferring(true);
-    setError(null);
-    try {
-      const updated = await api.transferTripOwnership(trip.id, {
-        newOwnerUserId: transferCandidate.user.id,
-      });
-      setData(updated);
-      setTransferCandidate(null);
-      setOpenRoleUserId(null);
-      setCreatedInvite(null);
-      flash(`Transferred ownership to @${transferCandidate.user.username}.`);
-      onMembershipChanged();
-    } catch (err) {
-      setError(isApiError(err) ? err.message : "Could not transfer ownership.");
-    } finally {
-      setTransferring(false);
     }
   };
 
@@ -306,14 +386,30 @@ export function TripMembersPopover({
       <button
         ref={triggerRef}
         type="button"
-        className="trip-header-icon-btn trip-people-trigger"
+        className={`trip-header-icon-btn trip-people-trigger${showAvatars ? " trip-people-trigger--avatars" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={isOwner ? "Trip members and invite link" : "Trip members"}
         title={isOwner ? "Trip members & invite" : "Trip members"}
         onClick={() => onOpenChange(!open)}
       >
-        <UsersIcon size={18} />
+        {showAvatars ? (
+          <span className="trip-member-stack" aria-hidden="true">
+            {orderedMembers.length ? orderedMembers.slice(0, 3).map((member, index) => (
+              <span className={`trip-header-avatar trip-header-avatar--${index}`} key={member.user.id}>
+                {initials(member.user.displayName || member.user.username)}
+              </span>
+            )) : currentUser ? (
+              <span className="trip-header-avatar trip-header-avatar--0">
+                {initials(currentUser.displayName || currentUser.username)}
+              </span>
+            ) : (
+              <span className="trip-header-avatar trip-header-avatar--0"><UsersIcon size={16} /></span>
+            )}
+            {count > 3 && <span className="trip-header-avatar trip-header-avatar--overflow">+{count - 3}</span>}
+            {isOwner && <span className="trip-header-avatar trip-header-avatar--invite"><PlusIcon size={18} /></span>}
+          </span>
+        ) : <UsersIcon size={18} />}
       </button>
 
       {open && (
@@ -384,74 +480,32 @@ export function TripMembersPopover({
                             <div className="trip-member-handle">@{member.user.username}</div>
                           </div>
                           {canManage ? (
-                            <button
-                              type="button"
-                              className="trip-role-pill trip-role-pill--btn"
-                              aria-expanded={roleMenuOpen}
-                              disabled={isBusy}
-                              onClick={() =>
+                            <MemberRoleMenu
+                              member={member}
+                              roleLabel={roleLabel}
+                              open={roleMenuOpen}
+                              busy={isBusy}
+                              onToggle={() =>
                                 setOpenRoleUserId((prev) =>
                                   prev === member.user.id ? null : member.user.id,
                                 )
                               }
-                            >
-                              <span>{roleLabel}</span>
-                              <ChevronDownIcon size={13} />
-                            </button>
+                              onClose={() =>
+                                setOpenRoleUserId((prev) =>
+                                  prev === member.user.id ? null : prev,
+                                )
+                              }
+                              onRoleChange={(nextRole) => void handleRoleChange(member, nextRole)}
+                              onRequestRemove={() => {
+                                setOpenRoleUserId(null);
+                                setRevokeOnRemove(true);
+                                setRemoveCandidate(member);
+                              }}
+                            />
                           ) : (
                             <span className="trip-role-pill">{roleLabel}</span>
                           )}
                         </div>
-
-                        {canManage && roleMenuOpen && (
-                          <div className="trip-role-menu" role="menu" aria-label={`Role for ${member.user.username}`}>
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={member.role === "editor"}
-                              className={`trip-pop-item ${member.role === "editor" ? "trip-pop-item--active" : ""}`}
-                              disabled={isBusy}
-                              onClick={() => void handleRoleChange(member, "editor")}
-                            >
-                              <span>Editor</span>
-                              <span className="trip-pop-meta">Edit stops &amp; tickets</span>
-                              {member.role === "editor" && <CheckIcon size={14} />}
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={member.role === "viewer"}
-                              className={`trip-pop-item ${member.role === "viewer" ? "trip-pop-item--active" : ""}`}
-                              disabled={isBusy}
-                              onClick={() => void handleRoleChange(member, "viewer")}
-                            >
-                              <span>Viewer</span>
-                              <span className="trip-pop-meta">Own tickets only</span>
-                              {member.role === "viewer" && <CheckIcon size={14} />}
-                            </button>
-                            <div className="trip-pop-sep" role="separator" />
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="trip-pop-item"
-                              disabled={isBusy}
-                              onClick={() => setTransferCandidate(member)}
-                            >
-                              <ShieldIcon size={14} />
-                              <span>Make owner</span>
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="trip-pop-item trip-pop-item--danger"
-                              disabled={isBusy}
-                              onClick={() => { setOpenRoleUserId(null); setRevokeOnRemove(true); setRemoveCandidate(member); }}
-                            >
-                              <TrashIcon size={14} />
-                              <span>Remove from trip</span>
-                            </button>
-                          </div>
-                        )}
                       </li>
                     );
                   })}
@@ -468,33 +522,6 @@ export function TripMembersPopover({
                   <div className="trip-members-confirm-actions">
                     <button type="button" className="btn btn-secondary btn-compact" disabled={Boolean(busyId)} onClick={() => setRemoveCandidate(null)}>Cancel</button>
                     <button type="button" className="btn btn-danger btn-compact" disabled={Boolean(busyId)} onClick={() => void handleRemoveMember(removeCandidate)}>Remove member</button>
-                  </div>
-                </div>
-              )}
-
-              {transferCandidate && (
-                <div className="trip-members-confirm" role="alertdialog" aria-label="Confirm ownership transfer">
-                  <p>
-                    Transfer ownership of <strong>{trip.title}</strong> to{" "}
-                    <strong>@{transferCandidate.user.username}</strong>? You will become an Editor.
-                  </p>
-                  <div className="trip-members-confirm-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-compact"
-                      disabled={transferring}
-                      onClick={() => setTransferCandidate(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-compact"
-                      disabled={transferring}
-                      onClick={() => void handleConfirmTransfer()}
-                    >
-                      {transferring ? "Transferring..." : "Transfer"}
-                    </button>
                   </div>
                 </div>
               )}

@@ -34,8 +34,10 @@ export function useStopDrag(
     const panel = event.currentTarget.closest<HTMLElement>("[data-stop-panel]");
     if (!panel) return;
     const fullList = panel.classList.contains("trip-tab-page");
-    const scroll = fullList ? document.scrollingElement ?? document.documentElement : panel;
-    const calendar = panel.querySelector<HTMLElement>(".index-calendar, .itinerary-day-pills");
+    const scroll = fullList
+      ? document.scrollingElement ?? document.documentElement
+      : panel.querySelector<HTMLElement>("[data-stop-scroll]") ?? panel;
+    const calendar = panel.querySelector<HTMLElement>(".index-calendar, .itinerary-day-pills, .plan-pane-fixed-header");
     cancel.current?.();
     const { pointerId, clientX, clientY } = event;
     let x = clientX, y = clientY;
@@ -65,12 +67,12 @@ export function useStopDrag(
         changed = true;
       }
       if (inside) {
-        const strip = hit?.closest<HTMLElement>(".index-days, .itinerary-day-pills");
+        const strip = hit?.closest<HTMLElement>(".index-days, .itinerary-day-pills, .plan-date-scroll");
         if (strip) {
           const rect = strip.getBoundingClientRect();
           strip.scrollLeft += x < rect.left + 18 ? -5 : x > rect.right - 18 ? 5 : 0;
         } else {
-          const bottom = fullList ? window.innerHeight : panel.getBoundingClientRect().bottom;
+          const bottom = fullList ? window.innerHeight : scroll.getBoundingClientRect().bottom;
           const top = calendar?.getBoundingClientRect().bottom ?? 0;
           scroll.scrollTop += y > bottom - 42 ? 8 : y >= top && y < top + 32 ? -8 : 0;
         }

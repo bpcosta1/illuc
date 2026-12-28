@@ -102,7 +102,7 @@ const mapStyle: StyleSpecification = {
   ],
 };
 
-function plannedRoute(stops: ItineraryStop[], order: number[], durationSeconds: number): CalculatedRoute {
+function plannedRoute(stops: Pick<ItineraryStop, "location">[], order: number[], durationSeconds: number): CalculatedRoute {
   const links = order.slice(1).map((toIndex, index) => {
     const from = stops[order[index]!]!.location!;
     const to = stops[toIndex]!.location!;
@@ -327,15 +327,17 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     });
     if (p === "/api/v1/routes") {
       assert(providerEnabled);
-      if (body.tripId) {
-        routeRequests.push(body);
-        assert.equal(body.expectedRevision, snapshot.trip.revision);
+      const payload: RouteRequest = body;
+      const stops = payload.tripId ? resolveWaypoints(payload) : payload.waypoints.map((waypoint) => {
+        assert(waypoint.latitude != null && waypoint.longitude != null && !waypoint.stopId);
+        return { location: { name: "Route point", latitude: waypoint.latitude, longitude: waypoint.longitude } };
+      });
+      if (payload.tripId) {
+        routeRequests.push(payload);
+        assert.equal(payload.expectedRevision, snapshot.trip.revision);
       } else {
-        const automatic: RouteRequest = body;
-        assert(automatic.waypoints.every(w => w.latitude != null && w.longitude != null && !w.stopId));
-        assert.equal(automatic.optimize, false);
+        assert.equal(payload.optimize, false);
       }
-      const stops = resolveWaypoints(body);
       const duration = { walking: 1260, cycling: 720, driving: 480 }[body.mode as RouteRequest["mode"]];
       const result = plannedRoute(stops, stops.map((_, index) => index), duration);
       const reply = {
@@ -439,7 +441,8 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     }
     if (p.endsWith("/stops/museum") && method === "PATCH") {
       const stop = allStops.find((item) => item.id === "museum")!;
-      Object.assign(stop, { location: body.location, title: body.title });
+      if ("location" in body) stop.location = body.location;
+      if ("title" in body) stop.title = body.title;
       return json({ stop, snapshot });
     }
     return json({ code: "not_found", message: `Unhandled ${method} ${p}` }, 404);
@@ -510,11 +513,11 @@ try {
   assert.deepEqual(dragging.snapshot().days[1]!.stops.map(stop => stop.id), ["gate", "garden"]);
   assert.equal(await dayTwo.getAttribute("aria-current"), "page");
   await planner.getByRole("button", { name: "Hide map" }).click();
-  await planner.getByRole("heading", { name: "Castle Gate" }).hover();
+  await gate.hover();
   await planner.mouse.down();
   await planner.locator(`[data-preview-day="${firstDay}"]`).hover();
-  await planner.getByRole("heading", { name: "City Museum" }).waitFor();
-  await planner.getByRole("heading", { name: "Old Town Café" }).hover();
+  await rows.filter({ hasText: "City Museum" }).waitFor();
+  await rows.filter({ hasText: "Old Town Café" }).hover();
   await planner.mouse.up();
   await planner.getByRole("button", { name: "Move stop", exact: true }).click();
   await planner.locator('[data-revision="4"]').waitFor();
@@ -545,8 +548,11 @@ try {
     await link.waitFor();
     assert.equal(await link.getAttribute("href"), href);
   }
-  assert.equal(await map.locator(".plan-map-caption .map-attribution").count(), 2);
+  const credits = map.locator(".plan-map-credits");
+  const creditsToggle = credits.locator("summary");
+  await creditsToggle.click();
   await map.getByRole("link", { name: /OSM Liberty style license/i }).waitFor();
+  await creditsToggle.click();
   await leftPanel.getByRole("button", { name: /All days/ }).click();
   for (const point of Object.values(points)) {
     await map.getByRole("button", { name: `Map pin for ${point.name}`, exact: true }).waitFor();
@@ -577,7 +583,7 @@ try {
   assert.equal(await poiPin.getAttribute("data-poi-symbol"), "museum",
     "Selected POI marker must show the matching category icon");
   const inspectorBox = await poiInspector.boundingBox();
-  const creditsBox = await map.locator(".plan-map-caption").boundingBox();
+  const creditsBox = await credits.boundingBox();
   assert(inspectorBox && creditsBox && inspectorBox.y + inspectorBox.height < creditsBox.y,
     "Place details must leave the map attribution and route legend unobstructed");
   for (const [label] of openFreeMapCredits) {
@@ -616,13 +622,15 @@ try {
   await map.getByRole("button", { name: "Expand Days panel" }).waitFor();
   await map.getByRole("button", { name: "Expand Days panel" }).click();
 
-  // Tickets tab, removal of Transport filter, Trip options menu, and returning to the map.
+  // Tickets tab, removal of Transport filter, Trip settings modal, Edit trip via title, and returning to the map.
   await page.getByRole("tab", { name: "Bookings", exact: true }).click();
   await page.getByText("RIVER25", { exact: true }).waitFor();
   await page.getByRole("tab", { name: "Plan", exact: true }).click();
   assert.equal(await leftPanel.getByRole("button", { name: "Transport", exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Trip options", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
+  await page.getByRole("button", { name: "Trip settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Trip settings" }).waitFor();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "A weekend in Warsaw", exact: true }).click();
   await page.getByRole("button", { name: "Delete trip", exact: true }).waitFor();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await map.getByRole("button", { name: "Hide map" }).click();
@@ -647,8 +655,16 @@ try {
   await dialog.waitFor({ state: "hidden" });
   assert.equal(keyless.snapshot().days[0]?.stops[1]?.location?.latitude, 52.2503);
 
-  await map.getByRole("button", { name: "Drop pin", exact: true }).click();
-  await page.locator(".maplibregl-canvas").click({ position: { x: 470, y: 470 }, force: true });
+  await map.getByRole("button", { name: "Drop pin", exact: true }).click().catch(async (error: unknown) => {
+    await screenshot(page, "maps-drop-pin-failure");
+    console.error(keyless.errors, await page.locator("body").innerText());
+    throw error;
+  });
+  const dragPanel = await leftPanel.boundingBox();
+  const pinCanvas = await keylessCanvas.boundingBox();
+  assert(dragPanel && pinCanvas);
+  const uncoveredCenter = (dragPanel.x + dragPanel.width + pinCanvas.x + pinCanvas.width) / 2;
+  await keylessCanvas.click({ position: { x: uncoveredCenter - pinCanvas.x, y: pinCanvas.height / 2 }, force: true });
   await poiInspector.getByRole("button", { name: "Save place", exact: true }).click();
   await poiInspector.getByRole("button", { name: "Edit details", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Edit saved place" });
@@ -716,8 +732,7 @@ try {
   assert.equal(await dialog.getByRole("combobox", { name: "Place or address", exact: true }).inputValue(), discovered.name);
   assert.equal(await dialog.getByLabel(/Stop name/).inputValue(), "City Museum");
   await dialog.getByRole("button", { name: "Close dialog" }).click();
-  await providerPage.getByRole("button", { name: "Trip options", exact: true }).click();
-  await providerPage.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
+  await providerPage.getByRole("button", { name: "A weekend in Warsaw", exact: true }).click();
   await providerPage.getByRole("combobox", { name: "Destination", exact: true }).fill("Bakery");
   await providerPage.getByRole("option", { name: "Riverside Bakery 3 River Street", exact: true }).click();
   assert.equal(await providerPage.getByLabel(/Trip name/).inputValue(), "A weekend in Warsaw");
@@ -762,17 +777,20 @@ try {
   await firstLegBtn.waitFor();
   assert.equal(await providerLeft.getByRole("heading", { name: "Day route" }).count(), 0);
   assert.equal(await providerLeft.getByRole("button", { name: "Calculate route" }).count(), 0);
-  const firstDirectionsLink = providerLeft.getByRole("link", { name: /Directions from Castle Gate to City Museum/ });
+  const firstTravelLeg = providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum/ });
+  await firstTravelLeg.click();
+  const firstDirectionsLink = providerPage.getByRole("menuitem", { name: /Directions from Castle Gate to City Museum/ });
   await firstDirectionsLink.waitFor();
   assert((await firstDirectionsLink.getAttribute("href"))?.startsWith("https://www.google.com/maps/dir/"));
+  await firstTravelLeg.press("Escape");
   await firstLegBtn.click();
-  const modeMenu = providerLeft.getByRole("menu", { name: "Travel mode to City Museum" });
+  const modeMenu = providerPage.getByRole("menu", { name: "Travel mode to City Museum" });
   await modeMenu.waitFor();
   await modeMenu.getByRole("menuitemradio", { name: "Skip this leg" }).waitFor();
   await modeMenu.getByRole("menuitemradio", { name: /Cycling/i }).click();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).waitFor();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).click();
-  await providerLeft.getByRole("menuitemradio", { name: /Driving/i }).click();
+  await providerPage.getByRole("menuitemradio", { name: /Driving/i }).click();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 3 min/ }).waitFor();
   await providerMap.getByRole("button", { name: "Map pin for City Museum", exact: true }).waitFor();
   await providerMap.getByRole("button", { name: "Fit pins" }).click();
@@ -780,7 +798,9 @@ try {
   await screenshot(providerPage, "maps-desktop-routed");
   if (screenshots) await providerMap.screenshot({ path: join(screenshots, "maps-route-legs.png"), animations: "disabled" });
 
-  await providerMap.getByRole("button", { name: "Explore", exact: true }).click();
+  const mapTools = providerMap.getByRole("button", { name: "Map tools", exact: true });
+  await mapTools.click();
+  await providerMap.locator("summary", { hasText: "Find nearby places" }).click();
   const explore = providerMap.getByRole("region", { name: "Explore places" });
   await explore.getByRole("button", { name: "Food & drink" }).click();
   await explore.getByRole("button", { name: "Search this area" }).click();
@@ -790,15 +810,14 @@ try {
   await exploreCard.getByRole("button", { name: "Add to day", exact: true }).waitFor();
   await exploreCard.getByText(/straight-line from the nearest visible stop/).waitFor();
   await exploreCard.getByRole("button", { name: "Close details" }).click();
+  await mapTools.click();
   await providerMap.getByRole("button", { name: "Clear results", exact: true }).click();
-
-  await providerMap.locator("summary").filter({ hasText: "Map days ·" }).click();
   await providerMap.getByRole("button", { name: "Show all days" }).click();
   await providerMap.getByRole("button", { name: "Map pin for Botanical Garden" }).waitFor();
   assert.equal(await providerLeft.getByText("Botanical Garden", { exact: true }).count(), 0);
   await providerMap.getByRole("button", { name: "Follow editing day" }).click();
   await providerMap.getByRole("button", { name: "Map pin for Botanical Garden" }).waitFor({ state: "detached" });
-  await providerMap.locator("summary").filter({ hasText: "Map days ·" }).click();
+  await mapTools.press("Escape");
 
   withProvider.limit();
   await search.fill("Limit");
@@ -840,7 +859,7 @@ try {
   await emptyPage.getByRole("tab", { name: "Saved", selected: true }).waitFor();
   await emptyPage.getByRole("heading", { name: "No saved places yet", exact: true }).waitFor();
   await emptyPage.getByRole("button", { name: "Set dates", exact: true }).click();
-  await emptyPage.getByRole("dialog", { name: "Edit trip" }).getByLabel("Start date").waitFor();
+  await emptyPage.getByRole("dialog", { name: "Edit trip" }).getByRole("button", { name: /^Dates$/ }).waitFor();
   await emptyPage.getByRole("button", { name: "Close dialog" }).click();
 
   const emptyMap = emptyPage.getByRole("region", { name: "Saved places map" });
@@ -981,14 +1000,19 @@ try {
       return box.left >= 0 && box.right <= tools.left && !pin.dataset.name;
     });
   });
-  const mapDaysMenu = mobileMap.locator("summary").filter({ hasText: "Map days ·" });
+  const mapDaysMenu = mobileMap.getByRole("button", { name: "Map tools", exact: true });
   await mapDaysMenu.click();
   const dayPanel = await mobileMap.locator(".plan-map-disclosure-content").boundingBox();
   const toolbar = await mobileMap.locator(".plan-map-tools").boundingBox();
   const switchBox = await viewSwitch.boundingBox();
   assert(dayPanel && toolbar && switchBox);
-  assert(dayPanel.x >= 0 && dayPanel.x + dayPanel.width <= toolbar.x);
-  assert(toolbar.y + toolbar.height <= switchBox.y);
+  assert(dayPanel.x >= 0 && dayPanel.x + dayPanel.width <= toolbar.x,
+    `Map tools menu overlaps the screen edge or camera controls: ${JSON.stringify({ dayPanel, toolbar })}`);
+  assert(toolbar.y + toolbar.height <= switchBox.y, "Map actions overlap the List / Map switch");
+  const routeSummary = await mobileMap.locator(".plan-map-summary-pill").boundingBox();
+  assert(!routeSummary || routeSummary.x + routeSummary.width <= toolbar.x || routeSummary.y >= toolbar.y + toolbar.height,
+    "Travel estimate summary overlaps the map controls");
+  await screenshot(mobile.page, "maps-tools-phone-320");
   assert.equal(await mobile.page.getByRole("button", { name: "Hide map" }).count(), 0);
   await mapDaysMenu.click();
   await screenshot(mobile.page, "maps-phone-320");
@@ -1038,13 +1062,99 @@ try {
     assert.deepEqual(fallback.outside, []);
     await fallback.context.close();
   }
+  const island = await setup({ basemap: "openfreemap", providerEnabled: true });
+  const islandMap = island.page.getByRole("region", { name: "Trip map planner" });
+  const islandPanel = islandMap.getByRole("complementary", { name: "Days", exact: true });
+  const islandDivider = islandMap.getByRole("separator", { name: "Resize side panel and map" });
+  const islandFit = islandMap.getByRole("button", { name: "Fit pins", exact: true });
+  const islandCredits = islandMap.locator(".plan-map-credits");
+  await islandFit.waitFor();
+  await islandPanel.getByRole("button", { name: /Day 1,/ }).click();
+  const confirmIslandLayout = async (label: string, width: number) => {
+    await islandFit.click();
+    assert.equal(Number(await islandDivider.getAttribute("aria-valuenow")), width);
+    await island.page.waitForFunction(
+      (expected) => Math.abs((document.querySelector(".plan-panel--left")?.getBoundingClientRect().width ?? 0) - expected) < 1,
+      width,
+    );
+    const panel = await islandPanel.boundingBox();
+    const dividerBox = await islandDivider.boundingBox();
+    const creditBar = await islandCredits.boundingBox();
+    assert(panel && dividerBox && creditBar && Math.abs(creditBar.y - panel.y - panel.height - 16) < 1);
+    assert(dividerBox.x >= panel.x + panel.width - 0.5, "The resize handle overlapped the left panel scrollbar");
+    assert(
+      Math.abs((dividerBox.y + dividerBox.height / 2) - (panel.y + panel.height / 2)) < 1,
+      "The resize indicator was not vertically centered on the left panel",
+    );
+    assert.equal(creditBar.width, island.page.viewportSize()?.width);
+    await screenshot(island.page, `plan-island-${label}`);
+  };
+  await confirmIslandLayout("default", 524);
+  await islandDivider.press("ArrowRight");
+  await confirmIslandLayout("half", 720);
+  await islandDivider.press("Home");
+  await confirmIslandLayout("default-keyboard", 524);
+  await islandDivider.press("ArrowRight");
+  await confirmIslandLayout("half-keyboard", 720);
+
+  const dragDivider = async (delta: number) => {
+    const box = await islandDivider.boundingBox();
+    assert(box);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await island.page.mouse.move(x, y);
+    await island.page.mouse.down();
+    await island.page.mouse.move(x + delta, y, { steps: 5 });
+    await island.page.mouse.up();
+  };
+  await dragDivider(-55);
+  await confirmIslandLayout("half-after-drag", 720);
+  await dragDivider(550);
+  const showIslandMap = islandMap.getByRole("button", { name: "Show map", exact: true });
+  await showIslandMap.waitFor();
+  await island.page.waitForFunction(() => {
+    const panel = document.querySelector(".plan-panel--left")?.getBoundingClientRect();
+    const stage = document.querySelector(".plan-stage--island")?.getBoundingClientRect();
+    return panel && stage && Math.abs(stage.right - panel.right - 64) < 1;
+  });
+  assert.equal(await islandFit.count(), 0);
+  await screenshot(island.page, "plan-island-full-width");
+  await showIslandMap.click();
+  await confirmIslandLayout("restored-half", 720);
+  await islandDivider.press("End");
+  await showIslandMap.waitFor();
+  await showIslandMap.click();
+  await confirmIslandLayout("restored-after-keyboard", 720);
+  await island.page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await island.page.setViewportSize({ width: 1000, height: 940 });
+  await island.page.locator('html[data-resolved-theme="dark"]').waitFor({ state: "attached" });
+  await island.page.waitForFunction(() => {
+    const stage = document.querySelector(".plan-stage--island");
+    return stage && getComputedStyle(stage).transitionDuration === "0s";
+  });
+  await confirmIslandLayout("narrow-dark", 524);
+  await islandMap.getByRole("button", { name: "Collapse Days panel" }).click();
+  await islandFit.click();
+  await screenshot(island.page, "plan-island-map-only");
+  await islandMap.getByRole("button", { name: "Hide map" }).click();
+  await showIslandMap.waitFor();
+  await screenshot(island.page, "plan-island-closed");
+  await island.page.keyboard.press("Meta+k");
+  const islandSearch = islandMap.getByRole("combobox", { name: "Search places" });
+  await islandSearch.waitFor();
+  await island.page.waitForFunction(() => document.activeElement?.getAttribute("role") === "combobox");
+  assert.deepEqual(island.errors, []);
+  assert.deepEqual(island.outside, []);
+  await island.context.close();
+
   if (process.env.ILLUC_LIVE_MAP_TEST === "1") {
     // Real OpenFreeMap dark style smoke test with only the API and trip data stubbed.
     const real = await setup({ basemap: "openfreemap", realOpenFreeMap: true });
     const chooseMap = async (option: string) => {
       await real.page.goto(origin + "/settings");
-      await real.page.getByRole("tab", { name: "Appearance" }).click();
+      await real.page.getByRole("tab", { name: "Maps & directions" }).click();
       const appearance = real.page.getByRole("region", { name: "Map appearance" });
+      if (option !== "Reset map") await appearance.getByRole("button", { name: /^Base map/ }).click();
       await appearance.getByRole("button", { name: option, exact: true }).click();
       const base = option === "Reset map" ? "Porcelain" : option;
       await appearance.getByRole("img", { name: new RegExp(base + " with Pop icons") }).waitFor();

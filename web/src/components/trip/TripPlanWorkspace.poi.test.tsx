@@ -644,7 +644,7 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
     expect(within(itineraryPanel).getByText(/620 m/i)).toBeVisible();
 
     await user.click(within(itineraryPanel).getByRole("button", { name: /Travel from Royal Castle to Old Town Cafe/i }));
-    await user.click(within(itineraryPanel).getByRole("menuitemradio", { name: "Driving" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Driving" }));
     expect(onSetTravelMode).toHaveBeenCalledWith("stop:stop-a", "driving", null, "stop:stop-b");
   });
 
@@ -691,106 +691,76 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
     expect(within(panel).getByText("Palace on the Isle")).toBeVisible();
   });
 
-  it("resizes the split panel with magnetic detents, keyboard controls, and double-click reset", async () => {
+  it("commits a preset after dragging and steps between presets with the keyboard", async () => {
     const user = userEvent.setup();
-    renderWorkspace();
-
+    const { onHideMap } = renderWorkspace();
     const stage = screen.getByRole("region", { name: "Trip map planner" });
-    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 1106,
-      bottom: 800,
-      width: 1106,
-      height: 800,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1280, 800));
     const divider = screen.getByRole("separator", { name: "Resize side panel and map" });
-    expect(divider).toHaveAttribute("aria-valuenow", "450");
+    expect(divider).toHaveAttribute("aria-valuenow", "524");
 
-    // Drag near 50/50 detent (553px) -> magnetically snaps to 553px
-    fireEvent.pointerDown(divider, { button: 0, clientX: 450, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 545, pointerId: 1 });
+    fireEvent.pointerDown(divider, { button: 0, clientX: 524, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 602, pointerId: 1, altKey: true });
     expect(stage).toHaveAttribute("data-resizing", "true");
-    expect(divider).toHaveAttribute("aria-valuenow", "553");
-    fireEvent.pointerUp(window, { clientX: 545, pointerId: 1 });
-
+    expect(divider).toHaveAttribute("aria-valuenow", "640");
+    fireEvent.pointerUp(window, { clientX: 602, pointerId: 1, altKey: true });
     expect(stage).not.toHaveAttribute("data-resizing");
     expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("split");
 
-    // Double-click resets back to Balanced (450px)
     await user.dblClick(divider);
-    expect(divider).toHaveAttribute("aria-valuenow", "450");
-    expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("450");
+    expect(divider).toHaveAttribute("aria-valuenow", "524");
+    expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("default");
 
-    // Keyboard ArrowLeft reduces width by 24px
+    divider.focus();
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(onHideMap).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("split");
+
     divider.focus();
     await user.keyboard("{ArrowLeft}");
-    expect(divider).toHaveAttribute("aria-valuenow", "426");
-    expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("426");
+    expect(divider).toHaveAttribute("aria-valuenow", "524");
+    expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBe("default");
+
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeVisible();
   });
 
-  it("preserves the grab offset, toggles snapping with Alt, and cancels without saving", () => {
+  it("preserves the grab offset and cancels without saving", () => {
     renderWorkspace();
     const stage = screen.getByRole("region", { name: "Trip map planner" });
-    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(254, 0, 1106, 800));
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(254, 0, 1280, 800));
     const divider = screen.getByRole("separator", { name: "Resize side panel and map" });
-    // Grab 8px into the map side, then approach the compact preset.
-    fireEvent.pointerDown(divider, { button: 0, clientX: 712, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 627, pointerId: 1 });
-    expect(divider).toHaveAttribute("aria-valuenow", "365");
-    expect(divider.querySelector(".plan-resize-guide")).toBeInTheDocument();
-    fireEvent.pointerMove(window, { clientX: 608, pointerId: 1 });
-    expect(divider).toHaveAttribute("aria-valuenow", "340");
-    expect(divider.querySelector(".plan-resize-preview")).toBeInTheDocument();
-    expect(divider.querySelector(".plan-resize-guide")).toBeNull();
-    fireEvent.keyDown(window, { key: "Alt", altKey: true });
-    expect(divider).toHaveAttribute("aria-valuenow", "346");
-    expect(divider.querySelector(".plan-resize-preview")).toBeNull();
-    fireEvent.keyUp(window, { key: "Alt" });
-    expect(divider).toHaveAttribute("aria-valuenow", "340");
+    fireEvent.pointerDown(divider, { button: 0, clientX: 786, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 866, pointerId: 1 });
+    expect(divider).toHaveAttribute("aria-valuenow", "640");
+    expect(stage.style.getPropertyValue("--plan-width-target")).toBe("632px");
     fireEvent.pointerUp(window, { pointerId: 2 });
     expect(stage).toHaveAttribute("data-resizing", "true");
     fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.pointerUp(window, { pointerId: 1 });
-    expect(divider).toHaveAttribute("aria-valuenow", "450");
+    fireEvent.pointerUp(window, { clientX: 866, pointerId: 1 });
+    expect(divider).toHaveAttribute("aria-valuenow", "524");
     expect(stage).not.toHaveAttribute("data-resizing");
     expect(window.localStorage.getItem("illuc.plan.panelWidth")).toBeNull();
   });
 
-  it("collapses the map or side panel when dragging past the edge thresholds", () => {
+  it("expands to full width or collapses the side panel when dragged toward either edge", () => {
     const { onHideMap } = renderWorkspace();
-
     const stage = screen.getByRole("region", { name: "Trip map planner" });
-    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 1106,
-      bottom: 800,
-      width: 1106,
-      height: 800,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1106, 800));
     const divider = screen.getByRole("separator", { name: "Resize side panel and map" });
 
-    // Dragging past right edge threshold hides the map
-    fireEvent.pointerDown(divider, { button: 0, clientX: 450, pointerId: 2 });
+    fireEvent.pointerDown(divider, { button: 0, clientX: 524, pointerId: 2 });
     fireEvent.pointerMove(window, { clientX: 940, pointerId: 2 });
-    expect(screen.getByText("Release to hide map")).toBeVisible();
+    expect(divider).toHaveAttribute("aria-valuetext", "Full width");
+    expect(stage).toHaveAttribute("data-edge-collapse", "map");
     fireEvent.pointerUp(window, { clientX: 940, pointerId: 2 });
     expect(onHideMap).toHaveBeenCalledTimes(1);
 
-    // Dragging past left edge threshold collapses the left panel
-    fireEvent.pointerDown(divider, { button: 0, clientX: 450, pointerId: 3 });
-    fireEvent.pointerMove(window, { clientX: 160, pointerId: 3 });
-    expect(screen.getByText("Release to hide itinerary")).toBeVisible();
-    fireEvent.pointerUp(window, { clientX: 160, pointerId: 3 });
+    fireEvent.pointerDown(divider, { button: 0, clientX: 524, pointerId: 3 });
+    fireEvent.pointerMove(window, { clientX: 350, pointerId: 3 });
+    expect(divider).toHaveAttribute("aria-valuetext", "Collapsed");
+    expect(stage).toHaveAttribute("data-edge-collapse", "panel");
+    fireEvent.pointerUp(window, { clientX: 350, pointerId: 3 });
     expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeVisible();
   });
 

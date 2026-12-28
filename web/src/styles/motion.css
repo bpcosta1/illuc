@@ -1,0 +1,510 @@
+/* Illuc Web Motion System
+ * Restrained, high-craft UI motion aligned with DESIGN.md (140-220 ms, GPU-composited).
+ * All non-essential motion disables cleanly under prefers-reduced-motion: reduce.
+ */
+
+:root {
+  --ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-micro: 110ms;
+  --duration-fast: 165ms;
+  --duration-base: 210ms;
+}
+
+/* ============================================================================
+ * Keyframes
+ * ========================================================================== */
+
+@keyframes illuc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes illuc-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.978);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes illuc-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes illuc-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes illuc-pop-down {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes illuc-pop-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.982);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes illuc-dock-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes illuc-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes illuc-slide-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes illuc-slide-from-right-centered {
+  from {
+    opacity: 0;
+    transform: translate(10px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+
+@keyframes illuc-day-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes illuc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes illuc-pin-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--pin-color, #111111) 42%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 13px color-mix(in srgb, var(--pin-color, #111111) 0%, transparent);
+  }
+}
+
+@keyframes illuc-check-pop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ============================================================================
+ * Modals, Drawers & Sheets
+ * ========================================================================== */
+
+.modal-backdrop,
+.booking-drawer-backdrop {
+  animation: illuc-fade-in 150ms ease-out both;
+}
+
+.modal-panel {
+  animation: illuc-sheet-up var(--duration-base) var(--ease-out-quart) both;
+}
+
+@media (min-width: 640px) {
+  .modal-panel {
+    animation: illuc-modal-in var(--duration-base) var(--ease-out-quart) both;
+  }
+}
+
+@media (min-width: 768px) {
+  .modal-panel:has(.stop-editor) {
+    animation: illuc-drawer-in var(--duration-base) var(--ease-out-quart) both;
+  }
+}
+
+.booking-drawer-panel {
+  animation: illuc-sheet-up var(--duration-base) var(--ease-out-quart) both;
+}
+
+@media (min-width: 720px) {
+  .booking-drawer-panel {
+    animation: illuc-drawer-in var(--duration-base) var(--ease-out-quart) both;
+  }
+}
+
+/* ============================================================================
+ * Directional Floating Menus & Popovers
+ * ========================================================================== */
+
+.travel-leg-menu,
+.trip-role-menu,
+.trip-members-popover,
+.picker-popover,
+.stop-actions-popover,
+.add-stop-category-popover,
+.tz-listbox,
+.plan-map-disclosure-content,
+.account-menu-panel,
+.saved-day-menu {
+  transform-origin: top center;
+  animation: illuc-pop-down var(--duration-fast) var(--ease-out-quart) both;
+}
+
+.travel-leg-menu[data-placement="top"],
+.trip-role-menu[data-placement="top"],
+.tz-listbox--top,
+.stop-actions-menu[data-open-above] .stop-actions-popover,
+.picker-popover[data-placement="top"],
+.plan-dock-day-menu {
+  transform-origin: bottom center;
+  animation: illuc-pop-up var(--duration-fast) var(--ease-out-quart) both;
+}
+
+/* ============================================================================
+ * Workspace Panels, Docks, Edge Handles & Banners
+ * ========================================================================== */
+
+.plan-stage--island {
+  transition: --plan-width var(--duration-base) var(--ease-out-quart);
+}
+
+.plan-stage--island :is(
+  .plan-panel--left, .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
+  .plan-map-footer, .plan-map-credits, .plan-map-edge-toggle--hide, .plan-collapse-btn
+) {
+  transition: opacity var(--duration-fast) ease-out;
+}
+
+.plan-stage--island .plan-panel--left {
+  animation: illuc-panel-in var(--duration-base) var(--ease-out-quart) both;
+}
+
+.plan-edge-pill--left {
+  animation: illuc-slide-from-left var(--duration-fast) var(--ease-out-quart) both;
+}
+
+.plan-map-edge-toggle {
+  animation: illuc-slide-from-right-centered var(--duration-fast) var(--ease-out-quart) both;
+}
+
+.plan-inspector-card,
+.plan-dock-toast,
+.plan-map-summary-pill {
+  animation: illuc-dock-up var(--duration-base) var(--ease-out-quart) both;
+}
+
+.inline-banner {
+  animation: illuc-pop-down var(--duration-fast) var(--ease-out-quart) both;
+}
+
+/* ============================================================================
+ * Sliding Tab Indicator (Plan | Saved | Bookings) & Mobile Switch Thumb
+ * ========================================================================== */
+
+.trip-workspace-shell--floating .trip-workspace-tabs {
+  position: relative;
+}
+
+.trip-tab-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 4px;
+  background: var(--color-text-primary);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
+.trip-tab-indicator[data-ready="true"] {
+  opacity: 1;
+}
+
+.trip-tab-indicator[data-animated="true"] {
+  transition:
+    transform 210ms var(--ease-out-quart),
+    width 210ms var(--ease-out-quart),
+    opacity 140ms ease-out;
+}
+
+/* Hide static pseudo-underline once the sliding indicator is active */
+.trip-workspace-shell--floating .trip-workspace-tabs[data-indicator-ready="true"] .trip-tab-btn[aria-selected="true"]::after {
+  opacity: 0;
+}
+
+/* Mobile List / Map sliding thumb */
+.plan-stage--island .plan-mobile-bar {
+  position: relative;
+}
+
+.plan-stage--island .plan-mobile-bar button {
+  position: relative;
+  z-index: 1;
+  transition: color var(--duration-fast) ease-out;
+}
+
+.plan-stage--island .plan-mobile-bar[data-indicator-ready="true"] button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.plan-mobile-bar-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-soft);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
+.plan-mobile-bar-thumb[data-ready="true"] {
+  opacity: 1;
+}
+
+.plan-mobile-bar-thumb[data-animated="true"] {
+  transition:
+    transform 200ms var(--ease-out-quart),
+    width 200ms var(--ease-out-quart),
+    opacity 120ms ease-out;
+}
+
+/* ============================================================================
+ * Itinerary Header Scroll Shadow, Day Transitions & Collapse Polish
+ * ========================================================================== */
+
+.plan-pane-fixed-header {
+  transition:
+    box-shadow var(--duration-fast) ease-out,
+    border-color var(--duration-fast) ease-out;
+}
+
+.plan-pane-fixed-header[data-scrolled="true"] {
+  box-shadow: 0 8px 18px -12px rgba(15, 15, 15, 0.22);
+  border-bottom-color: var(--color-divider);
+}
+
+:root[data-resolved-theme="dark"] .plan-pane-fixed-header[data-scrolled="true"] {
+  box-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.62);
+}
+
+.plan-day-cards {
+  animation: illuc-day-fade var(--duration-fast) var(--ease-out-quart) both;
+}
+
+.plan-day-summary svg {
+  transition: transform var(--duration-fast) var(--ease-out-quart);
+}
+
+/* Smooth accordion collapse for day body */
+.plan-day-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 200ms var(--ease-out-quart),
+    opacity 160ms ease-out;
+  opacity: 1;
+}
+
+.plan-day-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.plan-day-collapse-inner {
+  min-height: 0;
+}
+
+.plan-day-collapse[data-collapsed="true"] .plan-day-collapse-inner {
+  overflow: hidden;
+}
+
+/* ============================================================================
+ * Loading Skeleton Shimmer, Tactile Press & Selected Map Pin Pulse
+ * ========================================================================== */
+
+.plan-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-subtle) 25%,
+    color-mix(in srgb, var(--color-divider) 55%, var(--color-surface-subtle)) 50%,
+    var(--color-surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: illuc-shimmer 1.65s ease-in-out infinite;
+}
+
+.btn,
+.plan-date-chip,
+.travel-leg-trigger,
+.plan-top-pill-btn,
+.plan-dock-primary,
+.plan-dock-btn,
+.plan-edit-day,
+.timeline-add-stop-btn,
+.trip-header-icon-btn,
+.trip-role-pill--btn,
+.trip-invite-copy {
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--duration-micro) var(--ease-out-quart);
+}
+
+.btn:active:not(:disabled),
+.plan-date-chip:active:not(:disabled),
+.travel-leg-trigger:active:not(:disabled),
+.plan-top-pill-btn:active:not(:disabled),
+.plan-dock-primary:active:not(:disabled),
+.plan-dock-btn:active:not(:disabled),
+.plan-edit-day:active:not(:disabled),
+.timeline-add-stop-btn:active:not(:disabled),
+.trip-header-icon-btn:active:not(:disabled),
+.trip-role-pill--btn:active:not(:disabled),
+.trip-invite-copy:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.map-canvas .map-marker--selected:not(.map-marker--poi) {
+  animation: illuc-pin-pulse 420ms var(--ease-out-expo) 1;
+}
+
+.trip-invite-copy svg {
+  animation: illuc-check-pop 160ms var(--ease-out-quart) both;
+}
+
+/* ============================================================================
+ * Reduced Motion Accessibility
+ * ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .booking-drawer-backdrop,
+  .modal-panel,
+  .booking-drawer-panel,
+  .travel-leg-menu,
+  .trip-role-menu,
+  .trip-members-popover,
+  .picker-popover,
+  .stop-actions-popover,
+  .add-stop-category-popover,
+  .tz-listbox,
+  .plan-map-disclosure-content,
+  .account-menu-panel,
+  .saved-day-menu,
+  .plan-dock-day-menu,
+  .plan-stage--island .plan-panel--left,
+  .plan-edge-pill--left,
+  .plan-map-edge-toggle,
+  .plan-inspector-card,
+  .plan-dock-toast,
+  .plan-map-summary-pill,
+  .inline-banner,
+  .plan-day-cards,
+  .plan-skeleton,
+  .map-canvas .map-marker--selected,
+  .trip-invite-copy svg {
+    animation: none !important;
+  }
+
+  .plan-stage--island,
+  .plan-stage--island :is(
+    .plan-panel--left, .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
+    .plan-map-footer, .plan-map-credits, .plan-map-edge-toggle--hide, .plan-collapse-btn
+  ),
+  .trip-tab-indicator,
+  .plan-mobile-bar-thumb,
+  .plan-pane-fixed-header,
+  .plan-day-summary svg,
+  .plan-day-collapse {
+    transition: none !important;
+  }
+
+  .btn:active:not(:disabled),
+  .plan-date-chip:active:not(:disabled),
+  .travel-leg-trigger:active:not(:disabled),
+  .plan-top-pill-btn:active:not(:disabled),
+  .plan-dock-primary:active:not(:disabled),
+  .plan-dock-btn:active:not(:disabled),
+  .plan-edit-day:active:not(:disabled),
+  .timeline-add-stop-btn:active:not(:disabled),
+  .trip-header-icon-btn:active:not(:disabled),
+  .trip-role-pill--btn:active:not(:disabled),
+  .trip-invite-copy:active:not(:disabled) {
+    transform: none !important;
+  }
+}

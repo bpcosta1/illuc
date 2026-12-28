@@ -4,11 +4,73 @@ import type {
   ExpressionSpecification,
   FillExtrusionLayerSpecification,
   GeoJSONSourceSpecification,
+  ProjectionSpecification,
   StyleSpecification,
   SymbolLayerSpecification,
 } from "maplibre-gl";
 import { isDarkMap, type BaseMap, type MapAppearance } from "./mapAppearance";
 import { labelColor, symbols, type SymbolName } from "./poiIcons";
+
+export const globeTransitionStartZoom = 3.5;
+export const globeTransitionEndZoom = 5.5;
+export const pitchFlattenStartZoom = 8.5;
+export const pitchFlattenEndZoom = 4.5;
+
+export const adaptiveGlobeProjection: ProjectionSpecification = {
+  type: [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    globeTransitionStartZoom,
+    "vertical-perspective",
+    globeTransitionEndZoom,
+    "mercator",
+  ],
+};
+
+export function withAdaptiveGlobe(style: StyleSpecification): StyleSpecification {
+  return style.projection ? style : { ...style, projection: adaptiveGlobeProjection };
+}
+
+/**
+ * Computes a viewport-aware minimum zoom so the full 3D globe fits comfortably
+ * on phones and desktops without shrinking to a tiny dot.
+ */
+export function computeGlobeMinZoom(size: { clientWidth: number; clientHeight: number } | null): number {
+  if (!size) return 1;
+  const width = Math.max(size.clientWidth, 1);
+  const height = Math.max(size.clientHeight, 1);
+  const shortest = Math.min(width, height);
+  const globeZoom = Math.log2(shortest / 420);
+  return Math.max(0.6, Math.min(1.6, Math.round(globeZoom * 20) / 20));
+}
+
+/**
+ * Smoothly tapers the allowed camera pitch to 0 as the user zooms out from
+ * regional views into the globe so 3D tilt never exposes Mercator horizon voids.
+ */
+export function maxPitchForZoom(zoom: number, maxPitch = 65): number {
+  if (zoom >= pitchFlattenStartZoom) return maxPitch;
+  if (zoom <= pitchFlattenEndZoom) return 0;
+  const t = (zoom - pitchFlattenEndZoom) / (pitchFlattenStartZoom - pitchFlattenEndZoom);
+  return Math.round(maxPitch * t * 10) / 10;
+}
+
+/**
+ * Returns true when a point lies on the camera-facing hemisphere of the globe
+ * (with a small margin for padded/off-center viewports).
+ */
+export function isOnVisibleHemisphere(
+  center: readonly [number, number],
+  point: readonly [number, number],
+): boolean {
+  const toRad = Math.PI / 180;
+  const lat1 = center[1] * toRad;
+  const lat2 = point[1] * toRad;
+  const deltaLng = (point[0] - center[0]) * toRad;
+  const cosAngle = Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(deltaLng);
+  return cosAngle >= -0.05;
+}
 
 type Palette = [ground: string, building: string, water: string, park: string, street: string, major: string, edge: string, label: string];
 const palettes = catalog.palettes as Record<BaseMap, Palette>;
@@ -215,11 +277,12 @@ function building3dLayer(base: BaseMap, landmark: boolean): FillExtrusionLayerSp
 
 // MapLibre passes a freshly fetched style to transformStyle. Leave unrelated sources intact.
 export function styleMap(style: StyleSpecification, settings: MapAppearance) {
-  if (!style.sources.openmaptiles) return style;
+  if (!style.sources.openmaptiles) return withAdaptiveGlobe(style);
   const { base } = settings;
   const dark = isDarkMap(base);
   const [ground, building, water, park, street, major, edge, label] = palettes[base];
   delete style.sprite;
+  style.projection = adaptiveGlobeProjection;
   style.light = {
     anchor: "viewport",
     color: dark ? "#d8e4ff" : "#ffffff",
@@ -233,6 +296,17 @@ export function styleMap(style: StyleSpecification, settings: MapAppearance) {
     "fog-ground-blend": 0.5,
     "horizon-fog-blend": 0.75,
     "sky-horizon-blend": 0.5,
+    "atmosphere-blend": [
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      0,
+      dark ? 0.85 : 0.45,
+      globeTransitionStartZoom,
+      dark ? 0.7 : 0.35,
+      globeTransitionEndZoom,
+      0,
+    ],
   };
   style.layers = style.layers.filter(layer => !layer.id.startsWith("poi_") && layer.id !== "airport" && layer.id !== "building-3d");
   for (const layer of style.layers) {

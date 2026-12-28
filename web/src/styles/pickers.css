@@ -1,9 +1,9 @@
-.choice-field { display: grid; min-width: 0; gap: 6px; }
+.choice-field { display: grid; min-width: 0; gap: 5px; }
 .choice-toggle, .choice-item, .picker-dialog header, .picker-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .choice-toggle { text-align: left; }
 .choice-toggle svg { flex: none; transition: transform var(--transition-fast); }
@@ -11,12 +11,15 @@
 .choice-toggle[data-pressed],
 .choice-field[data-open] .choice-toggle,
 .choice-toggle[data-focus-visible] {
+  outline: none;
   border-color: var(--color-action);
   background: var(--color-surface);
+  box-shadow: var(--focus-ring);
 }
 .choice-toggle[data-disabled] { opacity: .55; cursor: not-allowed; }
+
 .moment-field { position: relative; }
-.moment-field input { padding-right: 46px; }
+.moment-field input { padding-right: 40px; }
 .moment-trigger, .picker-dialog button {
   display: inline-flex;
   align-items: center;
@@ -25,17 +28,18 @@
   background: transparent;
   border: 0;
   gap: 6px;
-  min-height: 36px;
-  min-width: 36px;
-  font: 600 .9rem var(--font-sans);
-  border-radius: 10px;
+  min-height: 32px;
+  min-width: 32px;
+  font: 600 .84375rem var(--font-sans);
+  border-radius: 8px;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 .moment-compact .moment-trigger { padding: 0 8px; }
-.moment-field .moment-trigger { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); }
+.moment-field .moment-trigger { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
 .moment-trigger:hover, .moment-trigger[data-pressed], .picker-dialog button:hover:not(:disabled) {
   background: var(--color-selected);
 }
+
 .picker-popover {
   z-index: 220;
   background: var(--color-surface);
@@ -45,49 +49,63 @@
   box-shadow: var(--shadow-dialog);
   overflow: auto;
   max-width: calc(100vw - 24px);
-  font-size: .9rem;
+  font-size: .875rem;
   font-weight: 500;
 }
 .choice-popup { min-width: var(--trigger-width); }
 .choice-list, .picker-dialog { outline: none; }
 .choice-list { padding: 5px; max-height: min(45dvh, 360px); overflow: auto; }
 .choice-item {
-  padding: 10px 12px;
-  min-height: 40px;
-  border-radius: 10px;
+  padding: 8px 11px;
+  min-height: 36px;
+  border-radius: 9px;
   cursor: pointer;
   outline: none;
   transition: background-color var(--transition-fast);
 }
 .choice-item[data-focused], .choice-item[data-hovered] { background: var(--color-surface-subtle); }
 .choice-item[data-selected] { font-weight: 650; background: var(--color-selected); }
-.choice-item[data-focus-visible], .picker-dialog [data-focus-visible] { outline: 2px solid currentColor; outline-offset: -2px; }
-.picker-dialog { padding: 12px; }
+.choice-item[data-focus-visible], .picker-dialog [data-focus-visible] { outline: 2px solid var(--color-action); outline-offset: -2px; }
+
+.picker-dialog { padding: 14px; }
 .picker-dialog header { margin-bottom: 8px; }
-.picker-dialog h2 { font-size: 1rem; letter-spacing: -.03em; margin: 0; }
-.picker-dialog table { border-spacing: 0; }
+.picker-dialog h2 { font-size: .9375rem; font-weight: 680; letter-spacing: -.02em; margin: 0; }
+.picker-dialog table { border-spacing: 0; border-collapse: collapse; width: 100%; }
 .picker-dialog td { padding: 1px; }
-.picker-dialog th, .clock-columns strong { font-size: .78rem; color: var(--color-text-secondary); font-weight: 600; padding-block: 6px; }
+.picker-dialog th, .clock-columns strong {
+  font-size: .75rem;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  padding-block: 6px;
+  text-align: center;
+}
+
 .react-aria-CalendarCell {
   display: grid;
   place-items: center;
-  width: min(38px, 11vw);
-  aspect-ratio: 1;
+  width: min(36px, 11vw);
+  height: min(36px, 11vw);
   cursor: pointer;
-  border-radius: 50%;
+  border-radius: 9px;
+  font-size: .8125rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
-.react-aria-CalendarCell[data-today] { box-shadow: inset 0 0 0 1px currentColor; }
+.react-aria-CalendarCell[data-today] { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
 .react-aria-CalendarCell[data-hovered] { background: var(--color-selected); }
 .react-aria-CalendarCell[data-disabled], .picker-dialog button:disabled { opacity: .35; cursor: default; }
 .react-aria-CalendarCell[data-outside-month] { visibility: hidden; }
+
 .picker-footer { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-divider); }
 .picker-footer button { padding: 0 12px; }
 .clock-columns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; text-align: center; min-width: 200px; }
 .clock-columns .choice-list { position: relative; margin-top: 6px; max-height: min(33dvh, 206px); scrollbar-width: thin; }
 .clock-columns .choice-item { justify-content: center; font-variant-numeric: tabular-nums; }
-.react-aria-CalendarCell[data-selected], .clock-columns [data-selected], .picker-dialog .picker-apply {
+
+.react-aria-CalendarCell[data-selected],
+.clock-columns [data-selected],
+.picker-dialog .picker-apply {
   color: var(--color-on-action);
   background: var(--color-action);
 }
@@ -96,4 +114,179 @@
 .picker-dialog .picker-apply:hover:not(:disabled) {
   color: var(--color-on-action);
   background: var(--color-action-hover);
+}
+
+/* Single Date Range Field + Interactive Range Calendar */
+.date-range-control-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.date-range-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding-right: 34px;
+}
+
+.date-range-trigger[data-pressed],
+.date-range-trigger[data-focus-visible] {
+  outline: none;
+  border-color: var(--color-action);
+  background: var(--color-surface);
+  box-shadow: var(--focus-ring);
+}
+
+.date-range-trigger--empty {
+  padding-right: 11px;
+}
+
+.date-range-trigger--empty .date-range-value {
+  color: var(--color-text-secondary);
+}
+
+.date-range-icon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.date-range-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date-range-length-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.date-range-clear-btn {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.date-range-clear-btn:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.date-range-dialog {
+  width: min(304px, calc(100vw - 24px));
+}
+
+.date-range-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.date-range-input-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.date-range-mini-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.date-range-input-sep {
+  color: var(--color-text-secondary);
+  padding-bottom: 6px;
+  font-size: 0.8125rem;
+}
+
+.range-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.range-calendar-grid td {
+  padding: 2px 0;
+}
+
+.range-calendar .react-aria-CalendarCell {
+  width: 100%;
+  min-width: 36px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+/* Continuous soft highlight for days inside the selected or hovered range */
+.range-calendar .react-aria-CalendarCell[data-selected] {
+  background: var(--color-selected);
+  color: var(--color-text-primary);
+  border-radius: 0;
+  font-weight: 560;
+}
+
+.range-calendar .react-aria-CalendarCell[data-selected][data-hovered] {
+  background: color-mix(in srgb, var(--color-action) 18%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+
+/* Bold solid caps on start and end dates of the range (including hover preview end) */
+.range-calendar .react-aria-CalendarCell[data-selection-start],
+.range-calendar .react-aria-CalendarCell[data-selection-end] {
+  background: var(--color-action);
+  color: var(--color-on-action);
+  font-weight: 660;
+}
+
+.range-calendar .react-aria-CalendarCell[data-selection-start] {
+  border-radius: 8px 0 0 8px;
+}
+
+.range-calendar .react-aria-CalendarCell[data-selection-end] {
+  border-radius: 0 8px 8px 0;
+}
+
+.range-calendar .react-aria-CalendarCell[data-selection-start][data-selection-end] {
+  border-radius: 8px;
+}
+
+.range-calendar .react-aria-CalendarCell[data-selection-start][data-hovered],
+.range-calendar .react-aria-CalendarCell[data-selection-end][data-hovered] {
+  background: var(--color-action-hover);
+  color: var(--color-on-action);
 }

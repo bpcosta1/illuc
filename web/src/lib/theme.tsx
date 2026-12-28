@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
+const TRANSPARENCY_KEY = "illuc.reduceTransparency";
 const STORAGE_KEY = "illuc.theme";
 
 function readStoredPreference(): ThemePreference {
@@ -31,6 +32,8 @@ function getSystemTheme(): ResolvedTheme {
 }
 
 interface ThemeContextValue {
+  reduceTransparency: boolean;
+  setReduceTransparency: (value: boolean) => void;
   mapAppearance: MapAppearance;
   setMapAppearance: (value: MapAppearance) => void;
   directionsProvider: DirectionsProvider;
@@ -43,6 +46,26 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [reduceTransparency, setReduced] = useState(() => {
+    try {
+      return localStorage.getItem(TRANSPARENCY_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  function setReduceTransparency(next: boolean) {
+    setReduced(next);
+    try {
+      localStorage.setItem(TRANSPARENCY_KEY, String(next));
+    } catch {
+      // The preference still applies for this session.
+    }
+  }
+
+  useEffect(() => {
+    document.documentElement.dataset.reduceTransparency = String(reduceTransparency);
+  }, [reduceTransparency]);
+
   const [mapAppearance, setMapState] = useState(readMapAppearance);
   const [directionsProvider, setDirectionsState] = useState<DirectionsProvider>(readDirectionsProvider);
   function setMapAppearance(next: MapAppearance) {
@@ -96,6 +119,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <ThemeContext.Provider
       value={{
+        reduceTransparency,
+        setReduceTransparency,
         mapAppearance,
         setMapAppearance,
         directionsProvider,

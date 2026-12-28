@@ -36,7 +36,6 @@ import {
   diffIsoDays,
   findBookingTimeDiscrepancy,
   findDayScheduleConflicts,
-  formatDateRange,
   formatLocalDateLong,
   formatLocalDatePill,
   formatStopSchedule,
@@ -66,16 +65,14 @@ import {
   type ResolvedTripSearchScope,
 } from "../../lib/searchScope";
 import {
-  BALANCED_PANEL_WIDTH,
-  resolvePanelWidth,
   getPanelBounds,
   getPanelDetents,
   readStoredPanelWidth,
+  resolvePanelDetent,
   resolvePanelDrag,
-  stepPanelDetent,
   writeStoredPanelWidth,
+  type PanelDetentId,
   type PanelDragResult,
-  type PanelWidth,
 } from "../../lib/planPanelLayout";
 import {
   buildSavedPlaceEntries,
@@ -90,6 +87,7 @@ import {
   type PlannedPlaceMatch,
 } from "../../lib/savedPlaces";
 import type { TravelLeg } from "../../lib/useDayTravel";
+import { useSlidingIndicator } from "../../lib/useSlidingIndicator";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   AlertIcon,
@@ -107,17 +105,21 @@ import {
   EditIcon,
   FitPinsIcon,
   GlobeIcon,
+  ListIcon,
+  MapIcon,
   FolderIcon,
   LinkIcon,
   MapPinIcon,
   NoteIcon,
   PlusIcon,
   PoiSymbolIcon,
+  SlidersIcon,
   TicketIcon,
   WalkIcon,
 } from "../Icons";
 import { resolvePoiVisual, type PoiVisual } from "../../lib/mapPoi";
 import { Modal } from "../Modal";
+import { PlanDateStrip } from "./PlanDateStrip";
 import { Attribution, MapStyleCredits } from "../maps/Attribution";
 import type { TripWrite } from "../maps/tripWrite";
 import { ExplorePlaces } from "../maps/ExplorePlaces";
@@ -150,7 +152,7 @@ import {
 } from "./SavedPlaceControls";
 import { StopActionsMenu } from "./StopActionsMenu";
 import { TravelLegConnector } from "./TravelLegConnector";
-import { TravelTotalsBanner } from "./TravelTotalsBanner";
+import { DayTravelSummary } from "./TravelTotalsBanner";
 import { useTheme } from "../../lib/theme";
 
 interface MapPlaceSelection {
@@ -181,6 +183,9 @@ export interface TripPlanWorkspaceProps {
   canEdit?: boolean;
   wide: boolean;
   basemap: boolean;
+  mapOpen?: boolean;
+  onShowMap?: () => void;
+  onShowStopOnMap?: (stop: ItineraryStop) => void;
   panelMode?: "plan" | "itinerary" | "saved";
   phoneView?: PhoneWorkspaceView;
   onPhoneViewChange?: (view: PhoneWorkspaceView) => void;
@@ -199,7 +204,7 @@ export interface TripPlanWorkspaceProps {
   retainedPlaceSelections?: TripMapPlaceSelections;
   onPlaceSelectionsChange?: (selections: TripMapPlaceSelections) => void;
   onSilentSnapshot?: (snapshot: TripSnapshot) => void;
-  onToggleBasemap: () => void;
+  onToggleBasemap?: () => void;
   travelLegs?: Record<string, TravelLeg>;
   travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
   travelLegsByDate?: ReadonlyMap<string, TravelLeg[]>;
@@ -298,6 +303,9 @@ export function TripPlanWorkspace({
   canEdit = true,
   wide,
   basemap,
+  mapOpen = true,
+  onShowMap,
+  onShowStopOnMap,
   panelMode = "plan",
   phoneView,
   onPhoneViewChange,
@@ -316,7 +324,6 @@ export function TripPlanWorkspace({
   retainedPlaceSelections,
   onPlaceSelectionsChange,
   onSilentSnapshot,
-  onToggleBasemap,
   travelLegs = {},
   travelLegsByPairKey,
   travelLegsByDate,
@@ -327,7 +334,6 @@ export function TripPlanWorkspace({
   onVisibleMapDatesChange,
   autoTravelEnabled = true,
   onSetTravelMode,
-  onToggleAutoTravel,
   onEditDay,
   onSortDayByTime,
   onOpenBooking,
@@ -358,6 +364,11 @@ export function TripPlanWorkspace({
   const { resolved: resolvedTheme, mapAppearance, directionsProvider } = useTheme();
   const request = useMapRequest();
   const stageRef = useRef<HTMLElement>(null);
+  const collapsePanelRef = useRef<HTMLButtonElement>(null);
+  const expandPanelRef = useRef<HTMLButtonElement>(null);
+  const showMapRef = useRef<HTMLButtonElement>(null);
+  const hideMapRef = useRef<HTMLButtonElement>(null);
+  const mapToolsRef = useRef<HTMLDetailsElement>(null);
   const mapControlsRef = useRef<MapCanvasControls | null>(null);
   const isSavedMode = panelMode === "saved";
 
@@ -365,8 +376,8 @@ export function TripPlanWorkspace({
     try { return localStorage.getItem("illuc.plan.leftOpen") !== "false"; } catch { return true; }
   });
   const [stageWidth, setStageWidth] = useState(0);
-  const [storedPanelWidth, setStoredPanelWidth] = useState(readStoredPanelWidth);
-  const [resizeDrag, setResizeDrag] = useState<(PanelDragResult & { stageWidth: number }) | null>(null);
+  const [panelPreference, setPanelPreference] = useState(readStoredPanelWidth);
+  const [resizeDrag, setResizeDrag] = useState<PanelDragResult | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const [internalPhoneView, setInternalPhoneView] = useState<PhoneWorkspaceView>("list");
   const activePhoneView: PhoneWorkspaceView = phoneView ?? internalPhoneView;
@@ -378,6 +389,13 @@ export function TripPlanWorkspace({
     [onPhoneViewChange],
   );
   const panelScrollRef = useRef<HTMLDivElement>(null);
+  const mobileBarRef = useRef<HTMLDivElement>(null);
+  const mobileSwitchIndicator = useSlidingIndicator({
+    containerRef: mobileBarRef,
+    activeSelector: 'button[aria-pressed="true"]',
+    activeKey: activePhoneView,
+    enabled: !wide,
+  });
   const isUndatedTrip = isUndatedEmptyTrip(snapshot.trip, days.length);
   const [collapsedDays, setCollapsedDays] = useState<Set<string>>(() => new Set());
   const { drag, begin } = useStopDrag(canEdit && !busy, snapshot.trip.revision, (stop, position, date) => {
@@ -385,8 +403,15 @@ export function TripPlanWorkspace({
     onReorderStop(stop, position, date);
   });
   const selectedDay = drag?.preview ?? committedDay;
-  const dayStrip = useRef<HTMLElement>(null);
+  const scrollShadowKey = isSavedMode ? "saved" : selectedDay;
+  const [scrollShadowState, setScrollShadowState] = useState<{ key: string; scrolled: boolean }>({
+    key: scrollShadowKey,
+    scrolled: false,
+  });
+  const panelScrolled = scrollShadowState.key === scrollShadowKey && scrollShadowState.scrolled;
+  const dayStrip = useRef<HTMLDivElement>(null);
   const dayFieldId = useId();
+  const sidePanelId = useId();
   const [internalSavedFilter, setInternalSavedFilter] = useState<SavedPlacesFilter>(savedFilter);
   const activeSavedFilter = onSavedFilterChange ? savedFilter : internalSavedFilter;
   const setActiveSavedFilter = onSavedFilterChange ?? setInternalSavedFilter;
@@ -408,7 +433,7 @@ export function TripPlanWorkspace({
     const scroller = panelScrollRef.current;
     if (!scroller) return;
     scroller.scrollTop = savedScrollTop ?? 0;
-  }, [isSavedMode, activePhoneView, wide, savedScrollTop]);
+  }, [isSavedMode, activePhoneView, wide, leftOpen, mapOpen, savedScrollTop]);
 
   useEffect(() => {
     try {
@@ -554,7 +579,7 @@ export function TripPlanWorkspace({
   const [collectionModal, setCollectionModal] = useState<
     { mode: "create" } | { mode: "rename"; collection: PlaceCollection } | null
   >(null);
-  const [showExplore, setShowExplore] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
   const [exploreResults, setExploreResults] = useState<PinnedLocation[]>([]);
   const [retryMap, setRetryMap] = useState(0);
   const [reloadPending, setReloadPending] = useState(false);
@@ -567,7 +592,8 @@ export function TripPlanWorkspace({
   const styleUrl = useIndexStyle ? indexStyleUrl : style?.url;
   const darkMap = useIndexStyle ? isDarkMap(mapAppearance.base) : resolvedTheme === "dark";
   const usableStyle = style?.mode !== "disabled" && Boolean(style?.url);
-  const mapVisible = usableStyle && basemap;
+  const mapVisible = mapOpen && usableStyle && basemap;
+  const showMapControls = mapOpen && (wide || activePhoneView === "map");
 
   const collections = useMemo(() => snapshot.collections ?? [], [snapshot.collections]);
   const activeCollection = useMemo(() => {
@@ -606,12 +632,6 @@ export function TripPlanWorkspace({
   }, [snapshot.bookings]);
 
   const shownDays = useMemo(() => visibleStops(days, selectedDay), [days, selectedDay]);
-  const monthLabel = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-US", {
-    timeZone: "UTC", month: "long", year: "numeric",
-  });
-  const firstMonth = days[0] && monthLabel(days[0].date);
-  const lastMonth = days.length && monthLabel(days[days.length - 1]!.date);
-
   const mapDays = useMemo(() => mapDaySlots(days, selectedDay, visibleMapDates), [days, selectedDay, visibleMapDates]);
   const mapDayIds = mapDays.map(slot => slot.date);
   const comparing = mapDays.length > 1;
@@ -629,22 +649,35 @@ export function TripPlanWorkspace({
 
   const inspectorOpen = Boolean(place || selectedStop);
 
-  const activeStageWidth = resizeDrag?.stageWidth ?? stageWidth;
-  const panelBounds = useMemo(() => getPanelBounds(activeStageWidth), [activeStageWidth]);
-  const panelDetents = useMemo(() => getPanelDetents(activeStageWidth), [activeStageWidth]);
-  const panelWidth = resizeDrag
-    ? resizeDrag.width
-    : resolvePanelWidth(storedPanelWidth, stageWidth);
-  const canResizePanel = wide && leftOpen && panelBounds.canResize;
+  const panelBounds = getPanelBounds(stageWidth);
+  const panelDetents = useMemo(() => getPanelDetents(stageWidth), [stageWidth]);
+  const committedDetent = resolvePanelDetent(panelPreference, panelDetents);
+  const panelWidth = resizeDrag?.width ?? committedDetent.width;
+  const canResizePanel = mapOpen && wide && leftOpen && panelBounds.canResize;
 
-  const commitPanelWidth = useCallback((preference: PanelWidth) => {
-    setStoredPanelWidth(preference);
+  const changePanelVisibility = useCallback((open: boolean) => {
+    setLeftOpen(open);
+    requestAnimationFrame(() => (open ? collapsePanelRef : expandPanelRef).current?.focus());
+  }, []);
+
+  const closeMap = useCallback(() => {
+    onHideMap();
+    requestAnimationFrame(() => showMapRef.current?.focus());
+  }, [onHideMap]);
+
+  const openMap = () => {
+    onShowMap?.();
+    requestAnimationFrame(() => hideMapRef.current?.focus());
+  };
+
+  const commitPanelDetent = useCallback((preference: PanelDetentId) => {
+    setPanelPreference(preference);
     writeStoredPanelWidth(preference);
   }, []);
 
   const handleResizeReset = useCallback(() => {
-    commitPanelWidth(BALANCED_PANEL_WIDTH);
-  }, [commitPanelWidth]);
+    commitPanelDetent("default");
+  }, [commitPanelDetent]);
 
   const handleResizePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -653,26 +686,24 @@ export function TripPlanWorkspace({
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       const measuredStageWidth = Math.round(rect.width) || stageWidth;
-      const bounds = getPanelBounds(measuredStageWidth);
-      if (!bounds.canResize) return;
+      if (!getPanelBounds(measuredStageWidth).canResize) return;
 
       event.preventDefault();
-
-      if (measuredStageWidth > 0 && measuredStageWidth !== stageWidth) {
-        setStageWidth(measuredStageWidth);
-      }
-
-      const initialWidth = resolvePanelWidth(storedPanelWidth, measuredStageWidth);
-      const grabOffset = event.clientX - rect.left - initialWidth;
-      let latest: (PanelDragResult & { stageWidth: number }) | null = null;
-      let pointerX = event.clientX;
-
       const handleEl = event.currentTarget;
+      handleEl.focus({ preventScroll: true });
+      if (measuredStageWidth > 0) setStageWidth(measuredStageWidth);
+
+      const initialDetent = resolvePanelDetent(panelPreference, getPanelDetents(measuredStageWidth));
+      const grabOffset = event.clientX - rect.left - initialDetent.width;
+      const startX = event.clientX;
+      let latest: PanelDragResult = { width: initialDetent.width, detent: initialDetent, edgeCollapse: null };
+      let moved = false;
+
       const pointerId = event.pointerId;
       try {
         handleEl.setPointerCapture(pointerId);
       } catch {
-        // Synthetic pointer events in tests may not have an active pointer id.
+        // Synthetic pointer events may not have an active pointer id.
       }
 
       const previousCursor = document.body.style.cursor;
@@ -683,45 +714,39 @@ export function TripPlanWorkspace({
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
         window.removeEventListener("keydown", onKey);
-        window.removeEventListener("keyup", onKey);
         window.removeEventListener("blur", onCancel);
+        handleEl.removeEventListener("lostpointercapture", onCancel);
         document.body.style.cursor = previousCursor;
-        try {
-          if (handleEl.hasPointerCapture?.(pointerId)) {
-            handleEl.releasePointerCapture(pointerId);
-          }
-        } catch {
-          // Ignore release failures when capture wasn't active.
-        }
+        if (handleEl.hasPointerCapture?.(pointerId)) handleEl.releasePointerCapture(pointerId);
         resizeCleanupRef.current = null;
       };
 
-      const update = (bypass: boolean) => {
+      const update = (clientX: number) => {
         const currentRect = stage.getBoundingClientRect();
         const liveStageWidth = Math.round(currentRect.width) || measuredStageWidth;
-        const rawWidth = pointerX - currentRect.left - grabOffset;
-        const next = resolvePanelDrag(rawWidth, liveStageWidth, latest?.snappedDetent?.id, bypass);
-        latest = { ...next, stageWidth: liveStageWidth };
-        setResizeDrag(latest);
+        const rawWidth = clientX - currentRect.left - grabOffset;
+        latest = resolvePanelDrag(rawWidth, liveStageWidth, latest);
       };
 
       const onMove = (moveEvent: PointerEvent) => {
-        if (moveEvent.pointerId !== pointerId || moveEvent.clientX === pointerX) return;
-        pointerX = moveEvent.clientX;
-        update(moveEvent.altKey);
+        if (moveEvent.pointerId !== pointerId || (!moved && Math.abs(moveEvent.clientX - startX) < 4)) return;
+        moved = true;
+        update(moveEvent.clientX);
+        setResizeDrag(latest);
       };
 
       const onUp = (upEvent: PointerEvent) => {
         if (upEvent.pointerId !== pointerId) return;
         cleanup();
         setResizeDrag(null);
-        if (!latest) return;
+        if (!moved && Math.abs(upEvent.clientX - startX) < 4) return;
+        update(upEvent.clientX);
         if (latest.edgeCollapse === "panel") {
-          setLeftOpen(false);
+          changePanelVisibility(false);
         } else if (latest.edgeCollapse === "map") {
-          onHideMap();
+          closeMap();
         } else {
-          commitPanelWidth(latest.snappedDetent?.id === "split" ? "split" : latest.width);
+          commitPanelDetent(latest.detent.id);
         }
       };
 
@@ -732,12 +757,9 @@ export function TripPlanWorkspace({
       };
 
       const onKey = (keyEvent: KeyboardEvent) => {
-        if (keyEvent.key === "Escape" && keyEvent.type === "keydown") {
+        if (keyEvent.key === "Escape") {
           keyEvent.preventDefault();
           onCancel(keyEvent);
-        } else if (keyEvent.key === "Alt" && latest) {
-          keyEvent.preventDefault();
-          update(keyEvent.altKey);
         }
       };
 
@@ -746,39 +768,44 @@ export function TripPlanWorkspace({
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onCancel);
       window.addEventListener("keydown", onKey);
-      window.addEventListener("keyup", onKey);
       window.addEventListener("blur", onCancel);
+      handleEl.addEventListener("lostpointercapture", onCancel);
     },
-    [commitPanelWidth, onHideMap, stageWidth, storedPanelWidth],
+    [changePanelVisibility, closeMap, commitPanelDetent, stageWidth, panelPreference],
   );
 
   const handleResizeKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (resizeCleanupRef.current) return;
-      const commitPreset = (width: number) => {
-        const split = panelDetents.some((item) => item.id === "split" && item.width === width);
-        commitPanelWidth(split ? "split" : width);
-      };
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        const direction = event.key === "ArrowLeft" ? -1 : 1;
-        if (event.shiftKey) {
-          commitPreset(stepPanelDetent(panelWidth, stageWidth, direction));
-        } else {
-          commitPanelWidth(resolvePanelWidth(panelWidth + direction * 24, stageWidth));
+      const index = panelDetents.indexOf(committedDetent);
+      switch (event.key) {
+        case "ArrowLeft": {
+          const previous = panelDetents[index - 1];
+          if (previous) commitPanelDetent(previous.id);
+          else changePanelVisibility(false);
+          break;
         }
-      } else if (event.key === "Home") {
-        event.preventDefault();
-        commitPreset(panelDetents[0]?.width ?? panelBounds.minWidth);
-      } else if (event.key === "End") {
-        event.preventDefault();
-        commitPreset(panelDetents[panelDetents.length - 1]?.width ?? panelBounds.maxWidth);
-      } else if (event.key === "0") {
-        event.preventDefault();
-        handleResizeReset();
+        case "ArrowRight": {
+          const next = panelDetents[index + 1];
+          if (next) commitPanelDetent(next.id);
+          else closeMap();
+          break;
+        }
+        case "Home":
+          commitPanelDetent(panelDetents[0].id);
+          break;
+        case "End":
+          closeMap();
+          break;
+        case "0":
+          handleResizeReset();
+          break;
+        default:
+          return;
       }
+      event.preventDefault();
     },
-    [commitPanelWidth, handleResizeReset, panelBounds.maxWidth, panelBounds.minWidth, panelDetents, panelWidth, stageWidth],
+    [changePanelVisibility, closeMap, commitPanelDetent, committedDetent, handleResizeReset, panelDetents],
   );
 
   const cameraPadding = useMemo<CameraPadding>(() => {
@@ -791,22 +818,24 @@ export function TripPlanWorkspace({
       };
     }
     return {
-      top: 104,
-      bottom: inspectorOpen ? 200 : 104,
-      left: leftOpen ? panelWidth + 32 : 108,
-      right: 86,
+      top: 180,
+      bottom: inspectorOpen ? 200 : 72,
+      left: leftOpen ? committedDetent.width + 56 : 108,
+      right: 100,
     };
-  }, [wide, leftOpen, panelWidth, inspectorOpen]);
+  }, [wide, leftOpen, committedDetent.width, inspectorOpen]);
 
   const stageStyle = useMemo(
     () =>
       ({
-        "--plan-width": `${panelWidth}px`,
-        "--map-inset-left": wide ? (leftOpen ? `${panelWidth + 12}px` : "12px") : "12px",
+        "--plan-width-target": `${panelWidth}px`,
+        "--map-inset-left": wide && leftOpen
+          ? `calc(min(var(--plan-width), ${panelBounds.maxWidth}px) + 48px)`
+          : "12px",
         "--map-inset-right": "12px",
         "--map-zoom-top": "66px",
       }) as CSSProperties,
-    [wide, leftOpen, panelWidth],
+    [wide, leftOpen, panelBounds.maxWidth, panelWidth],
   );
 
   const basePins = useMemo(() => {
@@ -1252,7 +1281,6 @@ export function TripPlanWorkspace({
     if (id.startsWith("explore:")) {
       const result = exploreResults[Number(id.slice("explore:".length))];
       if (result) {
-        setShowExplore(false);
         choosePlace(result);
       }
       return;
@@ -1271,6 +1299,7 @@ export function TripPlanWorkspace({
         setLookingUpAddress(false);
         setDayMenuPlace(null);
         if (!wide) setPhoneView("map");
+        else if (!mapOpen) onShowMap?.();
       }
       return;
     }
@@ -1501,57 +1530,139 @@ export function TripPlanWorkspace({
 
   const searchEnabled = Boolean(online && (capabilities?.geocoding || capabilities?.autocomplete));
 
-  const renderDaysContent = () => (
-    <div
-      ref={panelScrollRef}
-      className="plan-panel-scroll"
-      data-stop-panel
-      data-dragging={drag ? true : undefined}
-      onScroll={(event) => onScrollTopChange?.("plan", event.currentTarget.scrollTop)}
-    >
-      {days.length > 0 && (
-        <div className="index-calendar">
-          <div className="calendar-heading">
-            <strong>
-              {firstMonth}
-              {lastMonth !== firstMonth && ` - ${lastMonth}`}
-            </strong>
-            <div className="calendar-heading-actions">
+  useEffect(() => {
+    if (showMapControls || (!searchEnabled && !savedPlaces.length)) return;
+    function openMapSearch(event: KeyboardEvent) {
+      if (event.altKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" ||
+          document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      if (wide) onShowMap?.();
+      else setPhoneView("map");
+      setFocusSearchCounter((value) => value + 1);
+    }
+    window.addEventListener("keydown", openMapSearch);
+    return () => window.removeEventListener("keydown", openMapSearch);
+  }, [showMapControls, searchEnabled, savedPlaces.length, wide, onShowMap, setPhoneView]);
+
+  useEffect(() => {
+    const tools = mapToolsRef.current;
+    if (!tools || !showMapControls) return;
+    function dismiss(event: PointerEvent) {
+      if (!tools?.contains(event.target as Node)) tools?.removeAttribute("open");
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [showMapControls, isSavedMode, locatingStop]);
+
+  function renderDayAdd(slot: TripDaySlot, className: string) {
+    return (
+      <div className={className}>
+        <AddStopCategoryButton
+          dayLabel={formatLocalDateLong(slot.date)}
+          label="Add stop"
+          disabled={busy}
+          onSelectChoice={onAddChoice ? (choice) => onAddChoice(slot.date, choice) : undefined}
+          onSelectCategory={(category) => onAddStop(slot.date, category)}
+        />
+      </div>
+    );
+  }
+
+  const singleSelectedSlot =
+    selectedDay !== "all" && shownDays.length === 1 ? shownDays[0] ?? null : null;
+
+  function renderDayHeaderContent(slot: TripDaySlot) {
+    const dayIndex = days.indexOf(slot);
+    const isCollapsed = !drag && collapsedDays.has(slot.date);
+    const longDate = formatLocalDateLong(slot.date);
+    const dayHeading =
+      selectedDay === "all" ? longDate : `Day ${slot.dayNumber ?? dayIndex + 1}`;
+    const dayLegs = travelLegsByDate?.get(slot.date) ?? [];
+
+    return (
+      <>
+        <header className="plan-day-card-header">
+          <div className="plan-day-heading">
+            {selectedDay === "all" && slot.title && (
+              <p className="plan-day-subdate tabular">{longDate}</p>
+            )}
+            {slot.isOutsideTripRange && (
+              <span className="plan-mini-pill plan-mini-pill--sunset">Outside trip dates</span>
+            )}
+            <h2 id={`plan-day-heading-${slot.date}`} className="plan-day-date">
+              {slot.title || dayHeading}
+            </h2>
+            <DayTravelSummary
+              stopCount={slot.stops.length}
+              legs={dayLegs}
+              collapsed={isCollapsed}
+              onToggle={() => toggleDayCollapsed(slot.date)}
+            />
+          </div>
+          <div className="plan-day-header-actions">
+            {canEdit && onEditDay && (
               <button
                 type="button"
-                className="btn-link"
-                aria-label="All days"
-                aria-pressed={selectedDay === "all"}
-                onClick={() => onSelectDay("all")}
+                className="plan-icon-btn plan-edit-day"
+                aria-label={`Edit details for ${longDate}`}
+                title="Edit day title and note"
+                onClick={() => onEditDay(slot)}
               >
-                {days.length} {days.length === 1 ? "day" : "days"}
+                <EditIcon size={17} />
               </button>
-            </div>
+            )}
+            {canEdit &&
+              renderDayAdd(
+                slot,
+                `plan-day-add${selectedDay !== "all" ? " plan-day-add--selected" : ""}`,
+              )}
           </div>
-          <nav ref={dayStrip} className="plan-day-chips index-days" aria-label="Filter itinerary by day">
-            {days.map((slot) => {
-              const pill = formatLocalDatePill(slot.date);
-              const active = selectedDay === slot.date;
-              return (
-                <button
-                  key={slot.date}
-                  data-preview-day={slot.date}
-                  aria-label={`Day ${slot.dayNumber ?? days.indexOf(slot) + 1}, ${formatLocalDateLong(slot.date)}`}
-                  type="button"
-                  className={`plan-day-chip ${active ? "plan-day-chip--active" : ""}`}
-                  aria-current={active ? "page" : undefined}
-                  style={{ "--day-color": dayColor(days.indexOf(slot)) } as CSSProperties}
-                  onClick={() => onSelectDay(slot.date)}
-                >
-                  <span>{pill.weekday}</span>
-                  <strong>{Number(slot.date.slice(-2))}</strong>
-                </button>
-              );
-            })}
-          </nav>
+        </header>
+        {slot.notes && <p className="plan-day-note">{slot.notes}</p>}
+      </>
+    );
+  }
+
+  const renderDaysContent = () => (
+    <div className="plan-pane-shell" data-stop-panel>
+      {(days.length > 0 || singleSelectedSlot) && (
+        <div className="plan-pane-fixed-header" data-scrolled={panelScrolled || undefined}>
+          <div className="plan-reading-inner plan-pane-header-inner">
+            <PlanDateStrip
+              days={days}
+              selectedDay={selectedDay}
+              scrollRef={dayStrip}
+              onSelectAll={() => {
+                onVisibleMapDatesChange?.();
+                onSelectDay("all");
+              }}
+              onSelectDay={(dayDate) => onSelectDay(dayDate)}
+            />
+            {singleSelectedSlot && (
+              <div className="plan-pane-day-summary">
+                {renderDayHeaderContent(singleSelectedSlot)}
+              </div>
+            )}
+          </div>
         </div>
       )}
-
+      <div
+        ref={panelScrollRef}
+        className="plan-panel-scroll plan-reading"
+        data-stop-scroll
+        data-dragging={drag ? true : undefined}
+        onScroll={(event) => {
+          const top = event.currentTarget.scrollTop;
+          onScrollTopChange?.("plan", top);
+          const nextScrolled = top > 2;
+          setScrollShadowState((prev) =>
+            prev.key === scrollShadowKey && prev.scrolled === nextScrolled
+              ? prev
+              : { key: scrollShadowKey, scrolled: nextScrolled },
+          );
+        }}
+      >
+        <div className="plan-reading-inner">
       {days.length === 0 ? (
         <div className="plan-empty-card">
           <img src={iconUrl} alt="" width={40} height={40} className="empty-journal-icon" />
@@ -1594,24 +1705,15 @@ export function TripPlanWorkspace({
           )}
         </div>
       ) : (
-        <div className="plan-day-cards">
+        <div key={committedDay} className="plan-day-cards">
           {shownDays.map((slot) => {
             const dayIndex = days.indexOf(slot);
             const dayTint = dayColor(dayIndex);
-                const isCollapsed = !drag && collapsedDays.has(slot.date);
+            const isCollapsed = !drag && collapsedDays.has(slot.date);
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
-            const longDate = formatLocalDateLong(slot.date);
-            const weekdayHeading =
-              selectedDay === "all"
-                ? longDate
-                : new Date(slot.date + "T00:00:00Z").toLocaleDateString("en-US", {
-                    weekday: "long",
-                    timeZone: "UTC",
-                  });
             const displayedStops = slot.stops;
             const conflicts = findDayScheduleConflicts(slot.stops);
             const dayOrigin = originsByDate?.get(slot.date) ?? null;
-            const dayLegs = travelLegsByDate?.get(slot.date) ?? [];
             const dayEvaluation = evaluateDaySchedule({
               dayDate: slot.date,
               stops: displayedStops,
@@ -1632,6 +1734,8 @@ export function TripPlanWorkspace({
             const originLeg = originLegKey ? effectiveLegsByPairKey.get(originLegKey) : undefined;
             const originIssue = originLegKey ? dayEvaluation.issuesByLegKey.get(originLegKey) : undefined;
 
+            const isHeaderFixed = singleSelectedSlot?.date === slot.date;
+
             return (
               <section
                 key={slot.date}
@@ -1640,46 +1744,16 @@ export function TripPlanWorkspace({
                 data-drop-end={gap === slot.stops.length || undefined}
                 aria-labelledby={`plan-day-heading-${slot.date}`}
               >
-                <div className="plan-day-card-header">
-                  <button
-                    type="button"
-                    className="plan-day-card-toggle"
-                    aria-expanded={!isCollapsed}
-                    onClick={() => toggleDayCollapsed(slot.date)}
-                  >
-                    <span className="plan-day-badge tabular" style={{ backgroundColor: dayTint }}>
-                      Day {dayIndex + 1}
-                    </span>
-                    <span id={`plan-day-heading-${slot.date}`} className="plan-day-date tabular">
-                      {slot.title || weekdayHeading}
-                    </span>
-                    {isCollapsed ? <ChevronRightIcon size={16} /> : <ChevronDownIcon size={16} />}
-                  </button>
+                {!isHeaderFixed && renderDayHeaderContent(slot)}
 
-                  <div className="plan-day-header-actions">
-                    <span className="plan-day-stop-count tabular">
-                      {displayedStops.length} {displayedStops.length === 1 ? "stop" : "stops"}
-                    </span>
-                    {canEdit && onEditDay && (
-                      <button
-                        type="button"
-                        className="plan-icon-btn"
-                        aria-label={`Edit details for ${longDate}`}
-                        title="Edit day title and note"
-                        onClick={() => onEditDay(slot)}
-                      >
-                        <EditIcon size={15} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {slot.title && <p className="plan-day-subdate tabular">{longDate}</p>}
-                {slot.notes && <p className="plan-day-note">{slot.notes}</p>}
-                {!isCollapsed && dayLegs.length > 0 && <TravelTotalsBanner legs={dayLegs} compact />}
-
-                {!isCollapsed && (
-                  <div className="plan-day-card-body">
+                <div
+                  className="plan-day-collapse"
+                  data-collapsed={isCollapsed || undefined}
+                  aria-hidden={isCollapsed || undefined}
+                  inert={isCollapsed || undefined}
+                >
+                  <div className="plan-day-collapse-inner">
+                    <div className="plan-day-card-body">
                     <DayEventsTopSection
                       snapshot={snapshot}
                       dayDate={slot.date}
@@ -1777,6 +1851,8 @@ export function TripPlanWorkspace({
                             stop.category === "lodging" && stop.end?.date
                               ? diffIsoDays(stop.start?.date || stop.dayDate, stop.end.date)
                               : null;
+                          const durationLabel = schedule.durationText ||
+                            (stop.durationMinutes ? formatVisitDuration(stop.durationMinutes) : null);
                           const directions = buildDirectionsHandoff(
                             stop.location ?? stop.arrivalLocation,
                             preceding.origin ?? (idx === 0 ? dayOrigin?.location : null),
@@ -1835,8 +1911,11 @@ export function TripPlanWorkspace({
                                   }
                                   data-movable={(canEdit && !busy) || undefined}
                                   aria-pressed={isSelected}
+                                  aria-label={!mapOpen && point && usableStyle && onShowStopOnMap ? `Show ${stop.title} on map` : undefined}
                                   onClick={() => {
-                                    if (point) {
+                                    if (!mapOpen && point && usableStyle && onShowStopOnMap) {
+                                      onShowStopOnMap(stop);
+                                    } else if (mapOpen && point) {
                                       setPlace(undefined);
                                       onMapSelect(stop, point);
                                       if (!wide) setPhoneView("map");
@@ -1856,49 +1935,37 @@ export function TripPlanWorkspace({
                                     )}
                                   </span>
                                   <span className="plan-stop-info">
-                                    {(schedule.startText ||
-                                      schedule.endText ||
-                                      primaryBookingId ||
-                                      (stop.durationMinutes != null && stop.durationMinutes > 0)) && (
-                                      <span className="plan-stop-top-line">
-                                        {(schedule.startText || schedule.endText) && (
-                                          <span className="plan-stop-time tabular">
-                                            {[schedule.startText, schedule.endText]
-                                              .filter(Boolean)
-                                              .join(" - ")}
-                                          </span>
-                                        )}
-                                        {!schedule.durationText &&
-                                          stop.durationMinutes != null &&
-                                          stop.durationMinutes > 0 &&
-                                          !(stayNights !== null && stayNights > 0) && (
-                                            <span className="plan-mini-pill tabular">
-                                              {formatVisitDuration(stop.durationMinutes)}
-                                            </span>
-                                          )}
-                                        {stayNights !== null && stayNights > 0 && stop.end?.date && (
-                                          <span className="plan-mini-pill plan-mini-pill--category tabular">
-                                            {stayNights}n · Out{" "}
-                                            {formatLocalDatePill(stop.end.date).monthDay}
-                                          </span>
-                                        )}
-                                        {schedule.dayOffsetBadge &&
-                                          !(stayNights !== null && stayNights > 0) && (
-                                            <span className="plan-mini-pill plan-mini-pill--sunset tabular">
-                                              {schedule.dayOffsetBadge}
-                                            </span>
-                                          )}
-                                      </span>
-                                    )}
+                                    <span className="plan-stop-top-line">
+                                      {(schedule.startText || schedule.endText) && (
+                                        <span className="plan-stop-time tabular">
+                                          {[schedule.startText, schedule.endText].filter(Boolean).join(" - ")}
+                                        </span>
+                                      )}
+                                      {durationLabel && !(stayNights !== null && stayNights > 0) && (
+                                        <span className="plan-mini-pill tabular">{durationLabel}</span>
+                                      )}
+                                      {stayNights !== null && stayNights > 0 && stop.end?.date && (
+                                        <span className="plan-mini-pill plan-mini-pill--category tabular">
+                                          {stayNights}n · Out {formatLocalDatePill(stop.end.date).monthDay}
+                                        </span>
+                                      )}
+                                      {schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0) && (
+                                        <span className="plan-mini-pill plan-mini-pill--sunset tabular">
+                                          {schedule.dayOffsetBadge}
+                                        </span>
+                                      )}
+                                    </span>
                                     <span className="plan-stop-title-row">
                                       <strong className="plan-stop-title">{stop.title}</strong>
+                                      {primaryBookingId && (
+                                        <span className="plan-booked"><TicketIcon size={12} />Booked</span>
+                                      )}
                                     </span>
                                     {stop.location?.name &&
                                       (stop.arrivalLocation?.name ||
                                         stop.location.name !== stop.title ||
                                         stop.location.address) && (
                                         <span className="plan-stop-meta">
-                                          <MapPinIcon size={12} />
                                           <span>
                                             {stop.arrivalLocation?.name
                                               ? `${stop.location.name} -> ${stop.arrivalLocation.name}`
@@ -1938,19 +2005,6 @@ export function TripPlanWorkspace({
                                 </button>
 
                                 <div className="plan-stop-trailing">
-                                  {primaryBookingId && onOpenBooking && (
-                                    <button
-                                      type="button"
-                                      className="stop-ticket-pill"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        onOpenBooking(primaryBookingId, stop.id);
-                                      }}
-                                    >
-                                      <TicketIcon size={12} />
-                                      <span>Ticket</span>
-                                    </button>
-                                  )}
                                   <div className="plan-stop-actions">
                                     <StopActionsMenu
                                       stop={stop}
@@ -1960,8 +2014,9 @@ export function TripPlanWorkspace({
                                       canEdit={canEdit}
                                       directionsUrl={directionsUrl}
                                       directionsLabel={directionsLabel}
-                                      bookingId={primaryBookingId}
-                                      onOpenBooking={onOpenBooking}
+                                      linkedBookings={stopBookings}
+                                      onOpenBooking={onOpenBooking ? (id) => onOpenBooking(id, stop.id) : undefined}
+                                      onLocate={canEdit && (capabilities?.manualPins || capabilities?.geocoding) ? onLocate : undefined}
                                       onMoveUp={onMoveUpStop}
                                       onMoveDown={onMoveDownStop}
                                       onMoveDay={onMoveDayStop}
@@ -2051,15 +2106,6 @@ export function TripPlanWorkspace({
                       </ol>
                     )}
 
-                    {canEdit && (
-                      <AddStopCategoryButton
-                        dayLabel={longDate}
-                        disabled={busy}
-                        onSelectChoice={onAddChoice ? (choice) => onAddChoice(slot.date, choice) : undefined}
-                        onSelectCategory={(category) => onAddStop(slot.date, category)}
-                      />
-                    )}
-
                     {nightStays.length > 0 && (
                       <div className="day-continuations-list day-continuations-list--stays">
                         {nightStays.map((continuation) => (
@@ -2078,20 +2124,21 @@ export function TripPlanWorkspace({
                         ))}
                       </div>
                     )}
+                    </div>
                   </div>
-                )}
+                </div>
               </section>
             );
           })}
         </div>
       )}
-      <Attribution labels={travelCredits} />
+      {!showMapControls && <Attribution labels={travelCredits} />}
       {shownDays.some(slot => slot.stops.length > 1) && (capabilities?.routing === false || !autoTravelEnabled) && (
         <p className="field-hint">
           {autoTravelEnabled ? "Travel estimates are unavailable." : "Automatic travel estimates are off."} Open Directions from any stop.
         </p>
       )}
-      {configError && (
+      {!showMapControls && configError && (
         <button className="btn btn-secondary" type="button" onClick={retryConfig}>
           Retry map settings
         </button>
@@ -2105,51 +2152,51 @@ export function TripPlanWorkspace({
           Enter coordinates
         </button>
       )}
-      {(usableStyle || capabilities?.routing) && (
-        <details className="map-privacy">
-          <summary>Map privacy and settings</summary>
-          <p>
-            Map tiles share your IP address and visible area with the tile host. Searches share your
-            query with the provider. Automatic travel estimates share only stop coordinates (never
-            titles, notes, or bookings).
-          </p>
-          <div className="map-action-row">
-            {usableStyle && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-compact"
-                onClick={() => {
-                  setPinMode(false);
-                  onToggleBasemap();
-                }}
-              >
-                {basemap ? "Hide basemap" : "Show basemap"}
-              </button>
-            )}
-            {capabilities?.routing && onToggleAutoTravel && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-compact"
-                aria-pressed={autoTravelEnabled}
-                onClick={onToggleAutoTravel}
-              >
-                {autoTravelEnabled
-                  ? "Disable automatic travel times"
-                  : "Enable automatic travel times"}
-              </button>
-            )}
-          </div>
-        </details>
-      )}
+        </div>
+      </div>
     </div>
   );
 
   const renderSavedPlacesContent = () => (
-    <div
-      ref={panelScrollRef}
-      className="plan-panel-scroll saved-split-scroll"
-      onScroll={(event) => onScrollTopChange?.("saved", event.currentTarget.scrollTop)}
-    >
+    <div className="plan-pane-shell">
+      <div className="plan-pane-fixed-header" data-scrolled={panelScrolled || undefined}>
+        <div className="plan-reading-inner">
+          <div className="flex items-center justify-between gap-3">
+            {canEdit ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-compact plan-panel-cta"
+                onClick={() => {
+                  if (wide && !mapOpen) onShowMap?.();
+                  else if (!wide) setPhoneView("map");
+                  setFocusSearchCounter((v) => v + 1);
+                }}
+              >
+                <PlusIcon size={15} />
+                <span>Save place</span>
+              </button>
+            ) : (
+              <span className="plan-panel-date-summary">Saved ideas</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div
+        ref={panelScrollRef}
+        className="plan-panel-scroll plan-reading saved-split-scroll"
+        onScroll={(event) => {
+          const top = event.currentTarget.scrollTop;
+          onScrollTopChange?.("saved", top);
+          const nextScrolled = top > 2;
+          setScrollShadowState((prev) =>
+            prev.key === scrollShadowKey && prev.scrolled === nextScrolled
+              ? prev
+              : { key: scrollShadowKey, scrolled: nextScrolled },
+          );
+        }}
+      >
+        <div className="plan-reading-inner">
       {isUndatedTrip && (
         <div className="undated-trip-banner" role="region" aria-label="Undated trip">
           <div className="undated-trip-banner-copy">
@@ -2336,7 +2383,8 @@ export function TripPlanWorkspace({
                     canEdit={canEdit}
                     busy={busy}
                     online={online}
-                    showMapAction={false}
+                    showMapAction={!mapOpen}
+                    onShowOnMap={(target) => selectPin(`saved:${target.id}`)}
                     onViewInItinerary={() => {
                       if (plannedMatches[0]) onViewStopInItinerary(plannedMatches[0].stop);
                     }}
@@ -2380,6 +2428,8 @@ export function TripPlanWorkspace({
           Enter coordinates
         </button>
       )}
+        </div>
+      </div>
     </div>
   );
 
@@ -2476,19 +2526,73 @@ export function TripPlanWorkspace({
           : activeSavedFilter.startsWith("category:")
             ? activeSavedFilter.slice("category:".length)
             : "All saved";
+  function clearExplore() {
+    if (!selectedSavedPlace && place && exploreResults.some(result =>
+      result.longitude === place.longitude && result.latitude === place.latitude)) setPlace(undefined);
+    setExploreResults([]);
+  }
+
+  function renderExplore() {
+    if (!capabilities?.places) return null;
+    return (
+      <div className="plan-explore-panel">
+        <ExplorePlaces api={api} bounds={mapControlsRef.current?.getBounds() ?? null} bias={bias}
+          getBounds={() => mapControlsRef.current?.getBounds() ?? null}
+          getCenter={() => mapControlsRef.current?.getCenter() ?? null}
+          capabilities={capabilities} online={online} results={exploreResults} onResults={setExploreResults}
+          onSelect={(location) => {
+            mapToolsRef.current?.removeAttribute("open");
+            choosePlace(location);
+          }} />
+      </div>
+    );
+  }
+
+  const hasSavedMapTools = Boolean(
+    (capabilities?.places && online) ||
+      exploreResults.length > 0 ||
+      (hasDistantEndpoints && mapPhase === "ready") ||
+      configError ||
+      ((!wide || !leftOpen) &&
+        canEdit &&
+        capabilities?.manualPins &&
+        (!mapVisible || mapPhase === "failed")) ||
+      (import.meta.env.DEV && useIndexStyle && mapPhase === "ready"),
+  );
+
+  function renderMapCredits() {
+    if (!showMapControls || !mapCredits) return null;
+    return (
+      <div className="plan-map-credits" aria-label="Map attribution">
+        <Attribution labels={[...(style.attribution ?? []), ...travelCredits, ...exploreResults.flatMap(result => result.metadata?.attribution ?? [])]} />
+        {style.mode === "openfreemap" && (
+          <details className="plan-credit-disclosure">
+            <summary>Map credits</summary>
+            <MapStyleCredits dark={useIndexStyle} />
+          </details>
+        )}
+      </div>
+    );
+  }
+
   const effectiveFocusSearchToken = (focusSearchToken ?? 0) + focusSearchCounter;
 
   return (
     <section
       ref={stageRef}
-      className="plan-stage"
+      className="plan-stage plan-stage--island"
+      data-map-open={mapOpen}
+      data-panel-open={leftOpen}
+      data-map-view={showMapControls}
+      data-map-credits={showMapControls && Boolean(mapCredits)}
+      data-wide-map-controls={wide && leftOpen && stageWidth - panelWidth <= 560 || undefined}
       aria-label={isSavedMode ? "Saved places map" : "Trip map planner"}
       data-resizing={resizeDrag ? "true" : undefined}
       data-edge-collapse={resizeDrag?.edgeCollapse ?? undefined}
       style={stageStyle}
     >
       {/* Full-bleed Map Layer */}
-      <div className="plan-map-layer">
+      {mapOpen && <div className="plan-map-layer" inert={!showMapControls}>
         {mapVisible ? (
           <MapCanvas
             key={retryMap}
@@ -2502,6 +2606,7 @@ export function TripPlanWorkspace({
             onCameraSnapshotChange={onCameraSnapshotChange}
             cameraPadding={cameraPadding}
             hideBuiltInActions
+            itineraryLabels={!isSavedMode && wide}
             controlsRef={mapControlsRef}
             onPhaseChange={handlePhaseChange}
             onCameraViewChange={setMapCameraView}
@@ -2552,9 +2657,9 @@ export function TripPlanWorkspace({
           </div>
         )}
 
-      </div>
+      </div>}
 
-      {mapVisible && mapPhase === "ready" && (
+      {showMapControls && mapVisible && mapPhase === "ready" && (
         <div className="plan-map-tools" role="group" aria-label="Map actions">
           <button
             type="button"
@@ -2587,28 +2692,26 @@ export function TripPlanWorkspace({
           >
             3D
           </button>
-          {Math.abs(mapCameraView.bearing) >= 1 && (
-            <button
-              type="button"
-              className="plan-top-pill-btn"
-              aria-label="Reset map north"
-              title="Reset map orientation to north"
-              onClick={() => mapControlsRef.current?.resetNorth()}
+          <button
+            type="button"
+            className="plan-top-pill-btn"
+            aria-label="Reset map north"
+            title="Reset map orientation to north"
+            onClick={() => mapControlsRef.current?.resetNorth()}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="plan-map-compass-icon"
+              style={{ transform: `rotate(${-mapCameraView.bearing}deg)` }}
             >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className="plan-map-compass-icon"
-                style={{ transform: `rotate(${-mapCameraView.bearing}deg)` }}
-              >
-                <path d="M12 3L15.5 12H8.5L12 3Z" fill="currentColor" />
-                <path d="M12 21L8.5 12H15.5L12 21Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
+              <path d="M12 3 19 21l-7-4-7 4 7-18Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              <path d="M12 3v14l-7 4Z" fill="currentColor" />
+            </svg>
+          </button>
           <div className="plan-map-tools-sep" aria-hidden="true" />
           <button
             type="button"
@@ -2620,25 +2723,6 @@ export function TripPlanWorkspace({
           >
             <FitPinsIcon />
           </button>
-          {hasDistantEndpoints && (
-            <button
-              type="button"
-              className="plan-top-pill-btn"
-              aria-label="Show full journey"
-              title="Show full journey including distant departures"
-              onClick={() => mapControlsRef.current?.fitAllPins()}
-            >
-              <GlobeIcon />
-            </button>
-          )}
-          {import.meta.env.DEV && useIndexStyle && (
-            <>
-              <button type="button" className="plan-top-pill-btn"
-                aria-label="Midtown test camera" onClick={() => mapControlsRef.current?.midtown(false)}>NY</button>
-              <button type="button" className="plan-top-pill-btn"
-                aria-label="Midtown zoom in" onClick={() => mapControlsRef.current?.midtown(true)}>NY+</button>
-            </>
-          )}
           {canEdit && capabilities?.manualPins && !locatingStop && (
             <button
               type="button"
@@ -2654,7 +2738,12 @@ export function TripPlanWorkspace({
         </div>
       )}
 
-      <div className={`plan-top-bar-slot ${wide && !leftOpen ? "plan-top-bar-slot--inset" : ""}`}>
+      {mapOpen && (
+      <div
+        className={`plan-top-bar-slot ${wide && !leftOpen ? "plan-top-bar-slot--inset" : ""}`}
+        hidden={!showMapControls}
+      >
+        <div className="plan-search-tools">
         {(searchEnabled || savedPlaces.length > 0) && (
           <div className="plan-top-bar">
             <LocationSearch
@@ -2667,7 +2756,8 @@ export function TripPlanWorkspace({
                   ? () => mapControlsRef.current?.getBounds() ?? null
                   : undefined
               }
-              shortcut
+              shortcut={showMapControls}
+              showPlatformShortcuts
               focusToken={effectiveFocusSearchToken || undefined}
               savedPlaces={savedPlaces}
               onSelectSaved={(id) => selectPin(`saved:${id}`)}
@@ -2677,14 +2767,24 @@ export function TripPlanWorkspace({
           </div>
         )}
 
-        {!locatingStop && (
-          <div className="plan-discovery-actions">
-            {days.length > 1 && !isSavedMode && onVisibleMapDatesChange && (
-              <details className="plan-map-disclosure">
-                <summary>Map days · {mapDays.length === days.length ? "All" : mapDays.length}</summary>
-                <div className="plan-map-disclosure-content" aria-label="Visible map days">
-                  <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange(days.map(slot => slot.date))}>Show all days</button>
-                  <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange()}>Follow editing day</button>
+        {!locatingStop && (!isSavedMode || hasSavedMapTools) && (
+          <details className="plan-map-disclosure" ref={mapToolsRef} onKeyDown={(event) => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.preventDefault();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary role="button" aria-label="Map tools" title="Map tools">
+              <SlidersIcon size={20} />
+            </summary>
+            <div className="plan-map-disclosure-content" aria-label="Map tools">
+              {!isSavedMode && days.length > 1 && onVisibleMapDatesChange && (
+                <fieldset className="plan-map-day-options">
+                  <legend>Map days</legend>
+                  <div className="plan-map-day-actions">
+                    <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange(days.map(slot => slot.date))}>Show all days</button>
+                    <button type="button" className="btn-link" onClick={() => onVisibleMapDatesChange()}>Follow editing day</button>
+                  </div>
                   {days.map((slot, index) => (
                     <label className="plan-map-day-choice" key={slot.date}>
                       <input type="checkbox" checked={mapDayIds.includes(slot.date)}
@@ -2697,33 +2797,49 @@ export function TripPlanWorkspace({
                       {formatLocalDateLong(slot.date)}
                     </label>
                   ))}
+                </fieldset>
+              )}
+              {capabilities?.places && online && (
+                <details
+                  className="plan-map-utility"
+                  open={exploreOpen}
+                  onToggle={(event) => setExploreOpen(event.currentTarget.open)}
+                >
+                  <summary>Find nearby places</summary>
+                  {exploreOpen && renderExplore()}
+                </details>
+              )}
+              {exploreResults.length > 0 && (
+                <button type="button" className="btn btn-secondary btn-compact" onClick={clearExplore}>
+                  Clear results
+                </button>
+              )}
+              {hasDistantEndpoints && mapPhase === "ready" && (
+                <button type="button" className="btn btn-secondary btn-compact" onClick={() => {
+                  mapControlsRef.current?.fitAllPins();
+                  mapToolsRef.current?.removeAttribute("open");
+                }}>
+                  <GlobeIcon size={16} />
+                  Show full journey
+                </button>
+              )}
+              {configError && <button type="button" className="btn btn-secondary btn-compact" onClick={retryConfig}>Retry map settings</button>}
+              {(!wide || !leftOpen) && canEdit && capabilities?.manualPins && (!mapVisible || mapPhase === "failed") && (
+                <button type="button" className="btn btn-secondary btn-compact"
+                  onClick={() => setEdit({ point: bias ?? null, revision: snapshot.trip.revision })}>
+                  Enter coordinates
+                </button>
+              )}
+              {import.meta.env.DEV && useIndexStyle && mapPhase === "ready" && (
+                <div className="plan-map-day-actions">
+                  <button type="button" className="btn-link" onClick={() => mapControlsRef.current?.midtown(false)}>Midtown test camera</button>
+                  <button type="button" className="btn-link" onClick={() => mapControlsRef.current?.midtown(true)}>Midtown zoom in</button>
                 </div>
-              </details>
-            )}
-            {capabilities?.places && online && (
-              <button type="button" className="btn btn-secondary btn-compact"
-                aria-expanded={showExplore} onClick={() => setShowExplore(value => !value)}>Explore</button>
-            )}
-            {!!exploreResults.length && (
-              <button type="button" className="btn btn-secondary btn-compact" onClick={() => {
-                if (!selectedSavedPlace && place && exploreResults.some(result =>
-                  result.longitude === place.longitude && result.latitude === place.latitude)) setPlace(undefined);
-                setExploreResults([]);
-              }}>
-                Clear results
-              </button>
-            )}
-          </div>
+              )}
+            </div>
+          </details>
         )}
-        {showExplore && !locatingStop && capabilities?.places && (
-          <div className="plan-explore-panel">
-            <ExplorePlaces api={api} bounds={mapControlsRef.current?.getBounds() ?? null} bias={bias}
-              getBounds={() => mapControlsRef.current?.getBounds() ?? null}
-              getCenter={() => mapControlsRef.current?.getCenter() ?? null}
-              capabilities={capabilities} online={online} results={exploreResults} onResults={setExploreResults}
-              onSelect={(location) => { setShowExplore(false); choosePlace(location); }} />
-          </div>
-        )}
+        </div>
 
         {locatingStop && (
           <div className="plan-instruction-pill" role="status">
@@ -2786,46 +2902,27 @@ export function TripPlanWorkspace({
         )}
       </div>
 
-      {/* Desktop Left Floating Collapsible Panel */}
-      {wide && leftOpen && (
+      )}
+
+      {wide && (leftOpen || !mapOpen) && (
         <aside
+          id={sidePanelId}
           className="plan-panel plan-panel--left"
           aria-label={isSavedMode ? "Saved places" : "Days"}
         >
-          <div className="plan-panel-header">
-            {isSavedMode ? (
-              canEdit ? (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-compact plan-panel-cta"
-                  onClick={() => setFocusSearchCounter((v) => v + 1)}
-                >
-                  <PlusIcon size={15} />
-                  <span>Save place</span>
-                </button>
-              ) : (
-                <span className="plan-panel-date-summary">Saved ideas</span>
-              )
-            ) : (
-              <span className="plan-panel-date-summary tabular">
-                {snapshot.trip.startDate || snapshot.trip.endDate
-                  ? formatDateRange(snapshot.trip.startDate, snapshot.trip.endDate)
-                  : days.length > 0
-                    ? formatDateRange(days[0]!.date, days[days.length - 1]!.date)
-                    : "No dates set"}
-              </span>
-            )}
+          {isSavedMode ? renderSavedPlacesContent() : renderDaysContent()}
+          {mapOpen && (
             <button
+              ref={collapsePanelRef}
               type="button"
               className="plan-collapse-btn"
               aria-label={isSavedMode ? "Collapse Saved places panel" : "Collapse Days panel"}
               title={isSavedMode ? "Collapse Saved places panel" : "Collapse Days panel"}
-              onClick={() => setLeftOpen(false)}
+              onClick={() => changePanelVisibility(false)}
             >
               <ChevronLeftIcon size={18} />
             </button>
-          </div>
-          {isSavedMode ? renderSavedPlacesContent() : renderDaysContent()}
+          )}
         </aside>
       )}
 
@@ -2835,69 +2932,79 @@ export function TripPlanWorkspace({
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize side panel and map"
-          aria-valuemin={panelBounds.minWidth}
-          aria-valuemax={panelBounds.maxWidth}
-          aria-valuenow={panelWidth}
-          aria-valuetext={panelDetents.find((item) => item.width === panelWidth)?.label ?? `${panelWidth} pixels`}
+          aria-controls={sidePanelId}
+          aria-valuemin={panelDetents[0].width}
+          aria-valuemax={stageWidth || panelDetents.at(-1)!.width}
+          aria-valuenow={(resizeDrag?.edgeCollapse === "map" && stageWidth) || (resizeDrag?.detent ?? committedDetent).width}
+          aria-valuetext={
+            resizeDrag?.edgeCollapse === "map"
+              ? "Full width"
+              : resizeDrag?.edgeCollapse === "panel"
+                ? "Collapsed"
+                : (resizeDrag?.detent ?? committedDetent).label
+          }
           tabIndex={0}
-          className="plan-resize-handle"
-          data-snapped={resizeDrag?.snappedDetent?.id}
-          title="Drag to resize · Alt to disable snapping · Double-click to reset"
+          className="plan-resize-handle absolute z-[4] grid w-5 cursor-col-resize touch-none place-items-center outline-none group/divider"
+          data-dragging={resizeDrag ? "true" : undefined}
+          title="Drag or use arrow keys to resize · Double-click to reset"
           onPointerDown={handleResizePointerDown}
           onDoubleClick={handleResizeReset}
           onKeyDown={handleResizeKeyDown}
         >
-          <span className="plan-resize-rail" aria-hidden="true" />
-          <span className="plan-resize-grip" aria-hidden="true" />
-          {resizeDrag?.guideWidth != null && (
-            <span
-              className="plan-resize-guide"
-              style={{ left: `calc(50% + ${resizeDrag.guideWidth - panelWidth}px)` }}
-              aria-hidden="true"
-            />
-          )}
-          {resizeDrag?.snappedDetent && (
-            <span className="plan-resize-preview" aria-hidden="true">
-              <span style={{ width: `${(panelWidth / resizeDrag.stageWidth) * 100}%` }} />
-            </span>
-          )}
-          {resizeDrag?.edgeCollapse && (
-            <span className="plan-resize-collapse-hint" role="status">
-              {resizeDrag.edgeCollapse === "panel"
-                ? `Release to hide ${isSavedMode ? "saved places" : "itinerary"}`
-                : "Release to hide map"}
-            </span>
-          )}
+          <span
+            className="pointer-events-none grid h-11 w-3 place-items-center rounded-full border border-solid border-[var(--plan-floating-border)] bg-[var(--plan-floating-bg)] shadow-glass backdrop-blur-[var(--glass-blur)] backdrop-saturate-120 transition-[height,background-color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none group-hover/divider:h-14 group-hover/divider:border-divider group-hover/divider:bg-surface group-focus-visible/divider:h-14 group-focus-visible/divider:border-divider group-focus-visible/divider:bg-surface group-focus-visible/divider:outline-2 group-focus-visible/divider:outline-offset-2 group-focus-visible/divider:outline-action group-data-[dragging=true]/divider:h-14 group-data-[dragging=true]/divider:border-action/25 group-data-[dragging=true]/divider:bg-surface"
+            aria-hidden="true"
+          >
+            <span className="h-4 w-0.5 rounded-full bg-text-secondary/55 transition-[height,background-color] duration-200 ease-out motion-reduce:transition-none group-hover/divider:h-6 group-hover/divider:bg-action group-focus-visible/divider:h-6 group-focus-visible/divider:bg-action group-data-[dragging=true]/divider:h-[26px] group-data-[dragging=true]/divider:bg-action" />
+          </span>
         </div>
       )}
 
-      {wide && !leftOpen && (
+      {wide && mapOpen && !leftOpen && (
         <button
           type="button"
+          ref={expandPanelRef}
           className="plan-edge-pill plan-edge-pill--left"
           aria-label={isSavedMode ? "Expand Saved places panel" : "Expand Days panel"}
-          onClick={() => setLeftOpen(true)}
+          onClick={() => changePanelVisibility(true)}
         >
-          <span>{isSavedMode ? "Saved places" : "Days"}</span>
+          {isSavedMode ? <BookmarkIcon size={17} /> : <ListIcon size={17} />}
+          <span>{isSavedMode ? "Saved places" : "List"}</span>
           <ChevronRightIcon size={16} />
         </button>
       )}
 
-      {/* Docked Right-Edge Arrow to Collapse Map (Desktop only) */}
-      {wide && (
+      {/* Docked Right-Edge Slider to Collapse / Expand Map (Desktop only) */}
+      {wide && mapOpen && (
         <button
+          ref={hideMapRef}
           type="button"
           className="plan-map-edge-toggle plan-map-edge-toggle--hide"
           aria-label="Hide map"
           title="Hide map"
           data-tooltip="Hide map"
-          onClick={onHideMap}
+          onClick={closeMap}
         >
           <ChevronRightIcon size={18} />
         </button>
       )}
 
-      <div className="plan-map-footer">
+      {wide && !mapOpen && (
+        <button
+          ref={showMapRef}
+          type="button"
+          className="plan-map-edge-toggle plan-map-edge-toggle--show"
+          aria-label="Show map"
+          title="Show map"
+          data-tooltip="Show map"
+          onClick={openMap}
+        >
+          <ChevronLeftIcon size={17} />
+          <MapIcon size={16} />
+        </button>
+      )}
+
+      {showMapControls && <div className="plan-map-footer">
         {saveToast && (
           <div className="plan-dock-toast" role="status">
             <CheckIcon size={16} />
@@ -2939,7 +3046,7 @@ export function TripPlanWorkspace({
           </div>
         )}
 
-        {!inspectorOpen && !saveToast && visibleTravelTotals && (
+        {!inspectorOpen && !saveToast && (!wide || !leftOpen) && visibleTravelTotals && (
           <div className="plan-map-summary-pill tabular" role="status">
             {visibleTravelTotals.totals.singleMode === "cycling" ? (
               <BikeIcon size={15} />
@@ -3301,13 +3408,8 @@ export function TripPlanWorkspace({
             ) : null}
           </div>
         )}
-        {mapVisible && mapCredits && (
-          <div className="plan-map-caption" aria-label="Map attribution">
-            <Attribution labels={[...(style.attribution ?? []), ...travelCredits, ...exploreResults.flatMap(result => result.metadata?.attribution ?? [])]} />
-            {style.mode === "openfreemap" && <MapStyleCredits dark={useIndexStyle} />}
-          </div>
-        )}
-      </div>
+      </div>}
+      {renderMapCredits()}
 
       {/* Mobile Overlay Sheet (< 960px) */}
       {!wide && activePhoneView === "list" && (
@@ -3324,15 +3426,25 @@ export function TripPlanWorkspace({
       {!wide && (
         <div className="plan-mobile-bar-slot">
           <div
+            ref={mobileBarRef}
             className="map-segments plan-mobile-bar"
             role="group"
             aria-label="Switch between list and map"
+            data-indicator-ready={mobileSwitchIndicator.ready || undefined}
           >
+            <span
+              className="plan-mobile-bar-thumb"
+              aria-hidden="true"
+              data-ready={mobileSwitchIndicator.ready || undefined}
+              data-animated={mobileSwitchIndicator.animated || undefined}
+              style={mobileSwitchIndicator.style}
+            />
             <button
               type="button"
               aria-pressed={activePhoneView === "list"}
               onClick={() => setPhoneView("list")}
             >
+              <ListIcon size={18} />
               List
             </button>
             <button
@@ -3340,9 +3452,12 @@ export function TripPlanWorkspace({
               aria-pressed={activePhoneView === "map"}
               onClick={() => setPhoneView("map")}
             >
+              <MapIcon size={18} />
               Map
             </button>
           </div>
+          {!isSavedMode && activePhoneView === "list" && canEdit && shownDays.length === 1 &&
+            selectedDay !== "all" && renderDayAdd(shownDays[0]!, "plan-mobile-add")}
         </div>
       )}
 

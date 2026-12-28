@@ -344,21 +344,6 @@
   transition: right var(--transition-base);
 }
 
-.plan-map-caption {
-  align-self: flex-start;
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  max-width: 100%;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-divider);
-  box-shadow: var(--shadow-soft);
-}
-
 /* Center Top Floating Bar */
 .plan-top-bar-slot {
   position: absolute;
@@ -467,18 +452,6 @@
   left: 12px;
   width: 340px;
 }
-
-
-.plan-panel-header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 8px;
-  border-bottom: 1px solid var(--color-divider);
-}
-
-
 
 .plan-collapse-btn {
   flex: none;
@@ -910,7 +883,7 @@
   width: fit-content;
   min-width: min(480px, 100%);
   max-width: min(680px, 100%);
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--color-glass-panel-bg);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border: 1px solid var(--color-divider);
@@ -921,7 +894,6 @@
 }
 
 :root[data-resolved-theme="dark"] .plan-inspector-card {
-  background: rgba(25, 25, 25, 0.94);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
@@ -1386,7 +1358,6 @@
   .plan-panel,
   .plan-top-bar,
   .plan-edge-pill,
-  .plan-map-caption,
   .map-glass,
   .map-viewport .maplibregl-ctrl-group,
   .map-viewport .maplibregl-ctrl-attrib {
@@ -1401,7 +1372,6 @@
   .plan-panel,
   .plan-top-bar,
   .plan-edge-pill,
-  .plan-map-caption,
   .map-glass,
   .map-viewport .maplibregl-ctrl-group,
   .map-viewport .maplibregl-ctrl-attrib {
@@ -1705,6 +1675,31 @@
   background: var(--color-surface-subtle);
 }
 
+/* Soft theme-matched backdrops visible around the globe when zoomed out */
+.map-viewport[data-map-base="Porcelain"] {
+  background: radial-gradient(circle at 60% 45%, #edf3f7 0%, #dce7ef 100%);
+}
+
+.map-viewport[data-map-base="Coast"] {
+  background: radial-gradient(circle at 60% 45%, #e6f3f9 0%, #c9e3f1 100%);
+}
+
+.map-viewport[data-map-base="Parchment"] {
+  background: radial-gradient(circle at 60% 45%, #f4ead8 0%, #e4d4b9 100%);
+}
+
+.map-viewport[data-map-base="Lagoon"] {
+  background: radial-gradient(circle at 60% 45%, #deeee9 0%, #c0dbd3 100%);
+}
+
+.map-viewport[data-map-base="Midnight"] {
+  background: radial-gradient(circle at 60% 45%, #0e1a30 0%, #050a14 100%);
+}
+
+.map-viewport[data-map-base="Graphite"] {
+  background: radial-gradient(circle at 60% 45%, #191c1e 0%, #090b0d 100%);
+}
+
 .map-canvas,
 .map-viewport .map-fallback {
   position: absolute;
@@ -1796,6 +1791,11 @@
   font: 750 0.8125rem var(--font-sans);
   cursor: pointer;
   box-shadow: 0 2px 8px rgb(10 10 10 / 40%);
+}
+
+.map-canvas .map-marker.maplibregl-marker-covered {
+  pointer-events: none;
+  cursor: default;
 }
 
 .map-canvas .map-marker::before {

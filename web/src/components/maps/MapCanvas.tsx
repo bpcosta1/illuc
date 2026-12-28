@@ -7,7 +7,18 @@ import { MapPinIcon } from "../Icons";
 import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
-import { landmarkIcon, midtownCamera, styleMap } from "../../lib/mapStyle";
+import {
+  computeGlobeMinZoom,
+  globeTransitionEndZoom,
+  globeTransitionStartZoom,
+  isOnVisibleHemisphere,
+  landmarkIcon,
+  maxPitchForZoom,
+  midtownCamera,
+  pitchFlattenStartZoom,
+  styleMap,
+  withAdaptiveGlobe,
+} from "../../lib/mapStyle";
 import { poiImage, symbols, type SymbolName } from "../../lib/poiIcons";
 import { extractMapPoi, extractMapPoiVisual, type PoiVisual } from "../../lib/mapPoi";
 
@@ -72,6 +83,7 @@ interface MapCanvasProps {
   selectPoiInPinMode?: boolean;
   basemapAttribution?: string[];
   hideBuiltInActions?: boolean;
+  itineraryLabels?: boolean;
   controlsRef?: MutableRefObject<MapCanvasControls | null>;
   onPhaseChange?: (phase: "loading" | "ready" | "failed") => void;
   onCameraViewChange?: (view: MapCameraView) => void;
@@ -183,6 +195,7 @@ export function MapCanvas(props: MapCanvasProps) {
   const stateRef = useRef(props);
   const mapRef = useRef<LibreMap | null>(null);
   const redrawRef = useRef<(() => void) | null>(null);
+  const unlockPitchFor3DRef = useRef<(() => void) | null>(null);
   const cameraRef = useRef<MapCameraSnapshot | null>(props.initialCamera ?? null);
   const restoreCameraRef = useRef(Boolean(props.initialCamera));
   const skipNextFitRef = useRef(Boolean(props.initialCamera));
@@ -222,6 +235,7 @@ export function MapCanvas(props: MapCanvasProps) {
       map = undefined;
       mapRef.current = null;
       redrawRef.current = null;
+      unlockPitchFor3DRef.current = null;
     }
 
     function fail() {
@@ -240,20 +254,27 @@ export function MapCanvas(props: MapCanvasProps) {
       const { pins, fitPins, initialCenter } = stateRef.current;
       const initialPins = fitPins && fitPins.length > 0 ? fitPins : pins;
       const restored = restoreCameraRef.current ? cameraRef.current : null;
+      const initialMinZoom = computeGlobeMinZoom(containerRef.current);
+      const initialZoom = Math.max(
+        initialMinZoom,
+        restored?.zoom ?? (initialPins.length ? 13 : initialCenter ? 12 : initialMinZoom),
+      );
+      const initialMaxPitch = maxPitchForZoom(initialZoom, maxMapPitch);
       const active = new Map({
         container: containerRef.current,
         style: styleUrl,
-        transformStyle: appearance ? (_, style) => styleMap(style, appearance) : undefined,
+        transformStyle: (_, style) => (appearance ? styleMap(style, appearance) : withAdaptiveGlobe(style)),
         center: restored?.center ?? initialPins[0]?.position ?? initialCenter ?? [0, 20],
-        zoom: restored?.zoom ?? (initialPins.length ? 13 : initialCenter ? 12 : 2),
-        pitch: restored?.pitch ?? 0,
+        zoom: initialZoom,
+        pitch: Math.min(restored?.pitch ?? 0, initialMaxPitch),
         bearing: restored?.bearing ?? 0,
-        maxPitch: maxMapPitch,
+        maxPitch: initialMaxPitch,
         dragRotate: { around: "center", movement: "linear" },
         pitchWithRotate: true,
         touchPitch: true,
         attributionControl: false,
         scrollZoom: true,
+        minZoom: initialMinZoom,
         maxZoom: 19,
       });
       map = active;
@@ -340,17 +361,22 @@ export function MapCanvas(props: MapCanvasProps) {
 
       function redrawPins() {
         const { pins, selected } = stateRef.current;
-        const center = active.getCenter();
+        const center = active.getCenter().wrap();
+        const zoom = active.getZoom();
+        const isGlobeActive = zoom < globeTransitionEndZoom;
         const canvas = active.getCanvas();
         const groups = new globalThis.Map<string, MapPin[]>();
         for (const pin of pins) {
           const [lng, lat] = pin.position;
-          const nearbyLng = lng + Math.round((center.lng - lng) / 360) * 360;
-          const pixel = active.project([nearbyLng, lat]);
-          if (pixel.x < -72 || pixel.y < -72 || pixel.x > canvas.clientWidth + 72 || pixel.y > canvas.clientHeight + 72) {
+          const onFrontHemisphere = !isGlobeActive || isOnVisibleHemisphere([center.lng, center.lat], pin.position);
+          const projectedPosition: Coordinates = isGlobeActive
+            ? [lng, lat]
+            : [lng + Math.round((center.lng - lng) / 360) * 360, lat];
+          const pixel = active.project(projectedPosition);
+          if (!isGlobeActive && (pixel.x < -72 || pixel.y < -72 || pixel.x > canvas.clientWidth + 72 || pixel.y > canvas.clientHeight + 72)) {
             if (pin.id !== selected) continue;
           }
-          const groupId = pin.cluster && active.getZoom() < 16 && pin.id !== selected
+          const groupId = pin.cluster && onFrontHemisphere && zoom < 16 && pin.id !== selected
             ? `cell-${Math.round(pixel.x / 44)}-${Math.round(pixel.y / 44)}`
             : `pin-${pin.id}`;
           const group = groups.get(groupId);
@@ -385,7 +411,7 @@ export function MapCanvas(props: MapCanvasProps) {
                 active.jumpTo({ center: current[0], zoom: Math.min(16, active.getZoom() + 2.5) });
               } else stateRef.current.onSelect(first.id);
             });
-            marker = new Marker({ element: button, anchor: isPoi ? "bottom" : "center" })
+            marker = new Marker({ element: button, anchor: isPoi ? "bottom" : "center", opacityWhenCovered: "0" })
               .setLngLat(first.position)
               .addTo(active);
             markers.set(key, marker);
@@ -400,14 +426,21 @@ export function MapCanvas(props: MapCanvasProps) {
           button.style.setProperty("--pin-color", first.color);
           button.setAttribute("aria-label", clustered ? `Zoom to ${group.length} places` : `Map pin for ${first.title}`);
           if (!clustered) button.setAttribute("aria-pressed", String(first.id === selected));
-          const rightEdge = canvas.clientWidth - (stateRef.current.cameraPadding?.right ?? 0);
+          const { cameraPadding, itineraryLabels } = stateRef.current;
+          const rightEdge = canvas.clientWidth - (cameraPadding?.right ?? 0);
+          const leftEdge = cameraPadding?.left ?? 0;
           const x = active.project(first.position).x;
-          button.classList.toggle("map-marker--label-left", rightEdge - x < 128);
-          const roomForLabels = rightEdge - (stateRef.current.cameraPadding?.left ?? 0) >= 440;
+          const labelWidth = Math.min(142, first.title.length * 7 + 20) + 24;
+          const rightSpace = rightEdge - x;
+          const leftSpace = x - leftEdge;
+          button.classList.toggle("map-marker--label-left", rightSpace < labelWidth && leftSpace > rightSpace);
+          const roomForLabels = zoom >= globeTransitionStartZoom && rightEdge - leftEdge >= 440;
+          const showItineraryLabel = zoom >= globeTransitionStartZoom && itineraryLabels && pins.length <= 5 && x > leftEdge &&
+            x < rightEdge && Math.max(leftSpace, rightSpace) >= labelWidth;
           button.dataset.name =
             !clustered &&
             (first.id === selected ||
-              (!isPoi && roomForLabels && pins.length <= 4) ||
+              (!isPoi && (itineraryLabels ? showItineraryLabel : roomForLabels && pins.length <= 4)) ||
               (isPoi && Boolean(first.saved) && roomForLabels && pins.length <= 6))
               ? first.title
               : "";
@@ -450,6 +483,36 @@ export function MapCanvas(props: MapCanvasProps) {
           });
         }
         redrawRef.current = redrawPins;
+        let lastMaxPitch = initialMaxPitch;
+        let easingTo3D = false;
+        let syncingPitch = false;
+        const syncPitchLimit = (zoom = active.getZoom(), force = false) => {
+          if (easingTo3D) return;
+          const nextMaxPitch = maxPitchForZoom(zoom, maxMapPitch);
+          if (nextMaxPitch === lastMaxPitch) return;
+          // Avoid redundant synchronous setMaxPitch() updates during fast scrolls unless
+          // an active 3D tilt needs to be flattened or full pitch is being restored once.
+          if (!force && active.getPitch() <= nextMaxPitch && nextMaxPitch < maxMapPitch) return;
+          lastMaxPitch = nextMaxPitch;
+          syncingPitch = true;
+          try {
+            active.setMaxPitch(nextMaxPitch);
+          } finally {
+            syncingPitch = false;
+          }
+        };
+        unlockPitchFor3DRef.current = () => {
+          easingTo3D = true;
+          if (lastMaxPitch !== maxMapPitch) {
+            lastMaxPitch = maxMapPitch;
+            syncingPitch = true;
+            try {
+              active.setMaxPitch(maxMapPitch);
+            } finally {
+              syncingPitch = false;
+            }
+          }
+        };
         let lastReportedPitch = -1;
         let lastReportedBearing = Number.NaN;
         const reportCameraView = () => {
@@ -478,16 +541,28 @@ export function MapCanvas(props: MapCanvasProps) {
           stateRef.current.onCameraSnapshotChange?.(snapshot);
           reportCameraView();
         };
+        active.on("zoom", () => syncPitchLimit());
         active.on("pitch", reportCameraView);
         active.on("rotate", reportCameraView);
         active.on("moveend", () => {
+          if (syncingPitch) return;
+          if (easingTo3D) {
+            easingTo3D = false;
+          }
+          syncPitchLimit(active.getZoom(), true);
           redrawPins();
           syncCameraState();
         });
+        syncPitchLimit(active.getZoom(), true);
         syncCameraState();
         let lastWidth = active.getCanvas().clientWidth;
         resize = new ResizeObserver(() => {
           active.resize();
+          const nextMinZoom = computeGlobeMinZoom(containerRef.current);
+          active.setMinZoom(nextMinZoom);
+          if (active.getZoom() < nextMinZoom) {
+            active.setZoom(nextMinZoom);
+          }
           const width = active.getCanvas().clientWidth;
           const state = stateRef.current;
           if (width > 0 && width < lastWidth && !state.selected && !state.focus && !state.pinMode) {
@@ -545,11 +620,21 @@ export function MapCanvas(props: MapCanvasProps) {
         if (map.getPitch() >= 10) {
           map.easeTo({ pitch: 0, bearing: 0, duration });
         } else {
-          map.easeTo({ pitch: default3DPitch, duration });
+          const zoom = map.getZoom();
+          const targetZoom = Math.max(zoom, pitchFlattenStartZoom);
+          if (targetZoom > zoom) unlockPitchFor3DRef.current?.();
+          map.easeTo({
+            ...(targetZoom > zoom ? { zoom: targetZoom } : {}),
+            pitch: default3DPitch,
+            duration,
+          });
         }
       },
       midtown: (close) => {
-        mapRef.current?.easeTo({ ...midtownCamera(close), duration: close && !prefersReducedMotion() ? 350 : 0 });
+        const map = mapRef.current;
+        if (!map) return;
+        if (map.getZoom() < pitchFlattenStartZoom) unlockPitchFor3DRef.current?.();
+        map.easeTo({ ...midtownCamera(close), duration: close && !prefersReducedMotion() ? 350 : 0 });
       },
       resetNorth: () => {
         const map = mapRef.current;
@@ -605,6 +690,7 @@ export function MapCanvas(props: MapCanvasProps) {
   return (
     <div
       className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}
+      data-map-base={appearance?.base}
       data-map-center={cameraState?.center}
       data-map-zoom={cameraState?.zoom}
       data-map-pitch={cameraState?.pitch}

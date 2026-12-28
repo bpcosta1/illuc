@@ -241,8 +241,9 @@ button {
 }
 
 .btn-compact {
-  min-height: 44px;
-  padding: 0 var(--space-4);
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.84375rem;
 }
 
 .btn-full {
@@ -778,9 +779,18 @@ button {
 }
 
 .input--compact {
-  min-height: 44px;
+  min-height: 34px;
   width: auto;
-  padding-inline: var(--space-3);
+  padding: 5px 10px;
+  font-size: 0.84375rem;
+}
+
+.input--xs {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
 .invite-link-box {
@@ -1959,9 +1969,17 @@ button {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
+  gap: var(--space-3);
+  padding: 18px 22px 14px;
   border-bottom: 1px solid var(--color-divider);
+}
+
+.modal-header .btn-icon {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 10px;
+  margin-top: -2px;
+  margin-right: -4px;
 }
 
 .modal-header-copy {
@@ -1970,14 +1988,16 @@ button {
 
 .modal-title {
   margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.3;
+  font-size: 1.125rem;
+  line-height: 1.28;
+  letter-spacing: -0.025em;
   font-weight: 700;
 }
 
 .modal-subtitle {
-  margin: 4px 0 0;
-  font-size: 0.875rem;
+  margin: 3px 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -1985,20 +2005,45 @@ button {
 .modal-body {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6);
+  padding: 18px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modal-body::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.modal-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 .modal-footer {
-  padding: var(--space-4) var(--space-6);
+  padding: 14px 22px;
   border-top: 1px solid var(--color-divider);
   background: var(--color-surface);
+}
+
+.modal-footer .btn {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 0.84375rem;
 }
 
 .dialog-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-3);
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -2008,6 +2053,8 @@ button {
 
 .confirm-message {
   margin: 0 0 var(--space-4);
+  font-size: 0.90625rem;
+  line-height: 1.5;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
@@ -2016,17 +2063,17 @@ button {
 .form-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: 16px;
 }
 
 .form-section {
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-button);
-  padding: var(--space-4);
+  padding: 14px 16px;
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 14px;
 }
 
 .form-section-header {
@@ -2042,7 +2089,7 @@ button {
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-1);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--color-text-primary);
 }
@@ -2057,7 +2104,7 @@ button {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -2066,36 +2113,51 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-height: 36px;
+  min-height: 24px;
 }
 
 .field-label {
-  font-size: 0.875rem;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 
 .required-mark {
-  color: var(--color-error);
+  color: var(--color-danger);
 }
 
 .input,
 .textarea {
   width: 100%;
-  min-height: 48px;
-  padding: var(--space-3) var(--space-4);
+  min-height: var(--field-height);
+  padding: 7px 11px;
   border-radius: var(--radius-field);
   border: 1px solid var(--color-divider);
   background: var(--color-canvas);
   color: var(--color-text-primary);
-  font-size: 1rem;
-  line-height: 1.5;
-  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.input:hover:not(:disabled):not(:focus),
+.textarea:hover:not(:disabled):not(:focus) {
+  border-color: var(--color-field-border-hover);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 0.78;
 }
 
 .textarea {
-  min-height: 96px;
+  min-height: 84px;
+  padding: 9px 11px;
+  line-height: 1.5;
   resize: vertical;
 }
 
@@ -2104,29 +2166,44 @@ button {
 }
 
 .input:focus,
-.textarea:focus {
+.input:focus-visible,
+.textarea:focus,
+.textarea:focus-visible {
+  outline: none;
   border-color: var(--color-action);
   background: var(--color-surface);
+  box-shadow: var(--focus-ring);
 }
 
 .input[aria-invalid="true"],
+.input.input--invalid,
 .textarea[aria-invalid="true"] {
-  border-color: var(--color-error);
+  border-color: var(--color-danger);
+}
+
+.input[aria-invalid="true"]:focus,
+.input[aria-invalid="true"]:focus-visible,
+.input.input--invalid:focus,
+.input.input--invalid:focus-visible,
+.textarea[aria-invalid="true"]:focus,
+.textarea[aria-invalid="true"]:focus-visible {
+  border-color: var(--color-danger);
+  box-shadow: var(--focus-ring-danger);
 }
 
 .field-hint {
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.4;
+  font-size: 0.78125rem;
+  line-height: 1.42;
   color: var(--color-text-secondary);
 }
 
 .field-error {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.78125rem;
   line-height: 1.4;
   font-weight: 500;
-  color: var(--color-error);
+  color: var(--color-danger);
 }
 
 .field-grid-2 {
@@ -2288,8 +2365,8 @@ button {
   align-items: center;
   gap: 4px;
   width: 100%;
-  min-height: 48px;
-  padding: 0 6px 0 var(--space-3);
+  min-height: var(--field-height);
+  padding: 0 6px 0 10px;
   border-radius: var(--radius-field);
   border: 1px solid var(--color-divider);
   background: var(--color-canvas);
@@ -2298,20 +2375,24 @@ button {
     box-shadow var(--transition-fast);
 }
 
+.tz-combobox-control:hover:not(:focus-within) {
+  border-color: var(--color-field-border-hover);
+}
+
 .tz-combobox-control:focus-within,
 .tz-combobox-control--open {
   border-color: var(--color-action);
   background: var(--color-surface);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-action) 22%, transparent);
+  box-shadow: var(--focus-ring);
 }
 
 .tz-combobox-control--invalid {
-  border-color: var(--color-error);
+  border-color: var(--color-danger);
 }
 
 .tz-combobox-control--invalid:focus-within {
-  border-color: var(--color-error);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-error) 22%, transparent);
+  border-color: var(--color-danger);
+  box-shadow: var(--focus-ring-danger);
 }
 
 .tz-search-icon {
@@ -2326,13 +2407,13 @@ button {
   flex: 1;
   min-width: 0;
   width: 100%;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-1);
+  min-height: calc(var(--field-height) - 2px);
+  padding: 4px;
   border: none;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 1rem;
-  line-height: 1.5;
+  font-size: 0.875rem;
+  line-height: 1.45;
 }
 
 .tz-combobox-input:focus {

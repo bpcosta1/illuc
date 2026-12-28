@@ -68,6 +68,18 @@ function makeSnapshot(
 }
 
 describe("searchScope and camera framing", () => {
+  it("does not label the day search with a street number", () => {
+    const stop = makeStop({
+      id: "lello",
+      dayDate: "2027-05-15",
+      title: "Livraria Lello",
+      location: { name: "Livraria Lello", address: "Rua das Carmelitas, 144", latitude: 41.146, longitude: -8.614 },
+    });
+    const days = [{ date: stop.dayDate, dayNumber: 1, isOutsideTripRange: false, stops: [stop] }];
+    const scope = resolveTripSearchScope(makeSnapshot(days, null), days, stop.dayDate);
+    expect(scope.defaultArea?.label).toBe("Day area");
+  });
+
   it("scopes LIS -> JFK on a New York trip to New York and excludes Lisbon from default camera fit", () => {
     const flight = makeStop({
       id: "flight-1",

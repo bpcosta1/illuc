@@ -1,10 +1,15 @@
-import { useRef, type MouseEvent } from "react";
-import type { ItineraryStop } from "../../api/types";
+import { Fragment, useRef, useState, type MouseEvent } from "react";
+import type { ItineraryStop, TripBooking } from "../../api/types";
+import { copyTextToClipboard } from "../../lib/clipboard";
 import {
+  CheckIcon,
   ChevronDownIcon,
+  CopyIcon,
   ChevronUpIcon,
   DirectionsIcon,
   EditIcon,
+  ExternalLinkIcon,
+  MapPinIcon,
   MoreIcon,
   SwapDaysIcon,
   TicketIcon,
@@ -20,7 +25,9 @@ export function StopActionsMenu({
   directionsUrl,
   directionsLabel = "Directions",
   bookingId,
+  linkedBookings,
   onOpenBooking,
+  onLocate,
   onMoveUp,
   onMoveDown,
   onMoveDay,
@@ -35,7 +42,9 @@ export function StopActionsMenu({
   directionsUrl?: string | null;
   directionsLabel?: string;
   bookingId?: string;
+  linkedBookings?: TripBooking[];
   onOpenBooking?: (bookingId: string) => void;
+  onLocate?: (stop: ItineraryStop) => void;
   onMoveUp: (stop: ItineraryStop) => void;
   onMoveDown: (stop: ItineraryStop) => void;
   onMoveDay: (stop: ItineraryStop) => void;
@@ -43,6 +52,12 @@ export function StopActionsMenu({
   onDelete: (stop: ItineraryStop) => void;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  const [copied, setCopied] = useState<string>();
+  const bookings = linkedBookings?.length ? linkedBookings : stop.bookings;
+  const addresses = [
+    { label: stop.arrivalLocation ? "Copy departure address" : "Copy address", value: stop.location?.address },
+    { label: "Copy arrival address", value: stop.arrivalLocation?.address },
+  ];
   const closeAfter =
     (action: (stop: ItineraryStop) => void) => (event: MouseEvent<HTMLButtonElement>) => {
       action(stop);
@@ -50,14 +65,35 @@ export function StopActionsMenu({
       event.currentTarget.closest("details")?.querySelector("summary")?.focus();
     };
 
-  if (!canEdit && !directionsUrl && !(bookingId && onOpenBooking)) {
+  const canOpenBooking = Boolean(bookingId && onOpenBooking);
+  const hasStopDetails = Boolean(linkedBookings && (bookings.length || addresses.some(({ value }) => value)));
+  if (!canEdit && !directionsUrl && !canOpenBooking && !hasStopDetails) {
     return null;
+  }
+
+  function copyAction(label: string, value: string) {
+    return (
+      <button key={label} type="button" aria-label={label} onClick={async () => {
+        if (await copyTextToClipboard(value)) setCopied(label);
+      }}>
+        {copied === label ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+        {copied === label ? "Copied" : label}
+      </button>
+    );
   }
 
   return (
     <details
       className="stop-actions-menu"
       ref={ref}
+      onToggle={(event) => {
+        const menu = event.currentTarget;
+        if (!menu.open) return;
+        const scroller = menu.closest(".plan-reading");
+        const bounds = menu.getBoundingClientRect();
+        const available = scroller?.getBoundingClientRect();
+        menu.toggleAttribute("data-open-above", Boolean(available && available.bottom - bounds.bottom < bounds.top - available.top));
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !ref.current?.open) return;
         event.preventDefault();
@@ -74,7 +110,8 @@ export function StopActionsMenu({
         <MoreIcon size={17} />
       </summary>
       <div className="stop-actions-popover" role="group" aria-label={`Actions for ${stop.title}`}>
-        {bookingId && onOpenBooking && (
+        {linkedBookings && <span className="sr-only" role="status">{copied && "Copied to clipboard"}</span>}
+        {bookingId && !linkedBookings && onOpenBooking && (
           <button
             type="button"
             onClick={(event) => {
@@ -87,6 +124,27 @@ export function StopActionsMenu({
             View booking
           </button>
         )}
+        {linkedBookings && bookings.map((booking) => {
+          const label = "title" in booking ? booking.title : booking.referenceCode;
+          return (
+            <Fragment key={booking.id}>
+              {onOpenBooking && (
+                <button type="button" onClick={closeAfter(() => onOpenBooking(booking.id))}>
+                  <TicketIcon size={15} />
+                  {bookings.length > 1 ? `View ${label}` : "View booking"}
+                </button>
+              )}
+              {booking.referenceCode && copyAction(`Copy booking reference ${booking.referenceCode}`, booking.referenceCode)}
+              {booking.url && (
+                <a href={booking.url} target="_blank" rel="noopener noreferrer" className="stop-actions-link">
+                  <ExternalLinkIcon size={15} />
+                  Open booking link
+                </a>
+              )}
+            </Fragment>
+          );
+        })}
+        {linkedBookings && addresses.map(({ label, value }) => value && copyAction(label, value))}
         {directionsUrl && (
           <a
             href={directionsUrl}
@@ -101,6 +159,12 @@ export function StopActionsMenu({
         )}
         {canEdit && (
           <>
+            {onLocate && (
+              <button type="button" disabled={busy} onClick={closeAfter(onLocate)}>
+                <MapPinIcon size={15} />
+                {stop.location ? "Change location" : "Set location"}
+              </button>
+            )}
             <button type="button" disabled={busy || index === 0} onClick={closeAfter(onMoveUp)}>
               <ChevronUpIcon size={15} />
               Move up

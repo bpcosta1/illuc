@@ -7,7 +7,7 @@ import porcelain from "../assets/maps/porcelain.webp";
 import type { BaseMap } from "./mapAppearance";
 import type { ThemePreference } from "./theme";
 
-export type SettingsSection = "Account" | "Devices" | "Appearance" | "Instance";
+export type SettingsSection = "Account" | "Devices" | "Appearance" | "Maps & directions" | "Instance";
 
 export interface AdminSummary {
   userCount: number;
