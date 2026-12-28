@@ -40,6 +40,8 @@ import app.illuc.android.ui.screens.SettingsScreen
 import app.illuc.android.ui.screens.BookingEditorSheet
 import app.illuc.android.ui.screens.CollectionEditorSheet
 import app.illuc.android.ui.screens.DayEditorSheet
+import app.illuc.android.ui.screens.CandidateSchedulePreview
+import app.illuc.android.ui.screens.scheduleCandidate
 import app.illuc.android.ui.screens.PlanningMoveStopDialog
 import app.illuc.android.ui.screens.SignInScreen
 import app.illuc.android.ui.screens.StopEditorScreen
@@ -343,6 +345,31 @@ fun IllucApp(
                         onLocationLookup = viewModel::mapLookup,
                         onReloadConflict = viewModel::reloadStopConflict,
                         onClose = viewModel::closeStopEditor,
+                        schedulePreviewContent = selectedSnapshot?.let { snapshot ->
+                            { adjustTime, moveDay ->
+                                val draft = stopEditor.draft
+                                val candidate = draft.scheduleCandidate()
+                                val original = draft.original
+                                val position = original?.position?.takeIf {
+                                    original.dayDate == candidate.dayDate &&
+                                        (candidate.start == null || original.start == candidate.start)
+                                }
+                                CandidateSchedulePreview(
+                                    candidate = candidate,
+                                    snapshot = snapshot,
+                                    explicitPosition = position,
+                                    estimateKey = state.isOnline && state.autoRoutingEnabled &&
+                                        state.mapsConfig?.capabilities?.routing == true,
+                                    estimate = viewModel::estimateScheduleLegs,
+                                    isBooked = draft.linkedBookingIds.isNotEmpty(),
+                                    onAdjustTime = adjustTime,
+                                    onMove = moveDay,
+                                    onSetTravelMode = if (original != null && state.isOnline &&
+                                        snapshot.trip.role.canEdit && !state.isMutatingTrip && !stopEditor.isSaving
+                                    ) viewModel::setTravelLegPreference else null,
+                                )
+                            }
+                        },
                     )
                 }
 
@@ -416,6 +443,19 @@ fun IllucApp(
                                 viewModel.closeMoveStopDialog()
                             },
                             onDismiss = viewModel::closeMoveStopDialog,
+                            schedulePreviewContent = { candidate, position ->
+                                CandidateSchedulePreview(
+                                    candidate = candidate,
+                                    snapshot = selectedSnapshot,
+                                    explicitPosition = position,
+                                    estimateKey = state.isOnline && state.autoRoutingEnabled &&
+                                        state.mapsConfig?.capabilities?.routing == true,
+                                    estimate = viewModel::estimateScheduleLegs,
+                                    onSetTravelMode = if (state.isOnline && selectedSnapshot.trip.role.canEdit &&
+                                        !state.isMutatingTrip && !moveDialog.isMoving
+                                    ) viewModel::setTravelLegPreference else null,
+                                )
+                            },
                         )
                     }
                 }

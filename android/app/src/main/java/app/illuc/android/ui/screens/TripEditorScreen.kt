@@ -50,6 +50,7 @@ import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TimeZoneCatalog
 import app.illuc.android.util.TripPlanningLogic
+import app.illuc.android.util.SchedulePlanningEngine
 
 private enum class TripDateTarget { START, END }
 
@@ -310,7 +311,21 @@ fun TripEditorScreen(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (draft.isEditing && snapshot != null && snapshot.trip.id == draft.tripId) {
+            val warnings = remember(snapshot, draft.startDate, draft.endDate, draft.shiftFlexibleDays) {
+                SchedulePlanningEngine.analyzeFixedConfirmationShift(
+                    snapshot.trip,
+                    snapshot.days,
+                    TripPlanningLogic.effectiveBookingsForTrip(snapshot),
+                    draft.startDate,
+                    draft.endDate,
+                    draft.shiftFlexibleDays,
+                ).warningLines
+            }
+            FixedConfirmationShiftCard(warnings = warnings)
+        }
+
+        Column {
             val destination = draft.destination
             val canEditDestination = !state.isSaving && !state.isReloading
             val searchCapabilities = mapsCapabilities?.takeIf { it.geocoding || it.autocomplete }

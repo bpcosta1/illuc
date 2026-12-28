@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { TravelLegMode } from "../../api/types";
 import type { CandidateNeighborPreview, NeighborScheduleIssue } from "../../lib/schedulePlanning";
 import { AlertIcon, ClockIcon } from "../Icons";
@@ -88,44 +89,17 @@ export function ScheduleImpactPreview({
                       Move day
                     </button>
                   )}
-                  {onChangeMode && issue.kind === "shortfall" && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        onClick={() =>
-                          onChangeMode(issue.fromEndpoint, issue.toEndpoint, "driving")
-                        }
-                      >
-                        Try driving
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        onClick={() =>
-                          onChangeMode(issue.fromEndpoint, issue.toEndpoint, "transit", 15)
-                        }
-                      >
-                        Set transit time
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        onClick={() =>
-                          onChangeMode(issue.fromEndpoint, issue.toEndpoint, "skip")
-                        }
-                      >
-                        Skip leg
-                      </button>
-                    </>
+                  {onChangeMode && (
+                    <PreviewModeChoice
+                      issue={issue}
+                      onApply={(mode, minutes) => onChangeMode(issue.fromEndpoint, issue.toEndpoint, mode, minutes)}
+                    />
                   )}
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={() => onKeepConflict(issue.id)}
-                  >
-                    Keep conflict
-                  </button>
+                  {issue.severity === "conflict" && (
+                    <button type="button" className="btn-link" onClick={() => onKeepConflict(issue.id)}>
+                      Keep conflict
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -133,5 +107,43 @@ export function ScheduleImpactPreview({
         })}
       </div>
     </div>
+  );
+}
+
+const modes: Array<[TravelLegMode, string]> = [
+  ["walking", "Walking"],
+  ["cycling", "Cycling"],
+  ["driving", "Driving"],
+  ["transit", "Public transport"],
+  ["skip", "Skip leg"],
+];
+
+function PreviewModeChoice({ issue, onApply }: {
+  issue: NeighborScheduleIssue;
+  onApply: (mode: TravelLegMode, minutes?: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<TravelLegMode>(issue.transferMode ?? "walking");
+  const [raw, setRaw] = useState(String(issue.transferMode === "transit" ? issue.transferMinutes ?? 20 : 20));
+  const minutes = Number(raw);
+  const valid = mode !== "transit" || (Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440);
+  if (!open) {
+    return <button type="button" className="btn-link" onClick={() => setOpen(true)}>Change mode</button>;
+  }
+  return (
+    <>
+      <select className="input input--compact" aria-label="Travel mode" value={mode}
+        onChange={(event) => setMode(event.target.value as TravelLegMode)}>
+        {modes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      {mode === "transit" && (
+        <input className="input input--compact duration-custom-input" type="number" min={1} max={1440}
+          aria-label="Public transport minutes" value={raw} onChange={(event) => setRaw(event.target.value)} />
+      )}
+      <button type="button" className="btn-link" disabled={!valid} onClick={() => {
+        onApply(mode, mode === "transit" ? minutes : undefined);
+        setOpen(false);
+      }}>Apply</button>
+    </>
   );
 }

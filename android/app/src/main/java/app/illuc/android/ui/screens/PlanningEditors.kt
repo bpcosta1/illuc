@@ -1760,6 +1760,7 @@ fun PlanningMoveStopDialog(
     onConfirm: () -> Unit,
     onReloadTrip: () -> Unit,
     onDismiss: () -> Unit,
+    schedulePreviewContent: (@Composable (ItineraryStop, Int?) -> Unit)? = null,
 ) {
     val colors = LocalIllucColors.current
     var showDatePicker by remember { mutableStateOf(false) }
@@ -1949,6 +1950,15 @@ fun PlanningMoveStopDialog(
                 if (!state.errorMessage.isNullOrBlank()) {
                     Text(state.errorMessage, style = MaterialTheme.typography.bodySmall, color = destructiveColor)
                 }
+                schedulePreviewContent?.invoke(
+                    state.stop.copy(
+                        dayDate = state.targetDayDate,
+                        start = preview.previewStart,
+                        end = preview.previewEnd,
+                    ),
+                    state.targetPosition ?: snapshot.days.firstOrNull { it.date == state.targetDayDate }
+                        ?.stops.orEmpty().count { it.id != state.stop.id },
+                )
             }
         },
         confirmButton = {

@@ -359,6 +359,17 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
       return json({ code: "stale_revision", message: "Trip changed.", expectedRevision: revision, currentRevision: snapshot.trip.revision }, 409);
     }
     snapshot = { ...snapshot, trip: { ...snapshot.trip, revision: snapshot.trip.revision + 1 } };
+    if (p === "/api/v1/trips/weekend/travel-legs" && method === "PUT") {
+      const { fromEndpoint, toEndpoint, mode, manualDurationMinutes } = body;
+      assert(fromEndpoint.startsWith("stop:") && toEndpoint.startsWith("stop:"));
+      assert.notEqual(fromEndpoint, toEndpoint);
+      snapshot.travelLegPreferences = [
+        ...(snapshot.travelLegPreferences ?? []).filter((item) =>
+          item.fromEndpoint !== fromEndpoint || item.toEndpoint !== toEndpoint),
+        { fromEndpoint, toEndpoint, mode, manualDurationMinutes, updatedAt: timestamp },
+      ];
+      return json(snapshot);
+    }
     if (p.endsWith("/saved-routes") && method === "POST") {
       const stops = resolveWaypoints(body.route);
       const savedRoute: SavedRoute = {
@@ -733,7 +744,7 @@ try {
     url.searchParams.has("latitude") && url.searchParams.has("longitude")));
   await droppedPin.getByRole("button", { name: "Close details" }).click();
 
-  // Inline travel leg estimates with visible Google Maps directions and compact mode dropdown (no Calculate route section or Skip leg)
+  // Inline estimates provide directions and a persistent travel mode picker.
   const firstLegBtn = providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 7 min/ });
   await firstLegBtn.waitFor();
   assert.equal(await providerLeft.getByRole("heading", { name: "Day route" }).count(), 0);
@@ -744,7 +755,7 @@ try {
   await firstLegBtn.click();
   const modeMenu = providerLeft.getByRole("menu", { name: "Travel mode to City Museum" });
   await modeMenu.waitFor();
-  assert.equal(await modeMenu.getByRole("menuitem", { name: /Skip leg/i }).count(), 0);
+  await modeMenu.getByRole("menuitemradio", { name: "Skip this leg" }).waitFor();
   await modeMenu.getByRole("menuitemradio", { name: /Cycling/i }).click();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).waitFor();
   await providerLeft.getByRole("button", { name: /Travel from Castle Gate to City Museum: 4 min/ }).click();

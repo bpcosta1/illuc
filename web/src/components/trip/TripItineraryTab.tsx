@@ -384,29 +384,6 @@ export function TripItineraryTab({
                     variant="expanded"
                   />
                 )}
-                {firstStop &&
-                  onSetTravelMode &&
-                  !dayOrigin && resolvedOrigin?.source !== "override_none" &&
-                  topContinuations.map(({ stop, kind }) => {
-                    const leg = travelLegs[stop.id];
-                    if (kind !== "arrival") return null;
-                    return (
-                      <TravelLegConnector
-                        key={stop.id}
-                        fromStop={stop}
-                        toStop={firstStop}
-                        leg={leg?.toStopId === firstStop.id ? leg : undefined}
-                        canEdit={canEdit}
-                        routingAvailable={routingAvailable}
-                        autoEnabled={autoTravelEnabled}
-                        onSetMode={onSetTravelMode}
-                        onEditStop={onEdit}
-                        onMoveStop={onMoveDay}
-                        onKeepConflict={onKeepConflict}
-                        variant="expanded"
-                      />
-                    );
-                  })}
                 {displayedStops.length === 0 ? (
                   <div className="empty-day-card">
                     <p className="muted-copy">

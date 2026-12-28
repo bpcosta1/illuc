@@ -212,6 +212,13 @@ object SchedulePlanningEngine {
         return ChronoUnit.MILLIS.between(a, b)
     }
 
+    private fun isUnambiguousZonedMoment(moment: LocalMoment): Boolean {
+        val date = DateTimeFormatting.parseLocalDate(moment.date) ?: return false
+        val time = DateTimeFormatting.parseLocalTime(moment.time) ?: return false
+        val zone = moment.timeZone?.takeIf(DateTimeFormatting::isValidTimeZone) ?: return false
+        return ZoneId.of(zone).rules.getValidOffsets(LocalDateTime.of(date, time)).size == 1
+    }
+
     fun computeDurationMinutes(start: LocalMoment?, end: LocalMoment?): Int? {
         if (start == null || end == null) return null
         val diffMs = compareMomentsMillis(start, end) ?: return null
@@ -342,6 +349,7 @@ object SchedulePlanningEngine {
         val end: LocalMoment?,
         val isLodging: Boolean,
         val isFixed: Boolean,
+        val durationFromStart: Int? = null,
     )
 
     private fun modeVerb(mode: TravelLegMode?): String = when (mode) {
@@ -364,7 +372,7 @@ object SchedulePlanningEngine {
         target: ItineraryStop,
         leg: TravelLegSummary?,
         bookedStopIds: Set<String>,
-        tripHomeTimeZone: String?,
+        @Suppress("UNUSED_PARAMETER") tripHomeTimeZone: String?,
         direction: NeighborDirection,
     ): NeighborScheduleIssue? {
         val targetStart = target.start ?: return null
@@ -488,7 +496,14 @@ object SchedulePlanningEngine {
             )
         }
 
-        val availableMs = compareMomentsMillis(source.end, targetStart)
+        // Preserve the elapsed offset when duration ends in a repeated local hour.
+        val duration = source.durationFromStart
+        val anchor = if (duration != null) source.start ?: source.end else source.end
+        val availableMs = if (isUnambiguousZonedMoment(anchor) && isUnambiguousZonedMoment(targetStart)) {
+            compareMomentsMillis(anchor, targetStart)?.minus((duration ?: 0) * 60_000L)
+        } else {
+            null
+        }
         if (availableMs == null) {
             return NeighborScheduleIssue(
                 id = makeIssueId(source.endpointKey, toEndpoint, NeighborConflictKind.UNKNOWN_ZONE, "uncomparable:${source.end.time}-${targetStart.time}"),
@@ -543,7 +558,7 @@ object SchedulePlanningEngine {
 
         if (transferSeconds != null && transferSeconds * 1000.0 > availableMs.toDouble()) {
             val shortfallMinutes = ceil((transferSeconds * 1000.0 - availableMs.toDouble()) / 60_000.0).toInt()
-            val arrivalMoment = addMinutesToLocalMoment(source.end, (transferSeconds / 60.0).roundToInt())
+            val arrivalMoment = addMinutesToLocalMoment(anchor, (duration ?: 0) + (transferSeconds / 60.0).roundToInt())
             val arrivalText = arrivalMoment?.time
             val verb = modeVerb(leg?.mode)
             val arrivalPart = if (arrivalText != null) " ($arrivalText)" else ""
@@ -576,12 +591,14 @@ object SchedulePlanningEngine {
         if (!isSkipped && leg != null && (
                 leg.status == TravelLegEstimateStatus.MISSING_LOCATION ||
                     leg.status == TravelLegEstimateStatus.FAILED ||
-                    leg.status == TravelLegEstimateStatus.DISABLED
+                    leg.status == TravelLegEstimateStatus.DISABLED ||
+                    leg.status == TravelLegEstimateStatus.LOADING
                 )
         ) {
             val reasonText = when (leg.status) {
                 TravelLegEstimateStatus.MISSING_LOCATION -> "missing pin"
                 TravelLegEstimateStatus.FAILED -> "route unavailable"
+                TravelLegEstimateStatus.LOADING -> "estimate pending"
                 else -> "routing disabled"
             }
             return NeighborScheduleIssue(
@@ -602,25 +619,6 @@ object SchedulePlanningEngine {
             )
         }
 
-        if (source.end.timeZone.isNullOrBlank() && targetStart.timeZone.isNullOrBlank() && tripHomeTimeZone.isNullOrBlank()) {
-            return NeighborScheduleIssue(
-                id = makeIssueId(source.endpointKey, toEndpoint, NeighborConflictKind.UNKNOWN_ZONE, "no-trip-zone:${source.end.time}-${targetStart.time}"),
-                direction = direction,
-                fromEndpoint = source.endpointKey,
-                toEndpoint = toEndpoint,
-                fromStopId = source.stopId,
-                toStopId = target.id,
-                fromTitle = source.title,
-                toTitle = target.title,
-                kind = NeighborConflictKind.UNKNOWN_ZONE,
-                severity = NeighborIssueSeverity.UNKNOWN,
-                transferMinutes = transferMinutes,
-                transferMode = leg?.mode,
-                sourceIsFixed = source.isFixed,
-                targetIsFixed = targetIsFixed,
-                message = "Time zone not set for ${source.title} or ${target.title} - local timing cannot be confirmed across zones.",
-            )
-        }
 
         return null
     }
@@ -684,6 +682,7 @@ object SchedulePlanningEngine {
                             title = prev.title,
                             start = prev.start,
                             end = resolveEffectiveEndMoment(prev),
+                            durationFromStart = prev.durationMinutes.takeIf { prev.end == null },
                             isLodging = prev.category == StopCategory.LODGING,
                             isFixed = isFixedScheduleStop(prev, bookedStopIds),
                         ),
@@ -703,6 +702,7 @@ object SchedulePlanningEngine {
                                 title = previousTimed.title,
                                 start = previousTimed.start,
                                 end = resolveEffectiveEndMoment(previousTimed),
+                                durationFromStart = previousTimed.durationMinutes.takeIf { previousTimed.end == null },
                                 isLodging = previousTimed.category == StopCategory.LODGING,
                                 isFixed = isFixedScheduleStop(previousTimed, bookedStopIds),
                             ),
@@ -804,6 +804,7 @@ object SchedulePlanningEngine {
                         title = prevStop.title,
                         start = prevStop.start,
                         end = resolveEffectiveEndMoment(prevStop),
+                        durationFromStart = prevStop.durationMinutes.takeIf { prevStop.end == null },
                         isLodging = prevStop.category == StopCategory.LODGING,
                         isFixed = isFixedScheduleStop(prevStop, bookedStopIds),
                     ),
@@ -858,6 +859,7 @@ object SchedulePlanningEngine {
                         title = candidate.title.ifBlank { "This stop" },
                         start = candidate.start,
                         end = resolveEffectiveEndMoment(candidate),
+                        durationFromStart = candidate.durationMinutes.takeIf { candidate.end == null },
                         isLodging = candidate.category == StopCategory.LODGING,
                         isFixed = isFixedScheduleStop(candidate, bookedStopIds),
                     ),

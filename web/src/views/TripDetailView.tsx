@@ -1493,7 +1493,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           days={snapshot.days}
           savedPlaces={snapshot.savedPlaces ?? []}
           tripBookings={snapshot.bookings ?? []}
-          travelLegsByPairKey={travel.legsByPairKey}
+          estimatePreviewLegs={travel.estimatePreviewLegs}
+          onTravelPreferenceSaved={online && canEdit ? applySnapshot : undefined}
           travelPreferences={snapshot.travelLegPreferences}
           mode={stopEditor.mode}
           trip={snapshot.trip}
@@ -1512,7 +1513,6 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           searchBias={stopEditorSearchScope?.defaultArea?.center ?? coordinates(snapshot.trip.destination)}
           onClose={() => setStopEditor(null)}
           onOpenBooking={openBooking}
-          onSetTravelMode={travel.setMode}
           onMoveStop={(stop) => setMovingStop({ stop })}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);
@@ -1626,7 +1626,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
           snapshot={snapshot}
           daySlots={daySlots}
           stop={movingStop.stop}
-          travelLegsByPairKey={travel.legsByPairKey}
+          estimatePreviewLegs={travel.estimatePreviewLegs}
+          onTravelPreferenceSaved={online && canEdit ? applySnapshot : undefined}
           travelPreferences={snapshot.travelLegPreferences}
           initialTargetDay={movingStop.initialTargetDay}
           initialTargetPosition={movingStop.initialTargetPosition}

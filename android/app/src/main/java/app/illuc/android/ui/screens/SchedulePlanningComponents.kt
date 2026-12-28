@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,12 +37,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.ui.maps.DayConnectionKey
+import app.illuc.android.ui.maps.DayRoutePlan
+import app.illuc.android.ui.maps.DayRoutingEngine
+import app.illuc.android.ui.state.StopDraft
+import app.illuc.android.util.DateTimeFormatting
+import app.illuc.android.util.NeighborIssueSeverity
+import app.illuc.android.util.TravelLegEstimateStatus
+import app.illuc.android.util.TripPlanningLogic
+import kotlinx.coroutines.delay
 import app.illuc.android.ui.components.IllucActionButton
 import app.illuc.android.ui.components.IllucLabeledTextField
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.util.CandidateNeighborPreview
-import app.illuc.android.util.NeighborConflictKind
 import app.illuc.android.util.NeighborScheduleIssue
 import app.illuc.android.util.SchedulePlanningEngine
 import app.illuc.android.util.TravelLegSummary
@@ -94,6 +105,7 @@ internal fun ScheduleImpactPreviewCard(
     onChangeMode: ((fromEndpoint: String, toEndpoint: String, mode: TravelLegMode, manualMinutes: Int?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var modeIssue by remember { mutableStateOf<NeighborScheduleIssue?>(null) }
     val items = buildList {
         preview.previousIssue?.let {
             add("Before (${preview.previousTitle ?: "previous visit"})" to it)
@@ -175,26 +187,37 @@ internal fun ScheduleImpactPreviewCard(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) { Text("Move day") }
                                 }
-                                if (onChangeMode != null && issue.kind == NeighborConflictKind.SHORTFALL) {
+                                if (onChangeMode != null) {
                                     TextButton(
-                                        onClick = { onChangeMode(issue.fromEndpoint, issue.toEndpoint, TravelLegMode.DRIVING, null) },
+                                        onClick = { modeIssue = issue },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) { Text("Try driving") }
-                                    TextButton(
-                                        onClick = { onChangeMode(issue.fromEndpoint, issue.toEndpoint, TravelLegMode.SKIP, null) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) { Text("Skip leg") }
+                                    ) { Text("Change mode") }
                                 }
-                                TextButton(
-                                    onClick = { onKeepConflict(issue.id) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) { Text("Keep conflict") }
+                                if (issue.severity == NeighborIssueSeverity.CONFLICT) {
+                                    TextButton(
+                                        onClick = { onKeepConflict(issue.id) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    ) { Text("Keep conflict") }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+    modeIssue?.let { issue ->
+        TravelModeDialog(
+            currentMode = issue.transferMode,
+            currentMinutes = issue.transferMinutes,
+            fromTitle = issue.fromTitle,
+            toTitle = issue.toTitle,
+            onChoose = { mode, minutes ->
+                modeIssue = null
+                onChangeMode?.invoke(issue.fromEndpoint, issue.toEndpoint, mode, minutes)
+            },
+            onDismiss = { modeIssue = null },
+        )
     }
 }
 
@@ -380,6 +403,142 @@ internal fun ManualTransitDurationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+internal fun travelEstimateLabel(leg: TravelLegSummary): String = when (leg.status) {
+    TravelLegEstimateStatus.MANUAL -> "${leg.manualDurationMinutes} min public transport · manual"
+    TravelLegEstimateStatus.SKIPPED -> "Travel leg skipped"
+    TravelLegEstimateStatus.LOADING -> "${leg.mode.label} · calculating"
+    TravelLegEstimateStatus.MISSING_LOCATION -> "${leg.mode.label} · location missing"
+    TravelLegEstimateStatus.FAILED -> "${leg.mode.label} · route unavailable"
+    TravelLegEstimateStatus.DISABLED -> "${leg.mode.label} · estimate unavailable"
+    TravelLegEstimateStatus.ESTIMATED -> "${leg.mode.label} · ${leg.durationSeconds?.let(SchedulePlanningEngine::formatTravelDuration).orEmpty()}"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TravelModeDialog(
+    currentMode: TravelLegMode?,
+    currentMinutes: Int?,
+    fromTitle: String,
+    toTitle: String,
+    onChoose: (TravelLegMode, Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var manual by remember { mutableStateOf(false) }
+    if (manual) {
+        ManualTransitDurationDialog(
+            initialMinutes = currentMinutes.takeIf { currentMode == TravelLegMode.TRANSIT },
+            fromLabel = fromTitle,
+            toLabel = toTitle,
+            onConfirm = { onChoose(TravelLegMode.TRANSIT, it) },
+            onDismiss = onDismiss,
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Travel mode") },
+        text = {
+            Column {
+                Text("$fromTitle → $toTitle", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TravelLegMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = currentMode == mode,
+                            onClick = {
+                                if (mode == TravelLegMode.TRANSIT) manual = true
+                                else onChoose(mode, null)
+                            },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+internal fun StopDraft.scheduleCandidate(): ItineraryStop = ItineraryStop(
+    id = stopId ?: "draft-candidate",
+    tripId = tripId,
+    dayDate = dayDate.trim(),
+    position = original?.position ?: 0,
+    category = category,
+    title = title.trim().ifEmpty { "This visit" },
+    start = buildStartMoment(),
+    end = buildEndMoment(),
+    durationMinutes = parsedDurationMinutes(),
+    location = buildLocation(),
+    arrivalLocation = buildArrivalLocation(),
+    bookings = original?.bookings.orEmpty(),
+    createdAt = original?.createdAt.orEmpty(),
+    updatedAt = original?.updatedAt.orEmpty(),
+)
+
+@Composable
+internal fun CandidateSchedulePreview(
+    candidate: ItineraryStop,
+    snapshot: TripSnapshot,
+    explicitPosition: Int?,
+    estimateKey: Boolean,
+    estimate: suspend (DayRoutePlan) -> Map<Pair<String, String>, TravelLegSummary>,
+    isBooked: Boolean = false,
+    onAdjustTime: (() -> Unit)? = null,
+    onMove: (() -> Unit)? = null,
+    onSetTravelMode: ((DayConnectionKey, TravelLegMode, Int?) -> Unit)? = null,
+) {
+    if (!DateTimeFormatting.isValidIsoDate(candidate.dayDate)) return
+    val dayStops = snapshot.days.firstOrNull { it.date == candidate.dayDate }?.stops.orEmpty()
+    val bookedIds = remember(snapshot, isBooked, candidate.id) {
+        TripPlanningLogic.effectiveBookingsForTrip(snapshot).flatMap { it.stopIds }.toMutableSet().apply {
+            if (isBooked) add(candidate.id)
+        }
+    }
+    fun preview(estimates: Map<Pair<String, String>, TravelLegSummary>) =
+        SchedulePlanningEngine.previewCandidateNeighbors(
+            candidate, dayStops, snapshot.days, explicitPosition, estimates,
+            snapshot.travelLegPreferences, bookedIds, snapshot.trip.homeTimeZone,
+        )
+
+    val initial = preview(emptyMap())
+    val plan = remember(candidate, initial.candidateIndex, snapshot) {
+        val stops = dayStops.filterNot { it.id == candidate.id }.toMutableList()
+        stops.add(initial.candidateIndex, candidate)
+        val dayPlan = DayRoutingEngine.buildDayRoutePlan(
+            dayDate = candidate.dayDate,
+            dayStops = stops,
+            allDays = snapshot.days,
+            preferences = snapshot.travelLegPreferences,
+        )
+        val descriptors = dayPlan.descriptors.filter { it.key.fromStopId == candidate.id || it.key.toStopId == candidate.id }
+        val keys = descriptors.map { it.key }.toSet()
+        dayPlan.copy(connections = dayPlan.connections.filter { it.key in keys }, descriptors = descriptors, batches = emptyList())
+    }
+    // Key by the actual route inputs. Timing edits can reuse estimates for unchanged endpoints.
+    val routeInputs = plan.connections.map { listOf(it.key, it.fromPoint, it.toPoint, it.mode) }
+    val modes = plan.descriptors.map { Triple(it.key, it.mode, it.manualDurationMinutes) }
+    var estimates by remember(routeInputs, modes, estimateKey) {
+        mutableStateOf<Map<Pair<String, String>, TravelLegSummary>>(emptyMap())
+    }
+    LaunchedEffect(routeInputs, modes, estimateKey) {
+        delay(300)
+        estimates = estimate(plan)
+    }
+    val result = preview(estimates)
+    var kept by remember(result.previousIssue?.id, result.nextIssue?.id) { mutableStateOf(emptySet<String>()) }
+    ScheduleImpactPreviewCard(
+        preview = result,
+        keptIds = kept,
+        onKeepConflict = { kept = kept + it },
+        onAdjustTime = onAdjustTime?.let { adjust -> { adjust() } },
+        onMoveStop = onMove,
+        onChangeMode = onSetTravelMode?.let { setMode ->
+            { from, to, mode, minutes -> setMode(DayConnectionKey(from, to), mode, minutes) }
         },
     )
 }

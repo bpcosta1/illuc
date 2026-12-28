@@ -113,10 +113,10 @@ export function TravelLegConnector({
     fromOrigin?.location ??
     (fromStop ? stopExitLocation(fromStop, toStop.dayDate) : null);
   const destination = leg?.toLocation ?? toStop.location ?? toStop.arrivalLocation ?? null;
-  const directions =
-    origin && destination
-      ? buildDirectionsHandoff(destination, origin, routeModeForHandoff, directionsProvider)
-      : null;
+  const useRouteOrigin = activeMode !== "transit" && activeMode !== "skip";
+  const directions = destination && (origin || !useRouteOrigin)
+    ? buildDirectionsHandoff(destination, useRouteOrigin ? origin : null, routeModeForHandoff, directionsProvider)
+    : null;
 
   const isStayOrigin = fromOrigin?.kind === "stay";
   const hasRoute = Boolean(leg?.status === "estimated" && leg.route);
