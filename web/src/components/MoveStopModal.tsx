@@ -1,7 +1,7 @@
 import { MomentField } from "./Pickers";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
-import type { ItineraryStop, TravelLegPreference, TripSnapshot } from "../api/types";
+import type { ItineraryStop, TravelLegMode, TravelLegPreference, TripSnapshot } from "../api/types";
 import { useAuth } from "../lib/auth";
 import {
   formatLocalDateLong,
@@ -16,7 +16,8 @@ import {
   getBookedStopIdSet,
   previewCandidateNeighbors,
 } from "../lib/schedulePlanning";
-import type { TravelLeg } from "../lib/useDayTravel";
+import type { EstimatePreviewLegs } from "../lib/useDayTravel";
+import { useCandidateTravel } from "../lib/useCandidateTravel";
 import { AlertIcon, ArrowRightIcon, ClockIcon, RefreshIcon } from "./Icons";
 import { Modal } from "./Modal";
 import { FixedConfirmationShiftNotice } from "./trip/FixedConfirmationShiftNotice";
@@ -26,7 +27,8 @@ interface MoveStopModalProps {
   snapshot: TripSnapshot;
   daySlots: TripDaySlot[];
   stop: ItineraryStop;
-  travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
+  estimatePreviewLegs?: EstimatePreviewLegs;
+  onTravelPreferenceSaved?: (snapshot: TripSnapshot) => void;
   travelPreferences?: readonly TravelLegPreference[];
   initialTargetDay?: string;
   initialTargetPosition?: number;
@@ -39,7 +41,8 @@ export function MoveStopModal({
   snapshot,
   daySlots,
   stop,
-  travelLegsByPairKey,
+  estimatePreviewLegs,
+  onTravelPreferenceSaved,
   travelPreferences,
   initialTargetDay,
   initialTargetPosition,
@@ -103,40 +106,45 @@ export function MoveStopModal({
         ? 0
         : targetDayOthers.length;
 
-  const neighborPreview = useMemo(() => {
-    if (!validTargetDate) return null;
-    const candidate: ItineraryStop = {
-      ...stop,
-      dayDate: cleanTargetDay,
-      position: targetPosition,
-      start: clearTimes ? null : movePreview?.nextStart ?? stop.start ?? null,
-      end: clearTimes ? null : movePreview?.nextEnd ?? stop.end ?? null,
-    };
-    return previewCandidateNeighbors({
-      candidate,
-      targetDayStops: targetDayOthers,
-      allDays: snapshot.days,
-      explicitPosition: targetPosition,
-      travelLegsByKey: travelLegsByPairKey ?? new Map(),
-      preferences: travelPreferences ?? snapshot.travelLegPreferences,
-      bookedStopIds,
-      tripHomeTimeZone: snapshot.trip.homeTimeZone,
-    });
-  }, [
-    validTargetDate,
-    stop,
-    cleanTargetDay,
-    targetPosition,
-    clearTimes,
-    movePreview,
-    targetDayOthers,
-    snapshot.days,
-    snapshot.travelLegPreferences,
-    snapshot.trip.homeTimeZone,
-    travelLegsByPairKey,
-    travelPreferences,
+  const candidate = useMemo<ItineraryStop | null>(() => validTargetDate ? {
+    ...stop,
+    dayDate: cleanTargetDay,
+    position: targetPosition,
+    start: clearTimes ? null : movePreview?.nextStart ?? stop.start ?? null,
+    end: clearTimes ? null : movePreview?.nextEnd ?? stop.end ?? null,
+  } : null, [validTargetDate, stop, cleanTargetDay, targetPosition, clearTimes, movePreview]);
+  const preferences = travelPreferences ?? snapshot.travelLegPreferences;
+  const previewLegs = useCandidateTravel(
+    candidate, targetDayOthers, snapshot.days, targetPosition, preferences, estimatePreviewLegs,
+  );
+  const neighborPreview = candidate && previewCandidateNeighbors({
+    candidate,
+    targetDayStops: targetDayOthers,
+    allDays: snapshot.days,
+    explicitPosition: targetPosition,
+    travelLegsByKey: previewLegs ?? new Map(),
+    preferences,
     bookedStopIds,
-  ]);
+    tripHomeTimeZone: snapshot.trip.homeTimeZone,
+  });
+
+  async function savePreviewMode(fromEndpoint: string, toEndpoint: string, mode: TravelLegMode, manualDurationMinutes?: number | null) {
+    if (!onTravelPreferenceSaved || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.upsertTravelLegPreference(snapshot.trip.id, {
+        expectedRevision: baseRevision, fromEndpoint, toEndpoint, mode, manualDurationMinutes,
+      });
+      setBaseRevision(updated.trip.revision);
+      onTravelPreferenceSaved(updated);
+    } catch (error) {
+      if (isStaleRevisionError(error)) setConflictRev(error.currentRevision);
+      setError(isApiError(error) ? error.message : "Could not save travel mode.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const currentSchedule = useMemo(
     () => formatStopSchedule(stop.dayDate, stop.start, stop.end, snapshot.trip.homeTimeZone),
@@ -439,6 +447,7 @@ export function MoveStopModal({
           <ScheduleImpactPreview
             preview={neighborPreview}
             keptIds={keptConflicts}
+            onChangeMode={onTravelPreferenceSaved && !busy ? savePreviewMode : undefined}
             onKeepConflict={(issueId) =>
               setKeptConflicts((prev) => new Set(prev).add(issueId))
             }
@@ -459,7 +468,7 @@ export function MoveStopModal({
             requireAcknowledge={requiresBookingReview}
             acknowledged={bookingReviewed}
             onAcknowledgeChange={setBookingReviewed}
-            acknowledgeLabel="I reviewed this confirmation and want to move the planned stop"
+            acknowledgeLabel="I reviewed this booking and want to move the planned stop"
           />
         )}
       </form>

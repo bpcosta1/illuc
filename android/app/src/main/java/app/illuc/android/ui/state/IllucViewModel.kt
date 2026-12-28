@@ -44,7 +44,6 @@ import app.illuc.android.ui.maps.point
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.data.api.WriteTravelLegPreferenceRequestDto
 import app.illuc.android.data.model.TravelLegMode
-import app.illuc.android.data.model.TravelLegPreference
 import app.illuc.android.util.NetworkStatusMonitor
 import app.illuc.android.util.TimeZoneCatalog
 import app.illuc.android.util.TripPlanningLogic
@@ -77,9 +76,6 @@ class IllucViewModel(
     private var dayRouteJob: Job? = null
     private var requestedRouteDates: List<String> = emptyList()
     private val legRouteCache = mutableMapOf<LegCacheKey, ResolvedConnectionLeg>()
-    private val connectionModeOverrides = mutableMapOf<String, MutableMap<DayConnectionKey, RouteMode>>()
-    private val skippedConnectionsByDay = mutableMapOf<String, MutableSet<DayConnectionKey>>()
-    private val travelPreferenceOverrides = mutableMapOf<Pair<String, String>, TravelLegPreference>()
     private var dayRouteGeneration = 0L
 
     private val _uiState = MutableStateFlow(
@@ -216,6 +212,10 @@ class IllucViewModel(
                         }
                         state.copy(
                             selectedTripSnapshot = snapshot,
+                            dayRouteStates = state.dayRouteStates.takeIf {
+                                state.selectedTripSnapshot?.trip == snapshot?.trip &&
+                                    state.selectedTripSnapshot?.travelLegPreferences == snapshot?.travelLegPreferences
+                            }.orEmpty(),
                             selectedDayFilter = validFilter,
                         )
                     }
@@ -272,9 +272,6 @@ class IllucViewModel(
         cancelDayRoutes()
         requestedRouteDates = emptyList()
         legRouteCache.clear()
-        connectionModeOverrides.clear()
-        skippedConnectionsByDay.clear()
-        travelPreferenceOverrides.clear()
     }
 
     // --- Sign in & Server Configuration ---
@@ -948,7 +945,7 @@ class IllucViewModel(
 
     fun saveStopDraft() {
         val editor = _uiState.value.stopEditor ?: return
-        if (editor.isSaving || editor.isReloading || editor.conflict != null) return
+        if (editor.isSaving || editor.isReloading || editor.conflict != null || _uiState.value.isMutatingTrip) return
         val validationErrors = validateStopDraft(editor.draft)
         if (validationErrors.isNotEmpty()) {
             _uiState.update {
@@ -1238,7 +1235,7 @@ class IllucViewModel(
                     targetDayDate = dayDate,
                     targetPosition = position,
                     clearTimes = clearTimes ?: dialog.clearTimes,
-                    bookingReviewed = bookingReviewed ?: dialog.bookingReviewed,
+                    bookingReviewed = bookingReviewed ?: (dayDate == dialog.targetDayDate && dialog.bookingReviewed),
                     errorMessage = null,
                 ),
             )
@@ -1250,6 +1247,7 @@ class IllucViewModel(
     }
 
     fun confirmMoveStop() {
+        if (_uiState.value.isMutatingTrip) return
         val dialog = _uiState.value.moveStopDialog ?: return
         val snapshot = _uiState.value.selectedTripSnapshot ?: return
         val targetDate = dialog.targetDayDate.trim()
@@ -2157,25 +2155,13 @@ class IllucViewModel(
         val canFetchOnline = state.isOnline && routingAvailable
         val savedLegCache = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
 
-        // Merge persisted cross-client preferences with any pending optimistic local choices.
-        val mergedPreferences = buildMap {
-            for (pref in snapshot.travelLegPreferences) {
-                put(pref.fromEndpoint to pref.toEndpoint, pref)
-            }
-            putAll(travelPreferenceOverrides)
-        }.values.toList()
-
         val work = requestedRouteDates.associateWith { date ->
-            val overrides = connectionModeOverrides[date].orEmpty()
-            val skipped = skippedConnectionsByDay[date].orEmpty()
             val plan = DayRoutingEngine.buildDayRoutePlan(
                 dayDate = date,
                 dayStops = snapshot.days.firstOrNull { it.date == date }?.stops.orEmpty(),
                 arrivalsOnDay = TripPlanningLogic.buildDayExtras(snapshot, date).arrivals,
-                modeOverrides = overrides,
-                skippedKeys = skipped,
                 allDays = snapshot.days,
-                preferences = mergedPreferences,
+                preferences = snapshot.travelLegPreferences,
             )
             val resolved = plan.connections.mapNotNull { spec ->
                 val key = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
@@ -2195,7 +2181,6 @@ class IllucViewModel(
                 legsByKey = resolved,
                 loadingKeys = loadingKeys,
                 skippedKeys = plan.skippedKeys,
-                modeOverrides = overrides.toMap(),
                 manualTransitMinutesByKey = plan.manualTransitMinutesByKey,
                 missingLocationKeys = plan.missingLocationKeys,
                 modeByKey = plan.modeByKey,
@@ -2215,7 +2200,11 @@ class IllucViewModel(
             delay(220)
             var remaining = 48
             var stopFetching = false
-            fun current() = dayRouteGeneration == generation && _uiState.value.selectedTripId == tripId
+            fun current(): Boolean {
+                val latest = _uiState.value.selectedTripSnapshot
+                return dayRouteGeneration == generation && latest?.trip?.id == tripId &&
+                    latest.trip.revision == snapshot.trip.revision && latest.travelLegPreferences == snapshot.travelLegPreferences
+            }
 
             for ((date, item) in work) {
                 val (initial, plan, batches) = item
@@ -2289,62 +2278,76 @@ class IllucViewModel(
         }
     }
 
-    fun setConnectionMode(dayDate: String, key: DayConnectionKey, mode: RouteMode) {
-        setTravelLegPreference(dayDate, key, TravelLegMode.fromRouteMode(mode), manualDurationMinutes = null)
-    }
-
-    fun toggleConnectionSkipped(dayDate: String, key: DayConnectionKey, skip: Boolean) {
-        setTravelLegPreference(
-            dayDate = dayDate,
-            key = key,
-            mode = if (skip) TravelLegMode.SKIP else TravelLegMode.WALKING,
-            manualDurationMinutes = null,
-        )
-    }
-
     fun setTravelLegPreference(
-        dayDate: String,
         key: DayConnectionKey,
         mode: TravelLegMode,
         manualDurationMinutes: Int? = null,
     ) {
-        val (fromEndpoint, toEndpoint) = key.toEndpointPair()
-        val effectiveManual = if (mode == TravelLegMode.TRANSIT) (manualDurationMinutes ?: 20).coerceIn(1, 1440) else null
-        connectionModeOverrides[dayDate]?.remove(key)
-        skippedConnectionsByDay[dayDate]?.remove(key)
-        val endpointPair = fromEndpoint to toEndpoint
-        travelPreferenceOverrides[endpointPair] = TravelLegPreference(
-            fromEndpoint = fromEndpoint,
-            toEndpoint = toEndpoint,
-            mode = mode,
-            manualDurationMinutes = effectiveManual,
-        )
-        ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
-
         val state = _uiState.value
         val snapshot = state.selectedTripSnapshot ?: return
-        if (!snapshot.trip.role.canEdit || !state.isOnline) return
-        val tripId = snapshot.trip.id
+        if (!snapshot.trip.role.canEdit || !state.isOnline || state.isMutatingTrip) return
+        val (fromEndpoint, toEndpoint) = key.toEndpointPair()
+        _uiState.update { it.copy(isMutatingTrip = true, tripDetailError = null) }
         viewModelScope.launch {
             val result = repository.upsertTravelLegPreference(
-                tripId = tripId,
+                tripId = snapshot.trip.id,
                 request = WriteTravelLegPreferenceRequestDto(
                     expectedRevision = snapshot.trip.revision,
                     fromEndpoint = fromEndpoint,
                     toEndpoint = toEndpoint,
                     mode = mode.apiValue,
-                    manualDurationMinutes = effectiveManual,
+                    manualDurationMinutes = manualDurationMinutes,
                 ),
             )
-            travelPreferenceOverrides.remove(endpointPair)
-            when (result) {
-                is ApiResult.Success -> Unit
-                is ApiResult.Failure -> {
-                    _uiState.update { it.copy(tripDetailError = result.error.userMessage) }
-                    ensureDayRoutes((listOf(dayDate) + requestedRouteDates).distinct())
+            _uiState.update { current ->
+                if (current.activeSession?.namespaceKey != state.activeSession?.namespaceKey) return@update current
+                if (current.selectedTripId != snapshot.trip.id) return@update current.copy(isMutatingTrip = false)
+                when (result) {
+                    is ApiResult.Success -> current.copy(
+                        isMutatingTrip = false,
+                        stopEditor = current.stopEditor?.let { editor ->
+                            if (editor.draft.baseRevision == snapshot.trip.revision) {
+                                editor.copy(draft = editor.draft.copy(baseRevision = result.data.trip.revision))
+                            } else {
+                                editor
+                            }
+                        },
+                    )
+                    is ApiResult.Failure -> current.copy(
+                        isMutatingTrip = false,
+                        tripDetailError = result.error.userMessage,
+                        stopEditor = current.stopEditor?.copy(errorMessage = result.error.userMessage),
+                        moveStopDialog = current.moveStopDialog?.copy(errorMessage = result.error.userMessage),
+                    )
                 }
             }
         }
+    }
+
+    internal suspend fun estimateScheduleLegs(
+        plan: app.illuc.android.ui.maps.DayRoutePlan,
+    ): Map<Pair<String, String>, app.illuc.android.util.TravelLegSummary> {
+        val state = _uiState.value
+        val snapshot = state.selectedTripSnapshot ?: return emptyMap()
+        val enabled = state.isOnline && state.autoRoutingEnabled && state.mapsConfig?.capabilities?.routing == true
+        val saved = DayRoutingEngine.extractSavedRouteLegCache(snapshot.savedRoutes)
+        val resolved = mutableMapOf<DayConnectionKey, ResolvedConnectionLeg>()
+        val failed = mutableSetOf<DayConnectionKey>()
+        for (spec in plan.connections) {
+            val cacheKey = LegCacheKey.of(spec.mode, spec.fromPoint, spec.toPoint)
+            val leg = legRouteCache[cacheKey] ?: saved[cacheKey] ?: if (enabled) {
+                val batch = RouteBatch(spec.mode, listOf(spec.fromPoint, spec.toPoint), listOf(spec))
+                when (val result = repository.calculateRoute(batch.toRouteRequest())) {
+                    is ApiResult.Success -> DayRoutingEngine.extractResolvedLegs(batch, result.data.route).singleOrNull()
+                    is ApiResult.Failure -> null
+                }
+            } else {
+                null
+            }
+            if (leg != null) resolved[spec.key] = leg.copy(key = spec.key)
+            else if (enabled) failed += spec.key
+        }
+        return DayRoutingEngine.buildLegSummaries(plan, resolved, emptySet(), failed, enabled).first
     }
 
     fun keepScheduleConflict(issueId: String) {

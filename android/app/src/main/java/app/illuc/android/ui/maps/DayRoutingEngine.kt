@@ -113,21 +113,9 @@ data class DayRouteState(
         }
 }
 
-internal data class LegCacheKey(
-    val mode: RouteMode,
-    val fromLatE5: Long,
-    val fromLngE5: Long,
-    val toLatE5: Long,
-    val toLngE5: Long,
-) {
+internal data class LegCacheKey(val mode: RouteMode, val from: MapPoint, val to: MapPoint) {
     companion object {
-        fun of(mode: RouteMode, from: MapPoint, to: MapPoint): LegCacheKey = LegCacheKey(
-            mode = mode,
-            fromLatE5 = (from.latitude * 100_000.0).roundToInt().toLong(),
-            fromLngE5 = (from.longitude * 100_000.0).roundToInt().toLong(),
-            toLatE5 = (to.latitude * 100_000.0).roundToInt().toLong(),
-            toLngE5 = (to.longitude * 100_000.0).roundToInt().toLong(),
-        )
+        fun of(mode: RouteMode, from: MapPoint, to: MapPoint): LegCacheKey = LegCacheKey(mode, from, to)
     }
 }
 

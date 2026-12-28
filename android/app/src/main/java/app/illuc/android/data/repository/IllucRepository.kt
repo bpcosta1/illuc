@@ -1452,7 +1452,7 @@ class IllucRepository(
                 namespaceKey = namespaceKey,
                 trips = tripEntities,
                 stops = stopEntities,
-                bookings = bookings,
+                bookings = bookingEntities,
                 refreshedAtEpochMillis = refreshedAtMillis,
                 mapItems = mapItems,
                 tripDays = tripDayEntities,

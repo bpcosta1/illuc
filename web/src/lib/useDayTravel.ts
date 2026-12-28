@@ -42,7 +42,7 @@ export interface TravelChoiceInput {
   manualDurationMinutes?: number | null;
 }
 
-interface Connection {
+export interface Connection {
   date: string;
   from: string; // legacy key (stopId or origin sourceId)
   to: string; // stopId
@@ -353,6 +353,81 @@ export async function calculateBatch<
   }
 }
 
+function describeLeg(
+  edge: Connection,
+  route: CalculatedRoute | undefined,
+  { loading, failed, routingSupported, enabled, online }: {
+    loading: boolean;
+    failed: boolean;
+    routingSupported: boolean;
+    enabled: boolean;
+    online: boolean;
+  },
+): TravelLeg {
+  let status: TravelLegEstimateStatus;
+  let missingReason: MissingEstimateReason | undefined;
+  let durationSeconds: number | null = null;
+  let distanceMeters: number | null = null;
+
+  if (edge.mode === "skip") {
+    status = "skipped";
+  } else if (edge.mode === "transit") {
+    if (edge.manualDurationMinutes != null && edge.manualDurationMinutes > 0) {
+      status = "manual";
+      durationSeconds = edge.manualDurationMinutes * 60;
+    } else {
+      status = "disabled";
+      missingReason = "routing_disabled";
+    }
+  } else if (!edge.exit || !edge.entrance) {
+    status = "missing_location";
+    missingReason = "missing_location";
+  } else if (route) {
+    status = "estimated";
+    durationSeconds = route.durationSeconds;
+    distanceMeters = route.distanceMeters;
+  } else if (loading) {
+    status = "loading";
+  } else if (failed) {
+    status = "failed";
+    missingReason = "route_failed";
+  } else if (!routingSupported) {
+    status = "disabled";
+    missingReason = "routing_disabled";
+  } else if (!enabled) {
+    status = "disabled";
+    missingReason = "auto_routing_off";
+  } else if (!online) {
+    status = "disabled";
+    missingReason = "offline";
+  } else {
+    status = "loading";
+  }
+
+  return {
+    date: edge.date,
+    fromEndpoint: edge.fromEndpoint,
+    toEndpoint: edge.toEndpoint,
+    toStopId: edge.to,
+    fromTitle: edge.fromTitle,
+    toTitle: edge.toTitle,
+    fromLocation: edge.fromLocation,
+    toLocation: edge.toLocation,
+    mode: edge.mode,
+    manualDurationMinutes: edge.manualDurationMinutes,
+    route,
+    durationSeconds,
+    distanceMeters,
+    status,
+    missingReason,
+  };
+}
+
+export type EstimatePreviewLegs = (
+  edges: Connection[],
+  signal: AbortSignal,
+) => Promise<ReadonlyMap<string, TravelLeg>>;
+
 const preference = "illuc.autoRoute";
 function autoRouteEnabled() {
   try {
@@ -539,73 +614,13 @@ export function useDayTravel(
           ? results.get(cacheId) ?? saved.get(edge.key)
           : undefined;
 
-      let status: TravelLegEstimateStatus;
-      let missingReason: MissingEstimateReason | undefined;
-      let durationSeconds: number | null = null;
-      let distanceMeters: number | null = null;
-
-      if (edge.mode === "skip") {
-        status = "skipped";
-      } else if (edge.mode === "transit") {
-        if (edge.manualDurationMinutes != null && edge.manualDurationMinutes > 0) {
-          status = "manual";
-          durationSeconds = edge.manualDurationMinutes * 60;
-        } else {
-          status = "disabled";
-          missingReason = "routing_disabled";
-        }
-      } else if (!edge.exit || !edge.entrance) {
-        status = "missing_location";
-        missingReason = "missing_location";
-      } else if (route) {
-        status = "estimated";
-        durationSeconds = route.durationSeconds;
-        distanceMeters = route.distanceMeters;
-      } else if (active && online && cacheId && loadingKeys.has(cacheId)) {
-        status = "loading";
-      } else if (cacheId && failedKeys.has(cacheId)) {
-        status = "failed";
-        missingReason = "route_failed";
-      } else if (!routingSupported) {
-        status = "disabled";
-        missingReason = "routing_disabled";
-      } else if (!enabled) {
-        status = "disabled";
-        missingReason = "auto_routing_off";
-      } else if (!online) {
-        status = "disabled";
-        missingReason = "offline";
-      } else {
-        status = "loading";
-      }
-
-      const available = edge.availableMs;
-      const shortfallMinutes =
-        durationSeconds != null &&
-        available != null &&
-        available >= 0 &&
-        durationSeconds * 1000 > available
-          ? Math.ceil((durationSeconds * 1000 - available) / 60_000)
-          : undefined;
-
-      const leg: TravelLeg = {
-        date: edge.date,
-        fromEndpoint: edge.fromEndpoint,
-        toEndpoint: edge.toEndpoint,
-        toStopId: edge.to,
-        fromTitle: edge.fromTitle,
-        toTitle: edge.toTitle,
-        fromLocation: edge.fromLocation,
-        toLocation: edge.toLocation,
-        mode: edge.mode,
-        manualDurationMinutes: edge.manualDurationMinutes,
-        route,
-        durationSeconds,
-        distanceMeters,
-        status,
-        missingReason,
-        shortfallMinutes,
-      };
+      const leg = describeLeg(edge, route, {
+        loading: Boolean(active && online && cacheId && loadingKeys.has(cacheId)),
+        failed: Boolean(cacheId && failedKeys.has(cacheId)),
+        routingSupported,
+        enabled,
+        online,
+      });
 
       byFrom[edge.from] = leg;
       byPair.set(travelPairKey(edge.fromEndpoint, edge.toEndpoint), leg);
@@ -617,6 +632,29 @@ export function useDayTravel(
     return { legs: byFrom, legsByPairKey: byPair, legsByDate: byDate };
   }, [edges, results, saved, tripId, active, loadingKeys, failedKeys, routingSupported, enabled, online]);
 
+  const estimatePreviewLegs = useCallback<EstimatePreviewLegs>(async (previewEdges, signal) => {
+    const legs = new Map<string, TravelLeg>();
+    await Promise.all(previewEdges.map(async (edge) => {
+      const key = edge.key;
+      let route = key ? cache.current.get(tripId + key) ?? saved.get(key) : undefined;
+      if (!route && key && active && online) {
+        try {
+          await calculateBatch(api, [edge], signal, (_, part) => { route = part; });
+        } catch {
+          // A failed preview still offers manual time and other travel modes.
+        }
+      }
+      legs.set(travelPairKey(edge.fromEndpoint, edge.toEndpoint), describeLeg(edge, route, {
+        loading: false,
+        failed: Boolean(key && active && online && !route),
+        routingSupported,
+        enabled,
+        online,
+      }));
+    }));
+    return legs;
+  }, [active, api, enabled, online, routingSupported, saved, tripId]);
+
   const setTravelPreference = useCallback(
     async (
       fromEndpoint: string,
@@ -626,7 +664,7 @@ export function useDayTravel(
     ) => {
       const currentSnapshot = latestSnapshotRef.current;
       const targetTripId = currentSnapshot?.trip.id;
-      if (!targetTripId) return;
+      if (!targetTripId || !canEdit || !online) return;
       const key = travelPairKey(fromEndpoint, toEndpoint);
       const nextChoice: TravelChoiceInput = {
         mode,
@@ -637,7 +675,6 @@ export function useDayTravel(
         [targetTripId]: { ...(prev[targetTripId] ?? {}), [key]: nextChoice },
       }));
 
-      if (!canEdit || !online) return;
 
       const clearOverride = () => {
         setLocalOverridesByTrip((prev) => {
@@ -658,6 +695,7 @@ export function useDayTravel(
           manualDurationMinutes: nextChoice.manualDurationMinutes,
         });
         clearOverride();
+        latestSnapshotRef.current = updated;
         onSnapshotUpdated?.(updated);
       } catch (error) {
         // Revert optimistic override on failure and report clearly.
@@ -711,6 +749,7 @@ export function useDayTravel(
     legs,
     legsByPairKey,
     legsByDate,
+    estimatePreviewLegs,
     originsByDate,
     setMode,
     setTravelPreference,

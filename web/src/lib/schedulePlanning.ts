@@ -12,6 +12,7 @@ import {
   addDaysToIsoDate,
   chronologicalInsertIndex,
   compareLocalMoments,
+  inspectLocalMomentDst,
   diffIsoDays,
   formatDurationMs,
   formatMomentInline,
@@ -305,6 +306,7 @@ interface TransitionSource {
   title: string;
   start: LocalMoment | null;
   end: LocalMoment | null;
+  durationFromStart?: number;
   isLodging: boolean;
   isFixed: boolean;
 }
@@ -328,7 +330,7 @@ function evaluateTransition(
   target: ItineraryStop,
   leg: TravelLegSummary | undefined,
   bookedStopIds: ReadonlySet<string>,
-  tripHomeTimeZone: string | null | undefined,
+  _tripHomeTimeZone: string | null | undefined,
   direction: "previous" | "next" | "leg",
 ): NeighborScheduleIssue | null {
   const targetStart = target.start;
@@ -454,7 +456,15 @@ function evaluateTransition(
     };
   }
 
-  const availableMs = compareLocalMoments(source.end, targetStart);
+  // A duration can end in the second occurrence of a repeated local time.
+  // Compute the available window from the start instant to preserve that offset.
+  const duration = source.durationFromStart;
+  const anchor = duration != null && source.start ? source.start : source.end;
+  const elapsed = anchor.timeZone && targetStart.timeZone &&
+    inspectLocalMomentDst(anchor).status === "valid" && inspectLocalMomentDst(targetStart).status === "valid"
+    ? compareLocalMoments(anchor, targetStart)
+    : null;
+  const availableMs = elapsed == null ? null : elapsed - (duration ?? 0) * 60_000;
   if (availableMs === null) {
     return {
       id: makeIssueId(source.endpointKey, toEndpoint, "unknown_zone", `uncomparable:${source.end.time}-${targetStart.time}`),
@@ -506,7 +516,7 @@ function evaluateTransition(
 
   if (transferSeconds != null && transferSeconds * 1000 > availableMs) {
     const shortfallMinutes = Math.ceil((transferSeconds * 1000 - availableMs) / 60_000);
-    const arrivalMoment = addMinutesToLocalMoment(source.end, Math.round(transferSeconds / 60));
+    const arrivalMoment = addMinutesToLocalMoment(anchor, (duration ?? 0) + Math.round(transferSeconds / 60));
     const endInline = formatMomentInline(source.end, source.end.date !== target.dayDate, false);
     const arrivalText = arrivalMoment
       ? formatMomentInline(arrivalMoment, arrivalMoment.date !== target.dayDate, false)
@@ -542,14 +552,14 @@ function evaluateTransition(
   if (
     !isSkipped &&
     leg &&
-    (leg.status === "missing_location" || leg.status === "failed" || leg.status === "disabled")
+    (leg.status === "missing_location" || leg.status === "failed" || leg.status === "disabled" || leg.status === "loading")
   ) {
     const reasonText =
       leg.status === "missing_location"
         ? "missing pin"
         : leg.status === "failed"
           ? "route unavailable"
-          : "routing disabled";
+          : leg.status === "loading" ? "estimate pending" : "routing disabled";
     return {
       id: makeIssueId(source.endpointKey, toEndpoint, "unknown_transfer", `${leg.status}:${source.end.time}-${targetStart.time}`),
       direction,
@@ -568,26 +578,6 @@ function evaluateTransition(
     };
   }
 
-  // If neither moment has a zone AND the trip has no homeTimeZone, do not imply verified feasibility.
-  if (!source.end.timeZone && !targetStart.timeZone && !tripHomeTimeZone) {
-    return {
-      id: makeIssueId(source.endpointKey, toEndpoint, "unknown_zone", `no-trip-zone:${source.end.time}-${targetStart.time}`),
-      direction,
-      fromEndpoint: source.endpointKey,
-      toEndpoint,
-      fromStopId: source.stopId,
-      toStopId: target.id,
-      fromTitle: source.title,
-      toTitle: target.title,
-      kind: "unknown_zone",
-      severity: "unknown",
-      transferMinutes,
-      transferMode: leg?.mode,
-      sourceIsFixed: source.isFixed,
-      targetIsFixed,
-      message: `Time zone not set for ${source.title} or ${target.title} - local timing cannot be confirmed across zones.`,
-    };
-  }
 
   return null;
 }
@@ -658,6 +648,7 @@ export function evaluateDaySchedule(params: {
             title: prev.title,
             start: prev.start ?? null,
             end: resolveEffectiveEndMoment(prev),
+            durationFromStart: prev.end ? undefined : prev.durationMinutes ?? undefined,
             isLodging: prev.category === "lodging",
             isFixed: isFixedScheduleStop(prev, bookedStopIds),
           },
@@ -678,6 +669,7 @@ export function evaluateDaySchedule(params: {
               title: previousTimed.title,
               start: previousTimed.start ?? null,
               end: resolveEffectiveEndMoment(previousTimed),
+              durationFromStart: previousTimed.end ? undefined : previousTimed.durationMinutes ?? undefined,
               isLodging: previousTimed.category === "lodging",
               isFixed: isFixedScheduleStop(previousTimed, bookedStopIds),
             },
@@ -798,6 +790,7 @@ export function previewCandidateNeighbors(params: {
           title: prevStop.title,
           start: prevStop.start ?? null,
           end: resolveEffectiveEndMoment(prevStop),
+          durationFromStart: prevStop.end ? undefined : prevStop.durationMinutes ?? undefined,
           isLodging: prevStop.category === "lodging",
           isFixed: isFixedScheduleStop(prevStop, bookedStopIds),
         },
@@ -853,6 +846,7 @@ export function previewCandidateNeighbors(params: {
           title: candidate.title || "This stop",
           start: candidate.start ?? null,
           end: resolveEffectiveEndMoment(candidate),
+          durationFromStart: candidate.end ? undefined : candidate.durationMinutes ?? undefined,
           isLodging: candidate.category === "lodging",
           isFixed: isFixedScheduleStop(candidate, bookedStopIds),
         },

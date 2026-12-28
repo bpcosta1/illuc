@@ -50,6 +50,12 @@ For installations that previously used `ILLUC_PASSWORD`, complete these steps.
 1. Follow [Updating Illuc](#updating-illuc). Migration V4 clears shared sessions while preserving existing trips.
 2. Follow the [first sign-in steps](#quick-start). Completing setup assigns all unowned legacy trips to the first administrator. Remove the ignored `ILLUC_PASSWORD` variable from `.env`.
 
+## Plan visit times and travel
+
+Activities and meals can have a local start time and either a duration or an explicit end. A visit can also be saved without a start or a pin. Visits with linked bookings are fixed when you shift flexible plans to new trip dates. Review the date warning before moving a fixed item. Its reservation times are edited separately in Bookings.
+
+Use a travel row between visits, or between a stay origin and the first visit, to choose walking, cycling, driving, a manually timed public transport leg, or skip. The choice belongs to the ordered pair of endpoints and appears on both clients after refresh. A manual time or skip works when automatic routing is off or unavailable. Day totals identify how many legs are missing estimates. Schedule previews compare both neighbors and show minutes short when enough timing information is available.
+
 ## Configuration options
 
 Defaults work without an environment file. For overrides, create a private `.env` next to `docker-compose.yaml` (`chmod 600 .env`). See the [example](../.env.example).
@@ -90,7 +96,7 @@ Clients fetch style JSON, tiles, fonts, and sprites directly. The asset host can
 
 For downloads and custom style permissions see [Android offline basemaps](../android/MAPS.md#offline-basemaps).
 
-The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. With routing enabled, opening the itinerary or comparing map days can automatically send the mode and waypoint coordinates to the router. Set `ILLUC_MAP_ROUTER=disabled` to prevent this installation-wide. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores saved places and legacy route records in PostgreSQL. Current clients can reuse matching route legs from those records. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
+The Illuc server sends search text and its optional location bias, reverse coordinates, or the area and query of a places search to the corresponding provider. With routing enabled, opening the itinerary, previewing a visit or move, or comparing map days can automatically send the mode and waypoint coordinates to the router. Set `ILLUC_MAP_ROUTER=disabled` to prevent this installation-wide. Trip titles, bookings, identities, and notes stay in Illuc. Manually saving a pin or reading a snapshot makes no lookup or routing request. The server stores saved places and legacy route records in PostgreSQL. Current clients can reuse matching route legs from those records. [Geoapify privacy guidance](https://www.geoapify.com/maps-geocoding-routing-apis-gdpr-compliant-application/)
 
 If the basemap is blank, check the client can reach the style and every referenced asset over HTTPS on an HTTPS installation. Check CORS on each cross-origin asset host. For missing search or route controls, inspect `GET /api/v1/maps/config` with an authenticated session and check the matching selector and key or local URL. An enabled capability reports configuration and can still fail if its upstream is down. Wait for the retry interval after a 429, and check provider connectivity for 502/504. For a regional 422, check that the waypoints fall within a connected part of the routing graph. A map outage does not prevent manual edits.
 

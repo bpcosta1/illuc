@@ -63,10 +63,12 @@ import {
   formatVisitDuration,
   getBookedStopIdSet,
   previewCandidateNeighbors,
+  resolveEffectiveEndMoment,
   type NeighborScheduleIssue,
 } from "../lib/schedulePlanning";
 import type { ResolvedTripSearchScope } from "../lib/searchScope";
-import type { TravelLeg } from "../lib/useDayTravel";
+import type { EstimatePreviewLegs } from "../lib/useDayTravel";
+import { useCandidateTravel } from "../lib/useCandidateTravel";
 import { Attribution } from "./maps/Attribution";
 import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
@@ -80,7 +82,8 @@ interface StopFormModalProps {
   days?: TripSnapshot["days"];
   savedPlaces: SavedPlace[];
   tripBookings?: TripBooking[];
-  travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
+  estimatePreviewLegs?: EstimatePreviewLegs;
+  onTravelPreferenceSaved?: (snapshot: TripSnapshot) => void;
   travelPreferences?: readonly TravelLegPreference[];
   defaultDayDate: string;
   defaultCategory?: StopCategory;
@@ -94,12 +97,6 @@ interface StopFormModalProps {
   onClose: () => void;
   onSaved: (snapshot: TripSnapshot, savedStop: ItineraryStop) => void;
   onOpenBooking?: (bookingId: string) => void;
-  onSetTravelMode?: (
-    fromEndpoint: string,
-    mode: TravelLegMode,
-    manualDurationMinutes?: number | null,
-    toEndpoint?: string,
-  ) => void;
   onMoveStop?: (stop: ItineraryStop) => void;
   onReloadLatest: () => Promise<TripSnapshot | null>;
 }
@@ -127,7 +124,8 @@ export function StopFormModal({
   days = [],
   savedPlaces,
   tripBookings = [],
-  travelLegsByPairKey,
+  estimatePreviewLegs,
+  onTravelPreferenceSaved,
   travelPreferences,
   defaultDayDate,
   defaultCategory,
@@ -141,7 +139,6 @@ export function StopFormModal({
   onClose,
   onSaved,
   onOpenBooking,
-  onSetTravelMode,
   onMoveStop,
   onReloadLatest,
 }: StopFormModalProps) {
@@ -356,69 +353,73 @@ export function StopFormModal({
     return ids;
   }, [tripBookings, linkedBookingIds, initialStop]);
 
-  const neighborPreview = useMemo(() => {
-    const candidateId = initialStop?.id ?? "draft-candidate";
-    const startMoment =
-      draft.start.enabled && draft.start.date && draft.start.time
-        ? {
-            date: draft.start.date,
-            time: draft.start.time,
-            timeZone: draft.start.timeZone.trim() || null,
-          }
-        : null;
-    const endMoment =
-      draft.end.enabled && draft.end.date && draft.end.time
-        ? {
-            date: draft.end.date,
-            time: draft.end.time,
-            timeZone: draft.end.timeZone.trim() || null,
-          }
-        : null;
-    const candidate: ItineraryStop = {
-      id: candidateId,
+  const candidate = useMemo<ItineraryStop>(() => {
+    const parsed = parseStopDraft({ ...draft, bookings: [] }).createPayload(0);
+    return {
+      start: parsed.start,
+      end: parsed.end,
+      durationMinutes: parsed.durationMinutes,
+      location: parsed.location,
+      arrivalLocation: parsed.arrivalLocation,
+      savedPlaceId: parsed.savedPlaceId,
+      notes: parsed.notes,
+      id: initialStop?.id ?? "draft-candidate",
       tripId: trip.id,
       dayDate: draft.dayDate,
       position: initialStop?.position ?? 0,
       category: draft.category,
-      title: draft.title.trim() || "This stop",
-      notes: draft.notes.trim() || null,
-      start: startMoment,
-      end: endMoment,
-      durationMinutes: parsedDurationMinutes,
-      location: initialStop?.location ?? null,
-      arrivalLocation: initialStop?.arrivalLocation ?? null,
-      savedPlaceId: draft.savedPlaceId ?? null,
+      title: draft.title.trim() || "This visit",
       bookings: initialStop?.bookings ?? [],
-      createdAt: initialStop?.createdAt ?? "2026-01-01T00:00:00Z",
-      updatedAt: initialStop?.updatedAt ?? "2026-01-01T00:00:00Z",
+      createdAt: initialStop?.createdAt ?? "",
+      updatedAt: initialStop?.updatedAt ?? "",
     };
-    const targetDayStops = days.find((d) => d.date === draft.dayDate)?.stops ?? [];
-    return previewCandidateNeighbors({
-      candidate,
-      targetDayStops,
-      allDays: days,
-      travelLegsByKey: travelLegsByPairKey ?? new Map(),
-      preferences: travelPreferences,
-      bookedStopIds,
-      tripHomeTimeZone: trip.homeTimeZone,
-    });
-  }, [
-    initialStop,
-    draft.dayDate,
-    draft.category,
-    draft.title,
-    draft.notes,
-    draft.start,
-    draft.end,
-    draft.savedPlaceId,
-    parsedDurationMinutes,
-    days,
-    travelLegsByPairKey,
-    travelPreferences,
+  }, [draft, initialStop, trip.id]);
+  const plannedEnd = resolveEffectiveEndMoment(candidate);
+  const targetDayStops = days.find((day) => day.date === draft.dayDate)?.stops ?? [];
+  const others = targetDayStops.filter((stop) => stop.id !== candidate.id);
+  const sameDay = initialStop?.dayDate === candidate.dayDate;
+  const startChanged = candidate.start != null &&
+    JSON.stringify(candidate.start) !== JSON.stringify(initialStop?.start);
+  const position = candidate.start && (startChanged || !sameDay)
+    ? chronologicalInsertIndex(others, candidate.start)
+    : sameDay ? initialStop?.position ?? others.length : others.length;
+  const previewLegs = useCandidateTravel(candidate, targetDayStops, days, position, travelPreferences, estimatePreviewLegs);
+  const neighborPreview = previewCandidateNeighbors({
+    candidate,
+    targetDayStops,
+    allDays: days,
+    explicitPosition: position,
+    travelLegsByKey: previewLegs ?? new Map(),
+    preferences: travelPreferences,
     bookedStopIds,
-    trip.id,
-    trip.homeTimeZone,
-  ]);
+    tripHomeTimeZone: trip.homeTimeZone,
+  });
+
+  async function savePreviewMode(fromEndpoint: string, toEndpoint: string, mode: TravelLegMode, manualDurationMinutes?: number | null) {
+    if (!onTravelPreferenceSaved || saving) return;
+    setSaving(true);
+    setSubmitError(null);
+    try {
+      const updated = await api.upsertTravelLegPreference(trip.id, {
+        expectedRevision: baseRevision, fromEndpoint, toEndpoint, mode, manualDurationMinutes,
+      });
+      setBaseRevision(updated.trip.revision);
+      onTravelPreferenceSaved(updated);
+    } catch (error) {
+      if (isStaleRevisionError(error)) {
+        setConflict({
+          expectedRevision: baseRevision,
+          currentRevision: error.currentRevision,
+          reloadedSnapshot: null,
+          serverStop: null,
+          deletedOnServer: false,
+        });
+      }
+      setSubmitError(isApiError(error) ? error.message : "Could not save travel mode.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const bookingTimingWarnings = useMemo(() => {
     if (mode !== "edit" || !initialStop || !original) return [];
@@ -434,47 +435,15 @@ export function StopFormModal({
     ];
   }, [mode, initialStop, original, linkedBookingIds.size, draft.dayDate, draft.start, draft.end]);
 
-  const applyDurationMinutes = (rawMinutes: string) => {
-    const trimmed = rawMinutes.trim();
-    const num = Number(trimmed);
-    const valid = trimmed !== "" && Number.isInteger(num) && num >= 1 && num <= 10080;
-    setDraft((prev) => {
-      if (!valid) {
-        return { ...prev, durationMinutes: rawMinutes };
-      }
-      if (prev.start.enabled && prev.start.date && prev.start.time) {
-        const computed = addMinutesToLocalMoment(
-          {
-            date: prev.start.date,
-            time: prev.start.time,
-            timeZone: prev.start.timeZone.trim() || null,
-          },
-          num,
-        );
-        if (computed) {
-          return {
-            ...prev,
-            durationMinutes: String(num),
-            end: {
-              enabled: true,
-              date: computed.date,
-              time: computed.time,
-              timeZone: computed.timeZone ?? prev.start.timeZone,
-            },
-          };
-        }
-      }
-      return { ...prev, durationMinutes: String(num) };
-    });
-  };
-
-  const clearPlannedDuration = () => {
+  const applyDurationMinutes = (durationMinutes: string) => {
     setDraft((prev) => ({
       ...prev,
-      durationMinutes: "",
-      end: prev.start.enabled ? { ...prev.end, enabled: false } : prev.end,
+      durationMinutes,
+      end: durationMinutes.trim() ? { ...prev.end, enabled: false } : prev.end,
     }));
   };
+
+  const clearPlannedDuration = () => setDraft((prev) => ({ ...prev, durationMinutes: "" }));
 
   const handleAdjustFromPreview = (issue: NeighborScheduleIssue) => {
     const shift = issue.shortfallMinutes ?? issue.overlapMinutes;
@@ -537,9 +506,9 @@ export function StopFormModal({
         if (nextEnd) {
           return {
             ...prev,
-            durationMinutes: String(shorter),
+            durationMinutes: prev.end.enabled ? "" : String(shorter),
             end: {
-              enabled: true,
+              enabled: prev.end.enabled,
               date: nextEnd.date,
               time: nextEnd.time,
               timeZone: nextEnd.timeZone ?? prev.start.timeZone,
@@ -1403,36 +1372,7 @@ export function StopFormModal({
                     date: prev.start.date || prev.dayDate,
                     timeZone: prev.start.timeZone || trip.homeTimeZone || "",
                   };
-                  const dur = Number(prev.durationMinutes.trim());
-                  const hasValidDur =
-                    prev.durationMinutes.trim() !== "" &&
-                    Number.isInteger(dur) &&
-                    dur >= 1 &&
-                    dur <= 10080;
-                  let nextEnd = prev.end;
-                  if (time && hasValidDur) {
-                    const computed = addMinutesToLocalMoment(
-                      {
-                        date: nextStart.date,
-                        time,
-                        timeZone: nextStart.timeZone.trim() || null,
-                      },
-                      dur,
-                    );
-                    if (computed) {
-                      nextEnd = {
-                        enabled: true,
-                        date: computed.date,
-                        time: computed.time,
-                        timeZone: computed.timeZone ?? nextStart.timeZone,
-                      };
-                    }
-                  }
-                  return {
-                    ...prev,
-                    start: nextStart,
-                    end: nextEnd,
-                  };
+                  return { ...prev, start: nextStart };
                 })
               }
             />
@@ -1499,8 +1439,8 @@ export function StopFormModal({
             </div>
             <p className="field-hint">
               {draft.start.enabled && draft.start.time
-                ? draft.end.enabled && draft.end.time
-                  ? `Planned end: ${draft.end.date !== draft.dayDate ? `${draft.end.date} ` : ""}${draft.end.time}`
+                ? plannedEnd
+                  ? `Planned end ${plannedEnd.date !== draft.dayDate ? `${plannedEnd.date} ` : ""}${plannedEnd.time}`
                   : "Pick a duration or set an explicit end time to verify travel fit with neighboring stops."
                 : "You can save an expected duration even without a start time."}
             </p>
@@ -1535,12 +1475,7 @@ export function StopFormModal({
                   }
                 : undefined
             }
-            onChangeMode={
-              initialStop && onSetTravelMode
-                ? (fromEndpoint, toEndpoint, nextMode, manualMinutes) =>
-                    onSetTravelMode(fromEndpoint, nextMode, manualMinutes, toEndpoint)
-                : undefined
-            }
+            onChangeMode={initialStop && onTravelPreferenceSaved && !saving ? savePreviewMode : undefined}
           />
         )}
 
@@ -1707,6 +1642,7 @@ export function StopFormModal({
                             : draft.start.date || draft.dayDate;
                         setDraft((prev) => ({
                           ...prev,
+                          durationMinutes: enabled ? "" : prev.durationMinutes,
                           end: {
                             ...prev.end,
                             enabled,
@@ -1752,29 +1688,7 @@ export function StopFormModal({
                           type="date"
                           value={draft.end.date}
                           onChange={(value) =>
-                            setDraft((prev) => {
-                              const nextEnd = { ...prev.end, date: value };
-                              const nextDur =
-                                prev.start.enabled && prev.start.date && prev.start.time && value && nextEnd.time
-                                  ? computeDurationMinutes(
-                                      {
-                                        date: prev.start.date,
-                                        time: prev.start.time,
-                                        timeZone: prev.start.timeZone.trim() || null,
-                                      },
-                                      {
-                                        date: value,
-                                        time: nextEnd.time,
-                                        timeZone: nextEnd.timeZone.trim() || null,
-                                      },
-                                    )
-                                  : null;
-                              return {
-                                ...prev,
-                                end: nextEnd,
-                                durationMinutes: nextDur != null ? String(nextDur) : prev.durationMinutes,
-                              };
-                            })
+                            setDraft((prev) => ({ ...prev, end: { ...prev.end, date: value }, durationMinutes: "" }))
                           }
                         />
                         {errorFor("end.date") && (
@@ -1793,29 +1707,7 @@ export function StopFormModal({
                           type="time"
                           value={draft.end.time}
                           onChange={(value) =>
-                            setDraft((prev) => {
-                              const nextEnd = { ...prev.end, time: value };
-                              const nextDur =
-                                prev.start.enabled && prev.start.date && prev.start.time && nextEnd.date && value
-                                  ? computeDurationMinutes(
-                                      {
-                                        date: prev.start.date,
-                                        time: prev.start.time,
-                                        timeZone: prev.start.timeZone.trim() || null,
-                                      },
-                                      {
-                                        date: nextEnd.date,
-                                        time: value,
-                                        timeZone: nextEnd.timeZone.trim() || null,
-                                      },
-                                    )
-                                  : null;
-                              return {
-                                ...prev,
-                                end: nextEnd,
-                                durationMinutes: nextDur != null ? String(nextDur) : prev.durationMinutes,
-                              };
-                            })
+                            setDraft((prev) => ({ ...prev, end: { ...prev.end, time: value }, durationMinutes: "" }))
                           }
                         />
                         {errorFor("end.time") && (

@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okio.Buffer
@@ -493,6 +494,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration3To4,
                     IllucDatabase.migration4To5,
                     IllucDatabase.migration5To6,
+                    IllucDatabase.migration6To7,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -541,7 +543,7 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV5 = Room.databaseBuilder(context, IllucDatabase::class.java, v4Name)
-                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6)
+                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6, IllucDatabase.migration6To7)
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -587,7 +589,7 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV6 = Room.databaseBuilder(context, IllucDatabase::class.java, v5Name)
-                    .addMigrations(IllucDatabase.migration5To6)
+                    .addMigrations(IllucDatabase.migration5To6, IllucDatabase.migration6To7)
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -608,7 +610,62 @@ class OfflineRepositoryAndIsolationTest {
     }
 
     @Test
-    fun `empty named days, collections, trip bookings, and savedPlaceId survive offline cold restart`() = runTest {
+    fun `Room 6 to 7 retains cached visits and requests preference backfill`() = runTest {
+        val name = "migration-6-to-7-test.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        try {
+            val schema = File("schemas/app.illuc.android.data.local.IllucDatabase/6.json").readText()
+            val old = Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sqlite ->
+                old.getValue("entities").jsonArray.forEach { item ->
+                    val entity = item.jsonObject
+                    val table = entity.getValue("tableName").jsonPrimitive.content
+                    val statements = listOf(entity.getValue("createSql")) +
+                        entity["indices"]?.jsonArray.orEmpty().map { it.jsonObject.getValue("createSql") }
+                    statements.forEach { sqlite.execSQL(it.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+                }
+                old.getValue("setupQueries").jsonArray.forEach { sqlite.execSQL(it.jsonPrimitive.content) }
+                sqlite.execSQL(
+                    """
+                    INSERT INTO trips (namespaceKey, id, title, revision, createdAt, updatedAt,
+                        snapshotVersion, generatedAt, lastRefreshedAtEpochMillis, mapsSynced)
+                    VALUES ('ns', 'trip', 'Existing trip', 7, '', '', 1, '', 0, 1)
+                    """.trimIndent(),
+                )
+                sqlite.execSQL(
+                    """
+                    INSERT INTO stops (namespaceKey, id, tripId, dayDate, position, category, title,
+                        startDate, startTime, startTimeZone, createdAt, updatedAt)
+                    VALUES ('ns', 'visit', 'trip', '2026-05-15', 0, 'food', 'Lunch',
+                        '2026-05-15', '12:30', 'Europe/Lisbon', '', '')
+                    """.trimIndent(),
+                )
+                sqlite.version = 6
+            }
+            val migrated = Room.databaseBuilder(context, IllucDatabase::class.java, name)
+                .addMigrations(IllucDatabase.migration6To7)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val dao = migrated.illucDao()
+                assertEquals(false, dao.getTrip("ns", "trip")?.mapsSynced)
+                val visit = dao.observeStopsForTrip("ns", "trip").first().single()
+                assertEquals("12:30", visit.startTime)
+                assertEquals("Europe/Lisbon", visit.startTimeZone)
+                assertNull(visit.durationMinutes)
+                assertTrue(dao.observeTravelLegPreferences("ns", "trip").first().isEmpty())
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun `empty named days, collections, trip bookings, duration, and travel preferences survive offline cold restart`() = runTest {
         val dbName = "planning-offline-test.db"
         context.deleteDatabase(dbName)
         val prefs = context.getSharedPreferences("test_prefs", Context.MODE_PRIVATE)
@@ -656,6 +713,15 @@ class OfflineRepositoryAndIsolationTest {
                       "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" }
                     }
                   ],
+                  "travelLegPreferences": [
+                    {
+                      "fromEndpoint": "stay:hotel-a",
+                      "toEndpoint": "stop:stop-bolsa",
+                      "mode": "transit",
+                      "manualDurationMinutes": 25,
+                      "updatedAt": "2026-05-10T10:00:00Z"
+                    }
+                  ],
                   "days": [
                     {
                       "date": "2026-05-14",
@@ -676,6 +742,7 @@ class OfflineRepositoryAndIsolationTest {
                           "category": "activity",
                           "title": "Palacio da Bolsa",
                           "savedPlaceId": "place-bolsa",
+                          "durationMinutes": 45,
                           "start": { "date": "2026-05-15", "time": "12:30", "timeZone": "Europe/Lisbon" },
                           "notes": "Meet at main door.",
                           "bookings": [],
@@ -728,6 +795,12 @@ class OfflineRepositoryAndIsolationTest {
                 assertEquals(listOf("stop-bolsa"), snap.bookings.single().stopIds)
                 val stop = snap.allStops.single()
                 assertEquals("place-bolsa", stop.savedPlaceId)
+                assertEquals(45, stop.durationMinutes)
+                val preference = snap.travelLegPreferences.single()
+                assertEquals("stay:hotel-a", preference.fromEndpoint)
+                assertEquals("stop:stop-bolsa", preference.toEndpoint)
+                assertEquals("transit", preference.mode.apiValue)
+                assertEquals(25, preference.manualDurationMinutes)
                 // Saved place notes and visit notes stay completely independent.
                 assertEquals("Book the English tour.", snap.savedPlaces.single().notes)
                 assertEquals("Meet at main door.", stop.notes)

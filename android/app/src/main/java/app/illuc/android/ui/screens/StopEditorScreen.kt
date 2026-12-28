@@ -111,6 +111,7 @@ internal fun StopEditorScreen(
     onLocationLookup: suspend (MapLookup, Map<String, String>) -> ApiResult<List<PlaceLocation>>,
     onReloadConflict: (keepDraft: Boolean) -> Unit,
     onClose: () -> Unit,
+    schedulePreviewContent: (@Composable (onAdjustTime: () -> Unit, onMoveDay: () -> Unit) -> Unit)? = null,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
@@ -516,6 +517,7 @@ internal fun StopEditorScreen(
                             showEndMoment = enabled
                             onUpdateDraft { prev ->
                                 if (enabled) prev.copy(
+                                    durationMinutes = "",
                                     endDate = prev.endDate.ifBlank { prev.startDate.ifBlank { prev.dayDate } },
                                     endTimeZone = prev.endTimeZone.ifBlank { prev.startTimeZone },
                                 ) else prev.copy(endDate = "", endTime = "", endTimeZone = "")
@@ -524,6 +526,43 @@ internal fun StopEditorScreen(
                 }
             }
         }
+        if (draft.category == StopCategory.ACTIVITY || draft.category == StopCategory.FOOD) {
+            if (!showEndMoment) {
+                IllucLabeledTextField(
+                    value = draft.durationMinutes,
+                    onValueChange = { value -> onUpdateDraft { it.copy(durationMinutes = value) } },
+                    label = "Duration in minutes (optional)",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = state.fieldErrors["durationMinutes"] != null,
+                    supportingText = state.fieldErrors["durationMinutes"]?.let { error -> { Text(error) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text(
+                if (draft.linkedBookingIds.isEmpty() && draft.original?.bookings.isNullOrEmpty()) {
+                    if (draft.startTime.isBlank()) "Unscheduled visit" else "Flexible plan"
+                } else {
+                    "Linked confirmation · Reservation times are managed in Bookings"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+        }
+        val original = draft.original
+        if (original != null &&
+            (isTravelLeg || isLodging || draft.linkedBookingIds.isNotEmpty() || original.bookings.isNotEmpty()) &&
+            (draft.dayDate != original.dayDate || draft.buildStartMoment() != original.start ||
+                draft.buildEndMoment() != original.end)
+        ) {
+            FixedConfirmationShiftCard(
+                warnings = listOf("These edits change the itinerary plan. Review linked reservation times in Bookings."),
+            )
+        }
+        schedulePreviewContent?.invoke(
+            { timeTarget = StopTimeTarget.START },
+            { dateTarget = StopDateTarget.DAY },
+        )
         if (!isTravelLeg && !separateDate && !timingErrors) {
             TextButton(onClick = { showTimingOptions = !showTimingOptions }) {
                 Text(if (showTimingOptions) "Hide start details" else

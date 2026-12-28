@@ -268,6 +268,25 @@ describe("schedulePlanning and dayOrigins", () => {
     });
   });
 
+  it("does not lose the elapsed offset when duration ends in a repeated local hour", () => {
+    const date = "2026-10-25";
+    const timeZone = "Europe/Lisbon";
+    const start = mkStop("first", { dayDate: date, start: { date, time: "00:30", timeZone }, durationMinutes: 120 });
+    const next = mkStop("booked", { dayDate: date, start: { date, time: "02:00", timeZone } });
+    const key = travelPairKey("stop:first", "stop:booked");
+    const result = evaluateDaySchedule({
+      dayDate: date,
+      stops: [start, next],
+      bookedStopIds: new Set([next.id]),
+      tripHomeTimeZone: timeZone,
+      travelLegsByKey: new Map([[key, {
+        fromEndpoint: "stop:first", toEndpoint: "stop:booked", toStopId: next.id,
+        mode: "walking", status: "estimated", durationSeconds: 40 * 60, distanceMeters: null,
+      }]]),
+    });
+    expect(result.allIssues[0]?.shortfallMinutes).toBe(10);
+  });
+
   it("derives stay origins May 15 through 18 inclusive without using checkout time as departure", () => {
     const stay = mkStop("hotel-1", {
       dayDate: "2027-05-14",

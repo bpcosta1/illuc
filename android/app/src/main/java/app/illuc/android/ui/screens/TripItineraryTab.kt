@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Edit
@@ -39,14 +37,10 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FlightLand
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,6 +85,8 @@ import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.maps.DayConnectionKey
 import app.illuc.android.ui.maps.dayColor
 import app.illuc.android.ui.maps.DayRouteState
+import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.util.SchedulePlanningEngine
 import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.theme.LocalIllucColors
@@ -127,8 +123,10 @@ internal fun TripItineraryTab(
     onDeleteStop: (ItineraryStop) -> Unit,
     onLinkBookingForStop: (ItineraryStop) -> Unit,
     onOpenTicketShortcut: (TripBooking, List<TicketWithOfflineState>, String) -> Unit,
-    onChangeConnectionMode: (String, DayConnectionKey, RouteMode) -> Unit,
-    onToggleConnectionSkip: (String, DayConnectionKey, Boolean) -> Unit,
+    onSetTravelMode: (DayConnectionKey, TravelLegMode, Int?) -> Unit,
+    keptConflictIds: Set<String>,
+    onKeepConflict: (String) -> Unit,
+    canChangeTravelMode: Boolean,
     onCopiedFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
@@ -145,9 +143,82 @@ internal fun TripItineraryTab(
     val dayExtras = remember(snapshot, activeDay?.date) {
         activeDay?.date?.let { TripPlanningLogic.buildDayExtras(snapshot, it) }
     }
-    val timeConflicts = remember(activeDay?.stops) {
-        activeDay?.stops?.let { TripPlanningLogic.findSameDayTimeConflicts(it) }.orEmpty()
+    val bookedIds = remember(effectiveBookings) { effectiveBookings.flatMap { it.stopIds }.toSet() }
+    val issuesByDay = remember(days, dayRouteStates, bookedIds, snapshot.trip.homeTimeZone) {
+        days.associate { day ->
+            val route = dayRouteStates[day.date]
+            day.date to SchedulePlanningEngine.evaluateDaySchedule(
+                day.date, day.stops, route?.dayOrigin, route?.legSummariesByEndpoint.orEmpty(),
+                bookedIds, snapshot.trip.homeTimeZone,
+            ).issuesByStopId
+        }
     }
+
+    @Composable
+    fun TravelBefore(day: ItineraryDay, index: Int, stop: ItineraryStop) {
+        val route = dayRouteStates[day.date]
+        val origin = route?.dayOrigin
+        val previous = day.stops.getOrNull(index - 1)
+        val fromId = previous?.id ?: origin?.sourceId
+        val connection = fromId?.let { DayConnectionKey(it, stop.id) }
+        val summary = connection?.let { route?.legSummariesByEndpoint?.get(it.toEndpointPair()) }
+        var showModes by remember(connection) { mutableStateOf(false) }
+        val changeMode = canChangeTravelMode && !isMutating && summary != null
+
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            if (summary != null) {
+                val fromLocation = previous?.let { TripPlanningLogic.stopExitLocation(it, day.date) } ?: origin?.location
+                val routeMode = summary.mode.toRouteModeOrNull()
+                val handoff = TripPlanningLogic.buildDirectionsHandoff(
+                    stop.location, fromLocation.takeIf { routeMode != null }, routeMode ?: RouteMode.WALKING,
+                )
+                if (previous == null && origin != null) {
+                    Text("From ${origin.title}", style = MaterialTheme.typography.labelMedium, color = colors.secondaryText)
+                }
+                val estimate = route?.legsByKey?.get(connection)?.let { DayRoutingEngine.formatInlineEstimate(it) }
+                    ?: travelEstimateLabel(summary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (changeMode) {
+                        TextButton(onClick = { showModes = true }) { Text(estimate) }
+                    } else {
+                        Text(estimate, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (handoff != null && stop.location != null) {
+                        TextButton(onClick = {
+                            openExternalDirections(context, stop.location, onCopiedFeedback, origin = fromLocation.takeIf { routeMode != null }, mode = routeMode ?: RouteMode.WALKING)
+                        }) { Text(handoff.actionLabel) }
+                    }
+                }
+                if (showModes && changeMode) {
+                    TravelModeDialog(
+                        currentMode = summary.mode,
+                        currentMinutes = summary.manualDurationMinutes,
+                        fromTitle = previous?.title ?: origin?.title.orEmpty(),
+                        toTitle = stop.title,
+                        onChoose = { mode, minutes ->
+                            showModes = false
+                            onSetTravelMode(connection, mode, minutes)
+                        },
+                        onDismiss = { showModes = false },
+                    )
+                }
+            }
+            issuesByDay[day.date]?.get(stop.id).orEmpty().forEach { issue ->
+                LegConflictBanner(
+                    issue = issue,
+                    kept = issue.id in keptConflictIds,
+                    canEdit = canEdit && !isMutating,
+                    onEdit = { onEditStop(stop) },
+                    onMove = { onMoveStopToDay(stop) },
+                    onChangeMode = if (changeMode) ({ showModes = true }) else null,
+                    onKeepConflict = if (issue.severity == app.illuc.android.util.NeighborIssueSeverity.CONFLICT) {
+                        { onKeepConflict(issue.id) }
+                    } else null,
+                )
+            }
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -257,6 +328,7 @@ internal fun TripItineraryTab(
                     canEdit = canEdit,
                     onEditDay = { onEditDay(activeDay) },
                 )
+                TravelTotalsBanner(dayRouteStates[activeDay.date]?.orderedLegSummaries.orEmpty(), Modifier.padding(horizontal = 16.dp))
             }
 
             // Cross-day arrivals landing today
@@ -271,25 +343,7 @@ internal fun TripItineraryTab(
                             ?: "From ${DateTimeFormatting.formatMapDayPill(arrivalStop.dayDate)}",
                         onClick = { onEditStop(arrivalStop) },
                     )
-                    val firstStop = activeDay.stops.firstOrNull()
-                    if (firstStop != null) {
-                        val arrivalKey = DayConnectionKey("arrival/${arrivalStop.id}", firstStop.id)
-                        val arrivalOrigin = arrivalStop.arrivalLocation
-                        val firstDestination = firstStop.location ?: firstStop.arrivalLocation
-                        InlineTravelConnectorRow(
-                            dayDate = activeDay.date,
-                            connectionKey = arrivalKey,
-                            dayRouteState = dayRouteStates[activeDay.date],
-                            originLocation = arrivalOrigin,
-                            destinationLocation = firstDestination,
-                            menuBackdrop = menuBackdrop,
-                            onChangeMode = onChangeConnectionMode,
-                            onToggleSkip = onToggleConnectionSkip,
-                            onDirections = { loc, origin, mode ->
-                                openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
-                            },
-                        )
-                    }
+
                 }
             }
 
@@ -347,7 +401,6 @@ internal fun TripItineraryTab(
             } else {
                 itemsIndexed(activeDay.stops, key = { _, stop -> stop.id }) { index, stop ->
                     val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
-                    val nextStop = activeDay.stops.getOrNull(index + 1)
                     val (precedingOrigin, precedingFromId) = TripPlanningLogic.resolvePrecedingOrigin(
                         dayDate = activeDay.date,
                         dayStops = activeDay.stops,
@@ -358,48 +411,22 @@ internal fun TripItineraryTab(
                         val dayRouteState = dayRouteStates[activeDay.date]
                         val inKey = DayConnectionKey(fromId, stop.id)
                         dayRouteState?.legsByKey?.get(inKey)?.mode
-                            ?: dayRouteState?.modeOverrides?.get(inKey)
+                            ?: dayRouteState?.modeByKey?.get(inKey)?.toRouteModeOrNull()
                     } ?: RouteMode.WALKING
                     val stopDirectionsHandoff = TripPlanningLogic.buildDirectionsHandoff(
                         destination = stop.location ?: stop.arrivalLocation,
                         origin = precedingOrigin,
                         mode = incomingMode,
                     )
-                    val connectorSlot: (@Composable () -> Unit)? = if (nextStop != null) {
-                        val connKey = DayConnectionKey(stop.id, nextStop.id)
-                        val exitLoc = TripPlanningLogic.stopExitLocation(stop, activeDay.date)
-                        val nextDestLoc = nextStop.location ?: nextStop.arrivalLocation
-                        if (exitLoc != null && nextDestLoc != null) {
-                            {
-                                InlineTravelConnectorRow(
-                                    dayDate = activeDay.date,
-                                    connectionKey = connKey,
-                                    dayRouteState = dayRouteStates[activeDay.date],
-                                    originLocation = exitLoc,
-                                    destinationLocation = nextDestLoc,
-                                    menuBackdrop = menuBackdrop,
-                                    onChangeMode = onChangeConnectionMode,
-                                    onToggleSkip = onToggleConnectionSkip,
-                                    onDirections = { loc, origin, mode ->
-                                        openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
-                                    },
-                                )
-                            }
-                        } else {
-                            null
-                        }
-                    } else {
-                        null
-                    }
-
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        TravelBefore(activeDay, index, stop)
                         TimelineStopItem(
                             stop = stop,
                             number = index + 1,
                             dayTint = Color(dayColor(days.indexOf(activeDay))),
                             showDateTag = false,
                             selected = selectedStopId == stop.id,
-                            conflictNote = timeConflicts[stop.id],
+                            conflictNote = null,
                             linkedBookings = stopBookings,
                             ticketsByBookingId = ticketsByBookingId,
                             tripHomeTimeZone = snapshot.trip.homeTimeZone,
@@ -431,7 +458,6 @@ internal fun TripItineraryTab(
                             onMoveToDay = { onMoveStopToDay(stop) },
                             onLinkBooking = { onLinkBookingForStop(stop) },
                             onDelete = { onDeleteStop(stop) },
-                            inlineConnector = connectorSlot,
                         )
                     }
                 }
@@ -477,6 +503,7 @@ internal fun TripItineraryTab(
                             canEdit = canEdit,
                             onEditDay = { onEditDay(day) },
                         )
+                        TravelTotalsBanner(dayRouteStates[day.date]?.orderedLegSummaries.orEmpty(), Modifier.padding(horizontal = 16.dp))
                     }
                     if (day.stops.isEmpty()) {
                         item(key = "all_empty_${day.date}") {
@@ -500,13 +527,14 @@ internal fun TripItineraryTab(
                             val incomingMode = precedingFromId?.let { fromId ->
                                 val key = DayConnectionKey(fromId, stop.id)
                                 val state = dayRouteStates[day.date]
-                                state?.legsByKey?.get(key)?.mode ?: state?.modeOverrides?.get(key)
+                                state?.legsByKey?.get(key)?.mode ?: state?.modeByKey?.get(key)?.toRouteModeOrNull()
                             } ?: RouteMode.WALKING
                             val handoff = TripPlanningLogic.buildDirectionsHandoff(
                                 destination = stop.location ?: stop.arrivalLocation,
                                 origin = precedingOrigin,
                                 mode = incomingMode,
                             )
+                            TravelBefore(day, idx, stop)
                             TimelineStopItem(
                                 stop = stop,
                                 number = idx + 1,
@@ -545,25 +573,7 @@ internal fun TripItineraryTab(
                                 onMoveToDay = { onMoveStopToDay(stop) },
                                 onLinkBooking = { onLinkBookingForStop(stop) },
                                 onDelete = { onDeleteStop(stop) },
-                                inlineConnector = day.stops.getOrNull(idx + 1)?.takeIf { next ->
-                                    DayRoutingEngine.stopExitPoint(stop, day.date) != null && DayRoutingEngine.stopEntrancePoint(next) != null
-                                }?.let { next ->
-                                    {
-                                        InlineTravelConnectorRow(
-                                            dayDate = day.date,
-                                            connectionKey = DayConnectionKey(stop.id, next.id),
-                                            dayRouteState = dayRouteStates[day.date],
-                                            originLocation = TripPlanningLogic.stopExitLocation(stop, day.date),
-                                            destinationLocation = next.location ?: next.arrivalLocation,
-                                            menuBackdrop = menuBackdrop,
-                                            onChangeMode = onChangeConnectionMode,
-                                            onToggleSkip = onToggleConnectionSkip,
-                                            onDirections = { loc, origin, mode ->
-                                                openExternalDirections(context, loc, onCopiedFeedback, origin = origin, mode = mode)
-                                            },
-                                        )
-                                    }
-                                },
+
                             )
                         }
                     }
@@ -700,7 +710,7 @@ private fun TimelineStopItem(
     }
     val timeText = remember(stop, schedule, showDateTag) {
         val base = when {
-            stop.start != null && stop.end == null -> stop.start.time
+            stop.start != null && stop.end == null -> listOfNotNull(stop.start.time, stop.durationMinutes?.let(SchedulePlanningEngine::formatVisitDuration)).joinToString(" · ")
             schedule != null -> listOfNotNull(schedule.primary, schedule.dayOffsetBadge).joinToString(" ")
             else -> stop.category.label
         }
@@ -955,137 +965,5 @@ private fun TimelineStopItem(
     }
     if (inlineConnector != null) {
         Box(Modifier.padding(start = 54.dp, end = 16.dp)) { inlineConnector() }
-    }
-}
-
-@Composable
-private fun InlineTravelConnectorRow(
-    dayDate: String,
-    connectionKey: DayConnectionKey,
-    dayRouteState: DayRouteState?,
-    originLocation: PlaceLocation? = null,
-    destinationLocation: PlaceLocation?,
-    menuBackdrop: MenuBackdrop,
-    onChangeMode: (String, DayConnectionKey, RouteMode) -> Unit,
-    onToggleSkip: (String, DayConnectionKey, Boolean) -> Unit,
-    onDirections: (PlaceLocation, PlaceLocation?, RouteMode) -> Unit,
-) {
-    val colors = LocalIllucColors.current
-    var pickerOpen by remember(connectionKey) { mutableStateOf(false) }
-
-    val leg = dayRouteState?.legsByKey?.get(connectionKey)
-    val isLoading = dayRouteState?.loadingKeys?.contains(connectionKey) == true
-    val isSkipped = dayRouteState?.skippedKeys?.contains(connectionKey) == true
-    val isFailed = dayRouteState?.failedKeys?.contains(connectionKey) == true
-    val mode = leg?.mode ?: dayRouteState?.modeOverrides?.get(connectionKey) ?: RouteMode.WALKING
-    val handoff = TripPlanningLogic.buildDirectionsHandoff(destinationLocation, originLocation, mode)
-    val directionsActionLabel = handoff?.actionLabel ?: "Open destination"
-
-    val modeIcon = when (mode) {
-        RouteMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
-        RouteMode.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
-        RouteMode.DRIVING -> Icons.Rounded.DirectionsCar
-    }
-
-    Box {
-        when {
-            leg != null -> {
-                Row(
-                    modifier = Modifier
-                        .clickable { pickerOpen = true }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(modeIcon, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = DayRoutingEngine.formatInlineEstimate(leg),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.secondaryText,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Change travel mode",
-                        tint = colors.secondaryText,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            isLoading -> {
-                Row(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(modeIcon, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(16.dp))
-                    Text("Calculating route...", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
-                }
-            }
-            isSkipped -> {
-                Row(
-                    modifier = Modifier
-                        .clickable { pickerOpen = true }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.VisibilityOff, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(14.dp))
-                    Text("Route skipped · Tap to restore", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
-                }
-            }
-            destinationLocation != null && handoff != null -> {
-                // No invented minutes or straight lines when routing is off/failed; offer external Directions cleanly.
-                Row(
-                    modifier = Modifier
-                        .clickable {
-                            if (isFailed) pickerOpen = true else onDirections(destinationLocation, originLocation, mode)
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(Icons.Rounded.Navigation, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = if (isFailed) "Route unavailable · $directionsActionLabel" else directionsActionLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-            }
-        }
-
-        ActionMenu(pickerOpen, menuBackdrop, { pickerOpen = false }) {
-            RouteMode.entries.forEach { option ->
-                val optionIcon = when (option) {
-                    RouteMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
-                    RouteMode.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
-                    RouteMode.DRIVING -> Icons.Rounded.DirectionsCar
-                }
-                MenuAction(
-                    label = if (!isSkipped && option == mode) "${option.label} (current)" else option.label,
-                    icon = optionIcon,
-                ) {
-                    pickerOpen = false
-                    onChangeMode(dayDate, connectionKey, option)
-                }
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            MenuAction(
-                label = if (isSkipped) "Show travel estimate" else "Skip this leg",
-                icon = if (isSkipped) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-            ) {
-                pickerOpen = false
-                onToggleSkip(dayDate, connectionKey, !isSkipped)
-            }
-            if (destinationLocation != null && handoff != null) {
-                MenuAction(
-                    label = if (handoff.includesOrigin) "Open external directions" else "Open destination",
-                    icon = Icons.Rounded.Navigation,
-                ) {
-                    pickerOpen = false
-                    onDirections(destinationLocation, originLocation, mode)
-                }
-            }
-        }
     }
 }

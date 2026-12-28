@@ -1626,28 +1626,6 @@ export function TripPlanWorkspace({
                         onKeepConflict={onKeepConflict}
                       />
                     )}
-                    {firstStop &&
-                      onSetTravelMode &&
-                      !dayOrigin &&
-                      topContinuations.map(({ stop, kind }) => {
-                        const leg = travelLegs[stop.id];
-                        if (kind !== "arrival") return null;
-                        return (
-                          <TravelLegConnector
-                            key={stop.id}
-                            fromStop={stop}
-                            toStop={firstStop}
-                            leg={leg?.toStopId === firstStop.id ? leg : undefined}
-                            canEdit={canEdit}
-                            routingAvailable={Boolean(capabilities?.routing)}
-                            autoEnabled={autoTravelEnabled}
-                            onSetMode={onSetTravelMode}
-                            onEditStop={onEditStop}
-                            onMoveStop={onMoveDayStop}
-                            onKeepConflict={onKeepConflict}
-                          />
-                        );
-                      })}
                     {displayedStops.length === 0 ? (
                       <p className="plan-day-empty">
                         {drag ? "Drop stop here" : "No stops planned for this day yet."}

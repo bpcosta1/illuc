@@ -288,7 +288,7 @@ internal fun TripMapScreen(
     val visibleDates = visibleDays.map { it.date }
     val routingDates = (listOfNotNull(selectedDayDate) + visibleDates +
         if (selectedDayDate == null) days.map { it.date } else emptyList()).distinct()
-    LaunchedEffect(snapshot.trip.id, snapshot.trip.revision, routingDates, activeTab, config?.capabilities?.routing,
+    LaunchedEffect(snapshot.trip.id, snapshot.trip.revision, snapshot.travelLegPreferences, routingDates, activeTab, config?.capabilities?.routing,
         isOnline, uiState.autoRoutingEnabled) {
         if (activeTab == TripWorkspaceTab.ITINERARY) viewModel.ensureDayRoutes(routingDates)
         else viewModel.cancelDayRoutes()
@@ -1158,12 +1158,10 @@ internal fun TripMapScreen(
                                 viewModel.openBookingEditor(prelinkedStopId = stop.id, defaultCategory = stop.category)
                             },
                             onOpenTicketShortcut = ::openTicketShortcut,
-                            onChangeConnectionMode = { dayDate, key, mode ->
-                                viewModel.setConnectionMode(dayDate, key, mode)
-                            },
-                            onToggleConnectionSkip = { dayDate, key, skip ->
-                                viewModel.toggleConnectionSkipped(dayDate, key, skip)
-                            },
+                            onSetTravelMode = viewModel::setTravelLegPreference,
+                            canChangeTravelMode = canEdit && isOnline,
+                            keptConflictIds = uiState.keptConflictIds,
+                            onKeepConflict = viewModel::keepScheduleConflict,
                             onCopiedFeedback = viewModel::showNotice,
                             modifier = Modifier.fillMaxSize(),
                         )
