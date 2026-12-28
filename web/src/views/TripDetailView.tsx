@@ -1,5 +1,5 @@
 import { mapDaySlots, prioritizeRouteDays } from "../lib/mapDayComparison";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isApiError, isStaleRevisionError } from "../api/client";
 import type {
   AddTripChoice,
@@ -63,7 +63,7 @@ import { TripBookingsTab } from "../components/trip/TripBookingsTab";
 import { TripDetailsTab } from "../components/trip/TripDetailsTab";
 import { TripItineraryTab } from "../components/trip/TripItineraryTab";
 import { TripMembersPopover } from "../components/trip/TripMembersPopover";
-import { TripPlanWorkspace } from "../components/trip/TripPlanWorkspace";
+import { TripPlanWorkspace, type TripMapPlaceSelections } from "../components/trip/TripPlanWorkspace";
 import { TripSavedPlacesTab } from "../components/trip/TripSavedPlacesTab";
 import type { ResolvedDayOrigin } from "../lib/dayOrigin";
 
@@ -123,11 +123,22 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   const [bookingStopId, setBookingStopId] = useState<string | undefined>(initialNav.stopId);
   const [bookingsFilter, setBookingsFilter] = useState<BookingsFilter>("all");
   const mapCameraRef = useRef<MapCameraSnapshot | null>(null);
-  const scrollPositionsRef = useRef<Record<TripDestination, number>>({
-    plan: 0,
-    saved: 0,
-    bookings: 0,
-  });
+  const mapPlaceSelectionsRef = useRef<TripMapPlaceSelections>({});
+  const retainMapPlaceSelections = useCallback((selections: TripMapPlaceSelections) => {
+    mapPlaceSelectionsRef.current = selections;
+  }, []);
+  const panelScrollRef = useRef({ plan: 0, saved: 0 });
+  const pageScrollRef = useRef({ plan: 0, saved: 0, bookings: 0 });
+
+  useLayoutEffect(() => {
+    const top = pageScrollRef.current[workspaceTab];
+    if (window.scrollY !== top) window.scrollTo(0, top);
+    const rememberScrollPosition = () => {
+      pageScrollRef.current[workspaceTab] = window.scrollY;
+    };
+    window.addEventListener("scroll", rememberScrollPosition, { passive: true });
+    return () => window.removeEventListener("scroll", rememberScrollPosition);
+  }, [workspaceTab]);
   const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 960px)").matches);
@@ -158,6 +169,15 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   }, [mapPreference]);
 
   const [selection, setSelection] = useState<{ stopId: string; point: Coordinates }>();
+
+  useLayoutEffect(() => {
+    const stopId = selection?.stopId ?? null;
+    const historyState = window.history.state;
+    if (historyState?.tripWorkspaceStopId !== stopId) {
+      window.history.replaceState({ ...historyState, tripWorkspaceStopId: stopId }, "");
+    }
+  });
+
   const [locatingStop, setLocatingStop] = useState<ItineraryStop>();
   const [mapWriteError, setMapWriteError] = useState<string>();
   const [mapConflict, setMapConflict] = useState(false);
@@ -209,7 +229,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   );
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       const parsed = parseTripNavSearch(window.location.search);
       const fallbackTab =
         latestSnapshot.current
@@ -224,6 +244,12 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
       setSelectedDay(parsed.day);
       setSelectedBookingId(parsed.bookingId);
       setBookingStopId(parsed.stopId);
+      const stopId: unknown = event.state?.tripWorkspaceStopId;
+      const stop = typeof stopId === "string"
+        ? latestSnapshot.current?.days.flatMap((day) => day.stops).find((candidate) => candidate.id === stopId)
+        : undefined;
+      const point = coordinates(stop?.location) ?? coordinates(stop?.arrivalLocation);
+      setSelection(stop && point ? { stopId: stop.id, point } : undefined);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -1189,11 +1215,11 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 onGoToSaved={() => switchWorkspaceTab("saved")}
                 savedScrollTop={
                   workspaceTab === "saved"
-                    ? scrollPositionsRef.current.saved
-                    : scrollPositionsRef.current.plan
+                    ? panelScrollRef.current.saved
+                    : panelScrollRef.current.plan
                 }
                 onScrollTopChange={(tab, top) => {
-                  scrollPositionsRef.current[tab] = top;
+                  panelScrollRef.current[tab] = top;
                 }}
                 savedFilter={savedFilter}
                 onSavedFilterChange={setSavedFilter}
@@ -1201,6 +1227,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                 onSavedSearchChange={setSavedSearch}
                 focusSearchToken={workspaceTab === "saved" ? savedFocusSearchToken : undefined}
                 initialSavedPlaceId={workspaceTab === "saved" ? savedInitialPlaceId : undefined}
+                retainedPlaceSelections={mapPlaceSelectionsRef.current}
+                onPlaceSelectionsChange={retainMapPlaceSelections}
                 onSilentSnapshot={acceptSnapshot}
                 api={api}
                 config={maps.config}

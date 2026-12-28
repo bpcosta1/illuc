@@ -304,11 +304,17 @@ export function findInlineNextPassEventId(
 export function shouldOfferMineFilter(
   resolvedBookings: readonly ResolvedBooking[],
   currentUserId: string | null,
-  _memberCount: number,
+  memberCount: number,
 ): boolean {
   if (resolvedBookings.length === 0 || !currentUserId) return false;
   const mineCount = resolvedBookings.filter((entry) =>
     matchesBookingsFilter(entry, "mine", currentUserId),
   ).length;
-  return mineCount > 0 && mineCount < resolvedBookings.length;
+  if (mineCount > 0 && mineCount < resolvedBookings.length) return true;
+  if (memberCount > 1 && mineCount === 0 && resolvedBookings.some((entry) =>
+    entry.tickets.some((ticket) => ticket.holderIds.some((id) => id !== currentUserId)),
+  )) {
+    return true;
+  }
+  return false;
 }

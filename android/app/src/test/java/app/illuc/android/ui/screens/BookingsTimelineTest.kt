@@ -144,7 +144,9 @@ class BookingsTimelineTest {
         )
 
         assertFalse(BookingsTimeline.shouldOfferMineFilter(listOf(anaPass), listOf(ana), "u1", 1, 1))
-        assertTrue(BookingsTimeline.shouldOfferMineFilter(listOf(anaPass), listOf(ana, joao), "u1", 2, 1))
+        assertFalse(BookingsTimeline.shouldOfferMineFilter(listOf(anaPass), listOf(ana, joao), "u1", 2, 1))
+        val joaoPass = anaPass.copy(ticket = anaPass.ticket.copy(holderIds = listOf("u2")))
+        assertTrue(BookingsTimeline.shouldOfferMineFilter(listOf(joaoPass), listOf(ana, joao), "u1", 2, 1))
         assertTrue(BookingsTimeline.shouldOfferMineFilter(listOf(anaPass), listOf(ana), "u1", 1, 2))
     }
 

@@ -147,8 +147,8 @@ async function openSavedPlace(page: Page, name: string) {
 
 type Basemap = "openfreemap" | "custom" | "disabled" | "broken" | "webgl";
 
-async function setup({ providerEnabled = false, basemap = "custom", phone = false, initialDestination, realOpenFreeMap = false }: {
-  providerEnabled?: boolean; basemap?: Basemap; phone?: boolean; initialDestination?: PinnedLocation; realOpenFreeMap?: boolean;
+async function setup({ providerEnabled = false, basemap = "custom", phone = false, initialDestination, realOpenFreeMap = false, title = "A weekend in Warsaw" }: {
+  providerEnabled?: boolean; basemap?: Basemap; phone?: boolean; initialDestination?: PinnedLocation; realOpenFreeMap?: boolean; title?: string;
 }) {
   const context = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 940 },
@@ -165,6 +165,7 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     }
   }, basemap === "webgl");
   let snapshot = fixtureSnapshot();
+  snapshot.trip.title = title;
   if (initialDestination) snapshot.trip.destination = initialDestination;
   let created: TripSnapshot | undefined;
   let simulateConflict = false;
@@ -444,7 +445,7 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
     return json({ code: "not_found", message: `Unhandled ${method} ${p}` }, 404);
   });
   await page.goto(`${origin}/trips/weekend`);
-  await page.getByRole("heading", { name: "A weekend in Warsaw" }).waitFor();
+  await page.getByRole("heading", { name: title, exact: true }).waitFor();
   return {
     context, page, errors, lookups, outside, allowedExternal, routeRequests,
     snapshot: () => snapshot,
@@ -466,11 +467,13 @@ try {
   const planner = dragging.page;
   const rows = planner.locator(".plan-stop-row");
   const gate = planner.locator("#itinerary-stop-gate .plan-stop-main");
-  await planner.locator(".trip-people-stack").getByText("AL").waitFor({ state: "attached" });
-  assert.deepEqual(
-    await planner.locator(".trip-people-stack .trip-avatar:not(.trip-avatar--add)").allTextContents(),
-    ["MC", "JS", "AL"],
-  );
+  const membersControl = planner.getByRole("button", { name: /^Trip members/ });
+  await membersControl.click();
+  const membersDialog = planner.getByRole("dialog", { name: "Trip members", exact: true });
+  for (const name of ["Mia Costa", "Jo Silva", "Ana Lopes"]) {
+    await membersDialog.getByText(name, { exact: true }).waitFor();
+  }
+  await membersDialog.getByRole("button", { name: "Close members" }).click();
   await gate.hover();
   await screenshot(planner, "stop-hover");
   await planner.mouse.down();
@@ -523,6 +526,14 @@ try {
   const { page } = keyless;
   const map = page.getByRole("region", { name: "Trip map planner" });
   const leftPanel = map.getByRole("complementary", { name: "Days" });
+  const divider = map.getByRole("separator", { name: "Resize side panel and map" });
+  const panelWidth = async () => Number(await divider.getAttribute("aria-valuenow"));
+  await divider.waitFor();
+  const originalWidth = await panelWidth();
+  await divider.press("ArrowRight");
+  assert(await panelWidth() > originalWidth, "The keyboard did not widen the Plan panel");
+  await divider.press("ArrowLeft");
+  assert.equal(await panelWidth(), originalWidth);
   assert.equal(await map.getByRole("complementary", { name: "Places and explore" }).count(), 0);
   await map.getByRole("button", { name: "Fit pins" }).waitFor().catch(async (error: unknown) => {
     console.error(await map.innerText(), keyless.styleLoads(), keyless.errors);
@@ -606,9 +617,9 @@ try {
   await map.getByRole("button", { name: "Expand Days panel" }).click();
 
   // Tickets tab, removal of Transport filter, Trip options menu, and returning to the map.
-  await page.getByRole("tab", { name: /Tickets/ }).click();
+  await page.getByRole("tab", { name: "Bookings", exact: true }).click();
   await page.getByText("RIVER25", { exact: true }).waitFor();
-  await page.getByRole("tab", { name: "Itinerary", exact: true }).click();
+  await page.getByRole("tab", { name: "Plan", exact: true }).click();
   assert.equal(await leftPanel.getByRole("button", { name: "Transport", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Trip options", exact: true }).click();
   await page.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
@@ -715,8 +726,10 @@ try {
   const search = providerMap.getByRole("combobox", { name: "Search places" });
   await providerPage.keyboard.press("Control+k");
   assert(await search.evaluate(element => element === document.activeElement));
-  await search.fill("Slow");
-  await providerPage.waitForRequest((request) => request.url().includes("autocomplete?q=Slow"));
+  await Promise.all([
+    providerPage.waitForRequest((request) => request.url().includes("autocomplete?q=Slow"), { timeout: 7500 }),
+    search.fill("Slow"),
+  ]);
   await search.fill("Bakery");
   const result = providerMap.getByRole("option", { name: /Riverside Bakery 3 River Street/ });
   await result.waitFor();
@@ -810,14 +823,27 @@ try {
   await selected.getByText(discovered.name, { exact: true }).waitFor();
   await selected.getByText(attribution[1]!, { exact: true }).waitFor();
   await dialog.getByLabel(/Trip name/).fill("Warsaw food weekend");
-  await dialog.getByRole("button", { name: "Create trip", exact: true }).click();
+  const summary = dialog.getByRole("region", { name: "Trip creation summary" });
+  await summary.getByText("Riverside Bakery", { exact: true }).waitFor();
+  await selected.getByText(/Europe\/Warsaw/).waitFor();
+  const useZone = selected.getByRole("button", { name: /^Use .*Europe\/Warsaw/ });
+  if (await useZone.count()) await useZone.click();
+  const confirmTrip = summary.getByRole("checkbox", { name: "Confirm destination and time zone" });
+  const createTrip = dialog.getByRole("button", { name: "Create trip", exact: true });
+  assert.equal(await createTrip.isEnabled(), false);
+  await confirmTrip.check();
+  await createTrip.click();
   await emptyPage.getByRole("heading", { name: "Warsaw food weekend", exact: true }).waitFor();
   assert.deepEqual(emptyTrip.created()?.trip.destination, discovered);
   assert.deepEqual(emptyTrip.created()?.days, []);
   await emptyPage.reload();
-  await emptyPage.getByRole("heading", { name: "No stops yet", exact: true }).waitFor();
+  await emptyPage.getByRole("tab", { name: "Saved", selected: true }).waitFor();
+  await emptyPage.getByRole("heading", { name: "No saved places yet", exact: true }).waitFor();
+  await emptyPage.getByRole("button", { name: "Set dates", exact: true }).click();
+  await emptyPage.getByRole("dialog", { name: "Edit trip" }).getByLabel("Start date").waitFor();
+  await emptyPage.getByRole("button", { name: "Close dialog" }).click();
 
-  const emptyMap = emptyPage.getByRole("region", { name: "Trip map planner" });
+  const emptyMap = emptyPage.getByRole("region", { name: "Saved places map" });
   const pinMapCenter = async () => {
     const viewport = emptyMap.locator("[data-map-center]");
     const [longitude, latitude] = (await viewport.getAttribute("data-map-center"))!.split(",").map(Number);
@@ -877,8 +903,7 @@ try {
   });
 
   const openEditTrip = async () => {
-    await emptyPage.getByRole("button", { name: "Trip options", exact: true }).click();
-    await emptyPage.getByRole("menuitem", { name: "Edit trip details", exact: true }).click();
+    await emptyPage.getByRole("button", { name: "Warsaw food weekend", exact: true }).click();
   };
   const destination = emptyPage.getByRole("group", { name: "Destination", exact: true });
   await openEditTrip();
@@ -913,18 +938,41 @@ try {
   assert.deepEqual(emptyTrip.outside, []);
   await emptyTrip.context.close();
 
+  const longTitle = "A long weekend exploring every corner of the city before the night train home";
   const mobile = await setup({
-    basemap: "custom", phone: true,
+    basemap: "custom", phone: true, title: longTitle,
     initialDestination: { name: "Lisbon", latitude: 38.7223, longitude: -9.1393 },
   });
   const mobileMap = mobile.page.getByRole("region", { name: "Trip map planner" });
+  const viewSwitch = mobile.page.getByRole("group", { name: "Switch between list and map" });
+  const listView = viewSwitch.getByRole("button", { name: "List", exact: true });
+  const mapView = viewSwitch.getByRole("button", { name: "Map", exact: true });
+  await mapView.click();
   await mobileMap.getByRole("button", { name: "Fit pins" }).waitFor();
   await mobileMap.getByRole("button", { name: "Map pin for City Museum" }).waitFor();
   await screenshot(mobile.page, "maps-phone-dark");
-  await mobileMap.getByRole("button", { name: "Days", exact: true }).click();
+  await listView.click();
   await mobileMap.getByText("Castle Gate", { exact: true }).waitFor();
-  await mobileMap.getByRole("button", { name: "Map", exact: true }).click();
+  await mapView.click();
   await mobile.page.setViewportSize({ width: 320, height: 568 });
+  const mobileTabs = mobile.page.getByRole("tablist", { name: "Trip sections" });
+  const tabs = mobileTabs.getByRole("tab");
+  assert.deepEqual(await tabs.allTextContents(), ["Plan", "Saved", "Bookings"]);
+  for (const tab of await tabs.all()) {
+    const bounds = await tab.boundingBox();
+    assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.height >= 48);
+  }
+  await mobile.page.getByRole("button", { name: longTitle, exact: true }).click();
+  const mobileDetails = mobile.page.getByRole("dialog", { name: "Edit trip" });
+  await mobileDetails.waitFor();
+  await mobile.page.keyboard.press("Escape");
+  await mobileDetails.waitFor({ state: "hidden" });
+  assert(await mobile.page.getByRole("button", { name: longTitle, exact: true }).evaluate((el) => el === document.activeElement));
+  await tabs.nth(0).press("ArrowRight");
+  await mobile.page.getByRole("tab", { name: "Saved", selected: true }).waitFor();
+  await mobile.page.goBack();
+  await mobile.page.getByRole("tab", { name: "Plan", selected: true }).waitFor();
+  assert.equal(await mapView.getAttribute("aria-pressed"), "true");
   await mobile.page.waitForFunction(() => {
     const pins = [...document.querySelectorAll<HTMLElement>(".map-marker")];
     const tools = document.querySelector(".plan-map-tools")!.getBoundingClientRect();
@@ -937,17 +985,40 @@ try {
   await mapDaysMenu.click();
   const dayPanel = await mobileMap.locator(".plan-map-disclosure-content").boundingBox();
   const toolbar = await mobileMap.locator(".plan-map-tools").boundingBox();
-  const hideMap = await mobileMap.getByRole("button", { name: "Hide map" }).boundingBox();
-  assert(dayPanel && toolbar && hideMap);
+  const switchBox = await viewSwitch.boundingBox();
+  assert(dayPanel && toolbar && switchBox);
   assert(dayPanel.x >= 0 && dayPanel.x + dayPanel.width <= toolbar.x);
-  assert(toolbar.y + toolbar.height <= hideMap.y);
+  assert(toolbar.y + toolbar.height <= switchBox.y);
+  assert.equal(await mobile.page.getByRole("button", { name: "Hide map" }).count(), 0);
   await mapDaysMenu.click();
   await screenshot(mobile.page, "maps-phone-320");
   await mobile.page.setViewportSize({ width: 390, height: 844 });
-  await mobileMap.getByRole("button", { name: "Hide map" }).click();
-  await mobile.page.getByRole("button", { name: "Show Castle Gate on map" }).click();
-  await mobileMap.getByRole("button", { name: "View in itinerary" }).click();
-  await mobile.page.waitForFunction(() => document.activeElement?.id === "itinerary-stop-gate");
+  await mobile.page.emulateMedia({ colorScheme: "light" });
+  await mobile.page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
+  await listView.click();
+  await screenshot(mobile.page, "plan-phone-390-light");
+  const scroller = mobileMap.getByRole("region", { name: "Days panel" }).locator(".plan-panel-scroll");
+  await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  const lastStop = await mobile.page.locator("#itinerary-stop-hotel").boundingBox();
+  const dock = await viewSwitch.boundingBox();
+  assert(lastStop && dock && lastStop.y + lastStop.height <= dock.y, "The dock covers the last stop");
+  await scroller.evaluate((element) => { element.scrollTop = 0; });
+  await mobile.page.locator("#itinerary-stop-gate").getByRole("button", { name: /Castle Gate/ }).first().click();
+  const gatePin = mobileMap.getByRole("button", { name: "Map pin for Castle Gate" });
+  await gatePin.waitFor();
+  assert.equal(await gatePin.getAttribute("aria-pressed"), "true");
+  await listView.click();
+  const selectedGate = mobile.page.locator("#itinerary-stop-gate.plan-stop-row--selected");
+  await selectedGate.waitFor();
+  await mobile.page.locator("#itinerary-stop-museum").getByRole("button", { name: /City Museum/ }).first().click();
+  const museumPin = mobileMap.getByRole("button", { name: "Map pin for City Museum" });
+  await museumPin.waitFor();
+  assert.equal(await museumPin.getAttribute("aria-pressed"), "true");
+  await mobile.page.goBack();
+  await selectedGate.waitFor();
+  await mobile.page.goBack();
+  await gatePin.waitFor();
+  assert.equal(await gatePin.getAttribute("aria-pressed"), "true");
   assert.deepEqual(mobile.errors, []);
   assert.deepEqual(mobile.outside, []);
   await mobile.context.close();

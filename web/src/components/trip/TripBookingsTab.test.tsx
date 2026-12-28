@@ -603,6 +603,7 @@ describe("TripBookingsTab", () => {
     await screen.findByRole("dialog", { name: /Booking details for Palácio da Bolsa/i });
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: /Booking details/i })).not.toBeInTheDocument();
+    expect(bolsaRowBtn).toHaveFocus();
 
     // Simplified filter pills: All and Mine (no redundant category filters or Add transport).
     expect(screen.queryByRole("button", { name: "Transport" })).not.toBeInTheDocument();
@@ -867,7 +868,7 @@ describe("TripBookingsTab", () => {
       within(barcodeActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const editTicketDialog = await screen.findByRole("dialog", { name: /Manage or replace ticket/i });
+    const editTicketDialog = await screen.findByRole("dialog", { name: "Manage or replace ticket" });
     const recipientsGroup = within(editTicketDialog).getByRole("group", {
       name: "Ticket recipients",
     });
@@ -1092,7 +1093,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Manage or replace ticket/i });
+    const dialog = await screen.findByRole("dialog", { name: "Manage or replace ticket" });
     await user.click(within(dialog).getByRole("radio", { name: /Replace file/i }));
     const fileInput = within(dialog).getByLabelText(/Choose original file/i);
     const jpegFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "pass.jpg", {
@@ -1156,12 +1157,12 @@ describe("TripBookingsTab", () => {
     );
   });
 
-  it("handles hidden private ticket delete refusal, non-uploader editor limits, and atomic upload retry", async () => {
+  it("protects hidden and shared passes when the current editor did not upload them", async () => {
     const user = userEvent.setup();
 
     // João (editor, NOT uploader of Ana's private ticket) views a booking that has a hidden ticket from Ana
     // plus a shared ticket from Ana on another booking.
-    const { mocks } = renderHarness({
+    renderHarness({
       currentUserId: JOAO_ID,
       initialSnapshot: makeBaseSnapshot({
         role: "editor",
@@ -1237,8 +1238,14 @@ describe("TripBookingsTab", () => {
     );
     await user.click(within(confirmDelete).getByRole("button", { name: "Cancel" }));
     await user.click(within(privateDetail).getByRole("button", { name: "Close booking details" }));
+  });
 
-    // Failed upload leaves the booking uncreated.
+  it("retries a failed pass upload without separately creating its booking", async () => {
+    const user = userEvent.setup();
+    const { mocks } = renderHarness({
+      currentUserId: JOAO_ID,
+      initialSnapshot: makeBaseSnapshot({ role: "editor", bookings: [] }),
+    });
     mocks.createTicket.mockRejectedValueOnce(
       new ApiError({ kind: "server", status: 500, code: "http_500", message: "Upload failed" }),
     );
@@ -1247,13 +1254,16 @@ describe("TripBookingsTab", () => {
     await user.click(screen.getByRole("menuitem", { name: /File or link/i }));
     const quickDialog = await screen.findByRole("dialog", { name: /Add ticket/i });
     await user.selectOptions(within(quickDialog).getByLabelText(/^Booking$/i), "__new_booking__");
-    await user.type(within(quickDialog).getByLabelText(/Booking title/i), "Fado Concert");
-    await user.type(within(quickDialog).getByLabelText(/Ticket label/i), "Front Row");
+    fireEvent.change(within(quickDialog).getByLabelText(/Booking title/i), {
+      target: { value: "Fado Concert" },
+    });
+    fireEvent.change(within(quickDialog).getByLabelText(/Ticket label/i), {
+      target: { value: "Front Row" },
+    });
     await user.click(within(quickDialog).getByRole("radio", { name: /Issuer link/i }));
-    await user.type(
-      within(quickDialog).getByLabelText(/Issuer ticket URL/i),
-      "https://fado.example/ticket/1",
-    );
+    fireEvent.change(within(quickDialog).getByLabelText(/Issuer ticket URL/i), {
+      target: { value: "https://fado.example/ticket/1" },
+    });
 
     await user.click(within(quickDialog).getByRole("button", { name: /^Add ticket$/i }));
     await within(quickDialog).findByText("Upload failed");

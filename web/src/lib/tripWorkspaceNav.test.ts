@@ -20,7 +20,7 @@ describe("tripWorkspaceNav", () => {
   });
 
   it("round-trips query search state for browser history", () => {
-    expect(buildTripNavSearch({ tab: "plan", view: "list" })).toBe("");
+    expect(buildTripNavSearch({ tab: "plan", view: "list" })).toBe("?tab=plan");
     expect(buildTripNavSearch({ tab: "saved", view: "map", day: "2027-05-14" })).toBe(
       "?tab=saved&view=map&day=2027-05-14",
     );
@@ -31,11 +31,11 @@ describe("tripWorkspaceNav", () => {
         bookingId: "bk-1",
         stopId: "stop-2",
       }),
-    ).toBe("?tab=bookings&booking=bk-1&stop=stop-2");
+    ).toBe("?tab=bookings&view=map&booking=bk-1&stop=stop-2");
 
-    expect(parseTripNavSearch("?tab=bookings&booking=bk-1&stop=stop-2")).toEqual({
+    expect(parseTripNavSearch("?tab=bookings&view=map&booking=bk-1&stop=stop-2")).toEqual({
       tab: "bookings",
-      view: undefined,
+      view: "map",
       day: undefined,
       bookingId: "bk-1",
       stopId: "stop-2",

@@ -1271,7 +1271,7 @@ internal fun TripMapScreen(
                                     viewModel.openStayEditor()
                                 },
                                 openTransportationEditor = {
-                                    viewModel.openTransportEditor(showOnItinerary = false)
+                                    viewModel.openTransportEditor(fromBookings = true)
                                 },
                                 openFileOrLinkEditor = {
                                     viewModel.openTicketEditor()
