@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc / Design review</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf)}
+*{box-sizing:border-box}
+body{margin:0;font:14px Inter,Arial,sans-serif;background:#e6e6e6;color:#111;display:flex;height:100dvh}
+aside{background:white;width:246px;overflow:auto;padding:20px;flex-shrink:0}
+h1{font-size:23px;margin:0 0 20px;letter-spacing:-.7px}small{font-size:13px;color:#666;font-weight:500;letter-spacing:0}
+select,button{color:inherit;background:white;font:inherit;cursor:pointer;border:0;border-radius:10px;padding:12px;width:100%;text-align:left}
+select{border:1px solid #ccc}
+button:hover{background:#eee}button[aria-current=true]{background:#151515;color:white}
+h2{font-size:12px;color:#626262;margin:26px 0 10px;text-transform:uppercase;letter-spacing:.5px}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{height:60px;padding:0 24px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+header button{width:auto;text-align:center;font-size:16px}
+strong{flex:1}article{flex:1;min-height:0;position:relative;overflow:hidden}
+#screen{position:absolute;overflow:hidden;transform-origin:top left;box-shadow:0 8px 40px #0001}
+#screen *{position:absolute;overflow:hidden}
+#screen svg,#screen img{width:100%;height:100%;object-fit:cover}
+#screen .label{display:flex;align-items:center;white-space:pre}
+#screen span{position:static;overflow:visible}
+#choice{display:none}
+@media(max-width:780px){body{flex-direction:column}aside{width:100%;display:flex;gap:10px;padding:10px}h1,nav,header strong{display:none}#choice{display:block}main{min-height:0}select{min-width:0}header{justify-content:center;height:50px}}
+</style>
+<aside><h1>Illuc <small>/ Review</small></h1><select id="device" aria-label="Platform"><option>Web</option><option>Android</option><option>Mobile web</option></select><select id="choice" aria-label="Screen"></select><nav></nav></aside>
+<main><header><strong></strong><small id="counter"></small><button aria-label="Previous" id="prev">←</button><button aria-label="Next" id="next">→</button></header><article><div id="screen"></div></article></main>
+<script type="module">
+/*ASSETS*/
+/*DESIGN*/
+const $=s=>document.querySelector(s),stage=$('#screen'),area=$('article'),device=$('#device'),choice=$('#choice')
+let available=[],idx=0
+function node(n){
+  const el=document.createElement('div')
+  const {name,x,y,w,h,r=0,fill,opacity=1}=n
+  Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',borderRadius:r+'px',opacity})
+  if(n.type==='text'){
+    el.className='label'
+    Object.assign(el.style,{fontSize:n.size+'px',fontWeight:n.weight,color:fill,justifyContent:{center:'center',left:'start',right:'end'}[n.align]})
+    const t=document.createElement('span')
+    t.textContent=name
+    el.append(t)
+  }else if(n.type==='icon')el.innerHTML=vectors[name+w+fill]
+  else if(n.type==='photo'){const img=new Image();img.src=images[name];el.append(img)}
+  else{el.style.background=fill||'transparent';n.children?.forEach(c=>el.append(node(c)))}
+  return el
+}
+function show(i){
+  idx=(i+available.length)%available.length
+  const s=available[idx]
+  choice.value=idx
+  const zoom=Math.min(1,(area.clientWidth-24)/s.w,(area.clientHeight-24)/s.h)
+  Object.assign(stage.style,{width:s.w+'px',height:s.h+'px',left:(area.clientWidth-s.w*zoom)/2+'px',top:(area.clientHeight-s.h*zoom)/2+'px',transform:'scale('+zoom+')',background:s.fill})
+  stage.replaceChildren(...s.children.map(node))
+  $('strong').textContent=s.flow+' / '+s.name
+  $('#counter').textContent=(idx+1)+' of '+available.length+'   ·   '+s.w+' × '+s.h
+  document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-current',j===idx))
+  $('nav button[aria-current=true]').scrollIntoView({block:'nearest'})
+}
+function list(){
+  const old=available[idx]
+  available=screens.filter(s=>s.platform===device.value)
+  choice.replaceChildren()
+  $('nav').replaceChildren()
+  available.forEach((s,i)=>{
+    if(s.flow!==available[i-1]?.flow){
+      const h=document.createElement('h2')
+      h.textContent=s.flow
+      $('nav').append(h)
+    }
+    const b=document.createElement('button')
+    b.textContent=s.name
+    b.onclick=()=>show(i)
+    $('nav').append(b)
+    choice.add(new Option(s.flow.slice(0,2)+' / '+s.name,i))
+  })
+  const pos=available.findIndex(s=>s.name===old?.name&&s.flow===old?.flow)
+  show(pos<0?available.findIndex(s=>s.name==='Plan'):pos)
+}
+window.checkAll=()=>{
+  const errors=new Set()
+  const wrap=document.createElement('div')
+  wrap.style='position:absolute;visibility:hidden'
+  document.body.append(wrap)
+  for(const s of screens){
+    wrap.replaceChildren(node(s))
+    for(const t of wrap.querySelectorAll('.label')){
+      if(t.firstChild.offsetWidth>t.offsetWidth+1)errors.add(s.name+' / '+t.textContent+' '+t.firstChild.offsetWidth+' > '+t.offsetWidth)
+    }
+  }
+  wrap.remove()
+  return [...errors]
+}
+window.selectScreen=(platform,name,flow='0')=>{device.value=platform;list();show(available.findIndex(s=>s.name===name&&s.flow.startsWith(flow)))}
+device.onchange=list
+choice.onchange=()=>show(Number(choice.value))
+$('#prev').onclick=()=>show(idx-1)
+$('#next').onclick=()=>show(idx+1)
+window.onresize=()=>show(idx)
+window.onkeydown=e=>{if(e.target.tagName!=='SELECT'&&['ArrowLeft','ArrowRight'].includes(e.key))show(idx+(e.key==='ArrowRight'?1:-1))}
+list()
+</script></html>

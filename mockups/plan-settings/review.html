@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Illuc / Plan and settings</title>
+<style>
+@font-face{font-family:Inter;src:url(../../assets/ui/InterVariable.ttf)}
+*{box-sizing:border-box}
+:root{--ink:#121313;--muted:#626467;--hair:#e6e7e8;--soft:#f4f4f5;--day:#bc5019}
+body{margin:0;background:#e4e6e8;color:var(--ink);font:500 14px/1.35 Inter,Arial,sans-serif;letter-spacing:-.018em}
+h1,h2,h3,p{margin:0}h1,h2,h3{letter-spacing:-.04em}h2{font-size:23px}h3{font-size:17px}
+svg{display:block;flex:none}small,.muted{color:var(--muted);font-size:13px;font-weight:450}
+a{color:inherit;text-decoration:none}
+.row,.btn,.orb,.stack,.tab,.dates,.lens,.rail>div,.summary,.flex,.day-chip,.avatar,.mode,.opt,.provider{display:flex;align-items:center}
+.row{gap:12px}.grow{flex:1;min-width:0}.between{justify-content:space-between}.center,.btn,.orb,.avatar,.tab,.rail>div,.day-chip{justify-content:center}
+.btn,.orb,.tab,.day-chip,.lens,.mode,.provider,.summary,.avatar,.chip{font-weight:600;white-space:nowrap}
+.btn,.orb,.chip,.mode,.summary,.avatar{border-radius:100px}
+.btn{height:46px;padding:0 20px;gap:8px;background:var(--ink);color:white}
+.orb{width:46px;height:46px;flex-shrink:0;border:1px solid var(--hair);background:white}
+.glass,.rail,.lens,.sheet{border:1px solid #ffffffce;background:linear-gradient(140deg,#ffffff7a,#ffffff19 55%,#ffffff50),#ffffff99;backdrop-filter:blur(18px) saturate(155%);box-shadow:inset 0 1px 1px #fff, inset 0 -1px 2px #20252c0e,0 4px 16px #20262f1c,0 1px 3px #16203012}
+main{width:1440px;height:928px;background:#fff;overflow:hidden;position:relative}
+.phone{width:412px;height:892px}
+.top{height:80px;padding:0 28px;border-bottom:1px solid var(--hair);position:relative;z-index:2;display:grid;grid-template-columns:1fr 386px 1fr;align-items:center}
+.identity{display:flex;align-items:center;gap:16px}
+.identity strong{font-size:21px;letter-spacing:-.04em}
+.identity small{display:block;margin-top:1px}
+.members{justify-content:flex-end;gap:20px}
+.avatar{background:#242526;color:white;width:37px;height:37px;border:2.5px solid white;margin-left:-9px;font-size:12px;letter-spacing:-.02em}
+.avatar:nth-child(2){background:#dddfe3;color:#30343b}.avatar:nth-child(3){background:#757981}.avatar.invite{background:white;color:#141414;outline:1.6px dashed #737579;outline-offset:-4px}
+.tabs{display:flex;align-self:stretch}.tab{flex:1;position:relative;font-size:15px;color:var(--muted);font-weight:500}.tab.active{font-weight:700;color:var(--ink)}.active:after{content:'';position:absolute;bottom:0;height:3px;background:currentColor;width:44px;border-radius:4px}
+.split{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:560px 1fr;height:848px}
+.panel{padding:24px 28px;position:relative;background:white}
+.dates{gap:8px}.day-chip{height:72px;flex:1;flex-direction:column;gap:2px;background:var(--soft);border-radius:18px;position:relative;font-size:13px;font-weight:500}
+.day-chip b{font-size:20px;letter-spacing:-.04em}
+.day-chip:after{content:'';position:absolute;width:18px;height:3px;background:var(--c);border-radius:4px;bottom:6px}
+.day-chip.all{gap:6px;font-weight:600;flex:1.18;background:white;border:1px solid #c9cacc;margin-right:4px}
+.day-chip.on{background:#161616;color:white;border:0}.day-chip.on:after{background:white}.day-chip.all:after{display:none}
+.meta{margin:26px 0 20px;gap:10px}
+.meta h2{line-height:1.23}
+.stats{gap:12px;margin-top:7px;color:var(--muted);font-size:13px;font-weight:500}
+.stats span{display:flex;align-items:center;gap:5px}
+.stats .sep{height:13px;width:1px;background:#d8d8d8}
+.stop{display:flex;align-items:flex-start;gap:15px;position:relative;padding:4px 0}
+.num{z-index:1;display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:100px;background:var(--c);color:white;font-weight:650;font-size:14px}
+.stop time{width:53px;font-weight:640;font-size:15px;letter-spacing:-.025em;font-variant-numeric:tabular-nums;padding-top:5px}
+.stop h3{line-height:1.35;font-size:18px;font-weight:660;letter-spacing:-.03em}
+.stop p{font-size:14px;margin-top:3px;color:var(--muted);font-weight:430}
+.stop .more{padding:6px 6px 6px 10px}
+.leg{position:relative;height:66px;padding:0 0 0 48px;display:flex;align-items:center;gap:12px}
+.leg:before{content:'';position:absolute;top:-24px;bottom:-4px;left:16px;border-left:2px dashed #d7d9db}
+.leg:after{content:'';height:1px;background:#eeeff0;flex:1}
+.mode{height:34px;background:#f5f5f5;padding:0 11px;gap:6px;color:#424446;font-size:13px;font-weight:540}
+.mode span{color:#686a6b;font-weight:450}
+.tag{display:inline-flex;vertical-align:middle;align-items:center;font-size:11px;font-weight:550;letter-spacing:0;padding:3px 7px;background:#f1f1f1;gap:4px;border-radius:6px;margin-left:6px}
+.handle{z-index:4;position:absolute;right:-7px;top:44%;width:14px;height:56px;background:white;border:1px solid var(--hair);border-radius:12px;display:grid;place-items:center;box-shadow:0 1px 5px #0001}
+.handle:before{content:'';background:#bbb;width:3px;height:24px;border-radius:10px}
+.collapse{position:absolute;right:-21px;top:30px;width:40px;height:40px;z-index:4;box-shadow:0 2px 6px #0001}
+.map{position:relative;overflow:hidden;background:#ecebe4}
+.geo{position:absolute;width:100%;height:100%;inset:0;background:url(../ux-suite/map.svg) center/100% 100% no-repeat;background-size:cover}
+.geo>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pin{display:flex;align-items:center;position:absolute;transform:translate(-19px,-50%);white-space:nowrap;gap:4px}
+.pin b{display:grid;place-items:center;border:3px solid white;min-width:38px;height:38px;border-radius:40px;color:#fff;background:var(--c);box-shadow:0 2px 6px #0003;font-size:15px}
+.pin span{background:white;box-shadow:0 2px 6px #0001;border-radius:20px;padding:6px 10px;font-size:13px;font-weight:620}
+.pin.left{flex-direction:row-reverse;transform:translate(calc(-100% + 19px),-50%)}
+.searchbar{position:absolute;top:22px;left:50%;transform:translateX(-50%);display:flex;gap:12px;width:64%}
+.search,.tools{height:54px;border-radius:28px;background-color:#ffffffe3}
+.search{padding:0 18px;font-size:16px;color:#616366;font-weight:440}
+.search svg{color:#111}.tools{width:54px;color:#111}
+kbd{font:500 12px Inter;padding:4px 7px;background:#f4f4f4;border:1px solid var(--hair);border-radius:6px}
+.rail{position:absolute;right:22px;top:22px;overflow:hidden;border-radius:24px;background-color:#ffffffe3}
+.rail>div{width:48px;height:49px;font-weight:670}
+.rail>div+div{border-top:1px solid #0001}
+.rail>.pressed{background:#171717;color:white}
+.credit{position:absolute;bottom:0;left:0;right:0;height:30px;background:#fffffff5;font-size:12px;color:#56585a;gap:8px;letter-spacing:0}
+.sheet{position:absolute;border-radius:24px;z-index:6;padding:10px;background-color:#ffffffda}
+.sheet h3{padding:8px 11px 12px}
+.opt{gap:12px;min-height:50px;padding:9px 12px;font-weight:550;border-radius:13px}
+.opt.sel{background:#0000000c}.opt small{font-size:13px}
+.rule{height:1px;background:#0002;margin:5px 10px}
+.opt .value{color:var(--muted);font-size:13px;font-weight:470}
+.alltitle{margin:22px 0 15px}
+.alltitle b{font-size:13px;padding:6px 10px;border-radius:10px;background:var(--c);color:white}
+.alltitle h3{font-size:18px}
+.alltitle .stats{margin-top:4px}
+.allview .leg{height:48px}
+.allview .stop h3{font-size:17px}
+.line{height:1px;background:var(--hair);margin:18px 0}
+.status{height:30px;padding:0 24px;font-weight:650;font-size:13px;position:relative;z-index:3}
+.phone .top{padding:0 16px;height:110px;display:flex;flex-wrap:wrap;justify-content:space-between;align-content:space-between}
+.phone .identity{gap:12px;height:60px}.phone .identity .row{gap:5px}
+.phone .identity strong{font-size:21px}.phone .identity small{font-size:12px}
+.phone .members{gap:10px;height:60px}.phone .avatar{width:33px;height:33px;font-size:11px}
+.phone .orb{width:44px;height:44px}
+.phone .tabs{order:3;flex:0 0 100%;height:48px}
+.phone .panel{padding:14px 16px;height:752px}
+.phone .dates{gap:5px}.phone .day-chip{height:62px;border-radius:16px;font-size:12px;gap:1px}
+.phone .day-chip:after{bottom:5px;width:14px}
+.phone .day-chip b{font-size:18px}.phone .day-chip.all{flex:1.34;gap:4px;margin-right:2px}
+.phone .meta{margin:20px 2px 18px}
+.phone h2{font-size:20px}.phone .meta .stats{margin-top:6px}
+.phone .stop{gap:11px}.phone .num{width:30px;height:30px;font-size:13px}
+.phone .stop time{font-size:14px;width:46px;padding-top:3px}
+.phone .stop h3{font-size:16px}.phone .stop p{font-size:13px}
+.phone .leg{height:50px;padding-left:40px}.phone .leg:before{left:14px}
+.phone .mode{font-size:12px;height:30px}.phone .more{padding-right:3px}
+.phone .tag{font-size:10px;margin-left:4px}
+.phone .alltitle{gap:8px;margin:17px 0 12px}.phone .alltitle h3{font-size:16px}
+.phone .alltitle b{font-size:12px;padding:5px 8px}
+.phone .allview .leg{height:47px}
+.phone .allview .stop h3{font-size:16px}
+.phone .allview .line{margin:14px 0}
+.home{position:absolute;width:120px;height:5px;bottom:9px;left:calc(50% - 60px);background:#151515;border-radius:6px;z-index:8}
+.dock{display:flex;gap:14px;position:absolute;bottom:34px;left:50%;transform:translateX(-50%);z-index:5}
+.lens{height:64px;border-radius:36px;padding:5px;gap:2px;background-color:#efeff19e}
+.lens>div{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;width:99px;border-radius:28px}
+.lens .picked{background:linear-gradient(170deg,#fffffffa,#ffffffcb);box-shadow:0 2px 6px #0002,inset 0 1px 1px #fff}
+.dock .add{height:64px;width:64px;color:white;background:linear-gradient(150deg,#ffffff33,transparent 58%),#121315ee;border-color:#ffffff8a;box-shadow:0 5px 15px #10111430,inset 0 1px 1px #fff6}
+.phone .map{height:752px}
+.phone .geo{top:-42px;height:100%;width:714px;left:calc(50% - 357px)}
+.phone .searchbar{top:14px;width:calc(100% - 32px);gap:10px}
+.phone .search,.phone .tools{height:50px;background-color:#ffffffa8}
+.phone .tools{width:50px}
+.phone .rail{top:80px;right:16px;background-color:#ffffffa8}
+.phone .rail>div{height:48px;width:46px}
+.phone .credit{height:42px;padding-bottom:15px;font-size:11px;gap:5px}
+.phone .pin span{font-size:12px}
+.phone .dock.over{bottom:52px}
+
+.phone .glass,.phone .rail,.phone .lens{
+  background:linear-gradient(155deg,#ffffff94,transparent 54%,#ffffff5e),#e2e5e94f;
+  border:1px solid #fff9;backdrop-filter:blur(16px) saturate(170%);
+  box-shadow:inset 0 1px 1px #fff,inset 0 -1px 2px #0001,0 1px 4px #1f28331a,0 6px 18px #29384b17
+}
+.phone .lens{background:linear-gradient(170deg,#fafbfc9c,#c5cbd03d 69%,#fff5),#edf1f442}
+.phone .lens .picked{background:linear-gradient(155deg,#fffe,#ffffff8a);box-shadow:0 2px 6px #0002,inset 0 1px 1px white,inset 0 -1px 1px #fff9}
+.phone .dock.over .lens{background:linear-gradient(160deg,#fff9,#fff1 60%,#fff6),#ffffff60}
+.phone .map .glass,.phone .rail{background-color:#ffffff9a}
+.phone .dock .add{background:linear-gradient(147deg,#ffffff42,#fff0 54%,#ffffff14),#0d0e10f2;box-shadow:inset 0 1px 2px #fffa,inset 0 -1px 2px #fff6,0 4px 14px #13171d3b}
+.phone .sheet{background:linear-gradient(145deg,#fff9,#ffffff36),#f7f7f8af;backdrop-filter:blur(20px) saturate(140%)}
+.phone .panel.allview{height:636px;overflow:hidden;mask-image:linear-gradient(#000 95%,transparent)}
+.phone .panel.allview .fade{display:none}
+.phone .day-chip.on:not(.all):after,.day-chip.on:not(.all):after{background:#ff9860}
+.phone .chip{box-shadow:0 1px 4px #15151508}
+
+.phone .map .pin b{min-width:34px;height:34px;font-size:13px}
+.phone .map .pin{transform:translate(-17px,-50%)}
+.phone .map .pin.left{transform:translate(calc(-100% + 17px),-50%)}
+.phone .datefloat{position:absolute;top:80px;left:16px;border-radius:28px;height:46px;padding:0 15px;gap:8px;font-size:13px;font-weight:600}
+.fade{position:absolute;bottom:0;left:0;right:0;height:110px;background:linear-gradient(transparent,#fffffff0 80%);pointer-events:none}
+.skeleton{border-radius:10px;background:linear-gradient(105deg,#edeef0,#f6f6f6 48%,#edeef0)}
+.loading .stop{height:96px}.loading .meta{height:52px}
+/* Desktop only. A / independent floating controls over the workspace. */
+.floating .top,.pane .top{position:absolute;inset:0 0 auto;z-index:5;border:0}
+.floating .split,.pane .split{height:100%}
+.floating .top{height:100px;grid-template-columns:1fr 384px 1fr;padding:0 24px;pointer-events:none}
+.floating .top>div{pointer-events:auto;align-self:center;justify-self:start;height:66px;background:linear-gradient(145deg,#ffffffc0,#ffffff51),#ffffffa6;backdrop-filter:blur(20px) saturate(155%);border-radius:34px;border:1px solid #fff;box-shadow:0 3px 14px #1a232918,0 1px 3px #16233012,inset 0 -1px 2px #20252c0a}
+.floating .top .tabs{justify-self:stretch;padding:0 12px}
+.floating .tab.active:after{bottom:7px}
+.floating .top .members{justify-self:end;padding:0 9px 0 23px;gap:12px}
+.floating .top .identity{padding:0 25px 0 9px;gap:12px}
+.floating .top .orb{background:#1218200a;border-color:transparent}
+.floating .panel{padding-top:105px;background:linear-gradient(#f6f7f8 0,#fff 185px)}
+.floating .searchbar,.floating .rail{top:102px}
+.floating .collapse{top:115px}
+.floating .searchbar{width:60%}
+.floating .search,.floating .tools{height:50px}
+.floating .tools{width:50px}
+/* A2 / the map continues behind the separate itinerary card. */
+.island .split{display:block;position:relative}
+.island .map{height:100%;background:#eeefe9 url(../ux-suite/map.svg) -224px -73px/990px auto no-repeat}
+.island .map:before{content:"";position:absolute;inset:auto auto 0 0;width:720px;height:176px;background:linear-gradient(transparent,#c6dce1 72%);mask-image:linear-gradient(to right,#000 65%,transparent)}
+.island .geo{inset:-62px 0 auto auto;width:990px;height:1042px;mask-image:linear-gradient(to right,transparent,#000 76px)}
+.island .panel{position:absolute;z-index:1;left:24px;top:102px;width:524px;padding:24px 24px 26px;border-radius:30px;background:rgba(255,255,255,.94);border:1px solid #fff;backdrop-filter:blur(20px) saturate(120%);box-shadow:0 10px 32px #1a23291a,0 2px 6px #1623300b}
+.island .meta{margin:24px 0 20px}
+.island .leg{height:63px}
+.island .searchbar{left:calc(50% + 274px);width:536px}
+.island .rail{right:24px}
+.island .collapse{top:39px;right:-18px;border:1px solid #e8e9e9}
+.island .handle{right:6px;top:calc(50% - 24px);width:5px;height:48px;box-shadow:none;background:transparent;border:0}
+.island .handle:before{height:38px;background:#d6d7d9}
+.island .credit{height:28px}
+.island .top{height:102px}
+/* Resize study at 1440 x 928. Keep a consistent inset above attribution. */
+.island{--pane:524px;--gutter:24px;--free:calc(1440px - var(--pane) - var(--gutter))}
+.island .panel{bottom:44px;width:var(--pane)}
+.island .leg{height:71px}
+.island .searchbar{left:calc(100% - var(--free)/2);width:min(536px,calc(var(--free) - 168px))}
+.island .map-toggle,.island .list-toggle{position:absolute;z-index:3;top:50%;right:0;width:38px;height:60px;border-radius:20px 0 0 20px;transform:translateY(-50%);background:#fffffff2}
+.island .list-toggle{left:0;right:auto;border-radius:0 24px 24px 0;width:100px;height:50px;gap:8px;font-weight:600}
+.island .map-toggle{top:52%}
+.island.compact{--pane:340px}
+.island.balanced{--pane:450px}
+.island.half{--pane:720px}
+.island.wide{--pane:1060px}
+.island.maponly{--pane:0px;--gutter:0px}
+.island.compact .panel{padding:18px 16px}
+.island.compact .dates{gap:4px}
+.island.compact .day-chip{font-size:11px;height:62px;border-radius:14px}
+.island.compact .day-chip.all{flex:1.45;margin:0}
+.island.compact .day-chip b{font-size:17px}
+.island.compact .meta{gap:6px;margin:26px 0 25px}
+.island.compact .meta h2{font-size:18px}
+.island.compact .stats{font-size:12px;gap:6px}
+.island.compact .stats span{gap:3px}
+.island.compact .meta .btn{width:44px;height:44px;font-size:0;padding:0;gap:0}
+.island.compact .meta .orb{width:40px;height:40px}
+.island.compact .stop{display:grid;grid-template-columns:30px 1fr 26px;gap:1px 11px}
+.island.compact .num{grid-row:1/3;width:30px;height:30px}
+.island.compact time{grid-column:2;padding:0;font-size:13px}
+.island.compact .stop .grow{grid-column:2}
+.island.compact .stop .more{grid-column:3;grid-row:1/3;padding:10px 0}
+.island.compact .stop h3{font-size:16px}
+.island.compact .stop p{font-size:12px;margin-top:1px}
+.island.compact .tag{font-size:10px;margin-left:4px}
+.island.compact .leg{height:56px;padding-left:40px}
+.island.compact .leg:before{left:14px;top:-43px}
+.island.compact .collapse{top:28px;right:-26px}
+.island.compact .geo{right:60px}
+.island.compact .map{background-position:-240px -73px}
+.island.balanced .panel{padding:22px 20px}
+.island.balanced .meta h2{font-size:20px}
+.island.balanced .meta .btn{padding:0 14px}
+.island.balanced .meta{gap:8px}
+.island.balanced .dates{gap:6px}
+.island.balanced .stop{gap:12px}
+.island.balanced .stop h3{font-size:17px}
+.island.balanced .leg{height:73px}
+.island.half .geo{right:-117px}
+.island.half .map{background-position:-105px -73px}
+.island.half .searchbar{width:480px}
+.island.wide .geo{left:807px;top:58px;width:816px;height:859px;mask-image:none}
+.island.wide .map{background-position:left -40px;background-size:1440px auto}
+.island.wide .searchbar{left:1110px;transform:none;width:306px;gap:8px}
+.island.wide .search{font-size:14px;padding:0 13px;gap:8px}
+.island.wide .search .shortcut{display:none}
+.island.wide .rail{top:164px;right:17px}
+.island.wide .rail>div{height:41px;width:42px}
+.island.wide .pin span{font-size:12px}
+.island.wide .map-toggle{top:54%}
+.island.maponly .geo,.island.compact .geo,.island.balanced .geo,.island.half .geo,.island.wide .geo{background:none;mask-image:none}
+.island.maponly .geo{left:0;right:0;width:100%}
+.island.maponly .geo:before,.island.compact .geo:before,.island.balanced .geo:before,.island.half .geo:before,.island.wide .geo:before{content:'';position:absolute;inset:0;background:url(../ux-suite/map.svg) center/cover;transform:scaleX(1.46)}
+.island.compact .geo:before,.island.balanced .geo:before{transform:scaleX(1.14);mask-image:linear-gradient(to right,transparent,#000 76px)}
+.island.half .geo:before{transform:none;mask-image:linear-gradient(to right,transparent,#000 76px)}
+.island.wide .geo:before{transform:none;top:-30px;bottom:-30px;mask-image:linear-gradient(to bottom,transparent,#000 90px),linear-gradient(to right,transparent,#000 120px);mask-composite:intersect}
+.island.maponly .geo:before{left:225px;right:225px}
+.island.maponly .searchbar{width:540px}
+.island.half .map:before{width:820px}
+.island.wide .map:before{width:950px}
+.island.half .geo:before{mask-image:linear-gradient(to right,transparent,#000 125px)}
+.island.compact .geo:before,.island.balanced .geo:before{mask-image:linear-gradient(to right,transparent,#000 100px)}
+.island.compact .meta .btn{overflow:hidden}
+.island .panel{background:rgba(255,255,255,.97)}
+.island.peek .panel,.island.closed .panel{width:calc(100% - 48px);padding:24px 0}
+.island.peek .panel{background:#fffffffa}
+.island.closed{background:#f3f4f5}
+.island.closed .panel{bottom:24px;background:#fff;box-shadow:0 2px 12px #22303c0b}
+.island .reading{max-width:892px;margin:auto}
+.island .reading .dates{flex:1}
+.island .reading .datebar{gap:28px}
+.island .reading .show-map{background:#f1f2f3;color:#151515}
+.island .reading .stop{gap:24px}
+.island .reading .leg{padding-left:58px}
+.island.wide .reading{max-width:860px}
+.island .reading .stop .grow{display:flex;align-items:center;gap:20px;min-height:34px}
+.island .reading .stop .grow h3{width:264px;flex-shrink:0}
+.island .reading .stop p{margin:0}
+.island .reading .leg{height:82px}
+.island .reading .leg:before{top:-5px}
+.island.closed .reading .leg{height:86px}
+.island .reading .meta{margin:32px 0 28px}
+.island .reading .stop time{padding-top:7px}
+
+/* B / place the trip controls with the itinerary, leaving the map independent. */
+.pane .top{width:560px;height:146px;padding:8px 26px 0;grid-template-columns:1fr auto;grid-template-rows:78px 60px}
+.pane .tabs{grid-row:2;grid-column:1/-1;border-bottom:1px solid var(--hair)}
+.pane .tab{font-size:16px}
+.pane .panel{padding-top:168px}
+.pane .leg{height:58px}
+.pane .identity strong{font-size:23px}
+.pane .members{gap:14px}
+.pane .collapse{top:29px;right:-21px}.pane .top{padding-right:40px}
+.pane .map .searchbar{width:68%}
+/* C / a dedicated tab strip under the trip masthead. */
+.stacked .top{height:128px;padding:0 30px;grid-template-columns:1fr 424px 1fr;grid-template-rows:76px 52px}
+.stacked .identity{grid-column:1;grid-row:1}
+.stacked .members{grid-column:3;grid-row:1}
+.stacked .tabs{grid-column:2;grid-row:2;margin:0 -4px}
+.stacked .tab{font-size:16px}
+.stacked .tab.active:after{width:64px}
+.stacked .split{height:800px}
+.stacked .top:before{content:'';position:absolute;left:30px;right:30px;top:76px;height:1px;background:#eff0f0}
+.stacked .panel{padding-top:20px}
+.stacked .leg{height:60px}
+.stacked .geo{height:calc(100% - 24px)}
+.shortcut{display:flex;align-items:center;gap:6px;white-space:nowrap;letter-spacing:0}
+.shortcut kbd{display:inline-flex;align-items:center;gap:4px;padding:0 7px;height:26px;line-height:1;font-size:12px;font-weight:550;color:#54575a;background:#f6f6f6;border:1px solid #e6e7e8}
+.shortcut svg{color:inherit}
+.provider{padding:0 12px;gap:9px}
+.provider img{flex:none;width:29px;height:29px;object-fit:contain}
+.provider.sel{box-shadow:inset 0 0 0 .5px #171717}
+</style>
+<body><main></main><script>
+const icons={"Plus":"<path d=\"M12 5v14M5 12h14\" />","ArrowLeft":"<path d=\"M19 12H5M11 6l-6 6 6 6\" />","ArrowRight":"<path d=\"M5 12h14M13 6l6 6-6 6\" />","ChevronUp":"<path d=\"m6 14 6-6 6 6\" />","ChevronDown":"<path d=\"m6 10 6 6 6-6\" />","ChevronLeft":"<path d=\"m14 6-6 6 6 6\" />","ChevronRight":"<path d=\"m10 6 6 6-6 6\" />","FitPins":"<path d=\"M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5\" />\n      <circle cx=\"12\" cy=\"12\" r=\"3\" />","Map":"<path d=\"M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z\" />\n      <path d=\"M9 4v13.5M15 6.5V20\" />","List":"<path d=\"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01\" />","Route":"<circle cx=\"6\" cy=\"18\" r=\"2.5\" />\n      <circle cx=\"18\" cy=\"6\" r=\"2.5\" />\n      <path d=\"M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5\" />","Info":"<circle cx=\"12\" cy=\"12\" r=\"9\" />\n      <path d=\"M12 11v5M12 8h.01\" />","ShoppingBag":"<path d=\"M6 8h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 8Z\" />\n      <path d=\"M9 8V6a3 3 0 0 1 6 0v2\" />","TreePine":"<path d=\"m12 3-5 7h3l-4 6h12l-4-6h3l-5-7ZM12 16v5\" />","Calendar":"<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\" />\n      <path d=\"M16 3v4M8 3v4M3 10h18\" />","Clock":"<circle cx=\"12\" cy=\"12\" r=\"9\" />\n      <path d=\"M12 7v5l3 2\" />","Globe":"<circle cx=\"12\" cy=\"12\" r=\"9\" />\n      <path d=\"M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18\" />","MapPin":"<path d=\"M12 21s-6.5-5.3-6.5-11a6.5 6.5 0 1 1 13 0c0 5.7-6.5 11-6.5 11Z\" />\n      <circle cx=\"12\" cy=\"10\" r=\"2.2\" />","Ticket":"<path d=\"M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z\" />\n      <path d=\"M13 5v14\" strokeDasharray=\"2.5 3\" />","Edit":"<path d=\"M14.5 5.5 18.5 9.5M4 20l4.2-1 10.6-10.6a1.8 1.8 0 0 0 0-2.6l-.6-.6a1.8 1.8 0 0 0-2.6 0L5 15.8 4 20Z\" />","Trash":"<path d=\"M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2\" />","SwapDays":"<path d=\"M7 7h12l-3-3M17 17H5l3 3\" />","Copy":"<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2.5\" />\n      <path d=\"M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9\" />","Check":"<path d=\"m5 12.5 4.5 4.5L19 7.5\" />","ExternalLink":"<path d=\"M14 5h5v5M19 5l-9 9M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3\" />","Sun":"<circle cx=\"12\" cy=\"12\" r=\"4\" />\n      <path d=\"M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\" />","Moon":"<path d=\"M20 14.5A8 8 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z\" />","Contrast":"<circle cx=\"12\" cy=\"12\" r=\"9\" />\n      <path d=\"M12 3v18M12 7l4 4M12 12l5 5\" />","LogOut":"<path d=\"M10 17l5-5-5-5M15 12H4M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3\" />","Devices":"<rect x=\"3\" y=\"5\" width=\"14\" height=\"10\" rx=\"2\" />\n      <path d=\"M7 19h6M10 15v4\" />\n      <rect x=\"15\" y=\"10\" width=\"6\" height=\"9\" rx=\"1.5\" />","Monitor":"<rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\" />\n      <path d=\"M12 17v4M7 21h10\" />","Smartphone":"<rect x=\"5\" y=\"2\" width=\"14\" height=\"20\" rx=\"3\" />\n      <path d=\"M11 18h2\" />","Server":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"7\" rx=\"2\" />\n      <rect x=\"3\" y=\"14\" width=\"18\" height=\"7\" rx=\"2\" />\n      <path d=\"M7 6.5h.01M7 17.5h.01\" />","Refresh":"<path d=\"M20 12a8 8 0 1 1-2.3-5.6L20 8.5M20 4v4.5h-4.5\" />","Alert":"<path d=\"M12 3.5 21 19a1.5 1.5 0 0 1-1.3 2.2H4.3A1.5 1.5 0 0 1 3 19L12 3.5Z\" />\n      <path d=\"M12 9.5v4.5M12 17.5h.01\" />","WifiOff":"<path d=\"M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.6M15.4 10.4a10 10 0 0 1 3.6 2.1M12 20h.01\" />","Close":"<path d=\"M6 6l12 12M18 6 6 18\" />","Search":"<circle cx=\"11\" cy=\"11\" r=\"7\" />\n      <path d=\"m20 20-3.8-3.8\" />","Eye":"<path d=\"M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z\" />\n      <circle cx=\"12\" cy=\"12\" r=\"2.75\" />","EyeOff":"<path d=\"M3 3l18 18\" />\n      <path d=\"M10.6 6.2A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16.5 16.5 0 0 1-3.3 4.1\" />\n      <path d=\"M6.7 6.7A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.5 0 2.9-.3 4.1-.9\" />\n      <path d=\"M9.9 9.9a3 3 0 0 0 4.2 4.2\" />","Lock":"<rect x=\"5\" y=\"11\" width=\"14\" height=\"10\" rx=\"2.5\" />\n      <path d=\"M8 11V8a4 4 0 0 1 8 0v3\" />","Note":"<path d=\"M6 4h12a2 2 0 0 1 2 2v9l-5 5H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z\" />\n      <path d=\"M15 20v-5h5M8 9h8M8 13h5\" />","Plane":"<path d=\"M21 16v-2l-8-5V3.8a1.3 1.3 0 0 0-2.6 0V9l-7.4 5v2l7.4-2.3V18l-2.2 1.7V21l3.5-1 3.5 1v-1.3L13 18v-4.3L21 16Z\" />","Train":"<rect x=\"6\" y=\"4\" width=\"12\" height=\"13\" rx=\"3\" />\n      <path d=\"M6 11h12M9 14h.01M15 14h.01M8 17l-2 3M16 17l2 3\" />","Bed":"<path d=\"M3 18v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7M3 15h18M7 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12 7v2\" />","Utensils":"<path d=\"M6 3v7a2.5 2.5 0 0 0 2.5 2.5V21M9 3v6M12 3v7a2.5 2.5 0 0 1-3.5 2.5M17 3v18M17 3c2 1.5 2.5 4 2.5 7H17\" />","Compass":"<circle cx=\"12\" cy=\"12\" r=\"9\" />\n      <path d=\"m15.5 8.5-2.2 5.2-5.2 2.2 2.2-5.2 5.2-2.2Z\" />","Bookmark":"<path d=\"M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4Z\" />","More":"<circle cx=\"5\" cy=\"12\" r=\"1\" />\n      <circle cx=\"12\" cy=\"12\" r=\"1\" />\n      <circle cx=\"19\" cy=\"12\" r=\"1\" />","User":"<circle cx=\"12\" cy=\"8\" r=\"4\" />\n      <path d=\"M5 20a7 7 0 0 1 14 0\" />","Users":"<circle cx=\"9\" cy=\"8.5\" r=\"3.5\" />\n      <path d=\"M3 20a6 6 0 0 1 12 0\" />\n      <circle cx=\"17\" cy=\"9.5\" r=\"2.5\" />\n      <path d=\"M16.5 14.5A5 5 0 0 1 21 19.5\" />","UserPlus":"<circle cx=\"9\" cy=\"7.5\" r=\"3.75\" />\n      <path d=\"M2.5 20v-1.5A5.5 5.5 0 0 1 8 13h2a5.5 5.5 0 0 1 5.5 5.5V20\" />\n      <path d=\"M19 8v6M16 11h6\" />","Shield":"<path d=\"M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z\" />\n      <path d=\"m9.5 12 1.8 1.8 3.5-3.8\" />","Link":"<path d=\"M10 13a4.5 4.5 0 0 0 6.4 0l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4L10.8 5.8\" />\n      <path d=\"M14 11a4.5 4.5 0 0 0-6.4 0l-2.1 2.1a4.5 4.5 0 1 0 6.4 6.4l1.3-1.3\" />","Key":"<circle cx=\"8\" cy=\"14\" r=\"4\" />\n      <path d=\"m11 11 9-9M17 5l2.5 2.5M14.5 7.5 17 10\" />","Walk":"<circle cx=\"13\" cy=\"5\" r=\"2\" />\n      <path d=\"m10 21 1.5-5.5L9 13l1.5-4.5 3.5 1.5 2.5 2M15 21l-1.5-5-2-2\" />","Bike":"<circle cx=\"6\" cy=\"17\" r=\"3\" />\n      <circle cx=\"18\" cy=\"17\" r=\"3\" />\n      <path d=\"M6 17 10 9h4l4 8M10 9l2 8h-1M14 6h3\" />","Car":"<path d=\"M5 11 7 6h10l2 5M4 11h16v6H4v-6ZM6 17v2M18 17v2M7.5 14h.01M16.5 14h.01\" />","Directions":"<path d=\"M12 3 21 12l-9 9-9-9 9-9Z\" />\n      <path d=\"M9.5 14v-2a1.5 1.5 0 0 1 1.5-1.5h4.5M13.5 8.5l2 2-2 2\" />","Folder":"<path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z\" />","Sliders":"<path d=\"M4 7h4m5 0h7M4 17h9m5 0h2\" />\n      <circle cx=\"10.5\" cy=\"7\" r=\"2.5\" />\n      <circle cx=\"15.5\" cy=\"17\" r=\"2.5\" />","Share":"<circle cx=\"18\" cy=\"5\" r=\"2.5\" />\n      <circle cx=\"6\" cy=\"12\" r=\"2.5\" />\n      <circle cx=\"18\" cy=\"19\" r=\"2.5\" />\n      <path d=\"m8.3 10.8 7.4-4.5M8.3 13.2l7.4 4.5\" />","WhatsApp":"<path d=\"M20 11.6a8 8 0 0 1-11.9 7L4 20l1.4-4A8 8 0 1 1 20 11.6Z\" />\n      <path d=\"M9.5 9.2c.2-.4.5-.5.8-.3l1.1.8c.2.2.2.5 0 .8l-.5.6c.5.9 1.2 1.6 2.1 2.1l.6-.5c.3-.2.6-.2.8 0l.8 1.1c.2.3.1.6-.3.8-.8.5-2 .3-3.4-.6-1.4-.9-2.5-2.1-3-3.5-.3-.8-.2-1.1 0-1.3Z\" />","Instagram":"<rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"5\" />\n      <circle cx=\"12\" cy=\"12\" r=\"3.8\" />\n      <circle cx=\"17.2\" cy=\"6.8\" r=\"0.7\" fill=\"currentColor\" />","Telegram":"<path d=\"m21 4-3.2 15.2c-.2 1-.9 1.2-1.8.7l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1L17.4 5.5c.4-.4-.1-.6-.6-.2L5.3 12.6.6 11.1c-1-.3-1-1 .2-1.5L19.6 2.4c.9-.3 1.6.2 1.4 1.6Z\" />","Bus":"<rect x=\"4\" y=\"4\" width=\"16\" height=\"14\" rx=\"2.5\" />\n      <path d=\"M4 11h16M7 15h.01M17 15h.01M7 18v2M17 18v2\" />","Boat":"<path d=\"M5 13 7 7h10l2 6M3 16c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 3-1.2 4.5 0M12 7V4\" />","TransportMode":"<path d={symbols[symbol].path} />"}
+
+icons.Minus='<path d="M5 12h14"/>'
+icons.Layers='<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>'
+icons.North='<path d="m12 2 8 19-8-4-8 4z"/><path d="M12 2v15l-8 4z" fill="currentColor"/>'
+icons.Download='<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>'
+const I=(name,size=20)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[name]||'?'}</svg>`
+const shortcut='<div class="shortcut"><kbd aria-label="Command K"><svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6.5 6.5H4a2.5 2.5 0 1 1 2.5-2.5v10a2.5 2.5 0 1 1-2.5-2.5h10a2.5 2.5 0 1 1-2.5 2.5V4A2.5 2.5 0 1 1 14 6.5Z"/></svg>K</kbd><kbd>Ctrl K</kbd></div>'
+const mode=location.search.slice(1)||'web-plan',phone=mode.startsWith('android'),all=mode.endsWith('all'),mapView=mode.endsWith('map')||mode.endsWith('tools')
+const colors=['#215ac1','#b84b18','#08765f','#7d419e','#a12c65']
+const status=`<div class="status row between">9:41 <svg width="61" height="14" viewBox="0 0 61 14" fill="#141414"><path d="M0 12 13 1v11z M17 4Q25 -2 33 4l-8 9z"/><rect x="38" y="2" width="20" height="10" rx="2" fill="none" stroke="currentColor"/><rect x="40" y="4" width="15" height="6" rx="1"/><path d="M60 5v4" stroke="currentColor"/></svg></div>`
+const orb=(icon)=>`<div class="orb ${phone?'glass':''}">${I(icon,21)}</div>`
+const tripHeader=`<div class="top"><div class="identity">${orb('ArrowLeft')}<div><div class="row"><strong>Porto</strong>${I('ChevronDown',16)}</div><small>14 – 18 May 2027</small></div></div><div class="tabs">${['Plan','Saved','Bookings'].map((t,i)=>`<div class="tab ${i?'':'active'}">${t}</div>`).join('')}</div><div class="row members"><div class="stack">${['MC','AD','SL'].map(v=>`<div class="avatar">${v}</div>`).join('')}<div class="avatar invite">${I('Plus',17)}</div></div>${orb('More')}</div></div>`
+const dates=`<div class="dates"><div class="day-chip all ${all?'on':''}">${I('Layers',19)}All days</div>${['Fri','Sat','Sun','Mon','Tue'].map((v,i)=>`<div class="day-chip ${i===1&&!all?'on':''}" style="--c:${colors[i]}">${v}<b>${14+i}</b></div>`).join('')}</div>`
+const visits=[
+[['16:00','Casa do Rio','Rua do Infante, 18','Walk',8,'550 m'],['17:30','Jardim da Cordoaria','Campo dos Mártires da Pátria']],
+[['09:30','Livraria Lello','Rua das Carmelitas, 144','Walk',9,'650 m'],['11:00','São Bento','Praça de Almeida Garrett','Walk',6,'400 m'],['12:15','Sé do Porto','Terreiro da Sé','Walk',8,'550 m'],['13:30','Ribeira','Praça da Ribeira','Bike',7,'1.2 km'],['15:00','Jardim do Morro','Avenida da República']],
+[['10:00','Bolhão Market','Rua Formosa, 322'],['12:00','Café Majestic','Rua de Santa Catarina, 112']]]
+function stops(day,limit){
+  return visits[day].slice(0,limit).map(([time,title,addr,travel,min,dist],i)=>`<div class="stop" style="--c:${colors[day]}"><div class="num">${i+1}</div><time>${time}</time><div class="grow"><h3>${title}${day===1&&!i?`<span class="tag">${I('Ticket',13)} Booked</span>`:''}</h3><p>${addr}</p></div><div class="more">${I('More')}</div></div>${travel&&!(limit&&i===limit-1)?`<div class="leg"><div class="mode">${I(travel,17)}${min} min <span>·&nbsp; ${dist}</span>${I('ChevronDown',14)}</div></div>`:''}`).join('')
+}
+function summary(day=1){
+  return `<div class="stats flex"><span>${visits[day].length} stops</span><i class="sep"></i><span>${I('Walk',16)} ${[8,23,6][day]} min</span>${day===1?`<span>${I('Bike',17)} 7 min</span>`:''}${I('ChevronDown',14)}</div>`
+}
+const add=`<div class="btn">${I('Plus',19)} Add stop</div>`
+const sk=(w,h)=>`<div class="skeleton" style="width:${w}px;height:${h}px"></div>`
+function panel(){
+  let body=`<div class="meta row"><div class="grow"><h2>Old town &amp; riverside</h2>${summary()}</div>${orb('Edit')}${phone?'':add}</div>`+stops(1)
+  if(all)body=[0,1].map(d=>`<div class="alltitle row" style="--c:${colors[d]}"><b>${['Fri 14','Sat 15'][d]}</b><div class="grow"><h3>${['Arrival in Porto','Old town &amp; riverside'][d]}</h3>${summary(d)}</div>${I('ChevronDown',18)}${phone?'':add}</div>${stops(d,phone&&d===1?3:undefined)}${d?'':'<div class="line"></div>'}`).join('')
+  if(mode.endsWith('loading'))body=`<div class="loading"><div class="meta">${sk(190,22)}<br>${sk(128,12)}</div>${[160,108,155,128,135].map(n=>`<div class="stop"><div class="num skeleton"></div>${sk(42,16)}<div>${sk(n,17)}<br>${sk(n+25,12)}</div></div>`).join('')}</div>`
+  return `<section class="panel ${all?'allview':''}">${dates}${body}${phone?'<div class="fade"></div>':`<div class="handle"></div><div class="collapse orb">${I('ChevronLeft')}</div>`}</section>`
+}
+const opt=(icon,title,sub='',tail='ChevronRight',sel=false)=>`<div class="opt ${sel?'sel':''}">${I(icon)}<div class="grow">${title}</div>${sub?`<div class="value">${sub}</div>`:''}${tail?I(tail,17):''}</div>`
+function map(){
+  let pts=[[290,267,'Livraria Lello'],[445,341,'São Bento'],[440,444,'Sé do Porto'],[350,510,'Ribeira'],[528,695,'Jardim do Morro']]
+  if(phone)pts[4][0]=501
+  const lines=[
+    'M270 495 L253 461 261 422 237 386 242 352 199 329 147 300',
+    'M290 267 L319 293 358 285 375 313 411 324 445 341 426 382 453 412 440 444 414 472 395 465 350 510 398 531 488 509 510 566 531 632 528 695',
+    'M476 174 L556 181 571 195 564 217 553 245 582 256 602 276']
+  const routes=lines.map((d,i)=>!all&&i!==1?'':`<path d="${d}" stroke="#fff" stroke-width="7"/><path d="${d}" stroke="${colors[i]}" stroke-width="3.6"/>`).join('')
+  function pin(x,y,day,n,name='',left=false){
+    return `<div class="pin ${left?'left':''}" style="left:${x/7.6}%;top:${y/8}%;--c:${colors[day]}"><b>${all?day+1+'·':''}${n}</b>${name?`<span>${name}</span>`:''}</div>`
+  }
+  const geo=`<div class="geo"><svg viewBox="0 0 760 800" preserveAspectRatio="none" stroke-linecap="round" stroke-linejoin="round" fill="none">${phone?routes.replaceAll('528 695','501 673'):routes}</svg>${pts.map(([x,y,s],i)=>pin(x,phone&&i===4?673:y,1,i+1,s,(phone&&[1,2,4].includes(i))||(layout==='wide'&&[1,2,4].includes(i))||(layout==='half'&&i===4))).join('')}${all?pin(270,495,0,1,'Casa do Rio',true)+pin(147,300,0,2)+pin(476,174,2,1,'Bolhão Market')+pin(602,276,2,2):''}</div>`
+  const bar=`<div class="searchbar"><div class="row glass search grow">${I('Search',22)}<div class="grow">Search near Porto</div>${phone?'':shortcut}</div><div class="orb glass tools">${I('Sliders',22)}</div></div>`
+  const rail=`<div class="rail">${(phone?['3D','North','FitPins']:['Plus','Minus','3D','North','FitPins','MapPin']).map(i=>`<div>${i==='3D'?i:I(i,21)}</div>`).join('')}</div>`
+  const sheet=`<div class="sheet" style="${phone?'left:16px;right:16px;top:78px':'top:88px;right:18%;width:338px'}"><h3>Map tools</h3>${opt('Layers','Visible days','Follow Plan')}${opt('Route','Show routes','','Check')}${phone?opt('Globe','Fit entire trip','','')+opt('MapPin','Drop pin','',''):''}<div class="rule"></div>${phone?opt('Download','Offline maps','2 areas'):''}${opt('Map','Map appearance','Porcelain')}</div>`
+  return `<div class="map">${geo}${bar}${rail}${phone?`<div class="datefloat glass row">${I('Calendar',17)}Sat, 15 May ${I('ChevronDown',15)}</div>`:''}${mode.endsWith('tools')?sheet:''}<div class="credit flex center">OpenFreeMap <span>·</span> OpenMapTiles <span>·</span> © OpenStreetMap contributors ${phone?'':'<span>·</span> Map credits'}</div></div>`
+}
+const dock=`<div class="dock ${mapView?'over':''}"><div class="lens"><div class="${!mapView?'picked':''}">${I('List')}List</div><div class="${mapView?'picked':''}">${I('Map')}Map</div></div><div class="add orb">${I('Plus',30)}</div></div>`
+const travel=`<div style="background:#0002;position:absolute;inset:0;z-index:5"></div><div class="sheet" style="width:296px;left:54px;top:358px"><h3>Livraria Lello to São Bento</h3>${opt('Walk','Walk','9 min','Check',true)}${opt('Bike','Cycle','4 min','')}${opt('Car','Drive','6 min','')}${opt('Clock','Set duration')}${opt('Directions','Directions','','ExternalLink')}<div class="rule"></div>${opt('Route','Skip this leg','','')}</div>`
+
+</script>
+<style>
+.settings{background:#f5f5f7}
+.settings .header{padding:10px 18px 4px;gap:14px}
+.settings h1{font-size:30px}
+.settings .profile{margin:0 16px}
+.settings .profile .opt{padding:9px 14px;min-height:54px;font-size:15px;gap:14px}
+.settings .profile .opt+.opt{border-top:1px solid #eeeff0}
+.settings .profile .value{color:#68696c;font-size:14px}
+.profile h3{margin:20px 2px 9px;font-size:17px}
+.settings .card{border-radius:20px;background:white;overflow:hidden}
+.settings .search{height:46px;background:#e8e8ec;border-radius:16px;margin:12px 0;font-size:15px;padding-left:14px}
+.settings .user{padding:12px 14px;gap:12px}
+.user .avatar{margin:0;width:48px;height:48px;font-size:16px}
+.user strong{display:block;font-size:17px;letter-spacing:-.03em}
+.tiles{display:flex;gap:12px;margin:14px 0 0}
+.tile{flex:1;padding:10px;font-size:14px}
+.tile .row{margin:9px 2px 0;gap:0}
+.tile .row small{font-size:12px;display:block;margin-top:3px}
+.mapart,.themeart{height:78px;border-radius:12px;background:url(../ux-suite/map.svg) center 54% /cover;position:relative;overflow:hidden}
+.mapart:after{content:'';position:absolute;top:44%;left:58%;width:12px;height:12px;border:3px solid white;box-shadow:0 1px 5px #0003;background:#bb4b18;border-radius:50%}
+.themeart{background:linear-gradient(112deg,#ededef 50%,#282829 50%)}
+.themeart.light{background:#ededef}.themeart.dark{background:#282829}
+.themeart i{display:block;background:linear-gradient(112deg,#171717 50%,white 50%);height:8px;position:absolute;left:12%;width:76%;border-radius:20px;top:48%;opacity:.6}
+.themeart i:first-child{width:26%;top:23%;background:#151515;opacity:1}
+.themeart i:last-child{top:68%;opacity:.3}
+.light i{background:#141414}.dark i,.dark i:first-child{background:white}
+.signout{margin:18px 0;height:52px;font-weight:600;font-size:15px}
+.webbar{height:80px;border-bottom:1px solid var(--hair);padding:0 84px}
+.webbar strong{font-size:24px;font-weight:760;letter-spacing:-.05em}
+.websettings{max-width:1136px;margin:36px auto 0}
+.websettings .back{gap:7px;color:var(--muted);margin-bottom:20px}
+.columns{display:grid;grid-template-columns:256px 1fr;gap:68px}
+.columns h1{font-size:38px;letter-spacing:-.055em;line-height:46px;margin:0 0 23px}
+.columns h2{font-size:28px;line-height:46px;margin-bottom:23px}
+.navitem{height:52px;border-radius:13px;font-size:16px;padding:0 16px;margin-bottom:5px}
+.navitem.chosen{background:#151515;color:white;font-weight:600}
+.navitem:last-child{margin-top:19px}
+.settingbox{padding:22px 24px;border:1px solid #dedfe1;border-radius:24px;margin-bottom:18px}
+.settingbox h3{font-size:19px}
+.settingbox p{margin:5px 0 0;color:var(--muted);font-size:14px;font-weight:450}
+.settingbox .mapart{height:174px;margin:20px 0 10px;background-position:50% 62%;border-radius:16px}
+.settingbox .mapart:after{width:17px;height:17px}
+.settingbox .mapart .orb{margin:12px 12px 0 auto;height:40px;width:40px}
+.settingbox .btn{font-size:14px;background:#f4f4f5;color:#111}
+.settingbox .opt{padding:0 4px;font-size:15px;min-height:51px}
+.settingbox .opt+.opt{border-top:1px solid var(--hair);border-radius:0}
+.settingbox .opt .value{font-size:14px}
+.provider{padding:0 14px;height:58px;gap:8px;flex:1;border:1px solid var(--hair);border-radius:14px}
+.provider.sel,.swatch.sel{border:1.6px solid #191919;background:#f8f8f8}
+.swatch{padding:10px;border:1px solid var(--hair);border-radius:18px;flex:1}
+.swatch .row{margin:12px 4px 3px;gap:9px}
+.swatch .themeart{height:105px}
+.mapart .credit{height:21px;font-size:10px}
+.switch{border-radius:99px;background:#d7d8db;width:44px;padding:3px}.switch:before{content:'';display:block;width:21px;height:21px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002}
+.switch.checked{background:#171717}.switch.checked:before{margin-left:auto}
+</style><script>
+const mapart=`<div class="mapart"></div>`
+const themeart=(type='')=>`<div class="themeart ${type}"><i></i><i></i><i></i></div>`
+const themePicker=`<div class="row" style="margin-top:18px">${['System','Light','Dark'].map((t,i)=>`<div class="swatch ${i?'':'sel'}">${themeart(['','light','dark'][i])}<div class="row">${I(['Contrast','Sun','Moon'][i],17)}<div class="grow">${t}</div>${i?'':I('Check',18)}</div></div>`).join('')}</div>`
+const appearance=`<div class="settingbox"><h3>Theme</h3><p>Follow your device or choose a theme for this browser.</p>${themePicker}</div><div class="settingbox"><div class="row between"><div><h3>Reduce transparency</h3><p>Use solid backgrounds for floating controls and menus.</p></div><div class="switch"></div></div></div>`
+const settingsMap=`<div class="settingbox"><div class="row between"><div><h3>Map appearance</h3><p>Saved on this browser, independent of the app theme.</p></div><div class="btn">${I('Refresh',17)} Reset map</div></div><div class="mapart">${orb('FitPins')}<div class="credit flex center">OpenFreeMap · OpenMapTiles · © OpenStreetMap contributors</div></div>${opt('Map','Base map','Porcelain')}${opt('Compass','Place icons','Pop')}${opt('Sliders','Label density','Balanced')}${opt('MapPin','Place names & categories','Names on')}</div><div class="settingbox"><h3>Open directions in</h3><p>Choose the app that opens when you select Directions.</p><div class="row" style="margin-top:19px">${['Google Maps','Apple Maps','OpenStreetMap','Waze'].map((v,i)=>`<div class="provider ${i?'':'sel'}"><img alt="" src="icons/${['google-maps.webp','apple-maps.webp','openstreetmap.png','waze.webp'][i]}"><div class="grow">${v}</div>${i?'':I('Check',17)}</div>`).join('')}</div></div>`
+function webSettings(){
+  const selected=mode.endsWith('appearance')?2:3
+  return `<div class="row webbar"><img src="../../assets/icon.svg" width="36"><strong class="grow">Illuc</strong><div class="avatar">MC</div><b>Mia Costa</b>${I('More')}</div><section class="websettings"><div class="back row">${I('ArrowLeft',16)}All trips</div><div class="columns"><div><h1>Settings</h1>${['Account','Devices','Appearance','Maps & directions','Instance'].map((n,i)=>`<div class="navitem row ${i===selected?'chosen':''}">${I(['User','Devices','Contrast','Map','Shield'][i])}${n}</div>`).join('')}</div><div><h2>${selected===2?'Appearance':'Maps & directions'}</h2>${selected===2?appearance:settingsMap}</div></div></section>`
+}
+function androidSettings(){
+  const tile=(title,value,preview)=>`<div class="tile card">${preview}<div class="row"><div class="grow"><b>${title}</b><small>${value}</small></div>${I('ChevronRight',17)}</div></div>`
+  const app=mode.endsWith('appearance')
+  const home=`<div class="search row">${I('Search')}Search settings</div><div class="card user row"><div class="avatar">MC</div><div class="grow"><strong>Mia Costa</strong><small>@mia</small></div>${I('ChevronRight')}</div><div class="tiles">${tile('Appearance','System',themeart())}${tile('Map style','Porcelain',mapart)}</div><h3>Travel & maps</h3><div class="card">${opt('Route','Travel estimates','Automatic')}${opt('Download','Offline maps','2 areas')}</div><h3>Account & server</h3><div class="card">${opt('Devices','Devices','2 sessions')}${opt('Server','Server','trips.example')}</div><div class="card signout row center">Sign out</div>`
+  const prefs=`<h3>App theme</h3><div class="card" style="padding:4px 12px 18px">${themePicker}</div><h3>Floating controls</h3><div class="card row between" style="padding:18px;font-size:16px">Reduce transparency<div class="switch"></div></div><p style="color:#606368;font-weight:430;margin:12px 8px">Use solid backgrounds for the trip controls, map buttons and menus.</p>`
+  return `<div class="header row">${orb('ArrowLeft')}<h1>${app?'Appearance':'Settings'}</h1></div><div class="profile">${app?prefs:home}</div>`
+}
+const resize=mode.startsWith('web-island')
+const layout=resize?mode.split('-')[2]||'standard':''
+const noMap=layout==='closed',fullList=noMap||layout==='peek'
+const settings=/settings|appearance/.test(mode)
+const main=document.querySelector('main')
+main.className=phone?settings?'phone settings':'phone':settings?'':resize?'floating island '+layout:mode==='web-pane'?'pane':mode==='web-stacked'?'stacked':'floating'
+main.innerHTML=(phone?status:'')+(settings?phone?androidSettings():webSettings():tripHeader+(phone?(mapView?map():panel())+dock+(mode.endsWith('travel')?travel:''):`<div class="split">${panel()}${map()}</div>`))+(phone?'<div class="home"></div>':'')
+if(resize){
+  const card=main.querySelector('.panel')
+  const workspace=main.querySelector('.split')
+  if(layout==='maponly'){
+    card.remove()
+    workspace.insertAdjacentHTML('beforeend',`<div class="list-toggle glass row center">${I('List',18)} Plan ${I('ChevronRight',15)}</div>`)
+  }else if(layout==='wide'||fullList){
+    const reading=document.createElement('div')
+    reading.className='reading'
+    for(const child of [...card.children]) if(!child.matches('.handle,.collapse'))reading.append(child)
+    card.prepend(reading)
+    if(fullList){
+      card.querySelector('.collapse').remove()
+      card.querySelector('.handle').remove()
+      const dates=reading.querySelector('.dates')
+      dates.outerHTML=`<div class="datebar row">${dates.outerHTML}<div class="btn show-map">${I('Map',19)} Show map</div></div>`
+      if(noMap)main.querySelector('.map').remove()
+      else for(const item of main.querySelectorAll('.searchbar,.rail,.pin,.geo>svg'))item.remove()
+    }
+  }
+  if(!fullList)workspace.insertAdjacentHTML('beforeend',`<div class="map-toggle glass row center">${I('ChevronRight',19)}</div>`)
+}
+</script></body></html>
