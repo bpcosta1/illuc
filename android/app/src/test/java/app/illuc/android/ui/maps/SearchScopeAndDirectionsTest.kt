@@ -178,6 +178,22 @@ class SearchScopeAndDirectionsTest {
     }
 
     @Test
+    fun `street numbers do not replace the search area label`() {
+        val date = "2027-05-15"
+        val addresses = listOf("Rua das Carmelitas, 144", "Rua das Carmelitas, 144-146A", "Rua das Carmelitas, 144, Portugal")
+        for (address in addresses) {
+            val library = PlaceLocation("Livraria Lello", address, 41.146837, -8.614841)
+            val day = ItineraryDay(date, listOf(stop("library", date, StopCategory.ACTIVITY, library.name, library)))
+            val snapshot = tripSnapshot(destination = null, days = listOf(day))
+
+            val area = requireNotNull(SearchScopeResolver.resolve(snapshot, listOf(day), date).defaultArea)
+            assertEquals(address, "Day area", area.label)
+            assertEquals(41.14684, area.center.latitude, 0.00001)
+            assertEquals(-8.61484, area.center.longitude, 0.00001)
+        }
+    }
+
+    @Test
     fun `no destination and no stops defaults cleanly to Anywhere`() {
         val snapshot = tripSnapshot(destination = null, days = emptyList())
         val scope = SearchScopeResolver.resolve(snapshot, emptyList(), null)

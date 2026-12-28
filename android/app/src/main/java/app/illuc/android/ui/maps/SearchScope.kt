@@ -75,6 +75,7 @@ internal object SearchScopeResolver {
     private val DIACRITICS_REGEX = Regex("\\p{Mn}+")
     private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
     private val POSTAL_REGEX = Regex("\\b\\d{4,6}(-\\d{4})?\\b")
+    private val HOUSE_NUMBER_REGEX = Regex("""\d+[a-z]?(?:[-/]\d+[a-z]?)?""", RegexOption.IGNORE_CASE)
     private val US_STATE_REGEX = Regex("^[A-Z]{2}$")
     private val STREET_HINT_REGEX = Regex(
         "\\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|pl|place|sq|square|rua|av|avenida|rynek|ul|ulica|platz|str|strasse|via|calle|rue)\\b",
@@ -522,10 +523,11 @@ internal object SearchScopeResolver {
             for (i in parts.size - 2 downTo 1) {
                 val segment = POSTAL_REGEX.replace(parts[i], "").trim()
                 if (US_STATE_REGEX.matches(segment) && i > 1) continue
-                if (segment.length >= 2) return segment
+                if (segment.length >= 2 && segment.any(Char::isLetter)) return segment
             }
         }
         if (parts.size == 2) {
+            if (HOUSE_NUMBER_REGEX.matches(parts[1])) return null
             val first = POSTAL_REGEX.replace(parts[0], "").trim()
             val second = POSTAL_REGEX.replace(parts[1], "").trim()
             if (parts[0].any { it.isDigit() } || STREET_HINT_REGEX.containsMatchIn(first)) {

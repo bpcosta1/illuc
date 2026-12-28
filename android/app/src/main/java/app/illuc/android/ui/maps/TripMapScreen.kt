@@ -55,6 +55,10 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -67,14 +71,12 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -96,14 +98,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -121,6 +124,7 @@ import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.data.model.UserSummary
 import app.illuc.android.ui.components.ActionMenu
 import app.illuc.android.ui.components.BackdropGlassSurface
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
@@ -132,7 +136,6 @@ import app.illuc.android.ui.components.MenuAction
 import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.components.fadeBehindControls
 import app.illuc.android.ui.components.fadeBehindTopControls
-import app.illuc.android.ui.components.glassBackdrop
 import app.illuc.android.ui.components.menuBackdrop
 import app.illuc.android.ui.components.rememberGlassSource
 import app.illuc.android.ui.components.rememberMenuBackdrop
@@ -169,10 +172,9 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
 
-private enum class MapToolsTab(val label: String) {
-    APPEARANCE("Style"),
-    TOOLS("Tools"),
-    EXPLORE("Explore"),
+private enum class MapSheet(val title: String) {
+    APPEARANCE("Map appearance"),
+    SEARCH("Search map"),
 }
 
 private val pinColorPrimary = 0xff111111.toInt()
@@ -242,6 +244,7 @@ internal fun TripMapScreen(
 
     // Hoisted list states preserve scroll positions across List <-> Map and tab switches.
     val itineraryListState = rememberLazyListState()
+    val planDateStripState = rememberLazyListState()
     val savedListState = rememberLazyListState()
     val bookingsListState = rememberLazyListState()
 
@@ -324,8 +327,9 @@ internal fun TripMapScreen(
     var addPlaceToDayTarget by remember { mutableStateOf<SavedPlace?>(null) }
     var manageCollectionsPlace by remember { mutableStateOf<SavedPlace?>(null) }
     var selectedBookingDetailId by remember { mutableStateOf<String?>(null) }
-    var showMapToolsSheet by remember { mutableStateOf(false) }
-    var mapToolsTab by remember { mutableStateOf(MapToolsTab.TOOLS) }
+    var mapSheet by remember { mutableStateOf<MapSheet?>(null) }
+    var compareMapDays by remember { mutableStateOf(false) }
+    var showRoutes by rememberSaveable(snapshot.trip.id) { mutableStateOf(true) }
     var showOfflineMaps by remember { mutableStateOf(false) }
     var showCreditsDialog by remember { mutableStateOf(false) }
     var confirmTripDelete by remember { mutableStateOf(false) }
@@ -429,7 +433,7 @@ internal fun TripMapScreen(
     }
     val fitPoints = cameraFitPlan.defaultPoints
 
-    val visibleRoutes = if (activeTab == TripWorkspaceTab.PLAN) visibleDays.mapNotNull { day ->
+    val visibleRoutes = if (showRoutes && activeTab == TripWorkspaceTab.PLAN) visibleDays.mapNotNull { day ->
         uiState.dayRouteStates[day.date]?.takeIf { it.overlayLines.isNotEmpty() }?.let { day to it }
     } else emptyList()
     val overlayLines = visibleRoutes.flatMapIndexed { index, (day, state) ->
@@ -578,6 +582,22 @@ internal fun TripMapScreen(
     }
 
     val menuBackdrop = rememberMenuBackdrop()
+    val planDates = remember(days) { days.map { it.date } }
+    val memberNames = remember(uiState.tripMembersCache, snapshot.trip.owner, session) {
+        val members = uiState.tripMembersCache.map { it.user }.ifEmpty {
+            listOfNotNull(snapshot.trip.owner, UserSummary(session.userId, session.username, session.displayName))
+                .distinctBy { it.id }
+        }
+        members.map { it.displayName.ifBlank { it.username } }.filter(String::isNotBlank)
+    }
+
+    fun selectPlanDay(date: String?) {
+        if (selectedDayDate == date) return
+        selectedDayDate = date
+        selectedStopId = null
+        scope.launch { itineraryListState.scrollToItem(0) }
+    }
+
 
     BoxWithConstraints(
         modifier = Modifier
@@ -594,13 +614,8 @@ internal fun TripMapScreen(
         val lensBackdrop = if (mapVisible && !isSplitPane) mapBackdrop else listBackdrop
         val canSearch = isOnline && (capabilities.places || capabilities.autocomplete || capabilities.geocoding)
 
-        fun openTools(tab: MapToolsTab) {
-            mapToolsTab = tab
-            showMapToolsSheet = true
-        }
-
         fun addPlace() {
-            if (canSearch) openTools(MapToolsTab.EXPLORE)
+            if (canSearch) mapSheet = MapSheet.SEARCH
             else openPlaceEditor(PlaceLocation(""), manual = true)
         }
 
@@ -631,18 +646,26 @@ internal fun TripMapScreen(
             }
         }
 
-        val lensClearance = if (activeTab.supportsMap && (!isSplitPane || canEdit)) 84.dp else 0.dp
+        val lensClearance = if (activeTab.supportsMap && (!isSplitPane || canEdit)) 88.dp else 0.dp
+        val creditsVisible = canRenderMap && attribution.isNotEmpty()
+        val creditsClearance = if (!creditsVisible) 0.dp else if (density.fontScale >= 1.5f) 64.dp else 48.dp
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
         @Composable
-        fun workspaceHeader(headerBackdrop: LayerBackdrop?, tabsBackdrop: LayerBackdrop?) {
+        fun workspaceHeader(headerBackdrop: LayerBackdrop?) {
             TripWorkspaceHeader(
                 tripTitle = snapshot.trip.title,
+                tripDates = DateTimeFormatting.formatCompactRange(snapshot.trip.startDate, snapshot.trip.endDate)
+                    ?: DateTimeFormatting.formatCompactRange(planDates.firstOrNull(), planDates.lastOrNull()),
+                memberNames = memberNames,
+                memberCount = snapshot.trip.memberCount,
                 canEdit = canEdit,
                 isOwner = isOwner,
                 isOnline = isOnline,
                 isRefreshing = uiState.isRefreshingSelectedTrip || uiState.isMutatingTrip,
-                offlineStatusLabel = offlineReadiness.headerStatusLabel,
+                offlineStatusLabel = offlineReadiness.headerStatusLabel?.takeUnless {
+                    it == "Itinerary saved" || it == "Itinerary & passes saved"
+                },
                 showBackButton = showBackButton,
                 backdrop = headerBackdrop,
                 menuBackdrop = menuBackdrop,
@@ -662,13 +685,16 @@ internal fun TripMapScreen(
             )
             TripTabs(
                 active = activeTab,
-                backdrop = tabsBackdrop,
                 onSelect = ::selectTab,
             )
         }
 
         @Composable
         fun renderMapPane(modifier: Modifier) {
+            var mapTopChromeHeight by remember { mutableIntStateOf(0) }
+            val topInset = if (mapTopChromeHeight > 0) with(density) { mapTopChromeHeight.toDp() } + 62.dp
+                else if (isSplitPane) 108.dp else 208.dp
+            val showSelectionCard = activeTab == TripWorkspaceTab.SAVED || selectedStopId != null
             Box(modifier = modifier.background(colors.canvas)) {
                 if (canRenderMap) {
                     NativeTripMap(
@@ -681,8 +707,9 @@ internal fun TripMapScreen(
                         savedCamera = savedCamera,
                         onCameraIdle = { savedCamera = it },
                         onCameraApplied = { if (camera == it) camera = null },
-                        topInset = if (isSplitPane) 96.dp else 202.dp,
-                        bottomInset = if (isSplitPane) 168.dp else 284.dp,
+                        topInset = topInset,
+                        bottomInset = creditsClearance + (if (!isSplitPane) lensClearance + 45.dp else 0.dp) +
+                            (if (showSelectionCard) 140.dp else 12.dp),
                         dropping = droppingPin && canEdit,
                         canDrop = canEdit && capabilities.manualPins,
                         onSelect = { markerId ->
@@ -777,24 +804,127 @@ internal fun TripMapScreen(
                 }
 
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                    if (!isSplitPane) {
-                        Column(Modifier.background(Brush.verticalGradient(listOf(
-                            colors.canvas.copy(alpha = 0.96f), colors.canvas.copy(alpha = 0.78f), Color.Transparent,
-                        )))) { workspaceHeader(headerBackdrop = mapBackdrop, tabsBackdrop = mapBackdrop) }
+                    Column(Modifier.fillMaxWidth().onSizeChanged { mapTopChromeHeight = it.height }) {
+                        if (!isSplitPane) {
+                            Column(Modifier.background(Brush.verticalGradient(listOf(
+                                colors.canvas.copy(alpha = 0.96f), colors.canvas.copy(alpha = 0.78f), Color.Transparent,
+                            )))) { workspaceHeader(headerBackdrop = mapBackdrop) }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .then(if (isSplitPane) Modifier.statusBarsPadding() else Modifier)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val area = searchScope.defaultArea?.label
+                                ?.takeUnless { it == "Day area" || it == "Trip area" }
+                                ?: destination?.name
+                            val searchLabel = if (area.isNullOrBlank()) "Search map" else "Search near $area"
+                            GlassControlSurface(
+                                backdrop = mapBackdrop,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                onClick = if (canSearch) ({ mapSheet = MapSheet.SEARCH }) else null,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = colors.secondaryText)
+                                    Text(
+                                        if (canSearch) searchLabel else "Map search unavailable",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.secondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            var toolsOpen by remember { mutableStateOf(false) }
+                            Box {
+                                GlassIcon(Icons.Rounded.Tune, "Map tools", mapBackdrop) { toolsOpen = true }
+                                ActionMenu(toolsOpen, menuBackdrop, { toolsOpen = false }) {
+                                    Text(
+                                        "Map tools",
+                                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    if (activeTab == TripWorkspaceTab.PLAN && planDates.isNotEmpty()) {
+                                        MenuAction(
+                                            if (visibleMapDates == null) "Visible days · Follow Plan" else "Visible days · ${visibleDays.size} selected",
+                                            Icons.Rounded.Layers,
+                                        ) {
+                                            toolsOpen = false
+                                            compareMapDays = true
+                                        }
+                                        MenuAction("Show routes", if (showRoutes) Icons.Rounded.Check else Icons.Rounded.Route) {
+                                            showRoutes = !showRoutes
+                                        }
+                                    }
+                                    if (fitPoints.isNotEmpty()) {
+                                        MenuAction("Fit entire trip", Icons.Rounded.Public) {
+                                            toolsOpen = false
+                                            val tripPoints = if (activeTab == TripWorkspaceTab.PLAN) {
+                                                snapshot.allStops.flatMap { stop ->
+                                                    listOfNotNull(stop.location.point(), stop.arrivalLocation.point())
+                                                }
+                                            } else emptyList()
+                                            focusPoints(tripPoints.ifEmpty { cameraFitPlan.allPoints.ifEmpty { fitPoints } })
+                                        }
+                                    }
+                                    if (canEdit && capabilities.manualPins) {
+                                        MenuAction(if (canRenderMap) "Drop pin" else "Enter pin coordinates", Icons.Rounded.Place) {
+                                            toolsOpen = false
+                                            if (canRenderMap) {
+                                                droppingPin = true
+                                            } else {
+                                                openPlaceEditor(PlaceLocation(""), manual = true)
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = colors.divider)
+                                    MenuAction("Offline maps", Icons.Rounded.CloudDone) {
+                                        toolsOpen = false
+                                        showOfflineMaps = true
+                                    }
+                                    MenuAction("Map appearance", Icons.Outlined.Map) {
+                                        toolsOpen = false
+                                        mapSheet = MapSheet.APPEARANCE
+                                    }
+                                    MenuAction("Map attribution & licenses", Icons.Rounded.Info) {
+                                        toolsOpen = false
+                                        showCreditsDialog = true
+                                    }
+                                    if (isOnline) {
+                                        MenuAction("Refresh map settings", Icons.Rounded.Sync) {
+                                            toolsOpen = false
+                                            fallbackStyle = false
+                                            renderedError = null
+                                            viewModel.refreshMapsConfig()
+                                        }
+                                    }
+                                    if (app.illuc.android.BuildConfig.DEBUG && mapAppearance != null) {
+                                        val catalog = remember(context) { MapAppearanceCatalog(context) }
+                                        MenuAction("Midtown test camera", Icons.Rounded.Place) {
+                                            toolsOpen = false
+                                            positionMap(catalog.midtownCamera(close = false), animated = false)
+                                        }
+                                        MenuAction("Midtown zoom in", Icons.Rounded.Place) {
+                                            toolsOpen = false
+                                            positionMap(catalog.midtownCamera(close = true))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .then(if (isSplitPane) Modifier.statusBarsPadding() else Modifier)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        if (canSearch) {
-                            GlassIcon(Icons.Rounded.Search, "Explore places", mapBackdrop) { openTools(MapToolsTab.EXPLORE) }
-                        } else {
-                            GlassIcon(Icons.Rounded.CenterFocusStrong, "Fit pins", mapBackdrop, ::fitVisible)
-                        }
-
                         // The context selector keeps the list filter available on the map.
                         if (activeTab == TripWorkspaceTab.SAVED) {
                             var collectionMenuOpen by remember { mutableStateOf(false) }
@@ -873,91 +1003,84 @@ internal fun TripMapScreen(
                                     }
                                 }
                             }
-                        } else {
+                        } else if (planDates.isNotEmpty()) {
                             var dayMenuOpen by remember { mutableStateOf(false) }
                             val dayLabel = when {
-                                visibleDays.size == days.size -> "All map days"
                                 visibleDays.size == 1 -> DateTimeFormatting.formatMapDayPill(visibleDays.first().date)
-                                else -> "${visibleDays.size} map days"
+                                visibleDays.size == days.size -> "All days"
+                                else -> "${visibleDays.size} days"
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .padding(horizontal = 8.dp),
-                            ) {
+                            Box(Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
                                 GlassControlSurface(
                                     backdrop = mapBackdrop,
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = { dayMenuOpen = true },
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = colors.primaryText,
-                                            modifier = Modifier.size(17.dp),
-                                        )
+                                        Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(17.dp), tint = colors.primaryText)
                                         Text(
-                                            text = dayLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.primaryText,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            dayLabel, style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
+                                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = colors.secondaryText)
                                     }
                                 }
-                                if (dayMenuOpen) {
-                                    AlertDialog(
-                                        onDismissRequest = { dayMenuOpen = false },
-                                        title = { Text("Visible map days") },
-                                        text = {
-                                            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                                                TextButton(onClick = { visibleMapDates = days.map { it.date } }) { Text("Show all days") }
-                                                TextButton(onClick = { visibleMapDates = null }) { Text("Follow editing day") }
-                                                days.forEachIndexed { index, day ->
-                                                    val checked = day.date in visibleDates
-                                                    Row(
-                                                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                                                            .toggleable(value = checked, enabled = !checked || visibleDates.size > 1, onValueChange = { show ->
-                                                                visibleMapDates = if (show) visibleDates + day.date else visibleDates - day.date
-                                                            }),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    ) {
-                                                        Checkbox(checked, onCheckedChange = null, enabled = !checked || visibleDates.size > 1)
-                                                        Surface(shape = CircleShape, color = Color(dayColor(index)), contentColor = Color.White) {
-                                                            Text("${index + 1}", Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                                                        }
-                                                        Text(DateTimeFormatting.formatMapDayPill(day.date))
-                                                    }
-                                                }
+                                ActionMenu(dayMenuOpen, menuBackdrop, { dayMenuOpen = false }) {
+                                    MenuAction("All days", if (selectedDayDate == null && visibleMapDates == null) Icons.Rounded.Check else Icons.Rounded.Layers) {
+                                        dayMenuOpen = false
+                                        visibleMapDates = null
+                                        selectPlanDay(null)
+                                    }
+                                    planDates.forEach { date ->
+                                        MenuAction(
+                                            DateTimeFormatting.formatMapDayPill(date),
+                                            if (date == selectedDayDate && visibleMapDates == null) Icons.Rounded.Check else Icons.Outlined.CalendarMonth,
+                                        ) {
+                                            dayMenuOpen = false
+                                            visibleMapDates = null
+                                            selectPlanDay(date)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
+                        if (canRenderMap) {
+                            BackdropGlassSurface(mapBackdrop, shape = RoundedCornerShape(24.dp)) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val position = savedCamera
+                                    val tilted = (position?.tilt ?: 0.0) >= 10.0
+                                    TextButton(
+                                        onClick = {
+                                            position?.let {
+                                                positionMap(CameraPosition.Builder(it).tilt(if (tilted) 0.0 else 52.0).build())
                                             }
                                         },
-                                        confirmButton = { TextButton(onClick = { dayMenuOpen = false }) { Text("Done") } },
-                                    )
+                                        enabled = position != null,
+                                        modifier = Modifier.size(48.dp),
+                                        contentPadding = PaddingValues(0.dp),
+                                    ) {
+                                        Text(if (tilted) "2D" else "3D", fontWeight = FontWeight.Bold)
+                                    }
+                                    IconButton(
+                                        onClick = { position?.let { positionMap(CameraPosition.Builder(it).bearing(0.0).build()) } },
+                                        enabled = position != null,
+                                        modifier = Modifier.size(48.dp),
+                                    ) { Icon(Icons.Rounded.Navigation, "Reset map north", Modifier.size(20.dp)) }
+                                    IconButton(
+                                        onClick = ::fitVisible,
+                                        enabled = fitPoints.isNotEmpty(),
+                                        modifier = Modifier.size(48.dp),
+                                    ) { Icon(Icons.Rounded.CenterFocusStrong, "Fit pins and route", Modifier.size(20.dp)) }
                                 }
                             }
                         }
-
-                        savedCamera?.takeIf { canRenderMap }?.let { position ->
-                            val tilted = position.tilt >= 10
-                            GlassControlSurface(
-                                backdrop = mapBackdrop,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                onClick = {
-                                    positionMap(CameraPosition.Builder(position).tilt(if (tilted) 0.0 else 52.0).build())
-                                },
-                            ) { Text(if (tilted) "2D" else "3D", style = MaterialTheme.typography.labelLarge) }
-                        }
-                        GlassIcon(Icons.Rounded.Layers, "Map appearance and tools", mapBackdrop) { openTools(MapToolsTab.APPEARANCE) }
                     }
 
                     // Drop-pin banner if active
@@ -1027,37 +1150,10 @@ internal fun TripMapScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
                 ) {
-                    if (attribution.isNotEmpty() && canRenderMap) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            val shape = RoundedCornerShape(8.dp)
-                            val glass = Modifier.glassBackdrop(mapBackdrop, shape, colors.surface.copy(alpha = 0.9f))
-                            Surface(
-                                shape = shape,
-                                color = if (glass != null) Color.Transparent else colors.surface,
-                                modifier = (glass ?: Modifier)
-                                    .clip(shape)
-                                    .clickable { showCreditsDialog = true },
-                            ) {
-                                Text(
-                                    text = attribution.joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.primaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    MapSelectedItemCard(
+                    if (showSelectionCard) MapSelectedItemCard(
                         activeTab = activeTab,
                         snapshot = snapshot,
                         days = days,
@@ -1072,7 +1168,7 @@ internal fun TripMapScreen(
                         ticketsByBookingId = ticketsByBookingId,
                         canEdit = canEdit,
                         isMutating = uiState.isMutatingTrip,
-                        bottomPadding = if (isSplitPane) 20.dp else lensClearance,
+                        bottomPadding = if (isSplitPane) 8.dp else lensClearance,
                         menuBackdrop = menuBackdrop,
                         backdropSource = mapBackdrop,
                         onEditStop = viewModel::openEditStopEditor,
@@ -1095,6 +1191,23 @@ internal fun TripMapScreen(
                         } else null,
                         onCopiedFeedback = viewModel::showNotice,
                     )
+                    if (creditsVisible) {
+                        Box(
+                            Modifier.fillMaxWidth().height(creditsClearance).background(colors.surface)
+                                .clickable(onClickLabel = "Map credits") { showCreditsDialog = true }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                attribution.joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.secondaryText,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1146,10 +1259,6 @@ internal fun TripMapScreen(
                             topInset = listHeaderHeight,
                             bottomInset = lensClearance,
                             menuBackdrop = menuBackdrop,
-                            onSelectDay = { date ->
-                                selectedDayDate = date
-                                selectedStopId = null
-                            },
                             onOpenMap = { stopId ->
                                 selectTab(TripWorkspaceTab.PLAN)
                                 if (stopId != null) {
@@ -1302,7 +1411,10 @@ internal fun TripMapScreen(
                         .fillMaxWidth()
                         .onSizeChanged { listHeaderHeightPx = it.height },
                 ) {
-                    workspaceHeader(headerBackdrop = listBackdrop, tabsBackdrop = null)
+                    workspaceHeader(headerBackdrop = listBackdrop)
+                    if (activeTab == TripWorkspaceTab.PLAN) {
+                        PlanDateStrip(planDates, selectedDayDate, planDateStripState, ::selectPlanDay)
+                    }
                     uiState.tripDetailError?.let { error ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -1359,6 +1471,7 @@ internal fun TripMapScreen(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth(if (isSplitPane) 0.47f else 1f)
                 .navigationBarsPadding()
+                .padding(bottom = if (mapVisible && !isSplitPane) creditsClearance else 0.dp)
                 .padding(12.dp),
         ) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1619,156 +1732,78 @@ internal fun TripMapScreen(
         }
     }
 
-    if (showMapToolsSheet) {
+    if (compareMapDays) {
+        AlertDialog(
+            onDismissRequest = { compareMapDays = false },
+            title = { Text("Visible map days") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { visibleMapDates = planDates }) { Text("Show all days") }
+                    TextButton(onClick = { visibleMapDates = null }) { Text("Follow Plan") }
+                    days.forEachIndexed { index, day ->
+                        val checked = day.date in visibleDates
+                        Row(
+                            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                                .toggleable(value = checked, enabled = !checked || visibleDates.size > 1, onValueChange = { show ->
+                                    visibleMapDates = if (show) visibleDates + day.date else visibleDates - day.date
+                                }),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Checkbox(checked, onCheckedChange = null, enabled = !checked || visibleDates.size > 1)
+                            Surface(shape = CircleShape, color = Color(dayColor(index)), contentColor = Color.White) {
+                                Text("${index + 1}", Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                            Text(DateTimeFormatting.formatMapDayPill(day.date))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { compareMapDays = false }) { Text("Done") } },
+        )
+    }
+
+    mapSheet?.let { sheet ->
         ModalBottomSheet(
-            onDismissRequest = { showMapToolsSheet = false },
+            onDismissRequest = { mapSheet = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Map & tools", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(MapToolsTab.entries) { _, tab ->
-                        FilterChip(
-                            selected = mapToolsTab == tab,
-                            onClick = { mapToolsTab = tab },
-                            label = { Text(tab.label) },
-                        )
+                Text(sheet.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                when (sheet) {
+                    MapSheet.APPEARANCE -> {
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MapAppearanceSettings(uiState.mapAppearance, config?.style?.mode, viewModel::setMapAppearance)
+                        }
                     }
-                }
-                AnimatedContent(
-                    targetState = mapToolsTab,
-                    transitionSpec = {
-                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        IllucMotion.tabTransition(direction = direction, reducedMotion = reducedMotion)
-                    },
-                    label = "Map tools tab",
-                ) { activeToolsTab ->
-                    when (activeToolsTab) {
-                        MapToolsTab.APPEARANCE -> {
-                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MapAppearanceSettings(uiState.mapAppearance, config?.style?.mode, viewModel::setMapAppearance)
-                            }
+                    MapSheet.SEARCH -> {
+                        Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                            ExplorePanel(
+                                capabilities = capabilities,
+                                isOnline = isOnline,
+                                viewport = viewport,
+                                fallback = savedCamera?.target?.let { MapPoint(it.latitude, it.longitude) }
+                                    ?: searchScope.defaultArea?.center ?: destinationPoint,
+                                searchScope = searchScope,
+                                savedPlaces = snapshot.savedPlaces,
+                                results = exploreResults,
+                                onResults = { exploreResults = it },
+                                viewModel = viewModel,
+                                onPick = { picked ->
+                                    mapSheet = null
+                                    openPlaceEditor(picked)
+                                },
+                                onPickSaved = { saved ->
+                                    mapSheet = null
+                                    openPlaceEditor(saved.location, saved = saved)
+                                },
+                            )
                         }
-                        MapToolsTab.TOOLS -> {
-                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                MapToolRow(Icons.Rounded.CenterFocusStrong, "Fit pins and route") {
-                                    showMapToolsSheet = false
-                                    fitVisible()
-                                }
-                                if (cameraFitPlan.hasDistantEndpoints) {
-                                    MapToolRow(Icons.Rounded.CenterFocusStrong, "Show full journey") {
-                                        showMapToolsSheet = false
-                                        fitFullJourney()
-                                    }
-                                }
-                                savedCamera?.takeIf { kotlin.math.abs(it.bearing) > 1 }?.let { position ->
-                                    MapToolRow(Icons.Rounded.NorthEast, "Reset map north") {
-                                        showMapToolsSheet = false
-                                        positionMap(CameraPosition.Builder(position).bearing(0.0).build())
-                                    }
-                                }
-                                if (app.illuc.android.BuildConfig.DEBUG && mapAppearance != null) {
-                                    val catalog = remember(context) { MapAppearanceCatalog(context) }
-                                    MapToolRow(Icons.Rounded.Place, "Midtown test camera") {
-                                        showMapToolsSheet = false
-                                        viewModel.setMapModeActive(true)
-                                        positionMap(catalog.midtownCamera(close = false), animated = false)
-                                    }
-                                    MapToolRow(Icons.Rounded.Place, "Midtown zoom in") {
-                                        showMapToolsSheet = false
-                                        viewModel.setMapModeActive(true)
-                                        positionMap(catalog.midtownCamera(close = true))
-                                    }
-                                }
-                                if (canEdit && capabilities.manualPins) {
-                                    MapToolRow(
-                                        icon = Icons.Rounded.Place,
-                                        label = if (styleUrl != null && renderedError == null) "Drop a pin on map" else "Enter pin coordinates",
-                                    ) {
-                                        showMapToolsSheet = false
-                                        if (styleUrl != null && renderedError == null) {
-                                            viewModel.setMapModeActive(true)
-                                            droppingPin = true
-                                        } else {
-                                            openPlaceEditor(PlaceLocation(""), manual = true)
-                                        }
-                                    }
-                                }
-                                MapToolRow(Icons.Rounded.CloudDone, "Offline map tiles") {
-                                    showMapToolsSheet = false
-                                    showOfflineMaps = true
-                                }
-                                if (isOnline) {
-                                    MapToolRow(Icons.Rounded.Sync, "Refresh map settings") {
-                                        showMapToolsSheet = false
-                                        fallbackStyle = false
-                                        renderedError = null
-                                        viewModel.refreshMapsConfig()
-                                    }
-                                }
-                                MapToolRow(Icons.Rounded.Info, "Map attribution & licenses") {
-                                    showMapToolsSheet = false
-                                    showCreditsDialog = true
-                                }
-                                HorizontalDivider(color = colors.divider)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                                        Text("Automatic travel estimates", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = "Sends stop coordinates only to show walking times and routed paths.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.secondaryText,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = uiState.autoRoutingEnabled,
-                                        onCheckedChange = viewModel::setAutoRoutingEnabled,
-                                    )
-                                }
-                            }
-                        }
-
-                        MapToolsTab.EXPLORE -> {
-                            Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                                ExplorePanel(
-                                    capabilities = capabilities,
-                                    isOnline = isOnline,
-                                    viewport = viewport,
-                                    fallback = savedCamera?.target?.let { MapPoint(it.latitude, it.longitude) }
-                                        ?: searchScope.defaultArea?.center ?: destinationPoint,
-                                    searchScope = searchScope,
-                                    savedPlaces = snapshot.savedPlaces,
-                                    results = exploreResults,
-                                    onResults = { exploreResults = it },
-                                    viewModel = viewModel,
-                                    onPick = { picked ->
-                                        showMapToolsSheet = false
-                                        openPlaceEditor(picked)
-                                    },
-                                    onPickSaved = { saved ->
-                                        showMapToolsSheet = false
-                                        openPlaceEditor(saved.location, saved = saved)
-                                    },
-                                )
-                            }
-                        }
-
-
                     }
                 }
             }
@@ -1889,7 +1924,6 @@ private fun MapSelectedItemCard(
         backdropSource,
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
             .padding(horizontal = 14.dp)
             .padding(bottom = bottomPadding)
             .then(if (reducedMotion) Modifier else Modifier.animateContentSize(IllucMotion.sizeSpring())),
@@ -2230,27 +2264,6 @@ private fun MapSelectedItemCard(
             }
         }
         }
-    }
-}
-
-@Composable
-private fun MapToolRow(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalIllucColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.primaryText, modifier = Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.primaryText)
     }
 }
 

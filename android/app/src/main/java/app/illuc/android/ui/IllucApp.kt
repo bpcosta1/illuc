@@ -33,9 +33,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.illuc.android.data.model.TripSnapshot
+import app.illuc.android.data.model.TripSummary
 import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.maps.OfflineTripStore
 import app.illuc.android.ui.maps.TripMapScreen
+import app.illuc.android.ui.maps.TripPlanLoadingScreen
 import app.illuc.android.ui.screens.SettingsScreen
 import app.illuc.android.ui.screens.BookingEditorSheet
 import app.illuc.android.ui.screens.CollectionEditorSheet
@@ -58,7 +60,7 @@ import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 
 private enum class AppRootRoute { SIGN_IN, MAIN, SETTINGS }
-private data class NarrowWorkspaceTarget(val key: String, val snapshot: TripSnapshot)
+private data class NarrowWorkspaceTarget(val key: String, val snapshot: TripSnapshot?, val summary: TripSummary?)
 
 @Composable
 fun IllucApp(
@@ -156,11 +158,12 @@ fun IllucApp(
                     AppRootRoute.MAIN -> {
                         if (session != null) {
                             val selectedSnapshot = state.selectedTripSnapshot
+                            val selectedTrip = state.trips.firstOrNull { it.id == state.selectedTripId }
                             val tripTitles = remember(state.trips) { state.trips.associate { it.id to it.title } }
 
                             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                 val isMasterDetailWide = maxWidth >= 1120.dp
-                                val showTripListBesideWorkspace = isMasterDetailWide || (maxWidth >= 720.dp && selectedSnapshot == null)
+                                val showTripListBesideWorkspace = isMasterDetailWide || (maxWidth >= 720.dp && workspaceKey == null)
 
                                 if (showTripListBesideWorkspace) {
                                     Row(modifier = Modifier.fillMaxSize()) {
@@ -200,6 +203,13 @@ fun IllucApp(
                                                         showBackButton = false,
                                                     )
                                                 }
+                                            } else if (workspaceKey != null) {
+                                                TripPlanLoadingScreen(
+                                                    selectedTrip, state.isOnline, state.tripDetailError,
+                                                    onBack = viewModel::closeTripMap,
+                                                    onRetry = viewModel::refreshSelectedTrip,
+                                                    showBackButton = false,
+                                                )
                                             } else {
                                                 Column(
                                                     modifier = Modifier
@@ -234,8 +244,8 @@ fun IllucApp(
                                         }
                                     }
                                 } else {
-                                    val narrowTarget = if (workspaceKey != null && selectedSnapshot != null) {
-                                        NarrowWorkspaceTarget(workspaceKey, selectedSnapshot)
+                                    val narrowTarget = if (workspaceKey != null) {
+                                        NarrowWorkspaceTarget(workspaceKey, selectedSnapshot, selectedTrip)
                                     } else {
                                         null
                                     }
@@ -254,7 +264,7 @@ fun IllucApp(
                                         },
                                         label = "Trips and workspace",
                                     ) { target ->
-                                        if (target != null) {
+                                        if (target?.snapshot != null) {
                                             workspaceStateHolder.SaveableStateProvider(target.key) {
                                                 TripMapScreen(
                                                     snapshot = target.snapshot,
@@ -269,6 +279,12 @@ fun IllucApp(
                                                     showBackButton = true,
                                                 )
                                             }
+                                        } else if (target != null) {
+                                            TripPlanLoadingScreen(
+                                                target.summary, state.isOnline, state.tripDetailError,
+                                                onBack = viewModel::closeTripMap,
+                                                onRetry = viewModel::refreshSelectedTrip,
+                                            )
                                         } else {
                                             TripsScreen(
                                                 trips = state.trips,

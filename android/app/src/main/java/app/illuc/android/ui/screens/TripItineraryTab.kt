@@ -2,7 +2,6 @@ package app.illuc.android.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,10 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,17 +28,20 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlightLand
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,21 +50,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +92,6 @@ import app.illuc.android.ui.maps.dayColor
 import app.illuc.android.ui.maps.DayRouteState
 import app.illuc.android.data.model.TravelLegMode
 import app.illuc.android.util.SchedulePlanningEngine
-import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.maps.point
 import app.illuc.android.ui.theme.LocalIllucColors
 import app.illuc.android.ui.theme.LocalReducedMotion
@@ -97,6 +101,10 @@ import app.illuc.android.util.TripEventPlanning
 import app.illuc.android.data.model.TripStay
 import app.illuc.android.data.model.TripTransport
 import app.illuc.android.util.TripPlanningLogic
+import app.illuc.android.util.TravelLegSummary
+import app.illuc.android.util.NeighborIssueSeverity
+import app.illuc.android.util.NeighborScheduleIssue
+import app.illuc.android.util.TravelLegEstimateStatus
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -114,7 +122,6 @@ internal fun TripItineraryTab(
     listState: LazyListState,
     bottomInset: Dp,
     menuBackdrop: MenuBackdrop,
-    onSelectDay: (String?) -> Unit,
     onOpenMap: (String?) -> Unit,
     onAddStop: (String?) -> Unit,
     onSetDates: () -> Unit,
@@ -145,12 +152,12 @@ internal fun TripItineraryTab(
     val effectiveBookings = remember(snapshot) { TripPlanningLogic.effectiveBookingsForTrip(snapshot) }
     val ticketsByBookingId = remember(tickets) { tickets.groupBy { it.ticket.bookingId } }
 
-    val activeDay = remember(days, selectedDayDate) {
-        if (selectedDayDate == null) null else days.firstOrNull { it.date == selectedDayDate }
-    }
-    val dayExtras = remember(snapshot, activeDay?.date) {
-        activeDay?.date?.let { TripPlanningLogic.buildDayExtras(snapshot, it) }
-    }
+    val allDays = selectedDayDate == null
+    val focusedDays = if (allDays) days else days.filter { it.date == selectedDayDate }
+    var collapsedDates by rememberSaveable(
+        snapshot.trip.id,
+        stateSaver = Saver(save = { ArrayList(it) }, restore = { it.toList() }),
+    ) { mutableStateOf(emptyList<String>()) }
     val bookedIds = remember(effectiveBookings) { effectiveBookings.flatMap { it.stopIds }.toSet() }
     val issuesByDay = remember(days, dayRouteStates, bookedIds, snapshot.trip.homeTimeZone) {
         days.associate { day ->
@@ -161,16 +168,6 @@ internal fun TripItineraryTab(
             ).issuesByStopId
         }
     }
-    val activeDateSummary = remember(snapshot.trip.startDate, snapshot.trip.endDate, days, selectedDayDate) {
-        when {
-            !selectedDayDate.isNullOrBlank() -> DateTimeFormatting.formatDayHeader(selectedDayDate)
-            !snapshot.trip.startDate.isNullOrBlank() || !snapshot.trip.endDate.isNullOrBlank() ->
-                DateTimeFormatting.formatCompactRange(snapshot.trip.startDate, snapshot.trip.endDate)
-            days.isNotEmpty() -> DateTimeFormatting.formatCompactRange(days.first().date, days.last().date)
-            else -> null
-        }
-    }
-
     @Composable
     fun TravelBefore(day: ItineraryDay, index: Int, stop: ItineraryStop) {
         val route = dayRouteStates[day.date]
@@ -181,6 +178,25 @@ internal fun TripItineraryTab(
         val summary = connection?.let { route?.legSummariesByEndpoint?.get(it.toEndpointPair()) }
         var showModes by remember(connection) { mutableStateOf(false) }
         val changeMode = canChangeTravelMode && !isMutating && summary != null
+        val issues = issuesByDay[day.date]?.get(stop.id).orEmpty()
+        val (notices, conflicts) = issues.partition { it.severity == NeighborIssueSeverity.UNKNOWN }
+
+        @Composable
+        fun ScheduleNotice(issue: NeighborScheduleIssue) {
+            key(issue.id) {
+                LegConflictBanner(
+                    issue = issue,
+                    kept = issue.id in keptConflictIds,
+                    canEdit = canEdit && !isMutating,
+                    onEdit = { onEditStop(stop) },
+                    onMove = { onMoveStopToDay(stop) },
+                    onChangeMode = if (changeMode) ({ showModes = true }) else null,
+                    onKeepConflict = if (issue.severity == NeighborIssueSeverity.CONFLICT) {
+                        { onKeepConflict(issue.id) }
+                    } else null,
+                )
+            }
+        }
 
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             if (summary != null) {
@@ -189,24 +205,71 @@ internal fun TripItineraryTab(
                 val handoff = TripPlanningLogic.buildDirectionsHandoff(
                     stop.location, fromLocation.takeIf { routeMode != null }, routeMode ?: RouteMode.WALKING,
                 )
-                if (previous == null && origin != null) {
-                    Text("From ${origin.title}", style = MaterialTheme.typography.labelMedium, color = colors.secondaryText)
-                }
-                val estimate = route?.legsByKey?.get(connection)?.let { DayRoutingEngine.formatInlineEstimate(it) }
-                    ?: travelEstimateLabel(summary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (changeMode) {
-                        TextButton(onClick = { showModes = true }) { Text(estimate) }
-                    } else {
-                        Text(estimate, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                val directions = if (handoff != null && stop.location != null) {
+                    {
+                        openExternalDirections(context, stop.location, onCopiedFeedback,
+                            origin = fromLocation.takeIf { routeMode != null }, mode = routeMode ?: RouteMode.WALKING)
                     }
-                    if (handoff != null && stop.location != null) {
-                        TextButton(onClick = {
-                            openExternalDirections(context, stop.location, onCopiedFeedback, origin = fromLocation.takeIf { routeMode != null }, mode = routeMode ?: RouteMode.WALKING)
-                        }) { Text(handoff.actionLabel) }
+                } else null
+                val hideDisabledEstimate = routingNotice != null && summary.status == TravelLegEstimateStatus.DISABLED
+                val estimate = if (summary.durationSeconds != null) {
+                    listOfNotNull(
+                        SchedulePlanningEngine.formatTravelDuration(summary.durationSeconds),
+                        summary.distanceMeters?.let { SchedulePlanningEngine.formatTravelDistance(it) },
+                    ).joinToString(" · ")
+                } else travelEstimateLabel(summary)
+                val canOpen = changeMode || directions != null
+                if (!hideDisabledEstimate || canOpen || notices.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (index > 0) {
+                        Spacer(
+                            Modifier.width(30.dp).height(48.dp).drawBehind {
+                                drawLine(
+                                    color = colors.divider,
+                                    start = Offset(center.x, 0f),
+                                    end = Offset(center.x, size.height),
+                                    strokeWidth = 2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+                                )
+                            },
+                        )
+                    }
+                    Column(Modifier.padding(start = if (index > 0) 8.dp else 0.dp)) {
+                        if (previous == null && origin != null) {
+                            Text("From ${origin.title}", style = MaterialTheme.typography.labelMedium, color = colors.secondaryText)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hideDisabledEstimate) {
+                                if (canOpen) {
+                                    IconButton(onClick = { showModes = true }) {
+                                        Icon(Icons.Rounded.Route, "Travel options", Modifier.size(18.dp), tint = colors.secondaryText)
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    Modifier.heightIn(min = if (canOpen) 48.dp else 32.dp)
+                                        .then(if (canOpen) Modifier.clickable(role = Role.Button, onClickLabel = "Travel options") { showModes = true } else Modifier),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Row(
+                                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(travelLegModeIcon(summary.mode), summary.mode.label, Modifier.size(15.dp), tint = colors.secondaryText)
+                                        Text(estimate, style = MaterialTheme.typography.labelMedium, color = colors.primaryText)
+                                        if (canOpen) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(15.dp), tint = colors.secondaryText)
+                                    }
+                                }
+                            }
+                            notices.forEach { ScheduleNotice(it) }
+                        }
                     }
                 }
-                if (showModes && changeMode) {
+                if (showModes && (changeMode || directions != null)) {
                     TravelModeDialog(
                         currentMode = summary.mode,
                         currentMinutes = summary.manualDurationMinutes,
@@ -214,25 +277,19 @@ internal fun TripItineraryTab(
                         toTitle = stop.title,
                         onChoose = { mode, minutes ->
                             showModes = false
-                            onSetTravelMode(connection, mode, minutes)
+                            if (changeMode) onSetTravelMode(connection, mode, minutes)
                         },
                         onDismiss = { showModes = false },
+                        showModeChoices = changeMode,
+                        estimate = estimate,
+                        directionsLabel = handoff?.actionLabel,
+                        onDirections = directions,
                     )
                 }
+            } else {
+                notices.forEach { ScheduleNotice(it) }
             }
-            issuesByDay[day.date]?.get(stop.id).orEmpty().forEach { issue ->
-                LegConflictBanner(
-                    issue = issue,
-                    kept = issue.id in keptConflictIds,
-                    canEdit = canEdit && !isMutating,
-                    onEdit = { onEditStop(stop) },
-                    onMove = { onMoveStopToDay(stop) },
-                    onChangeMode = if (changeMode) ({ showModes = true }) else null,
-                    onKeepConflict = if (issue.severity == app.illuc.android.util.NeighborIssueSeverity.CONFLICT) {
-                        { onKeepConflict(issue.id) }
-                    } else null,
-                )
-            }
+            conflicts.forEach { ScheduleNotice(it) }
         }
     }
 
@@ -241,230 +298,7 @@ internal fun TripItineraryTab(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topInset + 6.dp, bottom = bottomInset + 24.dp),
     ) {
-        if (!activeDateSummary.isNullOrBlank()) {
-            item(key = "active_plan_date") {
-                Text(
-                    text = activeDateSummary,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.secondaryText,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                )
-            }
-        }
-        if (days.isNotEmpty()) {
-            item(key = "day_cards") {
-                val dayRowState = rememberLazyListState()
-                LaunchedEffect(selectedDayDate, days) {
-                    val idx = days.indexOfFirst { it.date == selectedDayDate } + 1
-                    if (dayRowState.layoutInfo.visibleItemsInfo.none { it.index == idx }) {
-                        if (reducedMotion) dayRowState.scrollToItem(idx)
-                        else dayRowState.animateScrollToItem(idx)
-                    }
-                }
-
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(4.dp)) {
-                    val width = ((maxWidth - 10.dp) / 6).coerceAtLeast(48.dp)
-                    LazyRow(state = dayRowState, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(days.size + 1) { index ->
-                            val date = days.getOrNull(index - 1)?.date
-                            val active = selectedDayDate == date
-                            val color = date?.let { Color(dayColor(index - 1)) }
-                            val (weekday, number) = if (date == null) "All" to "${days.size}d"
-                                else DateTimeFormatting.formatDayChipWeekdayAndNumber(date)
-                            val bgColor by animateColorAsState(
-                                targetValue = if (active) color ?: colors.action else Color.Transparent,
-                                animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-                                label = "Day chip bg",
-                            )
-                            val ink by animateColorAsState(
-                                targetValue = if (active && color != null) Color.White else if (active) colors.onAction else colors.primaryText,
-                                animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-                                label = "Day chip ink",
-                            )
-                            Column(Modifier.defaultMinSize(minWidth = width, minHeight = 56.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(bgColor)
-                                .clickable { onSelectDay(date) }.semantics { selected = active }.padding(4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center) {
-                                Text(weekday, fontSize = 12.sp, lineHeight = 16.sp,
-                                    color = if (active) ink else colors.secondaryText)
-                                Text(number, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = ink)
-                                if (!active && color != null) Spacer(Modifier.size(14.dp, 3.dp).background(color, CircleShape))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (routingNotice != null) item(key = "routing_notice") {
-            Text(routingNotice, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                color = colors.secondaryText, style = MaterialTheme.typography.bodySmall)
-        }
-        if (activeDay != null) {
-            // Single selected day (primary mockup view!)
-            item(key = "day_meta_${activeDay.date}") {
-                DayMetadataHeader(
-                    day = activeDay,
-                    canEdit = canEdit,
-                    onEditDay = { onEditDay(activeDay) },
-                )
-                TravelTotalsBanner(dayRouteStates[activeDay.date]?.orderedLegSummaries.orEmpty(), Modifier.padding(horizontal = 16.dp))
-            }
-
-            item(key = "events_${activeDay.date}") {
-                DayEventRows(snapshot, activeDay, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
-            }
-            val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, activeDay.date)
-
-            // Cross-day arrivals landing today
-            val arrivals = dayExtras?.arrivals.orEmpty()
-            arrivals.forEach { arrivalStop ->
-                item(key = "arrival_${arrivalStop.id}") {
-                    LinkedDayBannerCard(
-                        icon = Icons.Rounded.FlightLand,
-                        title = "Arrives ${arrivalStop.end?.time.orEmpty()} · ${arrivalStop.title}".trim(),
-                        subtitle = arrivalStop.arrivalLocation?.name
-                            ?: arrivalStop.arrivalLocation?.address
-                            ?: "From ${DateTimeFormatting.formatMapDayPill(arrivalStop.dayDate)}",
-                        onClick = { onEditStop(arrivalStop) },
-                    )
-
-                }
-            }
-
-            // Checkout reminders for stays ending today
-            dayExtras?.checkouts.orEmpty().forEach { checkoutStop ->
-                item(key = "checkout_${checkoutStop.id}") {
-                    LinkedDayBannerCard(
-                        icon = Icons.Rounded.Bed,
-                        title = "Check-out · ${checkoutStop.title}",
-                        subtitle = listOfNotNull(
-                            checkoutStop.end?.time,
-                            checkoutStop.location?.address ?: checkoutStop.location?.name,
-                        ).joinToString(" · "),
-                        onClick = { onEditStop(checkoutStop) },
-                    )
-                }
-            }
-
-            if (activeDay.stops.isEmpty()) {
-                item(key = "empty_day_${activeDay.date}") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (!activeDay.title.isNullOrBlank()) "Open day" else "Nothing scheduled yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = if (canEdit) {
-                                    "Add a stop, or keep this as a named rest day with notes."
-                                } else {
-                                    "No stops scheduled for ${DateTimeFormatting.formatMapDayPill(activeDay.date)}."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryText,
-                            )
-                            if (canEdit) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TextButton(onClick = { onAddStop(activeDay.date) }) { Text("+ Add to day") }
-                                    TextButton(onClick = { onEditDay(activeDay) }) { Text("Edit day title & note") }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(activeDay.stops, key = { _, stop -> stop.id }) { index, stop ->
-                    val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
-                    val nextStop = activeDay.stops.getOrNull(index + 1)
-                    val (legacyOrigin, legacyFromId) = TripPlanningLogic.resolvePrecedingOrigin(
-                        dayDate = activeDay.date,
-                        dayStops = activeDay.stops,
-                        stopIndex = index,
-                        arrivalsOnDay = arrivals,
-                    )
-                    val precedingOrigin = if (index == 0) resolvedOrigin.location else legacyOrigin
-                    val precedingFromId = if (index == 0) resolvedOrigin.key else legacyFromId
-                    val incomingMode = precedingFromId?.let { fromId ->
-                        val dayRouteState = dayRouteStates[activeDay.date]
-                        val inKey = DayConnectionKey(fromId, stop.id)
-                        dayRouteState?.legsByKey?.get(inKey)?.mode
-                            ?: dayRouteState?.modeByKey?.get(inKey)?.toRouteModeOrNull()
-                    } ?: RouteMode.WALKING
-                    val stopDirectionsHandoff = TripPlanningLogic.buildDirectionsHandoff(
-                        destination = stop.location ?: stop.arrivalLocation,
-                        origin = precedingOrigin,
-                        mode = incomingMode,
-                    )
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        TravelBefore(activeDay, index, stop)
-                        TimelineStopItem(
-                            stop = stop,
-                            number = index + 1,
-                            dayTint = Color(dayColor(days.indexOf(activeDay))),
-                            showDateTag = false,
-                            selected = selectedStopId == stop.id,
-                            conflictNote = null,
-                            linkedBookings = stopBookings,
-                            ticketsByBookingId = ticketsByBookingId,
-                            tripHomeTimeZone = snapshot.trip.homeTimeZone,
-                            canEdit = canEdit,
-                            canMoveUp = index > 0 && !isMutating,
-                            canMoveDown = index < activeDay.stops.lastIndex && !isMutating,
-                            actionsEnabled = !isMutating,
-                            menuBackdrop = menuBackdrop,
-                            onSelect = { onSelectStop(stop) },
-                            onShowOnMap = { onOpenMap(stop.id) },
-                            directionsLabel = stopDirectionsHandoff?.actionLabel ?: "Open destination",
-                            onDirections = { loc ->
-                                openExternalDirections(
-                                    context = context,
-                                    location = loc,
-                                    onFallbackCopy = onCopiedFeedback,
-                                    origin = precedingOrigin,
-                                    mode = incomingMode,
-                                )
-                            },
-                            onCopyAddress = { addr ->
-                                copyTextToClipboard(context, "Address", addr)
-                                onCopiedFeedback("Address copied.")
-                            },
-                            onOpenTicketShortcut = onOpenTicketShortcut,
-                            onEdit = { onEditStop(stop) },
-                            onMoveUp = { onMoveStopUp(activeDay.date, stop.id) },
-                            onMoveDown = { onMoveStopDown(activeDay.date, stop.id) },
-                            onMoveToDay = { onMoveStopToDay(stop) },
-                            onLinkBooking = { onLinkBookingForStop(stop) },
-                            onDelete = { onDeleteStop(stop) },
-                        )
-                    }
-                }
-            }
-
-            // Where the traveler is staying tonight (without duplicating hotel stops or adding route points)
-            dayExtras?.stayingNights.orEmpty().forEach { lodgingStop ->
-                item(key = "stay_${lodgingStop.id}") {
-                    LinkedDayBannerCard(
-                        icon = Icons.Rounded.Bed,
-                        title = "Staying tonight · ${lodgingStop.title}",
-                        subtitle = lodgingStop.location?.address ?: lodgingStop.location?.name ?: "Tap to view stay",
-                        onClick = { onEditStop(lodgingStop) },
-                    )
-                }
-            }
-        } else {
+        if (days.isEmpty()) {
             val undatedStays = snapshot.stays.filter { it.checkInDate == null && it.checkOutDate == null }
             undatedStays.forEach { stay ->
                 item(key = "undated_stay_${stay.id}") { StayEventRow(stay, onStay) }
@@ -475,194 +309,341 @@ internal fun TripItineraryTab(
             unscheduledJourneys.forEach { journey ->
                 item(key = "unscheduled_journey_${journey.id}") { JourneyEventRow(journey, onTransport) }
             }
-            // All days overview
-            if (days.isEmpty()) {
-                item(key = "no_days_trip") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = if (isUndated) "No dates set yet" else "No stops yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = if (isUndated) {
-                                    "Collect ideas in Saved while dates are open, or set trip dates when you are ready to plan day by day."
-                                } else {
-                                    "Add your first stop to start building the itinerary."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryText,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (canEdit && isUndated) {
-                                    TextButton(onClick = onSetDates) { Text("Set dates") }
-                                }
-                                if (isUndated) {
-                                    TextButton(onClick = onGoToSaved) { Text("Go to Saved") }
-                                }
+            item(key = "no_days_trip") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isUndated) "No dates set yet" else "No stops yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (isUndated) {
+                                "Collect ideas in Saved while dates are open, or set trip dates when you are ready to plan day by day."
+                            } else {
+                                "Add your first stop to start building the itinerary."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.secondaryText,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (canEdit && isUndated) {
+                                TextButton(onClick = onSetDates) { Text("Set dates") }
+                            }
+                            if (isUndated) {
+                                TextButton(onClick = onGoToSaved) { Text("Go to Saved") }
+                            }
+                            if (canEdit) {
+                                TextButton(onClick = { onAddStop(null) }) { Text("+ Add stop") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        focusedDays.forEachIndexed { index, day ->
+            val dayTint = Color(dayColor(days.indexOf(day)))
+            val collapsed = allDays && day.date in collapsedDates
+            item(key = "day_meta_${day.date}") {
+                if (index > 0) {
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        color = colors.divider,
+                    )
+                }
+                DayMetadataHeader(
+                    day = day,
+                    legs = dayRouteStates[day.date]?.orderedLegSummaries.orEmpty(),
+                    dateTint = dayTint.takeIf { allDays },
+                    collapsed = collapsed,
+                    routingNotice = routingNotice,
+                    menuBackdrop = menuBackdrop,
+                    onSetOrigin = if (canEdit && snapshot.snapshotVersion >= 2 && !allDays) {
+                        { onChangeOrigin(day.date) }
+                    } else null,
+                    onToggle = if (allDays) {
+                        {
+                            collapsedDates = if (collapsed) collapsedDates - day.date else collapsedDates + day.date
+                        }
+                    } else null,
+                    canEdit = canEdit,
+                    onEditDay = { onEditDay(day) },
+                )
+            }
+            if (collapsed) return@forEachIndexed
+
+            item(key = "events_${day.date}") {
+                DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
+            }
+            val extras = TripPlanningLogic.buildDayExtras(snapshot, day.date)
+            extras.arrivals.forEach { arrival ->
+                item(key = "arrival_${day.date}_${arrival.id}") {
+                    LinkedDayBannerCard(
+                        icon = Icons.Rounded.FlightLand,
+                        title = "Arrives ${arrival.end?.time.orEmpty()} · ${arrival.title}",
+                        subtitle = arrival.arrivalLocation?.name
+                            ?: arrival.arrivalLocation?.address
+                            ?: "From ${DateTimeFormatting.formatMapDayPill(arrival.dayDate)}",
+                        onClick = { onEditStop(arrival) },
+                    )
+                }
+            }
+            extras.checkouts.forEach { checkout ->
+                item(key = "checkout_${day.date}_${checkout.id}") {
+                    LinkedDayBannerCard(
+                        icon = Icons.Rounded.Bed,
+                        title = "Check-out · ${checkout.title}",
+                        subtitle = listOfNotNull(checkout.end?.time, checkout.location?.address ?: checkout.location?.name)
+                            .joinToString(" · "),
+                        onClick = { onEditStop(checkout) },
+                    )
+                }
+            }
+
+            val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
+            if (day.stops.isEmpty()) {
+                item(key = "empty_day_${day.date}") {
+                    if (allDays) {
+                        Text(
+                            "No stops scheduled",
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = colors.secondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("No stops scheduled", style = MaterialTheme.typography.titleMedium)
                                 if (canEdit) {
-                                    TextButton(onClick = { onAddStop(null) }) { Text("+ Add stop") }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { onAddStop(day.date) }) { Text("Add to day") }
+                                        TextButton(onClick = { onEditDay(day) }) { Text("Edit day title and note") }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                days.forEachIndexed { dayIndex, day ->
-                    item(key = "all_header_${day.date}") {
-                        DayMetadataHeader(
-                            day = day,
-                            canEdit = canEdit,
-                            onEditDay = { onEditDay(day) },
-                        )
-                        TravelTotalsBanner(dayRouteStates[day.date]?.orderedLegSummaries.orEmpty(), Modifier.padding(horizontal = 16.dp))
-                    }
-                    item(key = "all_events_${day.date}") {
-                        DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
-                    }
-                    val resolvedOrigin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
-                    if (day.stops.isEmpty()) {
-                        item(key = "all_empty_${day.date}") {
-                            Text(
-                                text = "Open day · no stops scheduled",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryText,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            )
-                        }
-                    } else {
-                        itemsIndexed(day.stops, key = { _, stop -> "all_${stop.id}" }) { idx, stop ->
-                            val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
-                            val dayArrivals = TripPlanningLogic.buildDayExtras(snapshot, day.date).arrivals
-                            val (legacyOrigin, legacyFromId) = TripPlanningLogic.resolvePrecedingOrigin(
-                                dayDate = day.date,
-                                dayStops = day.stops,
-                                stopIndex = idx,
-                                arrivalsOnDay = dayArrivals,
-                            )
-                            val precedingOrigin = if (idx == 0) resolvedOrigin.location else legacyOrigin
-                            val precedingFromId = if (idx == 0) resolvedOrigin.key else legacyFromId
-                            val incomingMode = precedingFromId?.let { fromId ->
-                                val key = DayConnectionKey(fromId, stop.id)
-                                val state = dayRouteStates[day.date]
-                                state?.legsByKey?.get(key)?.mode ?: state?.modeByKey?.get(key)?.toRouteModeOrNull()
-                            } ?: RouteMode.WALKING
-                            val handoff = TripPlanningLogic.buildDirectionsHandoff(
-                                destination = stop.location ?: stop.arrivalLocation,
-                                origin = precedingOrigin,
-                                mode = incomingMode,
-                            )
-                            TravelBefore(day, idx, stop)
-                            TimelineStopItem(
-                                stop = stop,
-                                number = idx + 1,
-                                dayTint = Color(dayColor(dayIndex)),
-                                showDateTag = false,
-                                selected = selectedStopId == stop.id,
-                                conflictNote = null,
-                                linkedBookings = stopBookings,
-                                ticketsByBookingId = ticketsByBookingId,
-                                tripHomeTimeZone = snapshot.trip.homeTimeZone,
-                                canEdit = canEdit,
-                                canMoveUp = idx > 0 && !isMutating,
-                                canMoveDown = idx < day.stops.lastIndex && !isMutating,
-                                actionsEnabled = !isMutating,
-                                menuBackdrop = menuBackdrop,
-                                onSelect = { onSelectStop(stop) },
-                                onShowOnMap = { onOpenMap(stop.id) },
-                                directionsLabel = handoff?.actionLabel ?: "Open destination",
-                                onDirections = { loc ->
-                                    openExternalDirections(
-                                        context = context,
-                                        location = loc,
-                                        onFallbackCopy = onCopiedFeedback,
-                                        origin = precedingOrigin,
-                                        mode = incomingMode,
-                                    )
-                                },
-                                onCopyAddress = { addr ->
-                                    copyTextToClipboard(context, "Address", addr)
-                                    onCopiedFeedback("Address copied.")
-                                },
-                                onOpenTicketShortcut = onOpenTicketShortcut,
-                                onEdit = { onEditStop(stop) },
-                                onMoveUp = { onMoveStopUp(day.date, stop.id) },
-                                onMoveDown = { onMoveStopDown(day.date, stop.id) },
-                                onMoveToDay = { onMoveStopToDay(stop) },
-                                onLinkBooking = { onLinkBookingForStop(stop) },
-                                onDelete = { onDeleteStop(stop) },
+            }
 
-                            )
-                        }
-                    }
+            itemsIndexed(day.stops, key = { _, stop -> stop.id }) { stopIndex, stop ->
+                val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
+                val (previousOrigin, previousId) = TripPlanningLogic.resolvePrecedingOrigin(
+                    dayDate = day.date,
+                    dayStops = day.stops,
+                    stopIndex = stopIndex,
+                    arrivalsOnDay = extras.arrivals,
+                )
+                val precedingOrigin = if (stopIndex == 0) resolvedOrigin.location else previousOrigin
+                val precedingId = if (stopIndex == 0) resolvedOrigin.key else previousId
+                val incomingMode = precedingId?.let { fromId ->
+                    val key = DayConnectionKey(fromId, stop.id)
+                    val state = dayRouteStates[day.date]
+                    state?.legsByKey?.get(key)?.mode ?: state?.modeByKey?.get(key)?.toRouteModeOrNull()
+                } ?: RouteMode.WALKING
+                val handoff = TripPlanningLogic.buildDirectionsHandoff(
+                    destination = stop.location ?: stop.arrivalLocation,
+                    origin = precedingOrigin,
+                    mode = incomingMode,
+                )
+                Column(Modifier.fillMaxWidth()) {
+                    TravelBefore(day, stopIndex, stop)
+                    TimelineStopItem(
+                        stop = stop,
+                        number = stopIndex + 1,
+                        dayTint = dayTint,
+                        selected = selectedStopId == stop.id,
+                        linkedBookings = stopBookings,
+                        ticketsByBookingId = ticketsByBookingId,
+                        tripHomeTimeZone = snapshot.trip.homeTimeZone,
+                        canEdit = canEdit,
+                        canMoveUp = stopIndex > 0 && !isMutating,
+                        canMoveDown = stopIndex < day.stops.lastIndex && !isMutating,
+                        actionsEnabled = !isMutating,
+                        menuBackdrop = menuBackdrop,
+                        onSelect = { onSelectStop(stop) },
+                        onShowOnMap = { onOpenMap(stop.id) },
+                        directionsLabel = handoff?.actionLabel ?: "Open destination",
+                        onDirections = { location ->
+                            openExternalDirections(context, location, onCopiedFeedback, origin = precedingOrigin, mode = incomingMode)
+                        },
+                        onCopyAddress = { address ->
+                            copyTextToClipboard(context, "Address", address)
+                            onCopiedFeedback("Address copied.")
+                        },
+                        onOpenTicketShortcut = onOpenTicketShortcut,
+                        onEdit = { onEditStop(stop) },
+                        onMoveUp = { onMoveStopUp(day.date, stop.id) },
+                        onMoveDown = { onMoveStopDown(day.date, stop.id) },
+                        onMoveToDay = { onMoveStopToDay(stop) },
+                        onLinkBooking = { onLinkBookingForStop(stop) },
+                        onDelete = { onDeleteStop(stop) },
+                    )
+                }
+            }
+            extras.stayingNights.forEach { stay ->
+                item(key = "stay_${day.date}_${stay.id}") {
+                    LinkedDayBannerCard(
+                        icon = Icons.Rounded.Bed,
+                        title = "Staying tonight · ${stay.title}",
+                        subtitle = stay.location?.address ?: stay.location?.name ?: "Tap to view stay",
+                        onClick = { onEditStop(stay) },
+                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayMetadataHeader(
     day: ItineraryDay,
+    legs: List<TravelLegSummary>,
+    dateTint: Color?,
+    collapsed: Boolean,
+    routingNotice: String?,
+    menuBackdrop: MenuBackdrop,
+    onSetOrigin: (() -> Unit)?,
+    onToggle: (() -> Unit)?,
     canEdit: Boolean,
     onEditDay: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
+    val totals = remember(legs) { SchedulePlanningEngine.summarizeTravelTotals(legs) }
+    val durationsByMode = remember(legs) {
+        legs.filter { it.status == TravelLegEstimateStatus.ESTIMATED || it.status == TravelLegEstimateStatus.MANUAL }
+            .groupBy { it.mode }
+            .mapValues { (_, legsForMode) -> legsForMode.mapNotNull { it.durationSeconds }.sum() }
+    }
+    var showTravelDetails by remember(day.date) { mutableStateOf(false) }
+    var dayMenuOpen by remember(day.date) { mutableStateOf(false) }
+    val hasTravelDetails = routingNotice != null || totals.missingEstimateCount > 0 || totals.estimatedLegCount > 0
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = day.title?.takeIf { it.isNotBlank() } ?: DateTimeFormatting.formatDayHeader(day.date),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = colors.primaryText,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-            )
-            if (canEdit) {
-                IconButton(
-                    onClick = onEditDay,
-                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+            if (dateTint != null) {
+                val (weekday, number) = DateTimeFormatting.formatDayChipWeekdayAndNumber(day.date)
+                Text(
+                    "$weekday $number",
+                    Modifier.background(dateTint, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
+                        .semantics { contentDescription = DateTimeFormatting.formatDayHeader(day.date) },
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Column(
+                Modifier.weight(1f).heightIn(min = 48.dp)
+                    .then(
+                        if (hasTravelDetails) Modifier.clickable(role = Role.Button, onClickLabel = "Travel summary") {
+                            showTravelDetails = true
+                        } else Modifier,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                Text(
+                    text = day.title?.takeIf { it.isNotBlank() } ?: "Day plan",
+                    style = if (dateTint == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primaryText,
+                    modifier = Modifier.semantics { heading() },
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = "Edit day title and note",
-                        tint = colors.primaryText,
-                        modifier = Modifier.size(20.dp),
+                    Text(
+                        if (day.stops.size == 1) "1 stop" else "${day.stops.size} stops",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.secondaryText,
                     )
+                    durationsByMode.forEach { (mode, duration) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(travelLegModeIcon(mode), mode.label, Modifier.size(15.dp), tint = colors.secondaryText)
+                            Text(SchedulePlanningEngine.formatTravelDuration(duration),
+                                style = MaterialTheme.typography.labelMedium, color = colors.secondaryText)
+                        }
+                    }
+                    if (totals.loadingCount > 0 && durationsByMode.isEmpty()) {
+                        Text("Calculating", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                    } else if (totals.missingEstimateCount > 0 && durationsByMode.isNotEmpty()) {
+                        Text("Partial estimates", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                    }
+                    if (hasTravelDetails) {
+                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = colors.secondaryText)
+                    }
+                }
+            }
+            if (onToggle != null) {
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                        if (collapsed) "Expand day" else "Collapse day",
+                        tint = colors.secondaryText,
+                    )
+                }
+            } else if (canEdit) {
+                Box {
+                    IconButton(onClick = { if (onSetOrigin == null) onEditDay() else dayMenuOpen = true }) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            if (onSetOrigin == null) "Edit day title and note" else "Day options",
+                            Modifier.size(20.dp),
+                            tint = colors.primaryText,
+                        )
+                    }
+                    if (onSetOrigin != null) {
+                        ActionMenu(dayMenuOpen, menuBackdrop, { dayMenuOpen = false }) {
+                            MenuAction("Edit day title and note", Icons.Outlined.Edit) {
+                                dayMenuOpen = false
+                                onEditDay()
+                            }
+                            MenuAction("Set day origin", Icons.Rounded.Place) {
+                                dayMenuOpen = false
+                                onSetOrigin()
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (!day.notes.isNullOrBlank()) {
-            Text(
-                text = day.notes,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.secondaryText,
-                modifier = Modifier.padding(end = 8.dp),
-            )
+        if (!collapsed && !day.notes.isNullOrBlank()) {
+            Text(day.notes, style = MaterialTheme.typography.bodyMedium, color = colors.secondaryText)
         }
-        Text(listOfNotNull(
-            DateTimeFormatting.formatDayHeader(day.date).takeIf { !day.title.isNullOrBlank() },
-            if (day.stops.size == 1) "1 stop" else "${day.stops.size} stops",
-        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+    }
+    if (showTravelDetails) {
+        AlertDialog(
+            onDismissRequest = { showTravelDetails = false },
+            title = { Text("Travel summary") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    routingNotice?.let { Text(it) }
+                    SchedulePlanningEngine.formatTravelTotalsSummary(totals)?.let { Text(it) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTravelDetails = false }) { Text("Done") } },
+        )
     }
 }
 
@@ -703,9 +684,7 @@ private fun LinkedDayBannerCard(
 private fun TimelineStopItem(
     stop: ItineraryStop,
     number: Int,
-    showDateTag: Boolean,
     selected: Boolean,
-    conflictNote: String?,
     linkedBookings: List<TripBooking>,
     ticketsByBookingId: Map<String, List<TicketWithOfflineState>>,
     tripHomeTimeZone: String?,
@@ -726,8 +705,7 @@ private fun TimelineStopItem(
     onMoveToDay: () -> Unit,
     onLinkBooking: () -> Unit,
     onDelete: () -> Unit,
-    inlineConnector: (@Composable () -> Unit)? = null,
-    dayTint: Color? = null,
+    dayTint: Color,
 ) {
     val colors = LocalIllucColors.current
     val reducedMotion = LocalReducedMotion.current
@@ -736,14 +714,23 @@ private fun TimelineStopItem(
     val schedule = remember(stop, tripHomeTimeZone) {
         DateTimeFormatting.formatStopTimeRange(stop.dayDate, stop.start, stop.end, tripHomeTimeZone)
     }
-    val timeText = remember(stop, schedule, showDateTag) {
-        val base = when {
-            stop.start != null && stop.end == null -> listOfNotNull(stop.start.time, stop.durationMinutes?.let(SchedulePlanningEngine::formatVisitDuration)).joinToString(" · ")
-            schedule != null -> listOfNotNull(schedule.primary, schedule.dayOffsetBadge).joinToString(" ")
-            else -> stop.category.label
+    val timeText = stop.start?.time
+    val noteTime = buildList {
+        val startZone = stop.start?.timeZone ?: tripHomeTimeZone
+        DateTimeFormatting.shortZoneLabel(startZone.takeIf { it != tripHomeTimeZone })?.let(::add)
+        val end = stop.end
+        if (end != null) {
+            val endZone = end.timeZone ?: startZone
+            add(listOfNotNull(
+                "Until ${end.time}",
+                DateTimeFormatting.shortZoneLabel(endZone.takeIf { it != tripHomeTimeZone || it != startZone }),
+                schedule?.dayOffsetBadge,
+            ).joinToString(" "))
+        } else {
+            stop.durationMinutes?.let(SchedulePlanningEngine::formatVisitDuration)?.takeIf(String::isNotBlank)?.let(::add)
         }
-        if (showDateTag) DateTimeFormatting.formatFullDayHeader(stop.dayDate) ?: stop.dayDate else base
-    }
+    }.joinToString(" · ")
+    val inlineTime = LocalDensity.current.fontScale < 1.25f
     val primaryBooking = remember(linkedBookings, ticketsByBookingId) {
         linkedBookings.firstOrNull { !ticketsByBookingId[it.id].isNullOrEmpty() } ?: linkedBookings.firstOrNull()
     }
@@ -759,192 +746,99 @@ private fun TimelineStopItem(
     }
     val directionsTarget = stop.location ?: stop.arrivalLocation
 
-    val shape = RoundedCornerShape(18.dp)
     val cardBg by animateColorAsState(
-        targetValue = if (selected) colors.selected else colors.surface,
+        targetValue = if (selected) colors.selected else Color.Transparent,
         animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-        label = "Stop card bg",
-    )
-    val cardBorder by animateColorAsState(
-        targetValue = if (selected) colors.primaryText else colors.divider,
-        animationSpec = if (reducedMotion) IllucMotion.contentTween(0) else IllucMotion.fastTween(),
-        label = "Stop card border",
+        label = "Stop selection",
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(shape).background(cardBg)
-            .border(1.dp, cardBorder, shape)
-            .clickable(onClick = onSelect).padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(14.dp)).background(cardBg)
+            .clickable(onClick = onSelect)
+            .padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!showDateTag) Surface(
-            shape = CircleShape,
-            color = dayTint ?: colors.action,
-            contentColor = if (dayTint == null) colors.onAction else Color.White,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(26.dp),
+        Box(
+            Modifier.padding(top = 5.dp).size(30.dp).background(dayTint, CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = number.toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(number.toString(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
-
-        if (!showDateTag) Spacer(Modifier.width(11.dp))
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            // Keep the overflow menu centered alongside the full card.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = timeText,
-                        style = TabularTimeStyle.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
-                        color = colors.primaryText,
-                    )
-                    if (primaryBooking != null) {
-                        val hasTicket = primaryBookingTickets.isNotEmpty()
-                        Surface(
-                            onClick = { onOpenTicketShortcut(primaryBooking, primaryBookingTickets, stop.id) },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, colors.divider),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ConfirmationNumber,
-                                    contentDescription = null,
-                                    tint = colors.primaryText,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = if (hasTicket) "View ticket" else "Booking",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.primaryText,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (showDateTag) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(stop.start to stop.location, stop.end to stop.arrivalLocation).forEachIndexed { index, (moment, location) ->
-                        if (index == 1) Text("→", color = colors.secondaryText)
-                        Column(Modifier.weight(1f), horizontalAlignment = if (index == 0) Alignment.Start else Alignment.End) {
-                            Text(moment?.time ?: "TBD", style = TabularTimeStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold))
-                            Text(location?.name ?: if (index == 0) "Departure" else "Arrival",
-                                style = MaterialTheme.typography.labelLarge)
-                            moment?.let {
-                                Text(listOfNotNull(DateTimeFormatting.formatDayHeader(it.date), it.timeZone ?: tripHomeTimeZone)
-                                    .joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
-                            }
-                        }
-                    }
-                }
-            }
+        if (inlineTime) {
             Text(
-                text = stop.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                timeText.orEmpty(),
+                Modifier.padding(top = 10.dp).width(43.dp),
+                style = TabularTimeStyle.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.primaryText,
+                maxLines = 1,
             )
-
-            // Address / route subtitle
-            if (!showDateTag && !addressLine.isNullOrBlank()) {
+        }
+        Column(
+            modifier = Modifier.weight(1f).padding(vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (!inlineTime && timeText != null) {
+                Text(timeText, style = TabularTimeStyle, color = colors.secondaryText)
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = addressLine,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stop.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.primaryText,
+                )
+                if (primaryBooking != null) {
+                    Row(
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Outlined.ConfirmationNumber, null, Modifier.size(12.dp), tint = colors.primaryText)
+                        Text("Booked", style = MaterialTheme.typography.labelSmall, color = colors.primaryText)
+                    }
+                }
+            }
+            if (!addressLine.isNullOrBlank()) {
+                Text(
+                    addressLine,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.secondaryText,
                     maxLines = if (selected) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
+            if (noteTime.isNotBlank() && noteTime != timeText) {
+                Text(noteTime, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+            }
             if (!stop.notes.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = colors.primaryText,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(14.dp),
-                    )
-                    Text(
-                        text = stop.notes,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.primaryText,
-                    )
-                }
+                Text(
+                    stop.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                    maxLines = if (selected) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-
-            // Same-day manual time-order conflict warning
-            if (conflictNote != null) {
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, null, Modifier.size(15.dp), tint = colors.primaryText)
-                    Text(
-                        text = conflictNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText,
-                    )
-                }
-            }
-
             // Expanded quick actions when row is tapped
             AnimatedVisibility(
-                visible = selected && directionsTarget != null,
+                visible = selected && (directionsTarget != null || primaryBooking != null),
                 enter = IllucMotion.expandEnter(reducedMotion),
                 exit = IllucMotion.collapseExit(reducedMotion),
             ) {
-                directionsTarget?.let { target ->
-                    FlowRow(
-                        modifier = Modifier.padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TextButton(
-                            onClick = { onDirections(target) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Icon(Icons.Rounded.Navigation, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(directionsLabel)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (primaryBooking != null) {
+                        TextButton(onClick = { onOpenTicketShortcut(primaryBooking, primaryBookingTickets, stop.id) }) {
+                            Text(if (primaryBookingTickets.isNotEmpty()) "View ticket" else "Open booking")
                         }
-                        if (target.point() != null) {
-                            TextButton(
-                                onClick = onShowOnMap,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text("Show on map")
-                            }
+                    }
+                    if (directionsTarget != null) {
+                        TextButton(onClick = { onDirections(directionsTarget) }) { Text(directionsLabel) }
+                        if (directionsTarget.point() != null) {
+                            TextButton(onClick = onShowOnMap) { Text("Show on map") }
                         }
                     }
                 }
@@ -966,6 +860,12 @@ private fun TimelineStopItem(
             ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
                 if (stop.location.point() != null || stop.arrivalLocation.point() != null) {
                     MenuAction("Show on map", Icons.Outlined.Map) { menuOpen = false; onShowOnMap() }
+                }
+                if (primaryBooking != null) {
+                    MenuAction("Open booking", Icons.Outlined.ConfirmationNumber) {
+                        menuOpen = false
+                        onOpenTicketShortcut(primaryBooking, primaryBookingTickets, stop.id)
+                    }
                 }
                 if (directionsTarget != null) {
                     MenuAction(directionsLabel, Icons.Rounded.Navigation) {
@@ -990,8 +890,5 @@ private fun TimelineStopItem(
                 }
             }
         }
-    }
-    if (inlineConnector != null) {
-        Box(Modifier.padding(start = 54.dp, end = 16.dp)) { inlineConnector() }
     }
 }

@@ -3,8 +3,7 @@ package app.illuc.android.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.ItineraryDay
@@ -22,7 +22,6 @@ import app.illuc.android.data.model.TripTransport
 import app.illuc.android.data.model.TripTransportSegment
 import app.illuc.android.util.TripEventPlanning
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DayEventRows(
     snapshot: TripSnapshot,
@@ -33,14 +32,18 @@ internal fun DayEventRows(
     onChangeOrigin: (String) -> Unit,
 ) {
     val origin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
-    val hasOverride = day.origin != null
-    if (origin.label != null || (canEdit && (hasOverride || day.stops.isNotEmpty()))) {
-        EventCard(origin.label?.let { "Start from · $it" } ?: "Day origin") {
-            if (origin.tentative) Text("Tentative stay", style = MaterialTheme.typography.bodySmall)
-            if (origin.overlappingStays.size > 1) Text("Overlapping stays", style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canEdit) TextButton(onClick = { onChangeOrigin(day.date) }) { Text("Change") }
+    if (origin.label != null || day.origin != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(origin.label?.let { "Start from · $it" } ?: "Day origin", style = MaterialTheme.typography.labelLarge)
+                if (origin.tentative) Text("Tentative stay", style = MaterialTheme.typography.bodySmall)
+                if (origin.overlappingStays.size > 1) Text("Overlapping stays", style = MaterialTheme.typography.bodySmall)
             }
+            if (canEdit) TextButton(onClick = { onChangeOrigin(day.date) }) { Text("Change") }
         }
     }
     snapshot.stays.forEach { stay ->

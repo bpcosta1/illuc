@@ -108,8 +108,8 @@ internal fun TripBookingsTab(
     onOpenBookingDetail: (TripBooking) -> Unit,
     onOpenTicket: (TripBooking, TicketWithOfflineState) -> Unit,
     onDownloadTicket: (String) -> Unit,
-    onCopiedFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    onCopiedFeedback: (String) -> Unit = {},
     topInset: Dp = 0.dp,
 ) {
     val colors = LocalIllucColors.current

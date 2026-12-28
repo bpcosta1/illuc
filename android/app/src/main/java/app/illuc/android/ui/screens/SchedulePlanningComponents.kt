@@ -1,6 +1,10 @@
 package app.illuc.android.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsTransit
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -32,9 +40,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.illuc.android.data.model.ItineraryStop
@@ -46,6 +56,7 @@ import app.illuc.android.ui.maps.DayRoutingEngine
 import app.illuc.android.ui.state.StopDraft
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.NeighborIssueSeverity
+import app.illuc.android.util.NeighborConflictKind
 import app.illuc.android.util.TravelLegEstimateStatus
 import app.illuc.android.util.TripPlanningLogic
 import kotlinx.coroutines.delay
@@ -65,13 +76,7 @@ internal fun TravelTotalsBanner(
     val colors = LocalIllucColors.current
     val totals = remember(legs) { SchedulePlanningEngine.summarizeTravelTotals(legs) }
     val summary = remember(totals) { SchedulePlanningEngine.formatTravelTotalsSummary(totals) } ?: return
-    val icon = when (totals.singleMode) {
-        TravelLegMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
-        TravelLegMode.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
-        TravelLegMode.DRIVING -> Icons.Rounded.DirectionsCar
-        TravelLegMode.TRANSIT -> Icons.Rounded.DirectionsTransit
-        else -> Icons.Rounded.Schedule
-    }
+    val icon = travelLegModeIcon(totals.singleMode)
 
     Surface(
         shape = RoundedCornerShape(999.dp),
@@ -100,10 +105,10 @@ internal fun ScheduleImpactPreviewCard(
     preview: CandidateNeighborPreview,
     keptIds: Set<String>,
     onKeepConflict: (String) -> Unit,
+    modifier: Modifier = Modifier,
     onAdjustTime: ((NeighborScheduleIssue) -> Unit)? = null,
     onMoveStop: (() -> Unit)? = null,
     onChangeMode: ((fromEndpoint: String, toEndpoint: String, mode: TravelLegMode, manualMinutes: Int?) -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     var modeIssue by remember { mutableStateOf<NeighborScheduleIssue?>(null) }
     val items = buildList {
@@ -223,9 +228,9 @@ internal fun ScheduleImpactPreviewCard(
 
 @Composable
 internal fun FixedConfirmationShiftCard(
-    title: String = "Fixed confirmations",
     warnings: List<String>,
     modifier: Modifier = Modifier,
+    title: String = "Fixed confirmations",
 ) {
     if (warnings.isEmpty()) return
     val colors = LocalIllucColors.current
@@ -268,11 +273,11 @@ internal fun LegConflictBanner(
     issue: NeighborScheduleIssue,
     kept: Boolean,
     canEdit: Boolean,
+    modifier: Modifier = Modifier,
     onEdit: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
     onChangeMode: (() -> Unit)? = null,
     onKeepConflict: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalIllucColors.current
     if (kept) {
@@ -284,6 +289,27 @@ internal fun LegConflictBanner(
         )
         return
     }
+    val isUnknown = issue.severity == NeighborIssueSeverity.UNKNOWN
+    var expanded by rememberSaveable(issue.id) { mutableStateOf(false) }
+    if (isUnknown && !expanded) {
+        Row(
+            modifier = modifier.heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Show schedule details") { expanded = true }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val label = when (issue.kind) {
+                NeighborConflictKind.UNKNOWN_DURATION -> "Duration unknown"
+                NeighborConflictKind.UNKNOWN_ZONE -> "Time zone unknown"
+                NeighborConflictKind.UNKNOWN_TRANSFER -> "Travel time unknown"
+                else -> "Timing unknown"
+            }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.secondaryText)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(15.dp), tint = colors.secondaryText)
+        }
+        return
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -293,9 +319,15 @@ internal fun LegConflictBanner(
             .padding(vertical = 4.dp),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isUnknown) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (isUnknown) {
+                TextButton(onClick = { expanded = false }) {
+                    Text("Hide schedule details")
+                    Icon(Icons.Rounded.ExpandLess, null, Modifier.size(16.dp))
+                }
+            }
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -408,16 +440,23 @@ internal fun ManualTransitDurationDialog(
 }
 
 internal fun travelEstimateLabel(leg: TravelLegSummary): String = when (leg.status) {
-    TravelLegEstimateStatus.MANUAL -> "${leg.manualDurationMinutes} min public transport · manual"
+    TravelLegEstimateStatus.MANUAL -> leg.manualDurationMinutes?.let { "$it min · Manual" } ?: "Manual estimate unavailable"
     TravelLegEstimateStatus.SKIPPED -> "Travel leg skipped"
-    TravelLegEstimateStatus.LOADING -> "${leg.mode.label} · calculating"
-    TravelLegEstimateStatus.MISSING_LOCATION -> "${leg.mode.label} · location missing"
-    TravelLegEstimateStatus.FAILED -> "${leg.mode.label} · route unavailable"
-    TravelLegEstimateStatus.DISABLED -> "${leg.mode.label} · estimate unavailable"
-    TravelLegEstimateStatus.ESTIMATED -> "${leg.mode.label} · ${leg.durationSeconds?.let(SchedulePlanningEngine::formatTravelDuration).orEmpty()}"
+    TravelLegEstimateStatus.LOADING -> "Calculating"
+    TravelLegEstimateStatus.MISSING_LOCATION -> "Location missing"
+    TravelLegEstimateStatus.FAILED -> "Route unavailable"
+    TravelLegEstimateStatus.DISABLED -> "Estimate unavailable"
+    TravelLegEstimateStatus.ESTIMATED -> leg.durationSeconds?.let(SchedulePlanningEngine::formatTravelDuration) ?: "Estimate unavailable"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+internal fun travelLegModeIcon(mode: TravelLegMode?) = when (mode) {
+    TravelLegMode.WALKING -> Icons.AutoMirrored.Rounded.DirectionsWalk
+    TravelLegMode.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
+    TravelLegMode.DRIVING -> Icons.Rounded.DirectionsCar
+    TravelLegMode.TRANSIT -> Icons.Rounded.DirectionsTransit
+    else -> Icons.Rounded.Schedule
+}
+
 @Composable
 internal fun TravelModeDialog(
     currentMode: TravelLegMode?,
@@ -426,6 +465,10 @@ internal fun TravelModeDialog(
     toTitle: String,
     onChoose: (TravelLegMode, Int?) -> Unit,
     onDismiss: () -> Unit,
+    showModeChoices: Boolean = true,
+    estimate: String? = null,
+    directionsLabel: String? = null,
+    onDirections: (() -> Unit)? = null,
 ) {
     var manual by remember { mutableStateOf(false) }
     if (manual) {
@@ -434,32 +477,49 @@ internal fun TravelModeDialog(
             fromLabel = fromTitle,
             toLabel = toTitle,
             onConfirm = { onChoose(TravelLegMode.TRANSIT, it) },
-            onDismiss = onDismiss,
+            onDismiss = { manual = false },
         )
         return
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Travel mode") },
+        title = { Text(listOf(fromTitle, toTitle).filter(String::isNotBlank).joinToString(" to ")) },
         text = {
-            Column {
-                Text("$fromTitle → $toTitle", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TravelLegMode.entries.forEach { mode ->
-                        FilterChip(
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                if (showModeChoices) {
+                    TravelLegMode.entries.filterNot { it == TravelLegMode.SKIP }.forEach { mode ->
+                        SettingsChoice(
+                            label = when (mode) {
+                                TravelLegMode.TRANSIT -> "Set transit duration"
+                                else -> mode.label
+                            } + if (mode == currentMode && estimate != null) " · $estimate" else "",
                             selected = currentMode == mode,
                             onClick = {
                                 if (mode == TravelLegMode.TRANSIT) manual = true
                                 else onChoose(mode, null)
                             },
-                            label = { Text(mode.label) },
+                            leading = { Icon(travelLegModeIcon(mode), null, Modifier.size(19.dp)) },
                         )
                     }
+                } else if (estimate != null) {
+                    Text(estimate, Modifier.padding(vertical = 8.dp))
+                }
+                if (onDirections != null) {
+                    SettingsRow(directionsLabel ?: "Directions", icon = Icons.Rounded.Navigation, onClick = {
+                        onDismiss()
+                        onDirections()
+                    })
+                }
+                if (showModeChoices) {
+                    SettingsDivider(0)
+                    SettingsChoice("Skip this leg", currentMode == TravelLegMode.SKIP, onClick = {
+                        onChoose(TravelLegMode.SKIP, null)
+                    })
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 

@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -262,10 +263,13 @@ class IllucViewModel(
         viewModelScope.launch {
             selectedTripIdFlow
                 .flatMapLatest { tripId ->
-                    if (tripId == null) flowOf(emptyList()) else repository.observeTripMembersCache(tripId)
+                    val members = if (tripId == null) flowOf(emptyList()) else repository.observeTripMembersCache(tripId)
+                    members.map { tripId to it }
                 }
-                .collect { members ->
-                    _uiState.update { it.copy(tripMembersCache = members) }
+                .collect { (tripId, members) ->
+                    _uiState.update { state ->
+                        if (state.selectedTripId == tripId) state.copy(tripMembersCache = members) else state
+                    }
                 }
         }
     }
@@ -459,6 +463,7 @@ class IllucViewModel(
                 tripTickets = if (tripId == it.selectedTripId) it.tripTickets else emptyList(),
                 ticketsError = null,
                 tripDetailError = null,
+                tripMembersCache = if (tripId == it.selectedTripId) it.tripMembersCache else emptyList(),
                 tripMembersSheet = null,
                 dayEditor = null,
                 tripEventEditor = null,

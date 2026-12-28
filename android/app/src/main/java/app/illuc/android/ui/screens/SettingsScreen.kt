@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Dns
@@ -35,9 +38,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -51,7 +57,6 @@ import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.components.GlassIcon
-import app.illuc.android.ui.components.IllucBrandMark
 import app.illuc.android.ui.components.IllucMotion
 import app.illuc.android.ui.components.fadeBehindTopControls
 import app.illuc.android.ui.components.rememberGlassSource
@@ -113,7 +118,7 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
     }
     BackHandler(onBack = onBack)
 
-    val background = if (colors.isDark) colors.canvas else Color(0xFFF2F2F6)
+    val background = if (colors.isDark) colors.canvas else Color(0xFFF5F5F7)
     val mapStyleMode = state.mapsConfig?.style?.mode
     val mapAppearanceSummary = when (mapStyleMode) {
         "custom" -> "Server style"
@@ -125,6 +130,9 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
     val layoutDirection = LocalLayoutDirection.current
     val scrollBackdrop = rememberGlassSource()
     val reducedMotion = LocalReducedMotion.current
+    val density = LocalDensity.current
+    var toolbarHeightPx by remember { mutableIntStateOf(0) }
+    val toolbarHeight = if (toolbarHeightPx == 0) 56.dp else with(density) { toolbarHeightPx.toDp() }
 
     Box(
         Modifier.fillMaxSize().background(background)
@@ -154,13 +162,11 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp)
                             .padding(
-                                top = insets.calculateTopPadding() + 62.dp,
+                                top = insets.calculateTopPadding() + toolbarHeight + 10.dp,
                                 bottom = insets.calculateBottomPadding() + 24.dp,
                             ),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text(currentPage.title, Modifier.semantics { heading() }, color = colors.primaryText,
-                            style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                         when (currentPage) {
                             SettingsPage.Home -> {
                                 var query by rememberSaveable { mutableStateOf("") }
@@ -172,8 +178,11 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                     trailingIcon = if (query.isBlank()) null else ({
                                         IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") }
                                     }),
-                                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surface,
-                                        unfocusedBorderColor = colors.divider),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedContainerColor = if (colors.isDark) colors.surface else Color(0xFFE8E8EC),
+                                        focusedContainerColor = colors.surface,
+                                        unfocusedBorderColor = Color.Transparent,
+                                    ),
                                 )
                                 AnimatedContent(
                                     targetState = query.isNotBlank(),
@@ -182,7 +191,7 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                     },
                                     label = "Settings search",
                                 ) { searching ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                         if (searching) {
                                             val matches = SettingsPage.entries.filter { option ->
                                                 val keywords = when (option) {
@@ -213,10 +222,10 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    Box(Modifier.size(44.dp).clip(CircleShape).background(colors.selected),
+                                                    Box(Modifier.size(48.dp).clip(CircleShape).background(colors.action),
                                                         contentAlignment = Alignment.Center) {
                                                         Text(displayName.split(Regex("\\s+")).take(2).joinToString("") { it.take(1) }.uppercase(),
-                                                            color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
+                                                            color = colors.onAction, style = MaterialTheme.typography.titleMedium)
                                                     }
                                                     Column(Modifier.weight(1f)) {
                                                         Text(displayName, color = colors.primaryText, style = MaterialTheme.typography.titleMedium)
@@ -225,52 +234,38 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                                     SettingsChevron()
                                                 }
                                             }
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text("Visual preview", Modifier.padding(start = 10.dp).semantics { heading() },
-                                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    AppearanceTile("App theme", state.themePreference.label, { page = SettingsPage.Appearance }) {
-                                                        Column(Modifier.fillMaxSize().background(colors.selected).padding(10.dp),
-                                                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                            Spacer(Modifier.fillMaxWidth(0.46f).height(7.dp).background(colors.primaryText, CircleShape))
-                                                            Spacer(Modifier.fillMaxWidth(0.82f).height(6.dp).background(colors.secondaryText, CircleShape))
-                                                        }
-                                                    }
-                                                    AppearanceTile("Map style", mapAppearanceSummary, { page = SettingsPage.MapAppearance }) {
-                                                        if (mapStyleMode == "custom" || mapStyleMode == "disabled") {
-                                                            Icon(Icons.Outlined.Map, null, Modifier.size(28.dp))
-                                                        } else {
-                                                            val base = state.mapAppearance.base
-                                                            val image = remember(base) {
-                                                                context.assets.open("${base.name.lowercase()}.webp").use {
-                                                                    BitmapFactory.decodeStream(it).asImageBitmap()
-                                                                }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                AppearanceTile("Appearance", state.themePreference.label, { page = SettingsPage.Appearance }) {
+                                                    ThemePreview(state.themePreference)
+                                                }
+                                                AppearanceTile("Map style", mapAppearanceSummary, { page = SettingsPage.MapAppearance }) {
+                                                    if (mapStyleMode == "custom" || mapStyleMode == "disabled") {
+                                                        Icon(Icons.Outlined.Map, null, Modifier.size(28.dp))
+                                                    } else {
+                                                        val base = state.mapAppearance.base
+                                                        val image = remember(base) {
+                                                            context.assets.open("${base.name.lowercase()}.webp").use {
+                                                                BitmapFactory.decodeStream(it).asImageBitmap()
                                                             }
-                                                            Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                                         }
+                                                        Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                                     }
                                                 }
                                             }
-                                            SettingsSection("Preferences") {
-                                                SettingsRow("Appearance", state.themePreference.label, Icons.Outlined.DarkMode) { page = SettingsPage.Appearance }
-                                                SettingsDivider()
-                                                SettingsRow("Map appearance", mapAppearanceSummary,
-                                                    Icons.Outlined.Map) { page = SettingsPage.MapAppearance }
-                                                SettingsDivider()
-                                                SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
-                                                SettingsDivider()
-                                                SettingsRow("Travel estimates", if (state.autoRoutingEnabled) "On" else "Off", Icons.Outlined.Schedule) {
+                                            SettingsSection("Travel & maps") {
+                                                SettingsRow("Travel estimates", if (state.autoRoutingEnabled) "Automatic" else "Off", Icons.Outlined.Schedule) {
                                                     page = SettingsPage.Travel
                                                 }
-                                            }
-                                            SettingsSection("Account") {
-                                                val sessions = state.settings
-                                                val deviceCount = sessions.sessions.size.takeIf { sessions.sessionsError == null && !sessions.isLoadingSessions }
-                                                SettingsRow("Devices", deviceCount?.toString(), Icons.Outlined.Devices) { page = SettingsPage.Devices }
                                                 SettingsDivider()
                                                 SettingsRow("Offline maps", regions?.size?.let { if (it == 1) "1 area" else "$it areas" }, Icons.Outlined.Download) {
                                                     page = SettingsPage.OfflineMaps
                                                 }
+                                            }
+                                            SettingsSection("Account & server") {
+                                                val sessions = state.settings
+                                                val deviceCount = sessions.sessions.size.takeIf { sessions.sessionsError == null && !sessions.isLoadingSessions }
+                                                val sessionCount = deviceCount?.let { if (it == 1) "1 session" else "$it sessions" }
+                                                SettingsRow("Devices", sessionCount, Icons.Outlined.Devices) { page = SettingsPage.Devices }
                                                 SettingsDivider()
                                                 SettingsRow("Server", session.serverUrl.toUri().host, Icons.Outlined.Dns) { page = SettingsPage.Server }
                                             }
@@ -280,26 +275,38 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                                     Text("Sign out", color = colors.primaryText, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
-                                            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                                                IllucBrandMark(iconSize = 17.dp, textColor = colors.secondaryText)
-                                            }
+
                                         }
                                     }
                                 }
                             }
                             SettingsPage.Appearance -> {
                                 SettingsSection("App theme") {
-                                    Column(Modifier.selectableGroup()) {
-                                        ThemePreference.entries.forEachIndexed { index, option ->
-                                            if (index > 0) SettingsDivider(16)
-                                            SettingsChoice(option.label, option == state.themePreference, onClick = { viewModel.setThemePreference(option) })
+                                    if (LocalDensity.current.fontScale < 1.4f) {
+                                        Row(
+                                            Modifier.fillMaxWidth().selectableGroup().padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ThemePreference.entries.forEach { option ->
+                                                ThemeChoiceTile(option, state.themePreference == option) {
+                                                    viewModel.setThemePreference(option)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Column(Modifier.selectableGroup()) {
+                                            ThemePreference.entries.forEachIndexed { index, option ->
+                                                if (index > 0) SettingsDivider(16)
+                                                SettingsChoice(option.label, option == state.themePreference, onClick = { viewModel.setThemePreference(option) })
+                                            }
                                         }
                                     }
                                 }
-                                SettingsGroup {
+                                SettingsSection("Floating controls") {
                                     SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
                                 }
-                                SettingsCaption("Use solid controls over artwork and maps.")
+                                SettingsCaption("Use solid backgrounds for the trip controls, map buttons and menus.")
+
                             }
                             SettingsPage.MapAppearance -> MapAppearanceSettings(
                                 appearance = state.mapAppearance,
@@ -356,17 +363,28 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                 }
             }
 
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
+            Row(
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
                     .padding(top = insets.calculateTopPadding())
-                    .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                    .onSizeChanged { toolbarHeightPx = it.height }
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassIcon(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     label = "Back",
                     backdrop = scrollBackdrop,
                     onClick = onBack,
+                )
+                Text(
+                    page.title,
+                    Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = colors.primaryText,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -439,7 +457,7 @@ private fun OfflineMapsPage(
     onDelete: (StoredRegion) -> Unit,
 ) {
     var delete by remember { mutableStateOf<StoredRegion?>(null) }
-    SettingsCaption("To download an area, open a trip and choose Offline map tiles from its map tools.")
+    SettingsCaption("To download an area, open a trip map and choose Offline maps in Map tools.")
     if (error != null) {
         SettingsCaption(error)
         TextButton(onClick = onReload) { Text("Retry") }
@@ -577,10 +595,69 @@ private fun RowScope.AppearanceTile(label: String, value: String, onClick: () ->
     val colors = LocalIllucColors.current
     Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(colors.surface)
         .clickable(role = Role.Button, onClick = onClick).padding(11.dp)) {
-        Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(10.dp)),
+        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center) { preview() }
         Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        SettingsCaption(value)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                SettingsCaption(value)
+            }
+            SettingsChevron()
+        }
+    }
+}
+
+@Composable
+private fun ThemePreview(preference: ThemePreference) {
+    val light = Color(0xFFEDEDEF)
+    val dark = Color(0xFF282829)
+    val preview = when (preference) {
+        ThemePreference.SYSTEM -> Modifier.background(
+            Brush.linearGradient(0f to light, 0.49f to light, 0.50f to dark, 1f to dark),
+        )
+        ThemePreference.LIGHT -> Modifier.background(light)
+        ThemePreference.DARK -> Modifier.background(dark)
+    }
+    val lines = if (preference == ThemePreference.DARK) Color.White else dark
+    Column(
+        Modifier.fillMaxSize().then(preview).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
+    ) {
+        Spacer(Modifier.fillMaxWidth(0.28f).height(7.dp).background(lines, CircleShape))
+        val detail = if (preference == ThemePreference.SYSTEM) {
+            Modifier.background(Brush.horizontalGradient(listOf(dark, dark, Color.White)), CircleShape)
+        } else {
+            Modifier.background(lines.copy(alpha = 0.6f), CircleShape)
+        }
+        Spacer(Modifier.fillMaxWidth(0.78f).height(5.dp).then(detail))
+        Spacer(Modifier.fillMaxWidth(0.62f).height(5.dp).then(detail))
+    }
+}
+
+@Composable
+private fun RowScope.ThemeChoiceTile(preference: ThemePreference, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalIllucColors.current
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.weight(1f).clip(shape).border(1.dp, if (selected) colors.primaryText else colors.divider, shape)
+            .background(if (selected) colors.selected else colors.surface)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(8.dp))) {
+            ThemePreview(preference)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            val icon = when (preference) {
+                ThemePreference.SYSTEM -> Icons.Outlined.Brightness6
+                ThemePreference.LIGHT -> Icons.Outlined.LightMode
+                ThemePreference.DARK -> Icons.Outlined.DarkMode
+            }
+            Icon(icon, null, Modifier.size(13.dp), tint = colors.primaryText)
+            Text(preference.label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                color = colors.primaryText, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = colors.primaryText)
+        }
     }
 }
