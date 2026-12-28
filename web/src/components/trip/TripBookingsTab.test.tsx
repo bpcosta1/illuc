@@ -630,7 +630,7 @@ describe("TripBookingsTab", () => {
     const dialog = await screen.findByRole("dialog", { name: /Add booking/i });
 
     await user.type(within(dialog).getByLabelText(/^Title$/i), "TAP Roundtrip");
-    await user.click(within(dialog).getByRole("radio", { name: /Flight/i }));
+    await user.click(within(dialog).getByRole("radio", { name: /Transportation/i }));
     await user.type(within(dialog).getByLabelText(/Provider/i), "TAP Air Portugal");
     await user.type(within(dialog).getByLabelText(/Booking reference/i), "TAP-999");
 
@@ -655,7 +655,7 @@ describe("TripBookingsTab", () => {
       expect.objectContaining({
         expectedRevision: 4,
         title: "TAP Roundtrip",
-        category: "flight",
+        category: "transport",
         stopIds: ["stop-out-flight", "stop-return-flight"],
         provider: "TAP Air Portugal",
         referenceCode: "TAP-999",
@@ -867,7 +867,7 @@ describe("TripBookingsTab", () => {
       within(barcodeActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const editTicketDialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
+    const editTicketDialog = await screen.findByRole("dialog", { name: /Manage or replace ticket/i });
     const recipientsGroup = within(editTicketDialog).getByRole("group", {
       name: "Ticket recipients",
     });
@@ -1092,7 +1092,7 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
+    const dialog = await screen.findByRole("dialog", { name: /Manage or replace ticket/i });
     await user.click(within(dialog).getByRole("radio", { name: /Replace file/i }));
     const fileInput = within(dialog).getByLabelText(/Choose original file/i);
     const jpegFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "pass.jpg", {
@@ -1298,9 +1298,9 @@ describe("TripBookingsTab", () => {
       within(ticketActions).getByRole("button", { name: /Edit sharing or replace/i }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Edit ticket/i });
-    const segment = within(dialog).getByRole("combobox", { name: /Segment or visit/i });
-    await user.selectOptions(segment, "stop-out-flight");
+    const dialog = await screen.findByRole("dialog", { name: /Manage or replace ticket/i });
+    const segment = within(dialog).getByRole("combobox", { name: /Segment, stay, or visit/i });
+    await user.selectOptions(segment, "stop:stop-out-flight");
     await user.click(within(dialog).getByRole("button", { name: /Save ticket/i }));
 
     await waitFor(() => expect(mocks.updateTicket).toHaveBeenCalledTimes(1));

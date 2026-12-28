@@ -1,15 +1,18 @@
+import { segmentRoute, segmentSchedule, staySchedule } from "./bookingsTimeline";
 import { useEffect, useRef } from "react";
 import {
-  STOP_CATEGORY_LABELS,
+  BOOKING_CATEGORY_LABELS,
   type ItineraryStop,
   type Ticket,
   type TripBooking,
+  type TripStay,
+  type TripTransport,
 } from "../../api/types";
 import { formatLocalDateLong, formatStopSchedule } from "../../lib/dates";
 import { coordinates } from "../../lib/maps";
 import {
   AlertIcon,
-  CategoryIcon,
+  BookingCategoryIcon,
   CheckIcon,
   CloseIcon,
   CopyIcon,
@@ -45,6 +48,8 @@ export interface BookingDetailDrawerProps {
   currentUserId: string | null;
   online: boolean;
   canManageBookings: boolean;
+  onEditStay?: (stay: TripStay) => void;
+  onEditTransport?: (transport: TripTransport) => void;
   effectiveCanEditStops: boolean;
   ticketsSupported: boolean;
   ticketsLoading: boolean;
@@ -76,7 +81,7 @@ function getBookingAddressSummary(resolved: ResolvedBooking): string | null {
   const { booking, linkedStops } = resolved;
   if (linkedStops.length === 0) return null;
   const first = linkedStops[0]!.stop;
-  if (booking.category === "flight" || booking.category === "transit") {
+  if (booking.category === "transport") {
     const from = first.location?.name;
     const to = first.arrivalLocation?.name;
     if (from && to) return `${from} -> ${to}`;
@@ -92,6 +97,8 @@ export function BookingDetailDrawer({
   currentUserId,
   online,
   canManageBookings,
+  onEditStay,
+  onEditTransport,
   effectiveCanEditStops,
   ticketsSupported,
   ticketsLoading,
@@ -183,8 +190,8 @@ export function BookingDetailDrawer({
         <div className="booking-detail-top">
           <div className="booking-detail-badges">
             <span className={`pill pill--category pill--${activeBooking.category}`}>
-              <CategoryIcon category={activeBooking.category} size={14} />
-              <span>{STOP_CATEGORY_LABELS[activeBooking.category]}</span>
+              <BookingCategoryIcon category={activeBooking.category} size={14} />
+              <span>{BOOKING_CATEGORY_LABELS[activeBooking.category]}</span>
             </span>
             {activeBooking.isLegacy && <span className="pill">Stop reference</span>}
           </div>
@@ -331,7 +338,7 @@ export function BookingDetailDrawer({
             <ul className="booking-linked-stop-list">
               {entry.linkedStops.map(({ stop, dayNumber }, index) => {
                 const isTransport =
-                  activeBooking.category === "flight" || activeBooking.category === "transit";
+                  activeBooking.category === "transport";
                 const legLabel =
                   isTransport && entry.linkedStops.length === 2
                     ? index === 0
@@ -402,7 +409,34 @@ export function BookingDetailDrawer({
           </div>
         )}
 
-        {entry.linkedStops.length === 0 && !activeBooking.isLegacy && (
+        {entry.linkedStays.map((stay) => (
+          <section key={stay.id} className="booking-linked-stops">
+            {stay.title !== activeBooking.title && <strong>{stay.title}</strong>}
+            <p className="tabular">{staySchedule(stay)}</p>
+            <p>{stay.location?.address ?? stay.location?.name}</p>
+            {canManageBookings && onEditStay && (
+              <button type="button" className="booking-pill-action" disabled={!online}
+                onClick={() => onEditStay(stay)}>Edit stay</button>
+            )}
+          </section>
+        ))}
+        {entry.linkedTransports.map((transport) => (
+          <section key={transport.id} className="booking-linked-stops">
+            {transport.title !== activeBooking.title && <strong>{transport.title}</strong>}
+            {transport.segments.map((segment) => (
+              <div key={segment.id}>
+                <strong>{segmentRoute(segment)}</strong>
+                <p className="tabular">{segmentSchedule(segment)}</p>
+                <p>{[segment.carrier, segment.serviceNumber].filter(Boolean).join(" ")}</p>
+              </div>
+            ))}
+            {canManageBookings && onEditTransport && (
+              <button type="button" className="booking-pill-action" disabled={!online}
+                onClick={() => onEditTransport(transport)}>Edit transportation</button>
+            )}
+          </section>
+        ))}
+        {entry.linkedStops.length === 0 && !entry.linkedStays.length && !entry.linkedTransports.length && !activeBooking.isLegacy && (
           <div className="booking-linked-stops">
             <p className="field-hint">Not linked to a plan stop yet.</p>
             {canManageBookings && activeBooking.sourceBooking && (
@@ -489,7 +523,7 @@ export function BookingDetailDrawer({
           </>
         )}
 
-        {!activeBooking.isLegacy && (
+        {activeBooking.sourceBooking && (
           <>
             <hr className="booking-detail-divider" />
             <section className="booking-tickets-section" aria-label="Passes">

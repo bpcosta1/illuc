@@ -76,6 +76,7 @@ import { ScheduleImpactPreview } from "./trip/ScheduleImpactPreview";
 interface StopFormModalProps {
   mode: "create" | "edit";
   trip: Trip;
+  scheduleSnapshot?: TripSnapshot;
   days?: TripSnapshot["days"];
   savedPlaces: SavedPlace[];
   tripBookings?: TripBooking[];
@@ -123,6 +124,7 @@ interface StopDraftBackup {
 export function StopFormModal({
   mode,
   trip,
+  scheduleSnapshot,
   days = [],
   savedPlaces,
   tripBookings = [],
@@ -396,6 +398,7 @@ export function StopFormModal({
       candidate,
       targetDayStops,
       allDays: days,
+      snapshot: scheduleSnapshot,
       travelLegsByKey: travelLegsByPairKey ?? new Map(),
       preferences: travelPreferences,
       bookedStopIds,
@@ -412,6 +415,7 @@ export function StopFormModal({
     draft.savedPlaceId,
     parsedDurationMinutes,
     days,
+    scheduleSnapshot,
     travelLegsByPairKey,
     travelPreferences,
     bookedStopIds,

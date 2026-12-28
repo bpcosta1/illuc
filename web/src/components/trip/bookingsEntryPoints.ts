@@ -1,16 +1,5 @@
-import type { StopCategory } from "../../api/types";
+import type { BookingCategory } from "../../api/types";
 
-/**
- * Unified Add menu entry points for the Bookings destination (Refs #6).
- *
- * Integration seam with #3 (Separate visits, stays and transportation):
- * - Today, `stay` and `transportation` delegate to the baseline `BookingFormModal`
- *   with `lodging` and `flight` categories.
- * - When #3 lands dedicated trip-level Stay and Transportation editors (including
- *   the "Show on itinerary" toggle and multi-segment support), pass `openStayEditor`
- *   and `openTransportationEditor` through `BookingAddHandlers` without changing
- *   the shell or menu structure.
- */
 export type BookingAddKind = "reservation" | "stay" | "transportation" | "file_link";
 
 export interface BookingAddOption {
@@ -43,11 +32,9 @@ export const BOOKING_ADD_OPTIONS: readonly BookingAddOption[] = [
 ] as const;
 
 export interface BookingAddHandlers {
-  openReservationForm: (defaultCategory: StopCategory) => void;
+  openReservationForm: (defaultCategory: BookingCategory) => void;
   openPassForm: () => void;
-  /** Optional #3 join: dedicated trip-level Stay editor. */
   openStayEditor?: () => void;
-  /** Optional #3 join: dedicated trip-level Transportation editor. */
   openTransportationEditor?: () => void;
 }
 
@@ -63,14 +50,14 @@ export function dispatchBookingAddAction(
       if (handlers.openStayEditor) {
         handlers.openStayEditor();
       } else {
-        handlers.openReservationForm("lodging");
+        handlers.openReservationForm("stay");
       }
       return;
     case "transportation":
       if (handlers.openTransportationEditor) {
         handlers.openTransportationEditor();
       } else {
-        handlers.openReservationForm("flight");
+        handlers.openReservationForm("transport");
       }
       return;
     case "file_link":

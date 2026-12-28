@@ -340,7 +340,6 @@ export function TripItineraryTab({
                   <DayEventsTopSection
                     snapshot={snapshot}
                     dayDate={slot.date}
-                    stopsOnDay={displayedStops}
                     tripZone={tripZone}
                     tripBookings={tripBookings}
                     canEdit={canEdit}
@@ -387,7 +386,7 @@ export function TripItineraryTab({
                 )}
                 {firstStop &&
                   onSetTravelMode &&
-                  !dayOrigin &&
+                  !dayOrigin && resolvedOrigin?.source !== "override_none" &&
                   topContinuations.map(({ stop, kind }) => {
                     const leg = travelLegs[stop.id];
                     if (kind !== "arrival") return null;
@@ -430,7 +429,7 @@ export function TripItineraryTab({
                         arrivalStops,
                         resolvedOrigin,
                       );
-                      const inboundLeg = preceding.fromStopId
+                      const inboundLeg = idx === 0 && originLeg ? originLeg : preceding.fromStopId
                         ? travelLegs[preceding.fromStopId]
                         : undefined;
                       const plannedMode: RouteMode =

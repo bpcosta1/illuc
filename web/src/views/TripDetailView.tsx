@@ -843,6 +843,16 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
   );
   const isPlanMode = showPlanWorkspace;
   const canEdit = snapshot ? snapshot.trip.role !== "viewer" : false;
+
+  function openStay(stay: TripStay) {
+    if (canEdit) setStayEditor({ mode: "edit", stay });
+    else openBooking(snapshot?.bookings?.find((item) => item.stayIds?.includes(stay.id))?.id ?? `stay:${stay.id}`);
+  }
+
+  function openTransport(transport: TripTransport) {
+    if (canEdit) setTransportEditor({ mode: "edit", transport });
+    else openBooking(snapshot?.bookings?.find((item) => item.transportIds?.includes(transport.id))?.id ?? `transport:${transport.id}`);
+  }
   const isOwner = snapshot ? snapshot.trip.role === "owner" : false;
 
   const hasFeedback = Boolean(
@@ -1242,8 +1252,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                   setStopEditor({ mode: "create", defaultDayDate: dayDate, defaultCategory })
                 }
                 onChangeOrigin={(dayDate, resolved) => setDayOriginEditor({ dayDate, resolved })}
-                onOpenStay={(stay) => setStayEditor({ mode: "edit", stay })}
-                onOpenTransport={(transport) => setTransportEditor({ mode: "edit", transport })}
+                onOpenStay={openStay}
+                onOpenTransport={openTransport}
                 onEditStop={(stop) => setStopEditor({ mode: "edit", stop })}
                 onMoveUpStop={(stop) => void handleReorder(stop, -1)}
                 onMoveDownStop={(stop) => void handleReorder(stop, 1)}
@@ -1335,8 +1345,8 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
                   setStopEditor({ mode: "create", defaultDayDate: dayDate, defaultCategory })
                 }
                 onChangeOrigin={(dayDate, resolved) => setDayOriginEditor({ dayDate, resolved })}
-                onOpenStay={(stay) => setStayEditor({ mode: "edit", stay })}
-                onOpenTransport={(transport) => setTransportEditor({ mode: "edit", transport })}
+                onOpenStay={openStay}
+                onOpenTransport={openTransport}
                 onSetDates={() => setShowDetails(true)}
                 onGoToSaved={() => switchWorkspaceTab("saved")}
                 onEditDay={(slot) => setEditingDay(slot)}
@@ -1479,6 +1489,7 @@ export function TripDetailView({ onSettings, tripId, onBack }: TripDetailViewPro
 
       {stopEditor && snapshot && (
         <StopFormModal
+          scheduleSnapshot={snapshot}
           days={snapshot.days}
           savedPlaces={snapshot.savedPlaces ?? []}
           tripBookings={snapshot.bookings ?? []}

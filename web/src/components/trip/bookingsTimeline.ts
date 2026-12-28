@@ -1,6 +1,7 @@
-import type { ItineraryStop } from "../../api/types";
+import type { ItineraryStop, TripStay, TripTransport, TripTransportSegment } from "../../api/types";
 import {
   diffIsoDays,
+  formatMomentInline,
   formatStopSchedule,
   getTodayIsoDate,
 } from "../../lib/dates";
@@ -20,15 +21,14 @@ import {
  * When a confirmation links multiple stops (such as outbound and return flights),
  * each stop produces its own chronological row under the same confirmation so
  * departure and return appear at their true dates with local times.
- *
- * Integration seam with #3: when #3 introduces first-class multi-segment
- * Transportation and Stay records, map each segment/stay to a
- * `BookingTimelineEvent` with the shared `booking` confirmation.
  */
 export interface BookingTimelineEvent {
   eventId: string;
   resolved: ResolvedBooking;
   stop?: ItineraryStop;
+  stay?: TripStay;
+  transport?: TripTransport;
+  segment?: TripTransportSegment;
   dayNumber?: number | null;
   legLabel: string | null;
   title: string;
@@ -101,11 +101,34 @@ function legLabelForIndex(
 ): string | null {
   if (total <= 1) return null;
   const isTransport =
-    resolved.booking.category === "flight" || resolved.booking.category === "transit";
+    resolved.booking.category === "transport";
   if (isTransport && total === 2) {
     return index === 0 ? "Outbound" : "Return";
   }
   return isTransport ? `Leg ${index + 1} of ${total}` : `Part ${index + 1} of ${total}`;
+}
+
+function localTime(date?: string | null, time?: string | null, timeZone?: string | null) {
+  if (!date) return "";
+  return time ? formatMomentInline({ date, time, timeZone }, true) : formatLocalDateShort(date);
+}
+
+export function staySchedule(stay: TripStay) {
+  return [
+    localTime(stay.checkInDate, stay.checkInTime, stay.timeZone),
+    localTime(stay.checkOutDate, stay.checkOutTime, stay.timeZone),
+  ].filter(Boolean).join(" - ") || "Dates pending";
+}
+
+export function segmentSchedule(segment: TripTransportSegment) {
+  return [
+    localTime(segment.departureDate, segment.departureTime, segment.departureTimeZone),
+    localTime(segment.arrivalDate, segment.arrivalTime, segment.arrivalTimeZone),
+  ].filter(Boolean).join(" → ") || "Dates pending";
+}
+
+export function segmentRoute(segment: TripTransportSegment) {
+  return [segment.departureLocation?.name, segment.arrivalLocation?.name].filter(Boolean).join(" → ");
 }
 
 export function buildBookingTimelineEvents(
@@ -118,7 +141,44 @@ export function buildBookingTimelineEvents(
   for (const resolved of resolvedBookings) {
     const { booking, linkedStops, tickets, discrepancies } = resolved;
 
-    if (linkedStops.length > 1) {
+    const before = events.length;
+    for (const stay of resolved.linkedStays) {
+      const start = stay.checkInDate ?? null;
+      const end = stay.checkOutDate ?? null;
+      events.push({
+        eventId: `${booking.id}:stay:${stay.id}`,
+        resolved, stay, title: stay.title, legLabel: null,
+        effectiveStartDate: start, effectiveEndDate: end,
+        effectiveSortTime: stay.checkInTime ?? "99:99",
+        bucket: classifyEventBucket(start, end, todayIso),
+        scheduleLine: staySchedule(stay),
+        routeLine: stay.location?.address ?? null,
+        metaLine: booking.title !== stay.title ? booking.title : booking.provider,
+        hasDiscrepancy: false,
+      });
+    }
+    for (const transport of resolved.linkedTransports) {
+      transport.segments.forEach((segment, index) => {
+        const start = segment.departureDate ?? null;
+        const end = segment.arrivalDate ?? start;
+        events.push({
+          eventId: `${booking.id}:segment:${segment.id}`,
+          resolved, transport, segment, title: transport.title,
+          legLabel: transport.segments.length > 1 ? `Leg ${index + 1} of ${transport.segments.length}` : null,
+          effectiveStartDate: start, effectiveEndDate: end,
+          effectiveSortTime: segment.departureTime ?? "99:99",
+          bucket: classifyEventBucket(start, end, todayIso),
+          scheduleLine: segmentSchedule(segment),
+          routeLine: segmentRoute(segment) || null,
+          metaLine: [segment.carrier, segment.serviceNumber,
+            booking.title !== transport.title && booking.title,
+            !transport.showOnItinerary && "Bookings only"].filter(Boolean).join(" · ") || null,
+          hasDiscrepancy: false,
+        });
+      });
+    }
+
+    if (linkedStops.length > 1 || events.length > before) {
       linkedStops.forEach((indexed: IndexedStop, index: number) => {
         const stop = indexed.stop;
         const startDate = stop.start?.date ?? stop.dayDate;
@@ -213,6 +273,14 @@ export function findInlineNextPassEventId(
   const lead = nextTickets[0];
   if (!lead) return null;
 
+  if (lead.stay || lead.segment) {
+    const target = events.find((event) =>
+      event.resolved.booking.id === lead.resolved.booking.id &&
+      ((lead.stay && event.stay?.id === lead.stay.id) ||
+        (lead.segment && event.segment?.id === lead.segment.id)),
+    );
+    if (target) return target.eventId;
+  }
   if (lead.stop) {
     const exact = events.find(
       (ev) => ev.resolved.booking.id === lead.resolved.booking.id && ev.stop?.id === lead.stop?.id,
@@ -236,15 +304,11 @@ export function findInlineNextPassEventId(
 export function shouldOfferMineFilter(
   resolvedBookings: readonly ResolvedBooking[],
   currentUserId: string | null,
-  memberCount: number,
+  _memberCount: number,
 ): boolean {
   if (resolvedBookings.length === 0 || !currentUserId) return false;
   const mineCount = resolvedBookings.filter((entry) =>
     matchesBookingsFilter(entry, "mine", currentUserId),
   ).length;
-  if (mineCount > 0 && mineCount < resolvedBookings.length) return true;
-  if (memberCount > 1 && resolvedBookings.some((entry) => entry.tickets.length > 0)) {
-    return true;
-  }
-  return false;
+  return mineCount > 0 && mineCount < resolvedBookings.length;
 }

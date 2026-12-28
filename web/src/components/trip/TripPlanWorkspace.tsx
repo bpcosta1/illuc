@@ -1674,7 +1674,6 @@ export function TripPlanWorkspace({
                     <DayEventsTopSection
                       snapshot={snapshot}
                       dayDate={slot.date}
-                      stopsOnDay={displayedStops}
                       tripZone={snapshot.trip.homeTimeZone}
                       tripBookings={snapshot.bookings ?? []}
                       canEdit={canEdit}
@@ -1722,7 +1721,7 @@ export function TripPlanWorkspace({
                     )}
                     {firstStop &&
                       onSetTravelMode &&
-                      !dayOrigin &&
+                      !dayOrigin && resolvedOrigin?.source !== "override_none" &&
                       topContinuations.map(({ stop, kind }) => {
                         const leg = travelLegs[stop.id];
                         if (kind !== "arrival") return null;
@@ -1770,7 +1769,7 @@ export function TripPlanWorkspace({
                             arrivalStops,
                             resolvedOrigin,
                           );
-                          const inboundLeg = preceding.fromStopId
+                          const inboundLeg = idx === 0 && originLeg ? originLeg : preceding.fromStopId
                             ? travelLegs[preceding.fromStopId]
                             : undefined;
                           const plannedMode: RouteMode =
@@ -2460,7 +2459,7 @@ export function TripPlanWorkspace({
             resolveDayOrigin(snapshot, stopDay.date),
           )
         : { origin: null };
-    const inboundLeg = preceding.fromStopId ? travelLegs[preceding.fromStopId] : undefined;
+    const inboundLeg = inbound.get(selectedStop.id);
     const plannedMode: RouteMode =
       inboundLeg &&
       inboundLeg.toStopId === selectedStop.id &&
@@ -2475,7 +2474,7 @@ export function TripPlanWorkspace({
       plannedMode,
       directionsProvider,
     );
-  }, [selectedStop, days, continuationsByDate, travelLegs, directionsProvider]);
+  }, [selectedStop, days, continuationsByDate, inbound, snapshot, directionsProvider]);
   const selectedPlaceDirections = place
     ? buildDirectionsHandoff(place, undefined, "walking", directionsProvider)
     : null;

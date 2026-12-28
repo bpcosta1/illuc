@@ -125,9 +125,7 @@ export function normalizeDisplayBookings(
   snapshot?: TripSnapshot,
 ): { bookings: DisplayBooking[]; isLegacyMode: boolean } {
   if (snapshot && Array.isArray(snapshot.bookings)) {
-    return {
-      isLegacyMode: false,
-      bookings: snapshot.bookings.map((item) => ({
+    const bookings: DisplayBooking[] = snapshot.bookings.map((item) => ({
         id: item.id,
         title: item.title,
         category: normalizeBookingCategory(item.category),
@@ -142,8 +140,33 @@ export function normalizeDisplayBookings(
         end: item.end,
         isLegacy: false,
         sourceBooking: item,
-      })),
-    };
+      }));
+
+    // A stay or journey can exist before a confirmation or pass is attached.
+    const linkedStays = new Set(bookings.flatMap((booking) => booking.stayIds));
+    const linkedTransports = new Set(bookings.flatMap((booking) => booking.transportIds));
+    function addStandalone(item: TripStay | TripTransport, category: "stay" | "transport") {
+      bookings.push({
+        id: `${category}:${item.id}`,
+        category,
+        title: item.title,
+        stopIds: [],
+        stayIds: category === "stay" ? [item.id] : [],
+        transportIds: category === "transport" ? [item.id] : [],
+        provider: null,
+        referenceCode: null,
+        url: null,
+        notes: item.notes ?? null,
+        isLegacy: false,
+      });
+    }
+    for (const stay of snapshot.stays ?? []) {
+      if (!linkedStays.has(stay.id)) addStandalone(stay, "stay");
+    }
+    for (const transport of snapshot.transports ?? []) {
+      if (!linkedTransports.has(transport.id)) addStandalone(transport, "transport");
+    }
+    return { bookings, isLegacyMode: false };
   }
 
   // Legacy fallback: aggregate stop.bookings from daySlots (or snapshot.days).

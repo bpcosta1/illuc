@@ -241,7 +241,7 @@ export function resolveDayOrigin(
         hasOverlap: false,
         isTentative: false,
         isOverridden: true,
-        originKey: `origin/${dayDate}`,
+        originKey: `origin:${dayDate}`,
       };
     }
     if (override.mode === "stay" && override.stayId) {
@@ -258,7 +258,7 @@ export function resolveDayOrigin(
           hasOverlap: false,
           isTentative: chosenStay.tentative,
           isOverridden: true,
-          originKey: `stay/${chosenStay.id}`,
+          originKey: `stay:${chosenStay.id}`,
         };
       }
     }
@@ -282,7 +282,7 @@ export function resolveDayOrigin(
       hasOverlap,
       isTentative: false,
       isOverridden: false,
-      originKey: `arrival/${primaryArrival.segment.id}`,
+      originKey: `arrival:${primaryArrival.segment.id}`,
     };
   }
 
@@ -308,7 +308,7 @@ export function resolveDayOrigin(
       hasOverlap,
       isTentative: false,
       isOverridden: false,
-      originKey: `arrival/${arrivalStop.id}`,
+      originKey: `arrival:${arrivalStop.id}`,
     };
   }
 
@@ -326,7 +326,7 @@ export function resolveDayOrigin(
       hasOverlap,
       isTentative: primaryStay.tentative,
       isOverridden: false,
-      originKey: `stay/${primaryStay.id}`,
+      originKey: `stay:${primaryStay.id}`,
     };
   }
 

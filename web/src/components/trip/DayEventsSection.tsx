@@ -1,6 +1,4 @@
 import type {
-  ItineraryStop,
-  RouteMode,
   TripBooking,
   TripSnapshot,
   TripStay,
@@ -16,12 +14,9 @@ import {
   type DayTransportSegmentEntry,
   type ResolvedDayOrigin,
 } from "../../lib/dayOrigin";
-import { buildDirectionsHandoff } from "../../lib/maps";
-import { useTheme } from "../../lib/theme";
 import {
   AlertIcon,
   BedIcon,
-  DirectionsIcon,
   MapPinIcon,
   TicketIcon,
   TransportModeIcon,
@@ -30,10 +25,8 @@ import {
 export interface DayEventsSectionProps {
   snapshot: TripSnapshot;
   dayDate: string;
-  stopsOnDay: ItineraryStop[];
   tripZone?: string | null;
   tripBookings?: TripBooking[];
-  plannedFirstMode?: RouteMode;
   canEdit?: boolean;
   onChangeOrigin?: (dayDate: string, resolved: ResolvedDayOrigin) => void;
   onOpenStay?: (stay: TripStay) => void;
@@ -49,32 +42,17 @@ export interface DayEventsSectionProps {
 export function DayEventsTopSection({
   snapshot,
   dayDate,
-  stopsOnDay,
   tripZone,
   tripBookings = [],
-  plannedFirstMode = "walking",
   canEdit = true,
   onChangeOrigin,
   onOpenStay,
   onOpenTransport,
   onOpenBooking,
 }: DayEventsSectionProps) {
-  const { directionsProvider } = useTheme();
   const origin = resolveDayOrigin(snapshot, dayDate);
   const stayEvents = deriveDayStayEvents(snapshot.stays, dayDate);
   const transportEvents = deriveDayTransportEvents(snapshot.transports, dayDate);
-
-  const firstStop = stopsOnDay[0];
-  const firstStopLocation = firstStop?.location ?? firstStop?.arrivalLocation ?? null;
-  const directionsToFirst =
-    origin.location && firstStopLocation
-      ? buildDirectionsHandoff(
-          firstStopLocation,
-          origin.location,
-          plannedFirstMode,
-          directionsProvider,
-        )
-      : null;
 
   const findBookingForStay = (stayId: string) =>
     tripBookings.find((b) => (b.stayIds ?? []).includes(stayId));
@@ -152,18 +130,6 @@ export function DayEventsTopSection({
           </button>
 
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            {directionsToFirst && (
-              <a
-                href={directionsToFirst.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="stop-ticket-pill"
-                aria-label={`${directionsToFirst.label} from ${origin.label} to ${firstStop?.title ?? "first stop"}`}
-              >
-                <DirectionsIcon size={13} />
-                <span>{directionsToFirst.label}</span>
-              </a>
-            )}
             {canEdit && onChangeOrigin && (
               <button
                 type="button"

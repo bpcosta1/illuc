@@ -91,6 +91,7 @@ export function buildDayConnections(
   allDays: readonly ItineraryDay[],
   preferences: ReadonlyMap<string, TravelChoiceInput>,
   stays: readonly StayOriginSource[] = extractBaselineStayOrigins(allDays),
+  snapshot?: Pick<TripSnapshot, "days" | "stays" | "transports">,
 ): { connections: Connection[]; originsByDate: Map<string, DayOrigin> } {
   const edges: Connection[] = [];
   const originsByDate = new Map<string, DayOrigin>();
@@ -98,7 +99,7 @@ export function buildDayConnections(
 
   for (const { date, stops: visits } of days) {
     const first = visits[0];
-    const origin = resolveDayOriginForDate(date, first, allDays, stays, arrivals);
+    const origin = resolveDayOriginForDate(date, first, allDays, stays, arrivals, snapshot);
     if (origin && first) {
       originsByDate.set(date, origin);
       const fromEndpoint = origin.endpointKey;
@@ -421,8 +422,8 @@ export function useDayTravel(
   // Visible day arrays can be rebuilt with every render. Only changes to endpoints,
   // coordinates, mode or order should cancel in-flight work or invalidate geometry.
   const built = useMemo(
-    () => buildDayConnections(days, allDays, preferenceMap, effectiveStays),
-    [days, allDays, preferenceMap, effectiveStays],
+    () => buildDayConnections(days, allDays, preferenceMap, effectiveStays, snapshot ?? undefined),
+    [days, allDays, preferenceMap, effectiveStays, snapshot],
   );
   const signature = JSON.stringify(built.connections);
   const edges = useMemo(() => JSON.parse(signature) as Connection[], [signature]);

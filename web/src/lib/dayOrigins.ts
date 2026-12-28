@@ -1,4 +1,5 @@
-import type { ItineraryDay, ItineraryStop, LocalMoment, Location } from "../api/types";
+import type { ItineraryDay, ItineraryStop, LocalMoment, Location, TripSnapshot } from "../api/types";
+import { resolveDayOrigin } from "./dayOrigin";
 import { compareLocalMoments } from "./dates";
 
 /**
@@ -10,12 +11,7 @@ export const stayEndpointKey = (stayId: string) => `stay:${stayId}`;
 export const arrivalEndpointKey = (stopId: string) => `arrival:${stopId}`;
 
 /**
- * Stable stay input accepted by the origin adapter.
- *
- * Integration note for #3 (dedicated Stay model):
- * Replace `extractBaselineStayOrigins(days)` with a direct mapper from #3's
- * `TripSnapshot.stays` (providing `stay.id`, `stay.propertyName`, `stay.checkInDate`,
- * `stay.checkOutDate`, and `stay.location`). No downstream travel or conflict logic changes.
+ * Legacy lodging stops on older servers.
  */
 export interface StayOriginSource {
   stayId: string;
@@ -109,8 +105,30 @@ export function resolveDayOriginForDate(
   allDays: readonly ItineraryDay[],
   stays: readonly StayOriginSource[] = extractBaselineStayOrigins(allDays),
   arrivals: Map<string, DayOrigin | null> = resolveArrivalOrigins(allDays),
+  snapshot?: Pick<TripSnapshot, "days" | "stays" | "transports">,
 ): DayOrigin | null {
   if (!firstStop) return null;
+
+  if (snapshot) {
+    const origin = resolveDayOrigin(snapshot, dayDate);
+    if (origin.source === "override_none") return null;
+    if (origin.originKey) {
+      const segment = origin.arrival?.segment;
+      const sourceId = origin.stay?.id ?? segment?.id ?? origin.legacyArrivalStop?.id ?? dayDate;
+      const readyMoment = segment?.arrivalDate && segment.arrivalTime
+        ? { date: segment.arrivalDate, time: segment.arrivalTime, timeZone: segment.arrivalTimeZone }
+        : origin.legacyArrivalStop?.end ?? null;
+      return {
+        kind: origin.stay ? "stay" : origin.source === "override_custom" ? "custom" : "arrival",
+        endpointKey: origin.originKey,
+        sourceId,
+        title: origin.label ?? "Day start",
+        location: origin.location,
+        readyMoment,
+        sourceStop: origin.legacyArrivalStop ?? undefined,
+      };
+    }
+  }
 
   const arrival = arrivals.get(dayDate);
   if (arrival && arrival.sourceId !== firstStop.id) {

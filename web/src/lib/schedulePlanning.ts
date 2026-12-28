@@ -5,6 +5,7 @@ import type {
   LocalMoment,
   Trip,
   TripBooking,
+  TripSnapshot,
   TravelLegMode,
   TravelLegPreference,
 } from "../api/types";
@@ -709,6 +710,7 @@ export function previewCandidateNeighbors(params: {
   candidate: ItineraryStop;
   targetDayStops: readonly ItineraryStop[];
   allDays: readonly ItineraryDay[];
+  snapshot?: TripSnapshot;
   explicitPosition?: number | null;
   travelLegsByKey: ReadonlyMap<string, TravelLegSummary>;
   preferences?: readonly TravelLegPreference[];
@@ -809,7 +811,7 @@ export function previewCandidateNeighbors(params: {
       );
     }
   } else {
-    const origin = resolveDayOriginForDate(candidate.dayDate, candidate, allDays, stays);
+    const origin = resolveDayOriginForDate(candidate.dayDate, candidate, allDays, stays, undefined, params.snapshot);
     if (origin?.kind === "arrival" && origin.readyMoment) {
       previousTitle = origin.sourceStop?.title ?? origin.title;
       const toEndpoint = stopEndpointKey(candidate.id);

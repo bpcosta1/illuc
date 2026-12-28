@@ -1,3 +1,4 @@
+import { buildBookingTimelineEvents } from "./bookingsTimeline";
 import { describe, expect, it } from "vitest";
 import type { ItineraryStop, Ticket, TripBooking, TripSnapshot } from "../../api/types";
 import type { TripDaySlot } from "../../lib/dates";
@@ -338,4 +339,36 @@ describe("bookingsModel", () => {
       ),
     ).toBeNull();
   });
+});
+
+it("lists unlinked stays and hidden transport legs once, including after attaching a confirmation", () => {
+  const snapshot = makeSnapshot([]);
+  const common = { tripId: "trip-1", createdAt: "", updatedAt: "" };
+  snapshot.stays = [{
+    ...common, id: "stay", title: "Hotel", tentative: false, needsReview: false,
+    checkInDate: "2027-05-15", checkOutDate: "2027-05-18",
+  }];
+  snapshot.transports = [{
+    ...common, id: "flights", title: "London return", mode: "plane", showOnItinerary: false,
+    segments: [
+      { id: "out", position: 0, departureDate: "2027-05-14", departureTime: "23:00",
+        departureTimeZone: "Europe/London", arrivalDate: "2027-05-15", arrivalTime: "06:00",
+        arrivalTimeZone: "America/New_York" },
+      { id: "back", position: 1, departureDate: "2027-05-18" },
+    ],
+  }];
+  const events = () => {
+    const { bookings } = normalizeDisplayBookings([], snapshot);
+    const resolved = resolveBookings(bookings, new Map(), [], "2027-05-16", snapshot.stays, snapshot.transports);
+    return buildBookingTimelineEvents(resolved, "2027-05-16");
+  };
+  const rows = events();
+  expect(rows.map((row) => row.segment?.id ?? row.stay?.id)).toEqual(["out", "stay", "back"]);
+  expect(rows.map((row) => row.bucket)).toEqual(["past", "today", "upcoming"]);
+  expect(rows[0]?.scheduleLine).toMatch(/23:00.*06:00/);
+  snapshot.bookings = [{
+    ...common, id: "confirmation", title: "Round trip", category: "transport",
+    stopIds: [], transportIds: ["flights"],
+  }];
+  expect(events().map((row) => row.resolved.booking.id)).toEqual(["confirmation", "stay:stay", "confirmation"]);
 });

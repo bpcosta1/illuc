@@ -17,11 +17,13 @@ import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.TransportMode
 import app.illuc.backend.itinerary.TransportMutationResponse
+import app.illuc.backend.itinerary.TravelLegMode
 import app.illuc.backend.itinerary.WriteDayOriginRequest
 import app.illuc.backend.itinerary.WriteDayRequest
 import app.illuc.backend.itinerary.WriteStayRequest
 import app.illuc.backend.itinerary.WriteTransportRequest
 import app.illuc.backend.itinerary.WriteTransportSegmentRequest
+import app.illuc.backend.itinerary.WriteTravelLegPreferenceRequest
 import app.illuc.backend.tickets.TicketListResponse
 import app.illuc.backend.tickets.TicketRelevance
 import app.illuc.backend.tickets.WriteTicketRequest
@@ -634,6 +636,15 @@ class TripEventsAndMigrationTest {
                 assertEquals(DayOriginMode.CUSTOM, dayTitleEditSnap.days.first { it.date == "2026-05-15" }.origin?.mode)
                 rev = dayTitleEditSnap.trip.revision
 
+                for (endpoint in listOf("stay:${stayRes.stay.id}", "arrival:$seg1Id")) {
+                    val saved = client.put("$base/travel-legs") {
+                        header(HttpHeaders.Authorization, ownerBearer)
+                        contentType(ContentType.Application.Json)
+                        setBody(WriteTravelLegPreferenceRequest(rev, endpoint, "stop:${visitRes.stop.id}", TravelLegMode.DRIVING))
+                    }.body<TripSnapshot>()
+                    rev = saved.trip.revision
+                }
+
                 // 6. Deleting stay and transport removes links but preserves confirmations and tickets!
                 val afterDelStay = client.delete("$base/stays/${stayRes.stay.id}?expectedRevision=$rev") {
                     header(HttpHeaders.Authorization, ownerBearer)
@@ -641,12 +652,14 @@ class TripEventsAndMigrationTest {
                 assertTrue(afterDelStay.stays.none { it.id == stayRes.stay.id })
                 assertNotNull(afterDelStay.bookings.firstOrNull { it.id == stayBooking.id })
                 assertTrue(afterDelStay.bookings.first { it.id == stayBooking.id }.stayIds.isEmpty())
+                assertEquals("arrival:$seg1Id", afterDelStay.travelLegPreferences.single().fromEndpoint)
                 rev = afterDelStay.trip.revision
 
                 val afterDelTransport = client.delete("$base/transports/${transportRes.transport.id}?expectedRevision=$rev") {
                     header(HttpHeaders.Authorization, ownerBearer)
                 }.body<TripSnapshot>()
                 assertTrue(afterDelTransport.transports.isEmpty())
+                assertTrue(afterDelTransport.travelLegPreferences.isEmpty())
                 val survivedPkg = afterDelTransport.bookings.first { it.id == pkgBooking.id }
                 assertTrue(survivedPkg.transportIds.isEmpty())
                 assertEquals(listOf(visitRes.stop.id), survivedPkg.stopIds)

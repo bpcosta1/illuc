@@ -1,3 +1,7 @@
+import { buildDayConnections } from "./useDayTravel";
+import { travelPairKey } from "./schedulePlanning";
+import { resolveDayOriginForDate } from "./dayOrigins";
+import type { ItineraryStop } from "../api/types";
 import { describe, expect, it } from "vitest";
 import type { TripSnapshot, TripStay, TripTransport } from "../api/types";
 import {
@@ -68,7 +72,7 @@ function makeSnapshot(partial: Partial<TripSnapshot> = {}): Pick<TripSnapshot, "
   };
 }
 
-describe("dayOrigin and derived stay/transport rules", () => {
+describe("dayOrigin and derived stay and transport rules", () => {
   it("uses May 14-18 stay property as default origin May 15 through May 18 inclusive", () => {
     const stay = makeStay({});
     const snapshot = makeSnapshot({ stays: [stay] });
@@ -84,7 +88,7 @@ describe("dayOrigin and derived stay/transport rules", () => {
       expect(origin.source).toBe("stay");
       expect(origin.stay?.id).toBe("stay-1");
       expect(origin.location?.name).toBe("Hotel Midtown");
-      expect(origin.originKey).toBe("stay/stay-1");
+      expect(origin.originKey).toBe("stay:stay-1");
     }
 
     // May 18 also shows checkout row without clearing morning origin.
@@ -141,7 +145,7 @@ describe("dayOrigin and derived stay/transport rules", () => {
     const origin = resolveDayOrigin(makeSnapshot({ transports: [visibleFlight] }), "2026-05-14");
     expect(origin.source).toBe("overnight_arrival");
     expect(origin.location?.name).toBe("JFK Airport");
-    expect(origin.originKey).toBe("arrival/seg-1");
+    expect(origin.originKey).toBe("arrival:seg-1");
   });
 
   it("honors explicit day origin overrides (stay, custom, none) and ignores incomplete legacy stays", () => {
@@ -172,7 +176,7 @@ describe("dayOrigin and derived stay/transport rules", () => {
     );
     expect(overriddenCustom.source).toBe("override_custom");
     expect(overriddenCustom.location?.name).toBe("Grand Central");
-    expect(overriddenCustom.originKey).toBe("origin/2026-05-16");
+    expect(overriddenCustom.originKey).toBe("origin:2026-05-16");
 
     const overriddenNone = resolveDayOrigin(
       makeSnapshot({
@@ -190,5 +194,37 @@ describe("dayOrigin and derived stay/transport rules", () => {
     const hidden = makeTransport({ showOnItinerary: false });
     const dates = collectEventDates([stay], [hidden]);
     expect(dates).toEqual(["2026-05-14", "2026-05-15", "2026-05-16", "2026-05-17"]);
+  });
+});
+
+describe("day start in routing and scheduling", () => {
+  const date = "2026-05-15";
+  const first: ItineraryStop = {
+    id: "museum", tripId: "trip-1", position: 0, dayDate: date, category: "activity",
+    title: "Museum", bookings: [], createdAt: "", updatedAt: "",
+    location: { name: "Museum", latitude: 40.76, longitude: -73.98 },
+  };
+  const slot = { date, stops: [first], dayNumber: 2, isOutsideTripRange: false };
+
+  it("uses a stay preference up to checkout day without using checkout time as departure", () => {
+    const snapshot = makeSnapshot({ stays: [makeStay({})] });
+    const key = travelPairKey("stay:stay-1", "stop:museum");
+    const result = buildDayConnections([slot], [], new Map([[key, { mode: "driving" }]]), [], snapshot);
+    expect(result.connections).toMatchObject([{ fromEndpoint: "stay:stay-1", mode: "driving" }]);
+    expect(result.originsByDate.get(date)?.readyMoment).toBeNull();
+    snapshot.days = [{ date, stops: [first], origin: { mode: "none" } }];
+    expect(buildDayConnections([slot], snapshot.days, new Map(), [], snapshot).connections).toEqual([]);
+  });
+
+  it("uses an overnight arrival's local time only for journeys visible on the plan", () => {
+    const journey = makeTransport({});
+    const snapshot = makeSnapshot({ transports: [journey] });
+    const origin = () => resolveDayOriginForDate("2026-05-14", first, [], [], undefined, snapshot);
+    expect(origin()).toMatchObject({
+      endpointKey: "arrival:seg-1",
+      readyMoment: { date: "2026-05-14", time: "07:15", timeZone: "America/New_York" },
+    });
+    journey.showOnItinerary = false;
+    expect(origin()).toBeNull();
   });
 });

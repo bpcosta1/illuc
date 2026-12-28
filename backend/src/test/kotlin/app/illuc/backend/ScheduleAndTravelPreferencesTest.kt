@@ -10,6 +10,7 @@ import app.illuc.backend.auth.TripCollaboratorRole
 import app.illuc.backend.config.AppConfig
 import app.illuc.backend.db.Database
 import app.illuc.backend.http.ApiErrorResponse
+import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.CreateStopRequest
 import app.illuc.backend.itinerary.LocalMoment
 import app.illuc.backend.itinerary.Location
@@ -262,7 +263,7 @@ class ScheduleAndTravelPreferencesTest {
                 WriteBookingRequest(
                     expectedRevision = meal.snapshot.trip.revision,
                     title = "Taberna Reservation",
-                    category = StopCategory.FOOD,
+                    category = BookingCategory.FOOD,
                     stopIds = listOf(meal.stop.id),
                     referenceCode = "TAB-1110",
                     start = LocalMoment("2027-05-15", "11:10", "Europe/Lisbon"),

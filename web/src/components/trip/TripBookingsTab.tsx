@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError, isStaleRevisionError, type ApiClient } from "../../api/client";
 import {
-  BOOKING_CATEGORY_LABELS,
   type BookingCategory,
   type ItineraryStop,
   type Ticket,
@@ -20,7 +19,6 @@ import { Modal } from "../Modal";
 import { ConfirmDialog } from "../ConfirmDialog";
 import {
   AlertIcon,
-  BedIcon,
   BookingCategoryIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -805,8 +803,8 @@ export function TripBookingsTab({
       openReservationForm: (defaultCategory) =>
         setBookingEditor({ mode: "create", defaultCategory }),
       openPassForm: () => setTicketEditor({ mode: "create" }),
-      openStayEditor: bookingAddHandlers?.openStayEditor,
-      openTransportationEditor: bookingAddHandlers?.openTransportationEditor,
+      openStayEditor: onAddStay ? () => onAddStay(snapshot?.trip.startDate ?? "") : bookingAddHandlers?.openStayEditor,
+      openTransportationEditor: onAddTransport ? () => onAddTransport(snapshot?.trip.startDate ?? "") : bookingAddHandlers?.openTransportationEditor,
     });
   };
 
@@ -962,7 +960,7 @@ export function TripBookingsTab({
               onClick={() => handleOpenBookingDrawer(resolved.booking.id, event.stop?.id)}
             >
               <span className="booking-row-icon" aria-hidden="true">
-                <CategoryIcon category={resolved.booking.category} size={20} />
+                <BookingCategoryIcon category={resolved.booking.category} size={20} />
               </span>
               <span className="booking-row-body">
                 <span className="booking-row-title-line">
@@ -1341,6 +1339,8 @@ export function TripBookingsTab({
 
       {openEntry && (
         <BookingDetailDrawer
+          onEditStay={onEditStay}
+          onEditTransport={onEditTransport}
           entry={openEntry}
           tripZone={tripZone}
           tripRole={tripRole}
