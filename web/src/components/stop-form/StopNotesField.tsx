@@ -2,6 +2,15 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SavedPlace } from "../../api/types";
 import type { StopDraft } from "../../lib/drafts";
 import { CopyIcon } from "../Icons";
+import {
+  btnLinkClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  textareaClass,
+} from "../uiClasses";
 
 interface StopNotesFieldProps {
   formId: string;
@@ -23,15 +32,15 @@ export function StopNotesField({
   return (
     <>
       {/* Visit Notes - last input in the form */}
-      <div className="field">
-        <div className="field-label-row">
-          <label htmlFor={`${formId}-notes`} className="field-label">
+      <div className={fieldClass}>
+        <div className={fieldLabelRowClass}>
+          <label htmlFor={`${formId}-notes`} className={fieldLabelClass}>
             Notes
           </label>
           {linkedSavedPlace?.notes && (
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               onClick={handleCopySavedNote}
             >
               <CopyIcon size={14} />
@@ -41,7 +50,7 @@ export function StopNotesField({
         </div>
         <textarea
           id={`${formId}-notes`}
-          className="textarea"
+          className={textareaClass}
           rows={3}
           value={draft.notes}
           onChange={(e) =>
@@ -50,9 +59,9 @@ export function StopNotesField({
           placeholder="Meeting point, entrance, or reminders..."
           maxLength={10000}
         />
-        <p className="field-hint">Visible to all trip members.</p>
+        <p className={fieldHintClass}>Visible to all trip members.</p>
         {errorFor("notes") && (
-          <p className="field-error" role="alert">
+          <p className={fieldErrorClass} role="alert">
             {errorFor("notes")}
           </p>
         )}

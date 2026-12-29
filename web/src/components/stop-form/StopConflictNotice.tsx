@@ -1,4 +1,16 @@
 import { AlertIcon, RefreshIcon } from "../Icons";
+import {
+  btnClass,
+  conflictCardActionsClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  conflictServerSummaryClass,
+  conflictSummaryLabelClass,
+  conflictSummaryNoteClass,
+  conflictSummaryValueClass,
+} from "../uiClasses";
 import type { StopConflictState } from "./types";
 
 interface StopConflictNoticeProps {
@@ -19,14 +31,14 @@ export function StopConflictNotice({
   return (
     <>
       {conflict && (
-        <div className="conflict-card" role="alert">
-          <div className="conflict-card-header">
+        <div className={conflictCardClass} role="alert">
+          <div className={conflictCardHeaderClass}>
             <AlertIcon size={20} />
             <div>
-              <h3 className="conflict-card-title">
+              <h3 className={conflictCardTitleClass}>
                 Itinerary changed on another device
               </h3>
-              <p className="conflict-card-copy">
+              <p className={conflictCardCopyClass}>
                 {conflict.reloadedSnapshot
                   ? conflict.deletedOnServer
                     ? `Loaded rev ${conflict.reloadedSnapshot.trip.revision}. This stop was removed on another device, so saving will add your draft back as a new stop.`
@@ -41,11 +53,11 @@ export function StopConflictNotice({
           </div>
 
           {conflict.serverStop && (
-            <div className="conflict-server-summary">
-              <p className="conflict-summary-label">
+            <div className={conflictServerSummaryClass}>
+              <p className={conflictSummaryLabelClass}>
                 Latest saved stop on server
               </p>
-              <p className="conflict-summary-value">
+              <p className={conflictSummaryValueClass}>
                 <strong>{conflict.serverStop.title}</strong> · Day{" "}
                 {conflict.serverStop.dayDate}
                 {conflict.serverStop.location
@@ -53,18 +65,18 @@ export function StopConflictNotice({
                   : ""}
               </p>
               {conflict.serverStop.notes && (
-                <p className="conflict-summary-note">
+                <p className={conflictSummaryNoteClass}>
                   {conflict.serverStop.notes}
                 </p>
               )}
             </div>
           )}
 
-          <div className="conflict-card-actions">
+          <div className={conflictCardActionsClass}>
             {!conflict.reloadedSnapshot && (
               <button
                 type="button"
-                className="btn btn-primary"
+                className={btnClass("primary")}
                 onClick={() => void handleReloadKeepDraft()}
                 disabled={reloading}
               >
@@ -76,7 +88,7 @@ export function StopConflictNotice({
             )}
             <button
               type="button"
-              className="btn btn-secondary"
+              className={btnClass("secondary")}
               onClick={() => void handleDiscardAndReload()}
               disabled={reloading}
             >

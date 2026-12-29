@@ -1,4 +1,11 @@
 import { AlertIcon,ArrowLeftIcon,RefreshIcon } from "../../components/Icons";
+import {
+  btnClass,
+  dialogActionsClass,
+  emptyJournalCardClass,
+  emptyJournalCopyClass,
+  emptyJournalTitleClass,
+} from "../../components/uiClasses";
 import type { FetchTripSnapshot } from "./types";
 
 interface TripWorkspaceFallbackProps {
@@ -52,36 +59,36 @@ export function TripWorkspaceFallback({
           </div>
         </section>
       ) : notFound ? (
-        <div className="container flex max-w-[1040px] flex-col gap-5 pt-5 pb-10">
-          <section className="empty-journal-card">
-            <h1 className="empty-journal-title">Trip not found</h1>
-            <p className="empty-journal-copy">
+        <div className="w-full mx-auto px-[var(--gutter)] flex max-w-[1040px] flex-col gap-5 pt-5 pb-10">
+          <section className={emptyJournalCardClass}>
+            <h1 className={emptyJournalTitleClass}>Trip not found</h1>
+            <p className={emptyJournalCopyClass}>
               This trip may have been deleted on another device, or the link is
               no longer valid.
             </p>
-            <button type="button" className="btn btn-primary" onClick={onBack}>
+            <button type="button" className={btnClass("primary")} onClick={onBack}>
               <ArrowLeftIcon size={18} />
               <span>Back to trips</span>
             </button>
           </section>
         </div>
       ) : loadError ? (
-        <div className="container flex max-w-[1040px] flex-col gap-5 pt-5 pb-10">
-          <section className="empty-journal-card">
+        <div className="w-full mx-auto px-[var(--gutter)] flex max-w-[1040px] flex-col gap-5 pt-5 pb-10">
+          <section className={emptyJournalCardClass}>
             <AlertIcon size={36} />
-            <h1 className="empty-journal-title">Could not load trip</h1>
-            <p className="empty-journal-copy">{loadError}</p>
-            <div className="dialog-actions">
+            <h1 className={emptyJournalTitleClass}>Could not load trip</h1>
+            <p className={emptyJournalCopyClass}>{loadError}</p>
+            <div className={dialogActionsClass}>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={btnClass("secondary")}
                 onClick={onBack}
               >
                 Back to trips
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className={btnClass("primary")}
                 onClick={() => void fetchSnapshot({ force: true })}
               >
                 <RefreshIcon size={16} />

@@ -6,6 +6,16 @@ import {
   formatVisitDuration,
 } from "../../lib/schedulePlanning";
 import { sectionTogglesClasses } from "./sectionClasses";
+import {
+  btnLinkClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  inputClass,
+  pillClass,
+} from "../uiClasses";
 
 interface StopDurationFieldsProps {
   isLodging: boolean;
@@ -38,16 +48,16 @@ export function StopDurationFields({
     <>
       {/* Planned duration & optional end/zone toggle for meals, activities, and flexible visits */}
       {!isLodging && (
-        <div className="field">
-          <div className="field-label-row">
-            <label htmlFor={`${formId}-duration`} className="field-label">
+        <div className={fieldClass}>
+          <div className={fieldLabelRowClass}>
+            <label htmlFor={`${formId}-duration`} className={fieldLabelClass}>
               Duration (optional)
             </label>
             <div className={sectionTogglesClasses}>
               {draft.durationMinutes.trim() && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={clearPlannedDuration}
                 >
                   Clear duration
@@ -56,7 +66,7 @@ export function StopDurationFields({
               {!isTransport && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   aria-expanded={showScheduleSection}
                   onClick={() => setShowExtendedSchedule((prev) => !prev)}
                 >
@@ -74,7 +84,7 @@ export function StopDurationFields({
                 <button
                   key={minutes}
                   type="button"
-                  className={`pill tabular${selected ? " pill--selected" : ""}`}
+                  className={pillClass(selected ? "selected" : "default", "tabular-nums")}
                   aria-pressed={selected}
                   onClick={() => applyDurationMinutes(String(minutes))}
                 >
@@ -88,7 +98,13 @@ export function StopDurationFields({
               min={1}
               max={10080}
               step={1}
-              className="input input--compact w-[84px] min-h-8 px-2 py-1 tabular"
+              className={inputClass({
+                size: "compact",
+                width: "w-[84px]",
+                minHeight: "min-h-8",
+                padding: "px-2 py-1",
+                className: "tabular-nums",
+              })}
               aria-label="Duration in minutes"
               placeholder="Min"
               value={draft.durationMinutes}
@@ -96,7 +112,7 @@ export function StopDurationFields({
               aria-invalid={Boolean(errorFor("durationMinutes"))}
             />
           </div>
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             {draft.start.enabled && draft.start.time
               ? plannedEnd
                 ? `Planned end ${plannedEnd.date !== draft.dayDate ? `${plannedEnd.date} ` : ""}${plannedEnd.time}`
@@ -104,7 +120,7 @@ export function StopDurationFields({
               : "You can save an expected duration even without a start time."}
           </p>
           {errorFor("durationMinutes") && (
-            <p className="field-error" role="alert">
+            <p className={fieldErrorClass} role="alert">
               {errorFor("durationMinutes")}
             </p>
           )}

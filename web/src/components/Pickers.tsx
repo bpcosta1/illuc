@@ -6,6 +6,7 @@ import {
 } from "react-aria-components";
 import { getTodayIsoDate, parseIsoDateParts } from "../lib/dates";
 import { CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon } from "./Icons";
+import { fieldLabelClass, inputClass } from "./uiClasses";
 
 type Choice = readonly [string, string];
 
@@ -20,8 +21,8 @@ export function ChoiceField({ label, value, options, onChange, compact, disabled
   return (
     <Select className="choice-field" aria-label={compact ? label : undefined}
       value={value} onChange={key => onChange(String(key))} isDisabled={disabled}>
-      {!compact && <Label className="field-label">{label}</Label>}
-      <Button className={`input choice-toggle${compact ? " input--compact" : ""}`}>
+      {!compact && <Label className={fieldLabelClass}>{label}</Label>}
+      <Button className={inputClass({ size: compact ? "compact" : "default", className: "choice-toggle" })}>
         <SelectValue /><ChevronDownIcon size={16} />
       </Button>
       <Popover className="picker-popover choice-popup">
@@ -114,7 +115,7 @@ export function MomentField({ type, value, min, compactLabel, onChange, ...input
   return (
     <div className={compactLabel ? "moment-compact" : "moment-field"}>
       {!compactLabel && (
-        <input {...input} type="text" className="input tabular" autoComplete="off"
+        <input {...input} type="text" className={inputClass({ className: "tabular-nums" })} autoComplete="off"
           placeholder={date ? "YYYY-MM-DD" : "HH:MM"} maxLength={date ? 10 : 5}
           value={value} onChange={event => onChange(event.target.value)} />
       )}

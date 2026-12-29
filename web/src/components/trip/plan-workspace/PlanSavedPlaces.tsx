@@ -23,6 +23,7 @@ import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import { SavedPlaceRow } from "./SavedPlaceRow";
 import type { CollectionEditor,DeletePlace,EditPlace } from "./types";
 
+import { btnClass, mutedCopyClass } from "../../uiClasses";
 import { planPaneHeaderClass, planReadingClass } from "./planPaneClasses";
 
 const undatedTripBannerCopyClass =
@@ -164,7 +165,7 @@ export function PlanSavedPlaces({
             {canEdit ? (
               <button
                 type="button"
-                className="btn btn-primary btn-compact min-h-9 px-3.5 py-0 text-[0.8125rem]"
+                className={btnClass("primary", { compact: true, minHeight: "min-h-9" })}
                 onClick={() => {
                   if (wide && !mapOpen) onShowMap?.();
                   else if (!wide) setPhoneView("map");
@@ -211,7 +212,7 @@ export function PlanSavedPlaces({
               {canEdit && onSetDates && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-compact"
+                  className={btnClass("primary", { compact: true })}
                   onClick={onSetDates}
                 >
                   Set dates
@@ -246,7 +247,7 @@ export function PlanSavedPlaces({
             <div className="bg-surface border border-solid border-divider flex flex-col gap-2 rounded-2xl px-4 py-5 items-center text-center">
               <BookmarkIcon size={32} />
               <h3 className="m-0 text-[1.0625rem] font-bold">No saved places yet</h3>
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {canEdit
                   ? "Search for a place, click on the map, or drop a pin to save ideas for this trip."
                   : "No saved places have been added to this trip yet."}
@@ -254,7 +255,7 @@ export function PlanSavedPlaces({
             </div>
           ) : filteredSavedEntries.length === 0 ? (
             <div className="flex flex-col items-start gap-2.5 px-1.5 py-5">
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {activeSavedSearch.trim()
                   ? `No saved places match "${activeSavedSearch.trim()}".`
                   : activeCollection
@@ -269,7 +270,7 @@ export function PlanSavedPlaces({
                 {activeSavedSearch.trim() && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-compact"
+                    className={btnClass("secondary", { compact: true })}
                     onClick={() => setActiveSavedSearch("")}
                   >
                     Clear search
@@ -278,7 +279,7 @@ export function PlanSavedPlaces({
                 {activeSavedFilter !== "all" && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-compact"
+                    className={btnClass("secondary", { compact: true })}
                     onClick={() => setActiveSavedFilter("all")}
                   >
                     Show all ({savedCounts.all})
@@ -335,7 +336,7 @@ export function PlanSavedPlaces({
 
           {configError && (
             <button
-              className="btn btn-secondary"
+              className={btnClass("secondary")}
               type="button"
               onClick={retryConfig}
             >
@@ -347,7 +348,7 @@ export function PlanSavedPlaces({
             (!mapVisible || mapPhase === "failed") && (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={btnClass("secondary")}
                 onClick={() =>
                   setEdit({
                     point: bias ?? null,

@@ -11,6 +11,16 @@ import {
   sectionHeaderClasses,
   sectionTitleClasses,
 } from "./sectionClasses";
+import {
+  btnLinkClass,
+  checkboxRowClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  pillClass,
+} from "../uiClasses";
 
 interface StopLocalTimeFieldsProps {
   showScheduleSection: boolean;
@@ -59,7 +69,7 @@ export function StopLocalTimeFields({
 
           {schedulePreview &&
             (schedulePreview.startText || schedulePreview.endText) && (
-              <div className="flex flex-wrap items-center gap-2 rounded-field bg-surface-subtle px-4 py-3 text-[0.9375rem] font-medium tabular">
+              <div className="flex flex-wrap items-center gap-2 rounded-field bg-surface-subtle px-4 py-3 text-[0.9375rem] font-medium tabular-nums">
                 <span>{schedulePreview.startText ?? "No start"}</span>
                 {schedulePreview.endText && (
                   <>
@@ -73,18 +83,18 @@ export function StopLocalTimeFields({
                   </>
                 )}
                 {schedulePreview.dayOffsetBadge && (
-                  <span className="pill pill--sunset">
+                  <span className={pillClass("sunset")}>
                     {schedulePreview.dayOffsetBadge}
                   </span>
                 )}
                 {schedulePreview.durationText && (
-                  <span className="pill">{schedulePreview.durationText}</span>
+                  <span className={pillClass()}>{schedulePreview.durationText}</span>
                 )}
               </div>
             )}
 
           <div className="flex flex-col gap-3 rounded-field bg-surface-subtle px-4 py-3">
-            <label className="checkbox-row">
+            <label className={checkboxRowClass}>
               <input
                 type="checkbox"
                 checked={draft.start.enabled}
@@ -106,11 +116,11 @@ export function StopLocalTimeFields({
 
             {draft.start.enabled && (
               <div className="flex flex-col gap-3">
-                <div className="field-grid-2">
-                  <div className="field">
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-start-date`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Local date
                     </label>
@@ -126,16 +136,16 @@ export function StopLocalTimeFields({
                       }
                     />
                     {errorFor("start.date") && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor("start.date")}
                       </p>
                     )}
                   </div>
 
-                  <div className="field">
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-start-time`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Local time
                     </label>
@@ -151,18 +161,18 @@ export function StopLocalTimeFields({
                       }
                     />
                     {errorFor("start.time") && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor("start.time")}
                       </p>
                     )}
                   </div>
                 </div>
 
-                <div className="field">
-                  <div className="field-label-row">
+                <div className={fieldClass}>
+                  <div className={fieldLabelRowClass}>
                     <label
                       htmlFor={`${formId}-start-tz`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Time zone
                     </label>
@@ -170,7 +180,7 @@ export function StopLocalTimeFields({
                       draft.start.timeZone !== trip.homeTimeZone && (
                         <button
                           type="button"
-                          className="btn-link"
+                          className={btnLinkClass()}
                           onClick={() =>
                             setDraft((prev) => ({
                               ...prev,
@@ -200,7 +210,7 @@ export function StopLocalTimeFields({
                     ariaInvalid={Boolean(errorFor("start.timeZone"))}
                   />
                   {errorFor("start.timeZone") && (
-                    <p className="field-error" role="alert">
+                    <p className={fieldErrorClass} role="alert">
                       {errorFor("start.timeZone")}
                     </p>
                   )}
@@ -211,7 +221,7 @@ export function StopLocalTimeFields({
 
           <div className="flex flex-col gap-3 rounded-field bg-surface-subtle px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="checkbox-row">
+              <label className={checkboxRowClass}>
                 <input
                   type="checkbox"
                   checked={draft.end.enabled}
@@ -244,7 +254,7 @@ export function StopLocalTimeFields({
               {draft.end.enabled && draft.start.enabled && draft.start.date && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() => {
                     const nextDay = addDaysToIsoDate(draft.start.date, 1);
                     if (nextDay) {
@@ -262,11 +272,11 @@ export function StopLocalTimeFields({
 
             {draft.end.enabled && (
               <div className="flex flex-col gap-3">
-                <div className="field-grid-2">
-                  <div className="field">
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-end-date`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Local date
                     </label>
@@ -283,16 +293,16 @@ export function StopLocalTimeFields({
                       }
                     />
                     {errorFor("end.date") && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor("end.date")}
                       </p>
                     )}
                   </div>
 
-                  <div className="field">
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-end-time`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Local time
                     </label>
@@ -309,16 +319,16 @@ export function StopLocalTimeFields({
                       }
                     />
                     {errorFor("end.time") && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor("end.time")}
                       </p>
                     )}
                   </div>
                 </div>
 
-                <div className="field">
-                  <div className="field-label-row">
-                    <label htmlFor={`${formId}-end-tz`} className="field-label">
+                <div className={fieldClass}>
+                  <div className={fieldLabelRowClass}>
+                    <label htmlFor={`${formId}-end-tz`} className={fieldLabelClass}>
                       Time zone
                     </label>
                     {draft.start.enabled &&
@@ -326,7 +336,7 @@ export function StopLocalTimeFields({
                       draft.end.timeZone !== draft.start.timeZone && (
                         <button
                           type="button"
-                          className="btn-link"
+                          className={btnLinkClass()}
                           onClick={() =>
                             setDraft((prev) => ({
                               ...prev,
@@ -356,7 +366,7 @@ export function StopLocalTimeFields({
                     ariaInvalid={Boolean(errorFor("end.timeZone"))}
                   />
                   {errorFor("end.timeZone") && (
-                    <p className="field-error" role="alert">
+                    <p className={fieldErrorClass} role="alert">
                       {errorFor("end.timeZone")}
                     </p>
                   )}
@@ -365,7 +375,7 @@ export function StopLocalTimeFields({
             )}
 
             {errorFor("end") && (
-              <p className="field-error" role="alert">
+              <p className={fieldErrorClass} role="alert">
                 {errorFor("end")}
               </p>
             )}

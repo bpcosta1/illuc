@@ -15,6 +15,7 @@ import { GlobeIcon,SlidersIcon } from "../../Icons";
 import { LocationSearch } from "../../maps/LocationSearch";
 import type { MapCanvasControls } from "../../maps/MapCanvas";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
+import { btnClass, btnLinkClass } from "../../uiClasses";
 import type { EditPlace } from "./types";
 
 const planTopBarSlotClass =
@@ -194,7 +195,7 @@ export function PlanSearchTools({
                         <div className="flex flex-wrap gap-[4px_12px]">
                           <button
                             type="button"
-                            className="btn-link"
+                            className={btnLinkClass()}
                             onClick={() =>
                               onVisibleMapDatesChange(
                                 days.map((slot) => slot.date),
@@ -205,7 +206,7 @@ export function PlanSearchTools({
                           </button>
                           <button
                             type="button"
-                            className="btn-link"
+                            className={btnLinkClass()}
                             onClick={() => onVisibleMapDatesChange()}
                           >
                             Follow editing day
@@ -260,7 +261,7 @@ export function PlanSearchTools({
                   {exploreResults.length > 0 && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-compact"
+                      className={btnClass("secondary", { compact: true })}
                       onClick={clearExplore}
                     >
                       Clear results
@@ -269,7 +270,7 @@ export function PlanSearchTools({
                   {hasDistantEndpoints && mapPhase === "ready" && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-compact"
+                      className={btnClass("secondary", { compact: true })}
                       onClick={() => {
                         mapControlsRef.current?.fitAllPins();
                         mapToolsRef.current?.removeAttribute("open");
@@ -282,7 +283,7 @@ export function PlanSearchTools({
                   {configError && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-compact"
+                      className={btnClass("secondary", { compact: true })}
                       onClick={retryConfig}
                     >
                       Retry map settings
@@ -294,7 +295,7 @@ export function PlanSearchTools({
                     (!mapVisible || mapPhase === "failed") && (
                       <button
                         type="button"
-                        className="btn btn-secondary btn-compact"
+                        className={btnClass("secondary", { compact: true })}
                         onClick={() =>
                           setEdit({
                             point: bias ?? null,
@@ -311,14 +312,14 @@ export function PlanSearchTools({
                       <div className="flex flex-wrap gap-[4px_12px]">
                         <button
                           type="button"
-                          className="btn-link"
+                          className={btnLinkClass()}
                           onClick={() => mapControlsRef.current?.midtown(false)}
                         >
                           Midtown test camera
                         </button>
                         <button
                           type="button"
-                          className="btn-link"
+                          className={btnLinkClass()}
                           onClick={() => mapControlsRef.current?.midtown(true)}
                         >
                           Midtown zoom in
@@ -338,7 +339,7 @@ export function PlanSearchTools({
                 {mapVisible && mapPhase === "ready" && (
                   <button
                     type="button"
-                    className="btn btn-primary btn-compact"
+                    className={btnClass("primary", { compact: true })}
                     onClick={() => {
                       const center = mapControlsRef.current?.getCenter();
                       if (center) dropPin(center);
@@ -349,14 +350,14 @@ export function PlanSearchTools({
                 )}
                 <button
                   type="button"
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                   onClick={() => onEditLocation(locatingStop)}
                 >
                   Edit coordinates manually
                 </button>
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() => onLocate()}
                 >
                   Cancel
@@ -371,7 +372,7 @@ export function PlanSearchTools({
               <div className="plan-instruction-actions">
                 <button
                   type="button"
-                  className="btn btn-primary btn-compact"
+                  className={btnClass("primary", { compact: true })}
                   onClick={() => {
                     const center = mapControlsRef.current?.getCenter();
                     if (center) dropPin(center);
@@ -381,7 +382,7 @@ export function PlanSearchTools({
                 </button>
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() => setPinMode(false)}
                 >
                   Cancel

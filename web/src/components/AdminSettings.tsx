@@ -32,6 +32,19 @@ import {
   settingsRowTitleClass,
   settingsSymbolClass,
 } from "./settingsClasses";
+import {
+  btnClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  metaTextClass,
+  mutedCopyClass,
+  mutedInlineClass,
+  pillClass,
+} from "./uiClasses";
 
 const segmentClass =
   "min-h-10 px-4 py-0 border-0 rounded-[9px] bg-transparent text-text-secondary text-[0.875rem] font-[580] " +
@@ -305,14 +318,14 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
       </div>
 
       {error && (
-        <div className="inline-banner inline-banner--error" role="alert">
+        <div className={inlineBannerClass("error")} role="alert">
           <AlertIcon size={18} />
           <span>{error}</span>
         </div>
       )}
 
       {statusMessage && (
-        <div className="inline-banner inline-banner--info" role="status">
+        <div className={inlineBannerClass("info")} role="status">
           <CheckIcon size={18} />
           <span>{statusMessage}</span>
         </div>
@@ -320,7 +333,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
       {loading ? (
         <section className={settingsCardClass}>
-          <p className="muted-copy">Loading instance accounts...</p>
+          <p className={mutedCopyClass}>Loading instance accounts...</p>
         </section>
       ) : tab === "users" ? (
         <>
@@ -339,18 +352,18 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
             <form
               onSubmit={(e) => void handleCreateUser(e)}
-              className="form-stack mt-5"
+              className={`${formStackClass} mt-5`}
               noValidate
             >
-              <div className="form-grid-2">
-                <div className="field">
-                  <label htmlFor={`${formId}-new-username`} className="field-label">
+              <div className="grid grid-cols-1 gap-3 min-[640px]:grid-cols-2">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-new-username`} className={fieldLabelClass}>
                     Username
                   </label>
                   <input
                     id={`${formId}-new-username`}
                     type="text"
-                    className="input"
+                    className={inputClass()}
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     autoCapitalize="none"
@@ -360,14 +373,14 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                     required
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor={`${formId}-new-display`} className="field-label">
-                    Display name <span className="muted-inline">(optional)</span>
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-new-display`} className={fieldLabelClass}>
+                    Display name <span className={mutedInlineClass}>(optional)</span>
                   </label>
                   <input
                     id={`${formId}-new-display`}
                     type="text"
-                    className="input"
+                    className={inputClass()}
                     value={newDisplayName}
                     onChange={(e) => setNewDisplayName(e.target.value)}
                     placeholder="e.g. Maria Silva"
@@ -375,15 +388,15 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                   />
                 </div>
               </div>
-              <div className="form-grid-2">
-                <div className="field">
-                  <label htmlFor={`${formId}-new-password`} className="field-label">
+              <div className="grid grid-cols-1 gap-3 min-[640px]:grid-cols-2">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-new-password`} className={fieldLabelClass}>
                     Initial password
                   </label>
                   <input
                     id={`${formId}-new-password`}
                     type="password"
-                    className="input"
+                    className={inputClass()}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password"
@@ -393,7 +406,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                     required
                   />
                 </div>
-                <div className="field">
+                <div className={fieldClass}>
                   <ChoiceField
                     label="Instance role"
                     value={newRole}
@@ -408,7 +421,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
               <div>
                 <button
                   type="submit"
-                  className="btn btn-primary btn-compact"
+                  className={btnClass("primary", { compact: true })}
                   disabled={creatingUser}
                 >
                   <PlusIcon size={16} />
@@ -440,17 +453,17 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
               <form
                 onSubmit={(e) => void handleResetPassword(e)}
-                className="form-stack mt-5"
+                className={`${formStackClass} mt-5`}
                 noValidate
               >
-                <div className="field">
-                  <label htmlFor={`${formId}-reset-pw`} className="field-label">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-reset-pw`} className={fieldLabelClass}>
                     New password
                   </label>
                   <input
                     id={`${formId}-reset-pw`}
                     type="password"
-                    className="input"
+                    className={inputClass()}
                     value={resetPassword}
                     onChange={(e) => setResetPassword(e.target.value)}
                     autoComplete="new-password"
@@ -460,10 +473,10 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                     required
                   />
                 </div>
-                <div className="dialog-actions">
+                <div className={dialogActionsClass}>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-compact"
+                    className={btnClass("secondary", { compact: true })}
                     onClick={() => {
                       setResetTarget(null);
                       setResetPassword("");
@@ -473,7 +486,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                   </button>
                   <button
                     type="submit"
-                    className="btn btn-primary btn-compact"
+                    className={btnClass("primary", { compact: true })}
                     disabled={resetting}
                   >
                     <span>{resetting ? "Resetting..." : "Set new password"}</span>
@@ -501,19 +514,19 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                       <div className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className={settingsRowTitleClass}>{account.displayName}</h4>
-                          <span className="meta-text">@{account.username}</span>
+                          <span className={metaTextClass}>@{account.username}</span>
                           {account.role === "admin" && (
-                            <span className="pill pill--selected">
+                            <span className={pillClass("selected")}>
                               <ShieldIcon size={12} />
                               <span>Admin</span>
                             </span>
                           )}
                           {account.status === "disabled" && (
-                            <span className="pill pill--sunset">Disabled</span>
+                            <span className={pillClass("sunset")}>Disabled</span>
                           )}
-                          {isSelf && <span className="pill">You</span>}
+                          {isSelf && <span className={pillClass()}>You</span>}
                         </div>
-                        <p className={`${settingsRowDescriptionClass} tabular`}>
+                        <p className={`${settingsRowDescriptionClass} tabular-nums`}>
                           {account.activeSessionCount}{" "}
                           {account.activeSessionCount === 1
                             ? "active session"
@@ -525,7 +538,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                       <div className="flex items-center gap-2 flex-wrap shrink-0">
                         <button
                           type="button"
-                          className="btn btn-secondary btn-compact"
+                          className={btnClass("secondary", { compact: true })}
                           disabled={isBusy}
                           onClick={() => {
                             setResetTarget(account);
@@ -540,7 +553,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                           <>
                             <button
                               type="button"
-                              className="btn btn-secondary btn-compact"
+                              className={btnClass("secondary", { compact: true })}
                               disabled={isBusy}
                               onClick={() => void handleToggleRole(account)}
                             >
@@ -548,11 +561,10 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                             </button>
                             <button
                               type="button"
-                              className={
-                                account.status === "active"
-                                  ? "btn btn-ghost-danger btn-compact"
-                                  : "btn btn-secondary btn-compact"
-                              }
+                              className={btnClass(
+                                account.status === "active" ? "ghost-danger" : "secondary",
+                                { compact: true },
+                              )}
                               disabled={isBusy}
                               onClick={() => void handleToggleStatus(account)}
                             >
@@ -586,32 +598,32 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
             <form
               onSubmit={(e) => void handleCreateInvitation(e)}
-              className="form-stack mt-5"
+              className={`${formStackClass} mt-5`}
               noValidate
             >
-              <div className="form-grid-2">
-                <div className="field">
-                  <label htmlFor={`${formId}-invite-note`} className="field-label">
-                    Label or note <span className="muted-inline">(optional)</span>
+              <div className="grid grid-cols-1 gap-3 min-[640px]:grid-cols-2">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-invite-note`} className={fieldLabelClass}>
+                    Label or note <span className={mutedInlineClass}>(optional)</span>
                   </label>
                   <input
                     id={`${formId}-invite-note`}
                     type="text"
-                    className="input"
+                    className={inputClass()}
                     value={inviteNote}
                     onChange={(e) => setInviteNote(e.target.value)}
                     placeholder="e.g. Invite for Joao"
                     maxLength={200}
                   />
                 </div>
-                <div className="field">
+                <div className={fieldClass}>
                   <ExpiryField value={expiresInDays} onChange={setExpiresInDays} />
                 </div>
               </div>
               <div>
                 <button
                   type="submit"
-                  className="btn btn-primary btn-compact"
+                  className={btnClass("primary", { compact: true })}
                   disabled={creatingInvite}
                 >
                   <LinkIcon size={16} />
@@ -621,13 +633,18 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
             </form>
 
             {createdInviteUrl && (
-              <div className="invite-link-box mt-4" role="status">
-                <p className="field-label">Copy this one-time link now (shown only once):</p>
-                <div className="invite-link-row">
-                  <code className="invite-link-code">{createdInviteUrl}</code>
+              <div
+                className="flex flex-col gap-2 p-3 rounded-field bg-surface-subtle border border-solid border-divider mt-4"
+                role="status"
+              >
+                <p className={fieldLabelClass}>Copy this one-time link now (shown only once):</p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <code className="flex-[1_1_220px] px-2.5 py-2 rounded-lg bg-surface border border-solid border-divider text-[0.8125rem] break-all">
+                    {createdInviteUrl}
+                  </code>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-compact"
+                    className={btnClass("secondary", { compact: true })}
                     onClick={() => void handleCopyInvite()}
                   >
                     {copiedLink ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
@@ -642,7 +659,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
             <h3 className="mx-0 mt-0.5 mb-0 text-[1.25rem] font-[650] tracking-[-0.036em] leading-[1.25] text-text-primary">Invitation links</h3>
             {invitations.length === 0 ? (
               <section className={settingsCardClass}>
-                <p className="muted-copy">No registration invitations created yet.</p>
+                <p className={mutedCopyClass}>No registration invitations created yet.</p>
               </section>
             ) : (
               <section className={settingsListCardClass} aria-label="Invitation links">
@@ -660,23 +677,23 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                               (inv.trip ? `Trip: ${inv.trip.title}` : "Account invitation")}
                           </h4>
                           <span
-                            className={`pill ${
+                            className={pillClass(
                               inv.status === "pending"
-                                ? "pill--selected"
+                                ? "selected"
                                 : inv.status === "revoked" || inv.status === "expired"
-                                  ? "pill--sunset"
-                                  : ""
-                            }`}
+                                  ? "sunset"
+                                  : "default",
+                            )}
                           >
                             {inv.status}
                           </span>
                           {inv.tripRole && (
-                            <span className="pill">
+                            <span className={pillClass()}>
                               {inv.tripRole === "editor" ? "Editor" : "Viewer"}
                             </span>
                           )}
                         </div>
-                        <p className={`${settingsRowDescriptionClass} tabular`}>
+                        <p className={`${settingsRowDescriptionClass} tabular-nums`}>
                           Created by @{inv.createdBy.username} ·{" "}
                           {inv.status === "accepted" && inv.acceptedBy
                             ? `Accepted by @${inv.acceptedBy.username}`
@@ -691,7 +708,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                         <div className="flex items-center gap-2 flex-wrap shrink-0">
                           <button
                             type="button"
-                            className="btn btn-ghost-danger btn-compact"
+                            className={btnClass("ghost-danger", { compact: true })}
                             disabled={busyId === inv.id}
                             onClick={() => void handleRevokeInvitation(inv.id)}
                           >

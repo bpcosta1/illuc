@@ -4,6 +4,7 @@ import type { GeoJSONSource, Map as LibreMap, Marker as LibreMarker } from "mapl
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
+import { btnClass } from "../uiClasses";
 import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
@@ -1141,7 +1142,7 @@ export function MapCanvas(props: MapCanvasProps) {
           {phase === "failed" ? (
             <>
               <span>The map could not load. You can still add places and edit their coordinates.</span>
-              <button type="button" className="btn btn-secondary btn-compact" onClick={props.onRetry}>Reload map</button>
+              <button type="button" className={btnClass("secondary", { compact: true })} onClick={props.onRetry}>Reload map</button>
             </>
           ) : "Loading trip map…"}
         </div>

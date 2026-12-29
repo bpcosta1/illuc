@@ -30,6 +30,27 @@ import {
 import {
   bookingCheckClass,
 } from "./bookingCheckClasses";
+import {
+  btnClass,
+  btnLinkClass,
+  categoryGridClass,
+  categoryPillClass,
+  checkboxRowClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  formSectionClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  momentBoxClass,
+  momentBoxTopClass,
+  momentFieldsClass,
+  textareaClass,
+} from "../uiClasses";
 
 interface MomentDraft {
   enabled: boolean;
@@ -319,14 +340,14 @@ export function BookingFormModal({
       onClose={saving ? () => undefined : onClose}
       size="wide"
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || !online}
           >
             {saving ? "Saving..." : mode === "edit" ? "Save changes" : "Save booking"}
@@ -334,23 +355,23 @@ export function BookingFormModal({
         </div>
       }
     >
-      <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)} noValidate>
         {!online && (
-          <div className="inline-banner" role="status">
+          <div className={inlineBannerClass()} role="status">
             <WifiOffIcon size={18} />
             <span>You are offline. Reconnect to save booking changes.</span>
           </div>
         )}
 
         {staleConflict && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <div style={{ flex: 1 }}>
               <span>{staleConflict.message}</span>
             </div>
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className={btnClass("secondary", { compact: true })}
               onClick={() => void handleReloadLatest()}
               disabled={reloading || !online}
             >
@@ -361,21 +382,21 @@ export function BookingFormModal({
         )}
 
         {(validationError || submitError) && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{validationError ?? submitError}</span>
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor={`${formId}-title`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
             Title
           </label>
           <input
             id={`${formId}-title`}
             data-initial-focus=""
             type="text"
-            className="input"
+            className={inputClass()}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Palácio da Bolsa, TAP Porto to Paris, Hotel Ribeira"
@@ -384,9 +405,9 @@ export function BookingFormModal({
           />
         </div>
 
-        <fieldset className="form-section">
-          <legend className="field-label">Category</legend>
-          <div className="category-grid" role="radiogroup" aria-label="Booking category">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>Category</legend>
+          <div className={categoryGridClass} role="radiogroup" aria-label="Booking category">
             {BOOKING_CATEGORIES.map((cat) => {
               const selected = category === cat;
               return (
@@ -395,7 +416,7 @@ export function BookingFormModal({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  className={`category-pill${selected ? " category-pill--selected" : ""}`}
+                  className={categoryPillClass(selected)}
                   onClick={() => setCategory(cat)}
                 >
                   <BookingCategoryIcon category={cat} size={16} />
@@ -406,15 +427,15 @@ export function BookingFormModal({
           </div>
         </fieldset>
 
-        <div className="field-grid-2">
-          <div className="field">
-            <label htmlFor={`${formId}-provider`} className="field-label">
+        <div className={fieldGrid2Class}>
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-provider`} className={fieldLabelClass}>
               Provider or subtitle
             </label>
             <input
               id={`${formId}-provider`}
               type="text"
-              className="input"
+              className={inputClass()}
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
               placeholder="e.g. Guided tour, TAP Air Portugal, CP"
@@ -422,14 +443,14 @@ export function BookingFormModal({
             />
           </div>
 
-          <div className="field">
-            <label htmlFor={`${formId}-ref`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-ref`} className={fieldLabelClass}>
               Booking reference
             </label>
             <input
               id={`${formId}-ref`}
               type="text"
-              className="input tabular"
+              className={inputClass({ className: "tabular-nums" })}
               style={{ fontFamily: "var(--font-mono)" }}
               value={referenceCode}
               onChange={(e) => setReferenceCode(e.target.value)}
@@ -439,34 +460,34 @@ export function BookingFormModal({
           </div>
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-url`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-url`} className={fieldLabelClass}>
             Manage booking link
           </label>
           <input
             id={`${formId}-url`}
             type="url"
-            className="input"
+            className={inputClass()}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://..."
           />
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Optional shared reservation link. Upload private boarding passes or gated tickets in
             Tickets.
           </p>
         </div>
 
-        <fieldset className="form-section">
-          <legend className="field-label">Linked itinerary items (optional)</legend>
-          <p className="field-hint">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>Linked itinerary items (optional)</legend>
+          <p className={fieldHintClass}>
             Link zero, one, or multiple stays, journeys, or visits under one confirmation. Deleting
             or unlinking any event keeps this booking intact.
           </p>
           {stopGroups.length === 0 &&
           (snapshot.stays?.length ?? 0) === 0 &&
           (snapshot.transports?.length ?? 0) === 0 ? (
-            <p className="field-hint">
+            <p className={fieldHintClass}>
               No itinerary events yet. You can save this booking unscheduled and link it later.
             </p>
           ) : (
@@ -484,7 +505,7 @@ export function BookingFormModal({
                       />
                       <span className="flex flex-col gap-0.5 min-w-0 flex-1">
                         <span className="text-[0.9375rem] font-semibold text-text-primary">{stay.title}</span>
-                        <span className="text-[0.8125rem] text-text-secondary tabular">
+                        <span className="text-[0.8125rem] text-text-secondary tabular-nums">
                           {[stay.checkInDate, stay.checkOutDate].filter(Boolean).join(" - ") ||
                             "Stay"}
                         </span>
@@ -506,7 +527,7 @@ export function BookingFormModal({
                       />
                       <span className="flex flex-col gap-0.5 min-w-0 flex-1">
                         <span className="text-[0.9375rem] font-semibold text-text-primary">{transport.title}</span>
-                        <span className="text-[0.8125rem] text-text-secondary tabular">
+                        <span className="text-[0.8125rem] text-text-secondary tabular-nums">
                           {transport.segments.length}{" "}
                           {transport.segments.length === 1 ? "segment" : "segments"}
                           {transport.segments[0]?.departureDate
@@ -545,7 +566,7 @@ export function BookingFormModal({
                         />
                         <span className="flex flex-col gap-0.5 min-w-0 flex-1">
                           <span className="text-[0.9375rem] font-semibold text-text-primary">{stop.title}</span>
-                          <span className="text-[0.8125rem] text-text-secondary tabular">
+                          <span className="text-[0.8125rem] text-text-secondary tabular-nums">
                             {STOP_CATEGORY_LABELS[stop.category]}
                             {timeSummary ? ` · ${timeSummary}` : ""}
                           </span>
@@ -559,20 +580,20 @@ export function BookingFormModal({
           )}
         </fieldset>
 
-        <fieldset className="form-section">
-          <legend className="field-label">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <ClockIcon size={16} />
               <span>Confirmed booking times (optional)</span>
             </span>
           </legend>
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Store issued reservation times to flag discrepancies if your itinerary changes.
           </p>
 
-          <div className="moment-box">
-            <div className="moment-box-top">
-              <label className="checkbox-row">
+          <div className={momentBoxClass}>
+            <div className={momentBoxTopClass}>
+              <label className={checkboxRowClass}>
                 <input
                   type="checkbox"
                   checked={startDraft.enabled}
@@ -590,10 +611,10 @@ export function BookingFormModal({
             </div>
 
             {startDraft.enabled && (
-              <div className="moment-fields">
-                <div className="field-grid-2">
-                  <div className="field">
-                    <label htmlFor={`${formId}-start-date`} className="field-label">
+              <div className={momentFieldsClass}>
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-start-date`} className={fieldLabelClass}>
                       Start date
                     </label>
                     <MomentField
@@ -603,8 +624,8 @@ export function BookingFormModal({
                       onChange={(value) => setStartDraft((prev) => ({ ...prev, date: value }))}
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor={`${formId}-start-time`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-start-time`} className={fieldLabelClass}>
                       Start time
                     </label>
                     <MomentField
@@ -615,8 +636,8 @@ export function BookingFormModal({
                     />
                   </div>
                 </div>
-                <div className="field">
-                  <label htmlFor={`${formId}-start-tz`} className="field-label">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-start-tz`} className={fieldLabelClass}>
                     Start time zone
                   </label>
                   <TimeZoneCombobox
@@ -631,9 +652,9 @@ export function BookingFormModal({
             )}
           </div>
 
-          <div className="moment-box">
-            <div className="moment-box-top">
-              <label className="checkbox-row">
+          <div className={momentBoxClass}>
+            <div className={momentBoxTopClass}>
+              <label className={checkboxRowClass}>
                 <input
                   type="checkbox"
                   checked={endDraft.enabled}
@@ -651,10 +672,10 @@ export function BookingFormModal({
             </div>
 
             {endDraft.enabled && (
-              <div className="moment-fields">
-                <div className="field-grid-2">
-                  <div className="field">
-                    <label htmlFor={`${formId}-end-date`} className="field-label">
+              <div className={momentFieldsClass}>
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-end-date`} className={fieldLabelClass}>
                       End date
                     </label>
                     <MomentField
@@ -664,8 +685,8 @@ export function BookingFormModal({
                       onChange={(value) => setEndDraft((prev) => ({ ...prev, date: value }))}
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor={`${formId}-end-time`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-end-time`} className={fieldLabelClass}>
                       End time
                     </label>
                     <MomentField
@@ -676,9 +697,9 @@ export function BookingFormModal({
                     />
                   </div>
                 </div>
-                <div className="field">
-                  <div className="field-label-row">
-                    <label htmlFor={`${formId}-end-tz`} className="field-label">
+                <div className={fieldClass}>
+                  <div className={fieldLabelRowClass}>
+                    <label htmlFor={`${formId}-end-tz`} className={fieldLabelClass}>
                       End time zone
                     </label>
                     {startDraft.enabled &&
@@ -686,7 +707,7 @@ export function BookingFormModal({
                       endDraft.timeZone !== startDraft.timeZone && (
                         <button
                           type="button"
-                          className="btn-link"
+                          className={btnLinkClass()}
                           onClick={() =>
                             setEndDraft((prev) => ({ ...prev, timeZone: startDraft.timeZone }))
                           }
@@ -709,20 +730,20 @@ export function BookingFormModal({
           </div>
         </fieldset>
 
-        <div className="field">
-          <label htmlFor={`${formId}-notes`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-notes`} className={fieldLabelClass}>
             Notes
           </label>
           <textarea
             id={`${formId}-notes`}
-            className="textarea"
+            className={textareaClass}
             rows={3}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Baggage allowance, check-in desk, meeting point..."
             maxLength={4000}
           />
-          <p className="field-hint">Visible to all members of this trip.</p>
+          <p className={fieldHintClass}>Visible to all members of this trip.</p>
         </div>
       </form>
     </Modal>

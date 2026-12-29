@@ -31,6 +31,31 @@ import { TimeZoneCombobox } from "../TimeZoneCombobox";
 import { Attribution } from "../maps/Attribution";
 import { LocationSearch } from "../maps/LocationSearch";
 import { FixedConfirmationShiftNotice } from "./FixedConfirmationShiftNotice";
+import {
+  btnClass,
+  btnLinkClass,
+  checkboxRowClass,
+  conflictCardActionsClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  conflictServerSummaryClass,
+  conflictSummaryLabelClass,
+  conflictSummaryNoteClass,
+  conflictSummaryValueClass,
+  containerClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  inlineBannerClass,
+  inputClass,
+  metaTextClass,
+  mutedCopyClass,
+  textareaClass,
+} from "../uiClasses";
 
 const detailsReadonlyFieldClass =
   "flex items-center gap-[9px] min-h-[var(--field-height)] px-[11px] py-1.5 border border-solid border-divider " +
@@ -343,14 +368,14 @@ export function TripDetailsTab({
 
   return (
     <div
-      className={embedded ? "flex flex-col gap-5" : "container trip-tab-page max-w-205 pt-8 [@media_(max-width:_720px)]:pt-5"}
+      className={embedded ? "flex flex-col gap-5" : `${containerClass} trip-tab-page max-w-205 pt-8 [@media_(max-width:_720px)]:pt-5`}
       aria-label="Trip details view"
     >
       {(!embedded || !canEdit) && (
         <div className="trip-tab-toolbar">
           <div className="flex flex-col gap-1">
             {!embedded && <h2 className="m-0 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.12] font-[730] tracking-[-0.05em] text-text-primary">Trip details</h2>}
-            {!canEdit && <p className="meta-text">View only - you cannot edit this trip.</p>}
+            {!canEdit && <p className={metaTextClass}>View only - you cannot edit this trip.</p>}
           </div>
         </div>
       )}
@@ -362,12 +387,12 @@ export function TripDetailsTab({
         noValidate
       >
         {conflict && (
-          <div className="conflict-card" role="alert">
-            <div className="conflict-card-header">
+          <div className={conflictCardClass} role="alert">
+            <div className={conflictCardHeaderClass}>
               <AlertIcon size={20} />
               <div>
-                <h3 className="conflict-card-title">Trip updated on another device</h3>
-                <p className="conflict-card-copy">
+                <h3 className={conflictCardTitleClass}>Trip updated on another device</h3>
+                <p className={conflictCardCopyClass}>
                   {conflict.reloadedTrip
                     ? `Latest server version (rev ${conflict.reloadedTrip.revision}) is loaded below. Your draft is still intact - review and save your draft, or discard it.`
                     : `Your edit was based on rev ${conflict.expectedRevision ?? baseRevision}${
@@ -378,9 +403,9 @@ export function TripDetailsTab({
             </div>
 
             {conflict.reloadedTrip && (
-              <div className="conflict-server-summary">
-                <p className="conflict-summary-label">Latest saved on server</p>
-                <p className="conflict-summary-value">
+              <div className={conflictServerSummaryClass}>
+                <p className={conflictSummaryLabelClass}>Latest saved on server</p>
+                <p className={conflictSummaryValueClass}>
                   <strong>{conflict.reloadedTrip.title}</strong> ·{" "}
                   {formatDateRange(conflict.reloadedTrip.startDate, conflict.reloadedTrip.endDate)}
                   {conflict.reloadedTrip.homeTimeZone
@@ -388,16 +413,16 @@ export function TripDetailsTab({
                     : ""}
                 </p>
                 {conflict.reloadedTrip.description && (
-                  <p className="conflict-summary-note">{conflict.reloadedTrip.description}</p>
+                  <p className={conflictSummaryNoteClass}>{conflict.reloadedTrip.description}</p>
                 )}
               </div>
             )}
 
-            <div className="conflict-card-actions">
+            <div className={conflictCardActionsClass}>
               {!conflict.reloadedTrip && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-compact"
+                  className={btnClass("primary", { compact: true })}
                   onClick={() => void handleReloadKeepDraft()}
                   disabled={reloading}
                 >
@@ -407,7 +432,7 @@ export function TripDetailsTab({
               )}
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => void handleDiscardAndReload()}
                 disabled={reloading}
               >
@@ -418,21 +443,21 @@ export function TripDetailsTab({
         )}
 
         {submitError && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{submitError}</span>
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor={`${formId}-title`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
             Trip name
           </label>
           {canEdit ? (
             <input
               id={`${formId}-title`}
               type="text"
-              className="input"
+              className={inputClass()}
               value={draft.title}
               onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
               placeholder="e.g. Warsaw 2026"
@@ -445,14 +470,14 @@ export function TripDetailsTab({
             <div className={detailsReadonlyFieldClass}>{trip.title}</div>
           )}
           {errorFor("title") && (
-            <p id={`${formId}-title-err`} className="field-error" role="alert">
+            <p id={`${formId}-title-err`} className={fieldErrorClass} role="alert">
               {errorFor("title")}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <span id={`${formId}-dest-label`} className="field-label">
+        <div className={fieldClass}>
+          <span id={`${formId}-dest-label`} className={fieldLabelClass}>
             Destination
           </span>
           {destination ? (
@@ -517,7 +542,7 @@ export function TripDetailsTab({
               {canEdit && zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: zone }))}
                 >
                   Use {zone} as trip time zone
@@ -529,7 +554,7 @@ export function TripDetailsTab({
           {fieldErrors
             .filter(({ field }) => field === "destination" || field.startsWith("destination."))
             .map(({ field, message }) => (
-              <p key={field} className="field-error" role="alert">
+              <p key={field} className={fieldErrorClass} role="alert">
                 {message}
               </p>
             ))}
@@ -557,7 +582,7 @@ export function TripDetailsTab({
               <strong>Date change preview</strong>
               {canShiftFlexible && (
                 <div className="flex flex-col gap-2" role="radiogroup" aria-label="How to handle existing stops">
-                  <label className="checkbox-row">
+                  <label className={checkboxRowClass}>
                     <input
                       type="radio"
                       name={`${formId}-shift-mode`}
@@ -566,7 +591,7 @@ export function TripDetailsTab({
                     />
                     <span>Keep existing calendar dates (default)</span>
                   </label>
-                  <label className="checkbox-row">
+                  <label className={checkboxRowClass}>
                     <input
                       type="radio"
                       name={`${formId}-shift-mode`}
@@ -583,7 +608,7 @@ export function TripDetailsTab({
                     </span>
                   </label>
                   {dateChangeAnalysis.fixedStops.length > 0 && (
-                    <p className="field-hint">
+                    <p className={fieldHintClass}>
                       Flights, transit, stays, and booked stops ({dateChangeAnalysis.fixedStops.length})
                       always stay on their current dates.
                     </p>
@@ -596,7 +621,7 @@ export function TripDetailsTab({
               )}
 
               {affectedOutsideStops.length > 0 && (
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   {affectedOutsideStops.length}{" "}
                   {affectedOutsideStops.length === 1 ? "stop falls" : "stops fall"} outside the new
                   trip dates:{" "}
@@ -613,15 +638,15 @@ export function TripDetailsTab({
             </div>
           )}
 
-        <div className="field">
-          <div className="field-label-row">
-            <label htmlFor={`${formId}-tz`} className="field-label">
+        <div className={fieldClass}>
+          <div className={fieldLabelRowClass}>
+            <label htmlFor={`${formId}-tz`} className={fieldLabelClass}>
               Home time zone
             </label>
             {canEdit && draft.homeTimeZone !== browserTimeZone && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: browserTimeZone }))}
               >
                 <GlobeIcon size={14} />
@@ -650,20 +675,20 @@ export function TripDetailsTab({
             </div>
           )}
           {errorFor("homeTimeZone") && (
-            <p id={`${formId}-tz-err`} className="field-error" role="alert">
+            <p id={`${formId}-tz-err`} className={fieldErrorClass} role="alert">
               {errorFor("homeTimeZone")}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-description`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-description`} className={fieldLabelClass}>
             Notes &amp; description
           </label>
           {canEdit ? (
             <textarea
               id={`${formId}-description`}
-              className="textarea"
+              className={textareaClass}
               rows={4}
               value={draft.description}
               onChange={(event) =>
@@ -678,12 +703,12 @@ export function TripDetailsTab({
               {trip.description ? (
                 <p className="details-notes-text">{trip.description}</p>
               ) : (
-                <span className="muted-copy">No trip notes yet.</span>
+                <span className={mutedCopyClass}>No trip notes yet.</span>
               )}
             </div>
           )}
           {errorFor("description") && (
-            <p className="field-error" role="alert">
+            <p className={fieldErrorClass} role="alert">
               {errorFor("description")}
             </p>
           )}
@@ -693,7 +718,7 @@ export function TripDetailsTab({
           <div className="flex items-center justify-end gap-2.5 pt-2 border-t [border-top-style:solid] border-t-divider">
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className={btnClass("secondary", { compact: true })}
               onClick={handleCancel}
               disabled={saving}
             >
@@ -701,7 +726,7 @@ export function TripDetailsTab({
             </button>
             <button
               type="submit"
-              className="btn btn-primary btn-compact"
+              className={btnClass("primary", { compact: true })}
               disabled={saving || !online || (Boolean(conflict) && !conflict?.reloadedTrip)}
             >
               {saveButtonLabel}

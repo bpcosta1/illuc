@@ -141,7 +141,7 @@ export function PlanStopInspector({
             role="group"
             aria-label="Scheduled visits at this place"
           >
-            <span className="text-[11px] font-semibold text-text-secondary mr-0.5 tabular">
+            <span className="text-[11px] font-semibold text-text-secondary mr-0.5 tabular-nums">
               {selectedStopPin.occurrences.length} visits
             </span>
             {selectedStopPin.occurrences.map((occ) => {
@@ -152,7 +152,7 @@ export function PlanStopInspector({
                   type="button"
                   aria-pressed={isCurrent}
                   onClick={() => selectPin(occ.id)}
-                  className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[11.5px] font-semibold tabular cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[11.5px] font-semibold tabular-nums cursor-pointer transition-colors ${
                     isCurrent
                       ? "bg-action text-on-action border-action"
                       : "bg-surface-subtle text-text-primary border-divider hover:bg-selected"
@@ -197,7 +197,7 @@ export function PlanStopInspector({
           {(stopScheduleText || stopLocationSub) && (
             <div className={planDockMetaClass}>
               {stopScheduleText && (
-                <span className="tabular">{stopScheduleText}</span>
+                <span className="tabular-nums">{stopScheduleText}</span>
               )}
               {stopScheduleText && stopLocationSub && (
                 <span className="opacity-55 select-none" aria-hidden="true">

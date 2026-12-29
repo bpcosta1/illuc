@@ -19,6 +19,15 @@ PlaceCollectionsModal,
 } from "../PlaceCollectionsModal";
 import type { SavedPlacesFilter } from "../SavedPlaceControls";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
+import {
+  btnClass,
+  btnLinkClass,
+  checkboxRowClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+} from "../../uiClasses";
 import type { CollectionEditor,DeletePlace,EditPlace } from "./types";
 
 interface PlanPlaceDialogsProps {
@@ -195,7 +204,7 @@ export function PlanPlaceDialogs({
           }}
         >
           <form
-            className="form-stack"
+            className={formStackClass}
             onSubmit={(event) => {
               event.preventDefault();
               if (busy || !online || !targetDay) return;
@@ -230,7 +239,7 @@ export function PlanPlaceDialogs({
             }}
           >
             {modalFeedback}
-            <div className="field">
+            <div className={fieldClass}>
               {days.length ? (
                 <ChoiceField
                   label="Itinerary day"
@@ -245,7 +254,7 @@ export function PlanPlaceDialogs({
                 />
               ) : (
                 <>
-                  <label className="field-label" htmlFor={dayFieldId}>
+                  <label className={fieldLabelClass} htmlFor={dayFieldId}>
                     Itinerary day
                   </label>
                   <MomentField
@@ -255,13 +264,13 @@ export function PlanPlaceDialogs({
                     onChange={setTargetDay}
                     required
                   />
-                  <p className="field-hint">
+                  <p className={fieldHintClass}>
                     Pick a date for this visit, or set your trip dates first.
                   </p>
                   {canEdit && onSetDates && (
                     <button
                       type="button"
-                      className="btn-link"
+                      className={btnLinkClass()}
                       onClick={() => {
                         setAddingSaved(undefined);
                         onSetDates();
@@ -274,7 +283,7 @@ export function PlanPlaceDialogs({
               )}
             </div>
             {addingSaved.notes && (
-              <label className="checkbox-row">
+              <label className={checkboxRowClass}>
                 <input
                   type="checkbox"
                   checked={copyNoteOnAdd}
@@ -284,7 +293,7 @@ export function PlanPlaceDialogs({
               </label>
             )}
             <button
-              className="btn btn-primary"
+              className={btnClass("primary")}
               type="submit"
               disabled={busy || !online || !targetDay}
             >

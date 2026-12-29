@@ -7,6 +7,18 @@ import {
   sectionHeaderClasses,
   sectionTitleClasses,
 } from "./sectionClasses";
+import {
+  btnClass,
+  btnLinkClass,
+  checkboxRowClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  inputClass,
+  metaTextClass,
+} from "../uiClasses";
 
 interface StopBookingFieldsProps {
   setNewBookings: Dispatch<SetStateAction<BookingDraft[]>>;
@@ -48,7 +60,7 @@ export function StopBookingFields({
           </legend>
           <button
             type="button"
-            className="btn btn-secondary btn-compact"
+            className={btnClass("secondary", { compact: true })}
             onClick={() =>
               setNewBookings((prev) => [...prev, createEmptyBookingDraft()])
             }
@@ -78,7 +90,7 @@ export function StopBookingFields({
                   key={booking.id}
                   className="flex items-center justify-between gap-2 rounded-[12px] border border-solid border-divider bg-surface px-2.5 py-2"
                 >
-                  <label className="checkbox-row min-w-0 flex-1">
+                  <label className={`${checkboxRowClass} min-w-0 flex-1`}>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -86,7 +98,7 @@ export function StopBookingFields({
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
                       <strong>{booking.title}</strong>
-                      <span className="meta-text">
+                      <span className={metaTextClass}>
                         {[
                           ticketSummary,
                           booking.provider,
@@ -100,7 +112,7 @@ export function StopBookingFields({
                   {onOpenBooking && (
                     <button
                       type="button"
-                      className="btn-link"
+                      className={btnLinkClass()}
                       onClick={() => {
                         onClose();
                         onOpenBooking(booking.id);
@@ -117,7 +129,7 @@ export function StopBookingFields({
         )}
 
         {tripBookings.length === 0 && newBookings.length === 0 && (
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Link an existing ticket from the Tickets tab, or add a confirmation
             reference here. Tickets stay saved even if you remove this stop.
           </p>
@@ -136,7 +148,7 @@ export function StopBookingFields({
                   </span>
                   <button
                     type="button"
-                    className="btn btn-ghost-danger btn-compact"
+                    className={btnClass("ghost-danger", { compact: true })}
                     onClick={() => removeNewBooking(booking.clientKey)}
                     aria-label={`Remove new booking ${index + 1}`}
                   >
@@ -145,18 +157,18 @@ export function StopBookingFields({
                   </button>
                 </div>
 
-                <div className="field-grid-2">
-                  <div className="field">
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-bk-ref-${index}`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Reference code
                     </label>
                     <input
                       id={`${formId}-bk-ref-${index}`}
                       type="text"
-                      className="input mono-input"
+                      className={inputClass({ className: "font-mono" })}
                       value={booking.referenceCode}
                       onChange={(e) =>
                         updateNewBooking(booking.clientKey, {
@@ -167,23 +179,23 @@ export function StopBookingFields({
                       maxLength={120}
                     />
                     {errorFor(`newBookings[${index}].referenceCode`) && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor(`newBookings[${index}].referenceCode`)}
                       </p>
                     )}
                   </div>
 
-                  <div className="field">
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-bk-prov-${index}`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Provider
                     </label>
                     <input
                       id={`${formId}-bk-prov-${index}`}
                       type="text"
-                      className="input"
+                      className={inputClass()}
                       value={booking.provider}
                       onChange={(e) =>
                         updateNewBooking(booking.clientKey, {
@@ -196,18 +208,18 @@ export function StopBookingFields({
                   </div>
                 </div>
 
-                <div className="field-grid-2">
-                  <div className="field">
+                <div className={fieldGrid2Class}>
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-bk-url-${index}`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Booking link
                     </label>
                     <input
                       id={`${formId}-bk-url-${index}`}
                       type="url"
-                      className="input"
+                      className={inputClass()}
                       value={booking.url}
                       onChange={(e) =>
                         updateNewBooking(booking.clientKey, {
@@ -218,23 +230,23 @@ export function StopBookingFields({
                       maxLength={2048}
                     />
                     {errorFor(`newBookings[${index}].url`) && (
-                      <p className="field-error" role="alert">
+                      <p className={fieldErrorClass} role="alert">
                         {errorFor(`newBookings[${index}].url`)}
                       </p>
                     )}
                   </div>
 
-                  <div className="field">
+                  <div className={fieldClass}>
                     <label
                       htmlFor={`${formId}-bk-notes-${index}`}
-                      className="field-label"
+                      className={fieldLabelClass}
                     >
                       Booking note
                     </label>
                     <input
                       id={`${formId}-bk-notes-${index}`}
                       type="text"
-                      className="input"
+                      className={inputClass()}
                       value={booking.notes}
                       onChange={(e) =>
                         updateNewBooking(booking.clientKey, {

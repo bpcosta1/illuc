@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Ticket } from "../../api/types";
 import { AlertIcon, ExternalLinkIcon, RefreshIcon } from "../Icons";
 import { Modal } from "../Modal";
+import { btnClass, dialogActionsClass, mutedCopyClass } from "../uiClasses";
 import { formatFileSize, formatTicketMediaLabel, type TicketMediaType } from "./bookingsModel";
 
 interface TicketViewerModalProps {
@@ -69,7 +70,7 @@ export function TicketViewerModal({
             <div className="flex items-center gap-2" aria-label="Zoom controls">
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => setZoomPercent((prev) => Math.max(50, prev - 25))}
                 disabled={zoomPercent <= 50}
                 aria-label="Zoom out"
@@ -78,7 +79,7 @@ export function TicketViewerModal({
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact tabular"
+                className={btnClass("secondary", { compact: true, className: "tabular-nums" })}
                 onClick={() => setZoomPercent(100)}
                 aria-label="Reset zoom"
               >
@@ -86,7 +87,7 @@ export function TicketViewerModal({
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => setZoomPercent((prev) => Math.min(250, prev + 25))}
                 disabled={zoomPercent >= 250}
                 aria-label="Zoom in"
@@ -98,14 +99,14 @@ export function TicketViewerModal({
             <span />
           )}
 
-          <div className="dialog-actions">
+          <div className={dialogActionsClass}>
             {objectUrl && (
               <>
                 <a
                   href={objectUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                 >
                   <ExternalLinkIcon size={15} />
                   <span>Open in new tab</span>
@@ -113,13 +114,13 @@ export function TicketViewerModal({
                 <a
                   href={objectUrl}
                   download={buildDownloadFilename(ticket.label, resolvedMedia)}
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                 >
                   Download
                 </a>
               </>
             )}
-            <button type="button" className="btn btn-primary btn-compact" onClick={onClose}>
+            <button type="button" className={btnClass("primary", { compact: true })} onClick={onClose}>
               Done
             </button>
           </div>
@@ -140,7 +141,7 @@ export function TicketViewerModal({
           </span>
           <button
             type="button"
-            className="btn btn-secondary btn-compact"
+            className={btnClass("secondary", { compact: true })}
             onClick={onRetry}
           >
             <RefreshIcon size={15} />
@@ -166,13 +167,13 @@ export function TicketViewerModal({
               aria-label={`${ticket.label} PDF preview`}
               className="w-full h-[min(64vh,640px)] border-0 rounded-lg"
             >
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 Inline PDF preview is unavailable in this browser. Use Open in new tab or Download
                 below.
               </p>
             </object>
           ) : (
-            <p className="muted-copy">
+            <p className={mutedCopyClass}>
               Preview unavailable for this format. Use Open in new tab or Download below.
             </p>
           )}

@@ -28,6 +28,13 @@ import {
   WhatsAppIcon,
 } from "../Icons";
 
+import {
+  btnClass,
+  btnLinkClass,
+  inlineBannerClass,
+  mutedCopyClass,
+} from "../uiClasses";
+
 const tripRolePillClass =
   "inline-flex items-center gap-1 min-h-7.5 px-2.5 py-1 border border-solid border-divider rounded-full " +
   "bg-surface-subtle text-text-secondary text-[0.75rem] font-semibold whitespace-nowrap";
@@ -492,7 +499,7 @@ export function TripMembersPopover({
           <div className={tripMembersHeadClass}>
             <div className="flex items-center gap-2">
               <h3>Trip members</h3>
-              <span className="trip-tab-count tabular">
+              <span className="trip-tab-count tabular-nums">
                 {orderedMembers.length || count}
               </span>
             </div>
@@ -511,13 +518,13 @@ export function TripMembersPopover({
 
           <div className="overflow-y-auto flex-1 min-h-0">
             {error && (
-              <div className="inline-banner inline-banner--error mx-4 mt-3 mb-0" role="alert">
+              <div className={inlineBannerClass("error", "mx-4 mt-3 mb-0")} role="alert">
                 <AlertIcon size={16} />
                 <span>{error}</span>
               </div>
             )}
             {statusMessage && (
-              <div className="inline-banner inline-banner--info mx-4 mt-3 mb-0" role="status">
+              <div className={inlineBannerClass("info", "mx-4 mt-3 mb-0")} role="status">
                 <CheckIcon size={16} />
                 <span>{statusMessage}</span>
               </div>
@@ -525,7 +532,7 @@ export function TripMembersPopover({
 
             <div className="px-4.5 py-3.5 border-b [border-bottom-style:solid] border-b-divider last:border-b-0">
               {loading && orderedMembers.length === 0 ? (
-                <p className="muted-copy" role="status">Loading members...</p>
+                <p className={mutedCopyClass} role="status">Loading members...</p>
               ) : (
                 <ul className="list-none m-0 p-0 grid gap-2">
                   {orderedMembers.map((member, idx) => {
@@ -591,8 +598,8 @@ export function TripMembersPopover({
                     Revoke all current trip-join links
                   </label>
                   <div className="flex justify-end gap-2">
-                    <button type="button" className="btn btn-secondary btn-compact" disabled={Boolean(busyId)} onClick={() => setRemoveCandidate(null)}>Cancel</button>
-                    <button type="button" className="btn btn-danger btn-compact" disabled={Boolean(busyId)} onClick={() => void handleRemoveMember(removeCandidate)}>Remove member</button>
+                    <button type="button" className={btnClass("secondary", { compact: true })} disabled={Boolean(busyId)} onClick={() => setRemoveCandidate(null)}>Cancel</button>
+                    <button type="button" className={btnClass("danger", { compact: true })} disabled={Boolean(busyId)} onClick={() => void handleRemoveMember(removeCandidate)}>Remove member</button>
                   </div>
                 </div>
               )}
@@ -700,7 +707,7 @@ export function TripMembersPopover({
                       </select>
                       <button
                         type="button"
-                        className="btn btn-primary btn-compact"
+                        className={btnClass("primary", { compact: true })}
                         disabled={creatingInvite}
                         onClick={() => void handleCreateInvite()}
                       >
@@ -733,7 +740,10 @@ export function TripMembersPopover({
                           </div>
                           <button
                             type="button"
-                            className="btn-link text-[0.78rem] text-[#c62828] [[data-resolved-theme=dark]_&]:text-[#f87171]"
+                            className={btnLinkClass({
+                              textSize: "text-[0.78rem]",
+                              textColor: "text-[#c62828] [[data-resolved-theme=dark]_&]:text-[#f87171]",
+                            })}
                             disabled={busyId === inv.id}
                             onClick={() => void handleRevokeInvite(inv.id)}
                           >
@@ -755,7 +765,7 @@ export function TripMembersPopover({
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
-                        className="btn btn-secondary btn-compact"
+                        className={btnClass("secondary", { compact: true })}
                         disabled={leaving}
                         onClick={() => setConfirmLeave(false)}
                       >
@@ -763,7 +773,7 @@ export function TripMembersPopover({
                       </button>
                       <button
                         type="button"
-                        className="btn btn-danger btn-compact"
+                        className={btnClass("danger", { compact: true })}
                         disabled={leaving}
                         onClick={() => void handleConfirmLeave()}
                       >

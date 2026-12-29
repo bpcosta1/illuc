@@ -20,6 +20,7 @@ import {
   parseIsoDateParts,
 } from "../lib/dates";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./Icons";
+import { fieldClass, fieldErrorClass, fieldLabelClass, inputClass } from "./uiClasses";
 
 const detailsReadonlyFieldClass =
   "flex items-center gap-[9px] min-h-[var(--field-height)] px-[11px] py-1.5 border border-solid border-divider " +
@@ -98,11 +99,11 @@ export function DateRangeField({
 
   if (readOnly) {
     return (
-      <div className="field">
-        <span id={labelId} className="field-label">
+      <div className={fieldClass}>
+        <span id={labelId} className={fieldLabelClass}>
           {label}
         </span>
-        <div className={`${detailsReadonlyFieldClass} tabular`} aria-labelledby={labelId}>
+        <div className={`${detailsReadonlyFieldClass} tabular-nums`} aria-labelledby={labelId}>
           <CalendarIcon size={15} className="flex-none text-text-secondary" />
           <span>{displaySummary || "Not set"}</span>
           {dayCount && (
@@ -116,8 +117,8 @@ export function DateRangeField({
   }
 
   return (
-    <div className="field date-range-field">
-      <label id={labelId} htmlFor={fieldId} className="field-label">
+    <div className={`${fieldClass} date-range-field`}>
+      <label id={labelId} htmlFor={fieldId} className={fieldLabelClass}>
         {label}
       </label>
 
@@ -129,7 +130,9 @@ export function DateRangeField({
             aria-labelledby={labelId}
             aria-invalid={invalid || undefined}
             aria-describedby={error ? errorId : undefined}
-            className={`input date-range-trigger tabular${hasAnyDate ? "" : " date-range-trigger--empty"}${invalid ? " input--invalid" : ""}`}
+            className={inputClass({
+              className: `date-range-trigger tabular-nums${hasAnyDate ? "" : " date-range-trigger--empty"}`,
+            })}
           >
             <CalendarIcon size={15} className="date-range-icon" />
             <span className="date-range-value">
@@ -158,7 +161,7 @@ export function DateRangeField({
                         autoComplete="off"
                         maxLength={10}
                         placeholder="YYYY-MM-DD"
-                        className="input input--xs tabular"
+                        className={inputClass({ size: "xs", className: "tabular-nums" })}
                         value={startDate}
                         onChange={(event) => {
                           const nextStart = event.target.value;
@@ -180,7 +183,7 @@ export function DateRangeField({
                         autoComplete="off"
                         maxLength={10}
                         placeholder="YYYY-MM-DD"
-                        className="input input--xs tabular"
+                        className={inputClass({ size: "xs", className: "tabular-nums" })}
                         value={endDate}
                         onChange={(event) => {
                           const nextEnd = event.target.value;
@@ -256,7 +259,7 @@ export function DateRangeField({
       </div>
 
       {error && (
-        <p id={errorId} className="field-error" role="alert">
+        <p id={errorId} className={fieldErrorClass} role="alert">
           {error}
         </p>
       )}

@@ -52,6 +52,11 @@ import type {
   MapCanvasControls,
 } from "../maps/MapCanvas";
 import type { TripWrite } from "../maps/tripWrite";
+import {
+  btnClass,
+  fieldErrorClass,
+  fieldHintClass,
+} from "../uiClasses";
 import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { createPlanMapSelection } from "./plan-workspace/createPlanMapSelection";
 import { createPlanSavedPlaceActions } from "./plan-workspace/createPlanSavedPlaceActions";
@@ -726,13 +731,13 @@ export function TripPlanWorkspace({
   const modalFeedback = (
     <>
       {feedback && (
-        <p className="field-error" role="alert">
+        <p className={fieldErrorClass} role="alert">
           {feedback}
         </p>
       )}
       {reload && (
         <button
-          className="btn btn-secondary btn-compact"
+          className={btnClass("secondary", { compact: true })}
           type="button"
           disabled={reloadPending}
           onClick={reloadEditor}
@@ -741,7 +746,7 @@ export function TripPlanWorkspace({
         </button>
       )}
       {editorMessage && (
-        <p className="field-hint" role="status">
+        <p className={fieldHintClass} role="status">
           {editorMessage}
         </p>
       )}
@@ -825,7 +830,7 @@ export function TripPlanWorkspace({
         <header className="plan-day-card-header flex [align-items:start] gap-3 flex-nowrap justify-between [@container_(max-width:380px)]:gap-1.5">
           <div className="min-w-0 flex-1">
             {selectedDay === "all" && slot.title && (
-              <p className="mx-0 mt-0 mb-1 text-[0.8125rem] text-text-secondary tabular">{longDate}</p>
+              <p className="mx-0 mt-0 mb-1 text-[0.8125rem] text-text-secondary tabular-nums">{longDate}</p>
             )}
             {slot.isOutsideTripRange && (
               <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-[color:var(--color-sunset-text)] bg-[var(--color-sunset-surface)]">
@@ -1343,7 +1348,7 @@ export function TripPlanWorkspace({
             !saveToast &&
             isSavedMode &&
             filteredSavedEntries.length > 0 && (
-              <div className={`${planMapSummaryPillClass} tabular`} role="status">
+              <div className={`${planMapSummaryPillClass} tabular-nums`} role="status">
                 <BookmarkIcon size={15} />
                 <span>
                   {savedSummaryLabel} · {filteredSavedEntries.length}{" "}
@@ -1356,7 +1361,7 @@ export function TripPlanWorkspace({
             !saveToast &&
             (!wide || !leftOpen) &&
             visibleTravelTotals && (
-              <div className={`${planMapSummaryPillClass} tabular`} role="status">
+              <div className={`${planMapSummaryPillClass} tabular-nums`} role="status">
                 {visibleTravelTotals.totals.singleMode === "cycling" ? (
                   <BikeIcon size={15} />
                 ) : visibleTravelTotals.totals.singleMode === "driving" ? (

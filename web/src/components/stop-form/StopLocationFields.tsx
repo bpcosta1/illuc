@@ -19,6 +19,17 @@ import {
   sectionTitleClasses,
   sectionTogglesClasses,
 } from "./sectionClasses";
+import {
+  btnLinkClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  inputClass,
+  subPanelClass,
+  subPanelTitleClass,
+} from "../uiClasses";
 
 interface StopLocationFieldsProps {
   isTransport: boolean;
@@ -87,7 +98,7 @@ export function StopLocationFields({
             {draft[moment].enabled && draft[moment].timeZone !== zone && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() =>
                   setDraft((prev) => ({
                     ...prev,
@@ -119,7 +130,7 @@ export function StopLocationFields({
             {!isTransport && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() => setShowArrivalLocation((v) => !v)}
               >
                 {showArrivalLocation ? "Hide arrival" : "+ Arrival"}
@@ -127,7 +138,7 @@ export function StopLocationFields({
             )}
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               onClick={() => setShowCoordinates((v) => !v)}
             >
               {showCoordinates ? "Hide coords" : "+ Coords"}
@@ -178,7 +189,7 @@ export function StopLocationFields({
             </div>
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               onClick={() => handleCustomAddressChange("location", "")}
             >
               Clear place
@@ -186,33 +197,33 @@ export function StopLocationFields({
           </div>
         )}
         {linkedSavedPlace && (
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Linked to saved place: {linkedSavedPlace.location.name}
           </p>
         )}
         {suggestZone("location", "start")}
         {errorFor("location") && (
-          <p className="field-error" role="alert">
+          <p className={fieldErrorClass} role="alert">
             {errorFor("location")}
           </p>
         )}
         {errorFor("location.name") && (
-          <p className="field-error" role="alert">
+          <p className={fieldErrorClass} role="alert">
             {errorFor("location.name")}
           </p>
         )}
 
         {showCoordinates && (
-          <div className="field-grid-2">
-            <div className="field">
-              <label htmlFor={`${formId}-loc-lat`} className="field-label">
+          <div className={fieldGrid2Class}>
+            <div className={fieldClass}>
+              <label htmlFor={`${formId}-loc-lat`} className={fieldLabelClass}>
                 Latitude
               </label>
               <input
                 id={`${formId}-loc-lat`}
                 type="text"
                 inputMode="decimal"
-                className="input tabular"
+                className={inputClass({ className: "tabular-nums" })}
                 value={draft.location.latitude}
                 onChange={(e) =>
                   updateLocation("location", { latitude: e.target.value })
@@ -220,20 +231,20 @@ export function StopLocationFields({
                 placeholder="38.7756"
               />
               {errorFor("location.latitude") && (
-                <p className="field-error" role="alert">
+                <p className={fieldErrorClass} role="alert">
                   {errorFor("location.latitude")}
                 </p>
               )}
             </div>
-            <div className="field">
-              <label htmlFor={`${formId}-loc-lng`} className="field-label">
+            <div className={fieldClass}>
+              <label htmlFor={`${formId}-loc-lng`} className={fieldLabelClass}>
                 Longitude
               </label>
               <input
                 id={`${formId}-loc-lng`}
                 type="text"
                 inputMode="decimal"
-                className="input tabular"
+                className={inputClass({ className: "tabular-nums" })}
                 value={draft.location.longitude}
                 onChange={(e) =>
                   updateLocation("location", { longitude: e.target.value })
@@ -241,7 +252,7 @@ export function StopLocationFields({
                 placeholder="-9.1354"
               />
               {errorFor("location.longitude") && (
-                <p className="field-error" role="alert">
+                <p className={fieldErrorClass} role="alert">
                   {errorFor("location.longitude")}
                 </p>
               )}
@@ -250,8 +261,8 @@ export function StopLocationFields({
         )}
 
         {showArrivalLocation && (
-          <div className="sub-panel">
-            <p className="sub-panel-title">Arrival place</p>
+          <div className={subPanelClass}>
+            <p className={subPanelTitleClass}>Arrival place</p>
             <LocationSearch
               api={api}
               capabilities={mapsConfig?.capabilities}
@@ -293,7 +304,7 @@ export function StopLocationFields({
                 </div>
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() =>
                     handleCustomAddressChange("arrivalLocation", "")
                   }
@@ -304,16 +315,16 @@ export function StopLocationFields({
             )}
             {suggestZone("arrivalLocation", "end")}
             {showCoordinates && (
-              <div className="field-grid-2">
-                <div className="field">
-                  <label htmlFor={`${formId}-arr-lat`} className="field-label">
+              <div className={fieldGrid2Class}>
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-arr-lat`} className={fieldLabelClass}>
                     Arrival latitude
                   </label>
                   <input
                     id={`${formId}-arr-lat`}
                     type="text"
                     inputMode="decimal"
-                    className="input tabular"
+                    className={inputClass({ className: "tabular-nums" })}
                     value={draft.arrivalLocation.latitude}
                     onChange={(e) =>
                       updateLocation("arrivalLocation", {
@@ -323,15 +334,15 @@ export function StopLocationFields({
                     placeholder="35.5494"
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor={`${formId}-arr-lng`} className="field-label">
+                <div className={fieldClass}>
+                  <label htmlFor={`${formId}-arr-lng`} className={fieldLabelClass}>
                     Arrival longitude
                   </label>
                   <input
                     id={`${formId}-arr-lng`}
                     type="text"
                     inputMode="decimal"
-                    className="input tabular"
+                    className={inputClass({ className: "tabular-nums" })}
                     value={draft.arrivalLocation.longitude}
                     onChange={(e) =>
                       updateLocation("arrivalLocation", {
@@ -344,7 +355,7 @@ export function StopLocationFields({
               </div>
             )}
             {errorFor("arrivalLocation") && (
-              <p className="field-error" role="alert">
+              <p className={fieldErrorClass} role="alert">
                 {errorFor("arrivalLocation")}
               </p>
             )}

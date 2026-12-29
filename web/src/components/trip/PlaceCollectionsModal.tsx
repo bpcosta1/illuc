@@ -4,6 +4,17 @@ import type { PlaceCollection, SavedPlace, TripSnapshot } from "../../api/types"
 import type { TripWrite } from "../maps/tripWrite";
 import { FolderIcon, PlusIcon } from "../Icons";
 import { Modal } from "../Modal";
+import {
+  btnClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inputClass,
+  metaTextClass,
+  mutedCopyClass,
+} from "../uiClasses";
 
 interface PlaceCollectionsModalProps {
   api: IllucApiClient;
@@ -75,14 +86,14 @@ export function PlaceCollectionsModal({
         if (!busy) onClose();
       }}
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-primary" onClick={onClose} disabled={busy}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("primary")} onClick={onClose} disabled={busy}>
             Done
           </button>
         </div>
       }
     >
-      <div className="form-stack">
+      <div className={formStackClass}>
         {feedback}
         {collections.length > 0 ? (
           <ul className="list-none m-0 p-0 flex flex-col gap-1" aria-label="Trip collections">
@@ -99,14 +110,14 @@ export function PlaceCollectionsModal({
                     />
                     <FolderIcon size={16} />
                     <span className="flex-1 min-w-0 font-[550] wrap-anywhere">{collection.name}</span>
-                    <span className="meta-text tabular">{collection.placeIds.length}</span>
+                    <span className={`${metaTextClass} tabular-nums`}>{collection.placeIds.length}</span>
                   </label>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="muted-copy">
+          <p className={mutedCopyClass}>
             Create a collection like Breakfast or Rainy day to group saved places.
           </p>
         )}
@@ -118,7 +129,7 @@ export function PlaceCollectionsModal({
           <input
             id={newNameId}
             type="text"
-            className="input"
+            className={inputClass()}
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
             placeholder="New collection name..."
@@ -127,7 +138,7 @@ export function PlaceCollectionsModal({
           />
           <button
             type="submit"
-            className="btn btn-secondary btn-compact"
+            className={btnClass("secondary", { compact: true })}
             disabled={busy || !online || !newName.trim()}
           >
             <PlusIcon size={15} />
@@ -201,14 +212,14 @@ export function CollectionEditorModal({
         if (!busy) onClose();
       }}
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button
             type="submit"
             form={`${inputId}-form`}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={busy || !online || !name.trim()}
           >
             {collection ? "Save name" : "Create collection"}
@@ -216,23 +227,23 @@ export function CollectionEditorModal({
         </div>
       }
     >
-      <form id={`${inputId}-form`} className="form-stack" onSubmit={handleSubmit}>
+      <form id={`${inputId}-form`} className={formStackClass} onSubmit={handleSubmit}>
         {feedback}
-        <div className="field">
-          <label htmlFor={inputId} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={inputId} className={fieldLabelClass}>
             Collection name
           </label>
           <input
             id={inputId}
             type="text"
-            className="input"
+            className={inputClass()}
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Breakfast, Rainy day, Kid-friendly"
             maxLength={80}
             required
           />
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             A saved place can belong to multiple collections.
           </p>
         </div>

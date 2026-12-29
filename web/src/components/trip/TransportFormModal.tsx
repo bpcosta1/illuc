@@ -35,6 +35,31 @@ import { TimeZoneCombobox } from "../TimeZoneCombobox";
 import {
   bookingCheckClass,
 } from "./bookingCheckClasses";
+import {
+  btnClass,
+  btnLinkClass,
+  categoryGridClass,
+  categoryPillClass,
+  checkboxRowClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  formSectionClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  momentBoxClass,
+  momentBoxTopClass,
+  textareaClass,
+} from "../uiClasses";
 
 interface SegmentDraft {
   clientKey: string;
@@ -410,12 +435,12 @@ export function TransportFormModal({
           if (!saving) onClose();
         }}
         footer={
-          <div className="dialog-actions" style={{ justifyContent: "space-between", width: "100%" }}>
+          <div className={dialogActionsClass} style={{ justifyContent: "space-between", width: "100%" }}>
             <div>
               {mode === "edit" && initialTransport && onDeleted && (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-danger-text"
+                  className={btnClass("secondary", { className: "btn-danger-text" })}
                   disabled={saving}
                   onClick={() => setConfirmDelete(true)}
                 >
@@ -427,7 +452,7 @@ export function TransportFormModal({
             <div style={{ display: "flex", gap: 8 }}>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={btnClass("secondary")}
                 onClick={onClose}
                 disabled={saving}
               >
@@ -436,7 +461,7 @@ export function TransportFormModal({
               <button
                 type="submit"
                 form={formId}
-                className="btn btn-primary"
+                className={btnClass("primary")}
                 disabled={saving || conflictRev !== null}
               >
                 <TransportModeIcon mode={transportMode} size={16} />
@@ -452,14 +477,14 @@ export function TransportFormModal({
           </div>
         }
       >
-        <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+        <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)} noValidate>
           {conflictRev !== null && (
-            <div className="conflict-card" role="alert">
-              <div className="conflict-card-header">
+            <div className={conflictCardClass} role="alert">
+              <div className={conflictCardHeaderClass}>
                 <AlertIcon size={18} />
                 <div>
-                  <h3 className="conflict-card-title">Itinerary changed elsewhere</h3>
-                  <p className="conflict-card-copy">
+                  <h3 className={conflictCardTitleClass}>Itinerary changed elsewhere</h3>
+                  <p className={conflictCardCopyClass}>
                     Reload revision {conflictRev} to save your transportation safely. Your draft is
                     kept.
                   </p>
@@ -467,7 +492,7 @@ export function TransportFormModal({
               </div>
               <button
                 type="button"
-                className="btn btn-primary btn-compact"
+                className={btnClass("primary", { compact: true })}
                 disabled={reloading}
                 onClick={() => void handleReload()}
               >
@@ -478,15 +503,15 @@ export function TransportFormModal({
           )}
 
           {submitError && (
-            <div className="inline-banner inline-banner--error" role="alert">
+            <div className={inlineBannerClass("error")} role="alert">
               <AlertIcon size={18} />
               <span>{submitError}</span>
             </div>
           )}
 
-          <fieldset className="form-section">
-            <legend className="field-label">Mode</legend>
-            <div className="category-grid" role="radiogroup" aria-label="Transportation mode">
+          <fieldset className={formSectionClass}>
+            <legend className={fieldLabelClass}>Mode</legend>
+            <div className={categoryGridClass} role="radiogroup" aria-label="Transportation mode">
               {TRANSPORT_MODES.map((m) => {
                 const selected = transportMode === m;
                 return (
@@ -495,7 +520,7 @@ export function TransportFormModal({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    className={`category-pill${selected ? " category-pill--selected" : ""}`}
+                    className={categoryPillClass(selected)}
                     onClick={() => setTransportMode(m)}
                   >
                     <TransportModeIcon mode={m} size={16} />
@@ -505,20 +530,20 @@ export function TransportFormModal({
               })}
             </div>
             {transportMode === "unspecified" && (
-              <p className="field-hint">
+              <p className={fieldHintClass}>
                 Migrated from legacy transit without a known mode. Choose a mode above or keep
                 unspecified.
               </p>
             )}
             {transportMode === "custom" && (
-              <div className="field">
-                <label htmlFor={`${formId}-custom-mode`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-custom-mode`} className={fieldLabelClass}>
                   Custom mode label
                 </label>
                 <input
                   id={`${formId}-custom-mode`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={customModeLabel}
                   onChange={(e) => setCustomModeLabel(e.target.value)}
                   placeholder="e.g. Cable car, Shuttle, Helicopter"
@@ -528,24 +553,24 @@ export function TransportFormModal({
             )}
           </fieldset>
 
-          <div className="field">
-            <label htmlFor={`${formId}-title`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
               Journey title
             </label>
             <input
               id={`${formId}-title`}
               type="text"
-              className="input"
+              className={inputClass()}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Lisbon to New York, Eurostar London to Paris"
               maxLength={200}
               aria-invalid={Boolean(errorFor("title"))}
             />
-            {errorFor("title") && <p className="field-error">{errorFor("title")}</p>}
+            {errorFor("title") && <p className={fieldErrorClass}>{errorFor("title")}</p>}
           </div>
 
-          <label className="checkbox-row">
+          <label className={checkboxRowClass}>
             <input
               type="checkbox"
               checked={showOnItinerary}
@@ -553,33 +578,33 @@ export function TransportFormModal({
             />
             <span>Show on itinerary</span>
           </label>
-          <p className="field-hint" style={{ marginTop: -8 }}>
+          <p className={fieldHintClass} style={{ marginTop: -8 }}>
             Keep this off to store a flight or ticket in Bookings without cluttering your day
             timeline.
           </p>
 
-          <fieldset className="form-section">
-            <div className="field-label-row">
-              <legend className="field-label">
+          <fieldset className={formSectionClass}>
+            <div className={fieldLabelRowClass}>
+              <legend className={fieldLabelClass}>
                 Segments ({segments.length})
               </legend>
               {segments.length < 20 && (
-                <button type="button" className="btn-link" onClick={addSegment}>
+                <button type="button" className={btnLinkClass()} onClick={addSegment}>
                   <PlusIcon size={14} />
                   <span>Add segment</span>
                 </button>
               )}
             </div>
 
-            <div className="form-stack">
+            <div className={formStackClass}>
               {segments.map((seg, idx) => (
-                <div key={seg.clientKey} className="moment-box">
-                  <div className="moment-box-top">
+                <div key={seg.clientKey} className={momentBoxClass}>
+                  <div className={momentBoxTopClass}>
                     <strong>Segment {idx + 1}</strong>
                     {segments.length > 1 && (
                       <button
                         type="button"
-                        className="btn-link"
+                        className={btnLinkClass()}
                         onClick={() => removeSegment(seg.clientKey)}
                       >
                         Remove
@@ -587,29 +612,29 @@ export function TransportFormModal({
                     )}
                   </div>
 
-                  <div className="field-grid-2">
-                    <div className="field">
-                      <label htmlFor={`${formId}-carrier-${idx}`} className="field-label">
+                  <div className={fieldGrid2Class}>
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-carrier-${idx}`} className={fieldLabelClass}>
                         Carrier (optional)
                       </label>
                       <input
                         id={`${formId}-carrier-${idx}`}
                         type="text"
-                        className="input"
+                        className={inputClass()}
                         value={seg.carrier}
                         onChange={(e) => updateSegment(seg.clientKey, { carrier: e.target.value })}
                         placeholder="e.g. TAP Air Portugal, CP"
                         maxLength={200}
                       />
                     </div>
-                    <div className="field">
-                      <label htmlFor={`${formId}-svc-${idx}`} className="field-label">
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-svc-${idx}`} className={fieldLabelClass}>
                         Flight / train number
                       </label>
                       <input
                         id={`${formId}-svc-${idx}`}
                         type="text"
-                        className="input tabular"
+                        className={inputClass({ className: "tabular-nums" })}
                         value={seg.serviceNumber}
                         onChange={(e) =>
                           updateSegment(seg.clientKey, { serviceNumber: e.target.value })
@@ -620,8 +645,8 @@ export function TransportFormModal({
                     </div>
                   </div>
 
-                  <div className="field">
-                    <label htmlFor={`${formId}-dep-loc-${idx}`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-dep-loc-${idx}`} className={fieldLabelClass}>
                       Departure endpoint
                     </label>
                     <LocationSearch
@@ -646,9 +671,9 @@ export function TransportFormModal({
                     />
                   </div>
 
-                  <div className="field-grid-2">
-                    <div className="field">
-                      <label htmlFor={`${formId}-dep-date-${idx}`} className="field-label">
+                  <div className={fieldGrid2Class}>
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-dep-date-${idx}`} className={fieldLabelClass}>
                         Departure date
                       </label>
                       <MomentField
@@ -666,8 +691,8 @@ export function TransportFormModal({
                         }
                       />
                     </div>
-                    <div className="field">
-                      <label htmlFor={`${formId}-dep-time-${idx}`} className="field-label">
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-dep-time-${idx}`} className={fieldLabelClass}>
                         Departure time (optional)
                       </label>
                       <MomentField
@@ -677,13 +702,13 @@ export function TransportFormModal({
                         onChange={(value) => updateSegment(seg.clientKey, { departureTime: value })}
                       />
                       {errorFor(`segments[${idx}].departureTime`) && (
-                        <p className="field-error">{errorFor(`segments[${idx}].departureTime`)}</p>
+                        <p className={fieldErrorClass}>{errorFor(`segments[${idx}].departureTime`)}</p>
                       )}
                     </div>
                   </div>
 
-                  <div className="field">
-                    <label htmlFor={`${formId}-dep-tz-${idx}`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-dep-tz-${idx}`} className={fieldLabelClass}>
                       Departure time zone
                     </label>
                     <TimeZoneCombobox
@@ -697,8 +722,8 @@ export function TransportFormModal({
                     />
                   </div>
 
-                  <div className="field">
-                    <label htmlFor={`${formId}-arr-loc-${idx}`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-arr-loc-${idx}`} className={fieldLabelClass}>
                       Arrival endpoint
                     </label>
                     <LocationSearch
@@ -723,9 +748,9 @@ export function TransportFormModal({
                     />
                   </div>
 
-                  <div className="field-grid-2">
-                    <div className="field">
-                      <label htmlFor={`${formId}-arr-date-${idx}`} className="field-label">
+                  <div className={fieldGrid2Class}>
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-arr-date-${idx}`} className={fieldLabelClass}>
                         Arrival date
                       </label>
                       <MomentField
@@ -735,11 +760,11 @@ export function TransportFormModal({
                         onChange={(value) => updateSegment(seg.clientKey, { arrivalDate: value })}
                       />
                       {errorFor(`segments[${idx}].arrivalDate`) && (
-                        <p className="field-error">{errorFor(`segments[${idx}].arrivalDate`)}</p>
+                        <p className={fieldErrorClass}>{errorFor(`segments[${idx}].arrivalDate`)}</p>
                       )}
                     </div>
-                    <div className="field">
-                      <label htmlFor={`${formId}-arr-time-${idx}`} className="field-label">
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-arr-time-${idx}`} className={fieldLabelClass}>
                         Arrival time (optional)
                       </label>
                       <MomentField
@@ -749,16 +774,16 @@ export function TransportFormModal({
                         onChange={(value) => updateSegment(seg.clientKey, { arrivalTime: value })}
                       />
                       {errorFor(`segments[${idx}].arrivalTime`) && (
-                        <p className="field-error">{errorFor(`segments[${idx}].arrivalTime`)}</p>
+                        <p className={fieldErrorClass}>{errorFor(`segments[${idx}].arrivalTime`)}</p>
                       )}
                       {errorFor(`segments[${idx}].arrival`) && (
-                        <p className="field-error">{errorFor(`segments[${idx}].arrival`)}</p>
+                        <p className={fieldErrorClass}>{errorFor(`segments[${idx}].arrival`)}</p>
                       )}
                     </div>
                   </div>
 
-                  <div className="field">
-                    <label htmlFor={`${formId}-arr-tz-${idx}`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-arr-tz-${idx}`} className={fieldLabelClass}>
                       Arrival time zone
                     </label>
                     <TimeZoneCombobox
@@ -775,8 +800,8 @@ export function TransportFormModal({
           </fieldset>
 
           {tripBookings.length > 0 && (
-            <fieldset className="form-section">
-              <legend className="field-label">Linked confirmations (optional)</legend>
+            <fieldset className={formSectionClass}>
+              <legend className={fieldLabelClass}>Linked confirmations (optional)</legend>
               <div className="flex flex-col gap-3 max-h-60 overflow-y-auto p-3 rounded-field border border-solid
                      border-divider bg-surface-subtle" role="group" aria-label="Linked confirmations">
                 {tripBookings.map((booking) => (
@@ -789,7 +814,7 @@ export function TransportFormModal({
                     <span className="flex flex-col gap-0.5 min-w-0 flex-1">
                       <span className="text-[0.9375rem] font-semibold text-text-primary">{booking.title}</span>
                       {booking.referenceCode && (
-                        <span className="text-[0.8125rem] text-text-secondary tabular">{booking.referenceCode}</span>
+                        <span className="text-[0.8125rem] text-text-secondary tabular-nums">{booking.referenceCode}</span>
                       )}
                     </span>
                   </label>
@@ -798,13 +823,13 @@ export function TransportFormModal({
             </fieldset>
           )}
 
-          <div className="field">
-            <label htmlFor={`${formId}-notes`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-notes`} className={fieldLabelClass}>
               Notes
             </label>
             <textarea
               id={`${formId}-notes`}
-              className="textarea"
+              className={textareaClass}
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

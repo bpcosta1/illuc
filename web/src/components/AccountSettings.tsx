@@ -28,6 +28,14 @@ import {
   settingsRowTitleClass,
   settingsSymbolClass,
 } from "./settingsClasses";
+import {
+  btnClass,
+  fieldClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+} from "./uiClasses";
 
 const summaryTileClass =
   "[@container_(max-width:_700px)]:min-h-0 [@container_(max-width:_700px)]:gap-2.5 flex flex-col items-stretch " +
@@ -192,14 +200,14 @@ export function AccountSettings({
         </div>
 
         <form onSubmit={(e) => void handleProfileSubmit(e)} className="flex items-end gap-3 mt-5.5 [@media_(max-width:_760px)]:flex-wrap [@media_(max-width:_760px)]:mt-4.5" noValidate>
-          <div className="field flex-1 min-w-0 [@media_(max-width:_760px)]:flex-[1_0_100%]">
-            <label htmlFor={`${formId}-display-name`} className="field-label">
+          <div className={`${fieldClass} flex-1 min-w-0 [@media_(max-width:_760px)]:flex-[1_0_100%]`}>
+            <label htmlFor={`${formId}-display-name`} className={fieldLabelClass}>
               Display name
             </label>
             <input
               id={`${formId}-display-name`}
               type="text"
-              className="input min-h-11.5"
+              className={inputClass({ minHeight: "min-h-11.5" })}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               maxLength={80}
@@ -209,7 +217,7 @@ export function AccountSettings({
 
           <button
             type="submit"
-            className="btn btn-primary btn-compact min-h-11.5 flex-none"
+            className={btnClass("primary", { compact: true, minHeight: "min-h-11.5", className: "flex-none" })}
             disabled={savingProfile}
           >
             <span>{savingProfile ? "Saving..." : "Save profile"}</span>
@@ -217,13 +225,13 @@ export function AccountSettings({
         </form>
 
         {profileError && (
-          <div className="inline-banner inline-banner--error mt-4" role="alert">
+          <div className={inlineBannerClass("error", "mt-4")} role="alert">
             <AlertIcon size={18} />
             <span>{profileError}</span>
           </div>
         )}
         {profileSaved && (
-          <div className="inline-banner inline-banner--info mt-4" role="status">
+          <div className={inlineBannerClass("info", "mt-4")} role="status">
             <CheckIcon size={18} />
             <span>{profileSaved}</span>
           </div>
@@ -265,13 +273,13 @@ export function AccountSettings({
             {passwordOpen && (
               <div id={passwordPanelId} className="px-0 pt-1 pb-6 flex flex-col gap-4">
                 {passwordError && (
-                  <div className="inline-banner inline-banner--error" role="alert">
+                  <div className={inlineBannerClass("error")} role="alert">
                     <AlertIcon size={18} />
                     <span>{passwordError}</span>
                   </div>
                 )}
                 {passwordSaved && (
-                  <div className="inline-banner inline-banner--info" role="status">
+                  <div className={inlineBannerClass("info")} role="status">
                     <CheckIcon size={18} />
                     <span>{passwordSaved}</span>
                   </div>
@@ -279,17 +287,17 @@ export function AccountSettings({
 
                 <form
                   onSubmit={(e) => void handlePasswordSubmit(e)}
-                  className="form-stack"
+                  className={formStackClass}
                   noValidate
                 >
-                  <div className="field">
-                    <label htmlFor={`${formId}-current-pw`} className="field-label">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${formId}-current-pw`} className={fieldLabelClass}>
                       Current password
                     </label>
                     <input
                       id={`${formId}-current-pw`}
                       type="password"
-                      className="input"
+                      className={inputClass()}
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
                       autoComplete="current-password"
@@ -298,14 +306,14 @@ export function AccountSettings({
                   </div>
 
                   <div className="grid grid-cols-2 gap-3.5 [@media_(max-width:_760px)]:p-4.5">
-                    <div className="field">
-                      <label htmlFor={`${formId}-new-pw`} className="field-label">
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-new-pw`} className={fieldLabelClass}>
                         New password
                       </label>
                       <input
                         id={`${formId}-new-pw`}
                         type="password"
-                        className="input"
+                        className={inputClass()}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         autoComplete="new-password"
@@ -316,14 +324,14 @@ export function AccountSettings({
                       />
                     </div>
 
-                    <div className="field">
-                      <label htmlFor={`${formId}-confirm-pw`} className="field-label">
+                    <div className={fieldClass}>
+                      <label htmlFor={`${formId}-confirm-pw`} className={fieldLabelClass}>
                         Confirm new password
                       </label>
                       <input
                         id={`${formId}-confirm-pw`}
                         type="password"
-                        className="input"
+                        className={inputClass()}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         autoComplete="new-password"
@@ -337,7 +345,7 @@ export function AccountSettings({
                   <div>
                     <button
                       type="submit"
-                      className="btn btn-primary btn-compact"
+                      className={btnClass("primary", { compact: true })}
                       disabled={savingPassword}
                     >
                       <span>{savingPassword ? "Updating password..." : "Update password"}</span>

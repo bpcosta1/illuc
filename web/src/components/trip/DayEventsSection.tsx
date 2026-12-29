@@ -212,7 +212,7 @@ export function DayEventsTopSection({
                 <BedIcon size={15} />
               </span>
               <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                <span className="text-[0.75rem] font-[650] text-text-secondary tabular">
+                <span className="text-[0.75rem] font-[650] text-text-secondary tabular-nums">
                   {timeText ? `Check-out ${timeText}` : "Check-out"}
                   {stay.tentative ? " · Tentative" : ""}
                 </span>
@@ -273,7 +273,7 @@ export function DayEventsTopSection({
                 {stay.needsReview ? <AlertIcon size={15} /> : <BedIcon size={15} />}
               </span>
               <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                <span className="text-[0.75rem] font-[650] text-text-secondary tabular">
+                <span className="text-[0.75rem] font-[650] text-text-secondary tabular-nums">
                   {timeText ? `Check-in ${timeText}` : "Check-in"}
                   {nights ? ` · ${nights}` : ""}
                   {stay.tentative ? " · Tentative" : ""}
@@ -389,7 +389,7 @@ function TransportEventRow({
           <TransportModeIcon mode={effectiveMode} size={15} />
         </span>
         <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <span className="text-[0.75rem] font-[650] text-text-secondary tabular">{kicker}</span>
+          <span className="text-[0.75rem] font-[650] text-text-secondary tabular-nums">{kicker}</span>
           <strong className="text-[0.9rem] font-[650] text-text-primary wrap-anywhere">{transport.title}</strong>
           {(routeText || carrierText) && (
             <span className="text-[0.8125rem] text-text-secondary wrap-anywhere">

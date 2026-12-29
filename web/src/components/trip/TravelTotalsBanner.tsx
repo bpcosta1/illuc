@@ -28,7 +28,9 @@ export function TravelTotalsBanner({ legs, compact = false }: TravelTotalsBanner
 
   return (
     <div
-      className={`travel-totals-banner tabular${compact ? " travel-totals-banner--compact" : ""}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border border-solid border-divider bg-surface-subtle px-2.5 py-1 text-text-secondary tabular-nums ${
+        compact ? "mx-3 mt-1 mb-0.5 text-[0.75rem]" : "mt-1.5 text-[0.8125rem]"
+      }`}
       role="status"
     >
       {totals.singleMode === "cycling" ? (
@@ -68,7 +70,7 @@ export function DayTravelSummary({ stopCount, legs, collapsed, onToggle }: {
   });
 
   return (
-    <button className={`${planDaySummaryClass} tabular`} type="button" aria-expanded={!collapsed}
+    <button className={`${planDaySummaryClass} tabular-nums`} type="button" aria-expanded={!collapsed}
       title={summary ?? undefined} onClick={onToggle}>
       <span>{stopCount} {stopCount === 1 ? "stop" : "stops"}</span>
       {modes.length > 0 && (

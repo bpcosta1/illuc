@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TravelLegMode } from "../../api/types";
 import type { CandidateNeighborPreview, NeighborScheduleIssue } from "../../lib/schedulePlanning";
 import { AlertIcon, ClockIcon } from "../Icons";
+import { btnLinkClass, inputClass, pillClass } from "../uiClasses";
 
 interface ScheduleImpactPreviewProps {
   preview: CandidateNeighborPreview;
@@ -42,50 +43,54 @@ export function ScheduleImpactPreview({
   if (items.length === 0) return null;
 
   return (
-    <div className="schedule-impact-card" role="region" aria-label="Neighboring schedule impact">
-      <div className="schedule-impact-header">
+    <div
+      className="flex flex-col gap-2 p-3 border border-solid border-divider rounded-button bg-surface-subtle"
+      role="region"
+      aria-label="Neighboring schedule impact"
+    >
+      <div className="flex items-center gap-1.5 text-[0.875rem] text-text-primary">
         <ClockIcon size={15} />
         <strong>Schedule fit preview</strong>
       </div>
-      <div className="schedule-impact-list">
+      <div className="flex flex-col gap-2">
         {items.map(({ label, issue }) => {
           const kept = keptIds.has(issue.id);
           return (
             <div
               key={issue.id}
-              className={`schedule-impact-item schedule-impact-item--${issue.severity}`}
+              className="flex flex-col gap-1.5 p-2 rounded-field border border-solid border-divider bg-surface"
             >
-              <div className="schedule-impact-row">
+              <div className="flex items-start gap-2">
                 <AlertIcon size={15} />
-                <div className="schedule-impact-copy">
-                  <div className="schedule-impact-meta">
-                    <span className="schedule-impact-direction">{label}</span>
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[0.8125rem] font-semibold">{label}</span>
                     {issue.shortfallMinutes != null && (
-                      <span className="pill pill--sunset tabular">
+                      <span className={pillClass("sunset", "tabular-nums")}>
                         {issue.shortfallMinutes} min short
                       </span>
                     )}
                     {issue.targetIsFixed && (
-                      <span className="pill">Fixed confirmation</span>
+                      <span className={pillClass()}>Fixed confirmation</span>
                     )}
-                    {kept && <span className="pill">Conflict kept</span>}
+                    {kept && <span className={pillClass()}>Conflict kept</span>}
                   </div>
-                  <p className="schedule-impact-message">{issue.message}</p>
+                  <p className="m-0 text-[0.8125rem] text-text-secondary">{issue.message}</p>
                 </div>
               </div>
               {!kept && (
-                <div className="schedule-impact-actions">
+                <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
                   {onAdjustTime && (
                     <button
                       type="button"
-                      className="btn-link"
+                      className={btnLinkClass()}
                       onClick={() => onAdjustTime(issue)}
                     >
                       Adjust time
                     </button>
                   )}
                   {onMoveStop && (
-                    <button type="button" className="btn-link" onClick={onMoveStop}>
+                    <button type="button" className={btnLinkClass()} onClick={onMoveStop}>
                       Move day
                     </button>
                   )}
@@ -96,7 +101,7 @@ export function ScheduleImpactPreview({
                     />
                   )}
                   {issue.severity === "conflict" && (
-                    <button type="button" className="btn-link" onClick={() => onKeepConflict(issue.id)}>
+                    <button type="button" className={btnLinkClass()} onClick={() => onKeepConflict(issue.id)}>
                       Keep conflict
                     </button>
                   )}
@@ -128,19 +133,19 @@ function PreviewModeChoice({ issue, onApply }: {
   const minutes = Number(raw);
   const valid = mode !== "transit" || (Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440);
   if (!open) {
-    return <button type="button" className="btn-link" onClick={() => setOpen(true)}>Change mode</button>;
+    return <button type="button" className={btnLinkClass()} onClick={() => setOpen(true)}>Change mode</button>;
   }
   return (
     <>
-      <select className="input input--compact" aria-label="Travel mode" value={mode}
+      <select className={inputClass({ size: "compact" })} aria-label="Travel mode" value={mode}
         onChange={(event) => setMode(event.target.value as TravelLegMode)}>
         {modes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       {mode === "transit" && (
-        <input className="input input--compact duration-custom-input" type="number" min={1} max={1440}
+        <input className={inputClass({ size: "compact", width: "w-[84px]", minHeight: "min-h-8", padding: "px-2 py-1" })} type="number" min={1} max={1440}
           aria-label="Public transport minutes" value={raw} onChange={(event) => setRaw(event.target.value)} />
       )}
-      <button type="button" className="btn-link" disabled={!valid} onClick={() => {
+      <button type="button" className={btnLinkClass()} disabled={!valid} onClick={() => {
         onApply(mode, mode === "transit" ? minutes : undefined);
         setOpen(false);
       }}>Apply</button>

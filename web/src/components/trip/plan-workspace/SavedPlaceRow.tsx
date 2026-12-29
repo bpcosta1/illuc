@@ -184,7 +184,7 @@ export function SavedPlaceRow({
             <button
               key={match.stop.id}
               type="button"
-              className={`${savedPlaceInlinePlannedClass} tabular`}
+              className={`${savedPlaceInlinePlannedClass} tabular-nums`}
               onClick={() => onViewStopInItinerary(match.stop)}
             >
               <CheckIcon size={14} />

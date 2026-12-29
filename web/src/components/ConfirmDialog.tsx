@@ -1,5 +1,6 @@
 import { AlertIcon } from "./Icons";
 import { Modal } from "./Modal";
+import { btnClass, dialogActionsClass, inlineBannerClass } from "./uiClasses";
 
 interface ConfirmDialogProps {
   title: string;
@@ -30,13 +31,13 @@ export function ConfirmDialog({
       onClose={busy ? () => undefined : onCancel}
       size="compact"
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </button>
           <button
             type="button"
-            className={`btn ${destructive ? "btn-danger" : "btn-primary"}`}
+            className={btnClass(destructive ? "danger" : "primary")}
             onClick={onConfirm}
             disabled={busy}
           >
@@ -45,9 +46,9 @@ export function ConfirmDialog({
         </div>
       }
     >
-      <p className="confirm-message">{message}</p>
+      <p className="m-0 mb-4 text-[0.90625rem] leading-[1.5] text-text-primary wrap-anywhere">{message}</p>
       {error && (
-        <div className="inline-banner inline-banner--error" role="alert">
+        <div className={inlineBannerClass("error")} role="alert">
           <AlertIcon size={18} />
           <span>{error}</span>
         </div>

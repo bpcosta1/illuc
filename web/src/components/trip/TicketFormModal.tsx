@@ -39,6 +39,25 @@ import {
   bookingCheckClass,
   bookingDisabledCheckClass,
 } from "./bookingCheckClasses";
+import {
+  btnClass,
+  categoryGridClass,
+  categoryPillClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  formSectionClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  segmentedBtnClass,
+  segmentedClass,
+  subPanelClass,
+  subPanelTitleClass,
+} from "../uiClasses";
 
 type TicketSourceMode = "keep" | "file" | "url";
 
@@ -440,14 +459,14 @@ export function TicketFormModal({
       onClose={saving ? () => undefined : onClose}
       size="wide"
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || readingFile || !online}
           >
             {saving
@@ -461,21 +480,21 @@ export function TicketFormModal({
         </div>
       }
     >
-      <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+      <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)} noValidate>
         {!online && (
-          <div className="inline-banner" role="status">
+          <div className={inlineBannerClass()} role="status">
             <WifiOffIcon size={18} />
             <span>You are offline. Reconnect to upload or update tickets.</span>
           </div>
         )}
 
         {staleConflict && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span style={{ flex: 1 }}>{staleConflict}</span>
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className={btnClass("secondary", { compact: true })}
               onClick={() => void handleReloadLatest()}
               disabled={reloading || !online}
             >
@@ -486,20 +505,20 @@ export function TicketFormModal({
         )}
 
         {(validationError || submitError) && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{validationError ?? submitError}</span>
           </div>
         )}
 
         {canChooseBooking && (
-          <div className="field">
-            <label htmlFor={`${formId}-booking`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-booking`} className={fieldLabelClass}>
               Booking
             </label>
             <select
               id={`${formId}-booking`}
-              className="input"
+              className={inputClass()}
               value={targetBookingId}
               onChange={(e) => handleTargetBookingChange(e.target.value)}
             >
@@ -515,17 +534,17 @@ export function TicketFormModal({
         )}
 
         {isCreatingNewBooking && (
-          <div className="sub-panel">
-            <p className="sub-panel-title">New booking details</p>
-            <div className="field">
-              <label htmlFor={`${formId}-new-booking-title`} className="field-label">
+          <div className={subPanelClass}>
+            <p className={subPanelTitleClass}>New booking details</p>
+            <div className={fieldClass}>
+              <label htmlFor={`${formId}-new-booking-title`} className={fieldLabelClass}>
                 Booking title
               </label>
               <input
                 id={`${formId}-new-booking-title`}
                 data-initial-focus=""
                 type="text"
-                className="input"
+                className={inputClass()}
                 value={newBookingTitle}
                 onChange={(e) => setNewBookingTitle(e.target.value)}
                 placeholder="e.g. Palácio da Bolsa"
@@ -533,7 +552,7 @@ export function TicketFormModal({
                 required
               />
             </div>
-            <div className="category-grid" role="radiogroup" aria-label="New booking category">
+            <div className={categoryGridClass} role="radiogroup" aria-label="New booking category">
               {BOOKING_CATEGORIES.map((cat) => {
                 const selected = newBookingCategory === cat;
                 return (
@@ -542,7 +561,7 @@ export function TicketFormModal({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    className={`category-pill${selected ? " category-pill--selected" : ""}`}
+                    className={categoryPillClass(selected)}
                     onClick={() => setNewBookingCategory(cat)}
                   >
                     <BookingCategoryIcon category={cat} size={16} />
@@ -554,15 +573,15 @@ export function TicketFormModal({
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor={`${formId}-label`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-label`} className={fieldLabelClass}>
             Ticket label
           </label>
           <input
             id={`${formId}-label`}
             data-initial-focus={isCreatingNewBooking ? undefined : ""}
             type="text"
-            className="input"
+            className={inputClass()}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="e.g. Admission, Outbound boarding pass, Seat 14A"
@@ -571,8 +590,8 @@ export function TicketFormModal({
           />
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-event`} className="field-label">Segment, stay, or visit (optional)</label>
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-event`} className={fieldLabelClass}>Segment, stay, or visit (optional)</label>
           <select id={`${formId}-event`} className="select" value={eventTarget} onChange={(e) => setEventTarget(e.target.value)}>
             <option value="">Entire booking</option>
             {(snapshot.stays ?? []).map((stay) => (
@@ -597,27 +616,27 @@ export function TicketFormModal({
               <option key={`stop:${stop.id}`} value={`stop:${stop.id}`}>{stop.title} · {formatLocalDateLong(group.date)}</option>
             )))}
           </select>
-          <p className="field-hint">Saving also links this event to the booking.</p>
+          <p className={fieldHintClass}>Saving also links this event to the booking.</p>
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-valid-from`} className="field-label">Valid from (optional)</label>
-          <input id={`${formId}-valid-from`} type="datetime-local" step="1" className="input" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-valid-from`} className={fieldLabelClass}>Valid from (optional)</label>
+          <input id={`${formId}-valid-from`} type="datetime-local" step="1" className={inputClass()} value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
         </div>
-        <div className="field">
-          <label htmlFor={`${formId}-valid-until`} className="field-label">Valid until (optional)</label>
-          <input id={`${formId}-valid-until`} type="datetime-local" step="1" className="input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
-          <p className="field-hint">Times use {getBrowserTimeZone()}.</p>
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-valid-until`} className={fieldLabelClass}>Valid until (optional)</label>
+          <input id={`${formId}-valid-until`} type="datetime-local" step="1" className={inputClass()} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+          <p className={fieldHintClass}>Times use {getBrowserTimeZone()}.</p>
         </div>
 
         {isCreatingNewBooking && (
-        <fieldset className="form-section">
-          <legend className="field-label">Associated itinerary stops (optional)</legend>
-          <p className="field-hint">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>Associated itinerary stops (optional)</legend>
+          <p className={fieldHintClass}>
             Choose the stops covered by the new booking.
           </p>
           {stopGroups.length === 0 ? (
-            <p className="field-hint">
+            <p className={fieldHintClass}>
               No itinerary stops yet. You can save this ticket now and link it to a stop later.
             </p>
           ) : (
@@ -649,7 +668,7 @@ export function TicketFormModal({
                         />
                         <span className="flex flex-col gap-0.5 min-w-0 flex-1">
                           <span className="text-[0.9375rem] font-semibold text-text-primary">{stop.title}</span>
-                          <span className="text-[0.8125rem] text-text-secondary tabular">
+                          <span className="text-[0.8125rem] text-text-secondary tabular-nums">
                             {STOP_CATEGORY_LABELS[stop.category]}
                             {timeSummary ? ` · ${timeSummary}` : ""}
                           </span>
@@ -665,13 +684,13 @@ export function TicketFormModal({
 
         )}
 
-        <fieldset className="form-section">
-          <legend className="field-label">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>
             {mode === "edit" ? "Ticket file or issuer link" : "Ticket source"}
           </legend>
 
           <div
-            className="segmented"
+            className={segmentedClass}
             style={{
               gridTemplateColumns: mode === "edit" ? "repeat(3, minmax(0, 1fr))" : "1fr 1fr",
             }}
@@ -683,7 +702,7 @@ export function TicketFormModal({
                 type="button"
                 role="radio"
                 aria-checked={sourceMode === "keep"}
-                className={`segmented-btn${sourceMode === "keep" ? " segmented-btn--selected" : ""}`}
+                className={segmentedBtnClass(sourceMode === "keep")}
                 onClick={() => setSourceMode("keep")}
               >
                 Keep current
@@ -693,7 +712,7 @@ export function TicketFormModal({
               type="button"
               role="radio"
               aria-checked={sourceMode === "file"}
-              className={`segmented-btn${sourceMode === "file" ? " segmented-btn--selected" : ""}`}
+              className={segmentedBtnClass(sourceMode === "file")}
               onClick={() => setSourceMode("file")}
             >
               {mode === "edit" ? "Replace file" : "Original file"}
@@ -702,7 +721,7 @@ export function TicketFormModal({
               type="button"
               role="radio"
               aria-checked={sourceMode === "url"}
-              className={`segmented-btn${sourceMode === "url" ? " segmented-btn--selected" : ""}`}
+              className={segmentedBtnClass(sourceMode === "url")}
               onClick={() => setSourceMode("url")}
             >
               {mode === "edit" ? "Replace with link" : "Issuer link"}
@@ -710,7 +729,7 @@ export function TicketFormModal({
           </div>
 
           {sourceMode === "keep" && initialTicket && (
-            <p className="field-hint">
+            <p className={fieldHintClass}>
               Retaining current {formatTicketMediaLabel(initialTicket)}
               {initialTicket.sizeBytes ? ` (${formatFileSize(initialTicket.sizeBytes)})` : ""}.
             </p>
@@ -718,7 +737,7 @@ export function TicketFormModal({
 
           {sourceMode === "file" && (
             <div className="flex flex-col gap-2 p-4 rounded-field border border-dashed border-divider bg-surface-subtle">
-              <label htmlFor={`${formId}-file`} className="field-label">
+              <label htmlFor={`${formId}-file`} className={fieldLabelClass}>
                 Choose original file (PDF, JPEG, or PNG, max 8 MiB)
               </label>
               <input
@@ -728,15 +747,15 @@ export function TicketFormModal({
                 accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
                 onChange={(e) => void handleFileChange(e)}
               />
-              {readingFile && <p className="field-hint">Checking file...</p>}
+              {readingFile && <p className={fieldHintClass}>Checking file...</p>}
               {selectedFile && (
-                <p className="field-hint tabular">
+                <p className={`${fieldHintClass} tabular-nums`}>
                   Ready: <strong>{selectedFile.name}</strong> ({selectedFile.mediaType} ·{" "}
                   {formatFileSize(selectedFile.sizeBytes)})
                 </p>
               )}
               {fileError && (
-                <p className="field-error" role="alert">
+                <p className={fieldErrorClass} role="alert">
                   {fileError}
                 </p>
               )}
@@ -744,19 +763,19 @@ export function TicketFormModal({
           )}
 
           {sourceMode === "url" && (
-            <div className="field">
-              <label htmlFor={`${formId}-issuer-url`} className="field-label">
+            <div className={fieldClass}>
+              <label htmlFor={`${formId}-issuer-url`} className={fieldLabelClass}>
                 Issuer ticket URL
               </label>
               <input
                 id={`${formId}-issuer-url`}
                 type="url"
-                className="input"
+                className={inputClass()}
                 value={issuerUrl}
                 onChange={(e) => setIssuerUrl(e.target.value)}
                 placeholder="https://airline.example/pass/..."
               />
-              <p className="field-hint">
+              <p className={fieldHintClass}>
                 Recommended for passes with rotating barcodes or airline wallet apps. Restricted to
                 your selected recipients.
               </p>
@@ -764,14 +783,14 @@ export function TicketFormModal({
           )}
         </fieldset>
 
-        <fieldset className="form-section">
-          <legend className="field-label">
+        <fieldset className={formSectionClass}>
+          <legend className={fieldLabelClass}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <UsersIcon size={16} />
               <span>Ticket holder(s)</span>
             </span>
           </legend>
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Assigning a holder helps travelers find their ticket. It does not transfer ownership
             with the issuer.
           </p>
@@ -802,16 +821,16 @@ export function TicketFormModal({
           </div>
         </fieldset>
 
-        <fieldset className="form-section">
-          <div className="field-label-row">
-            <legend className="field-label">
+        <fieldset className={formSectionClass}>
+          <div className={fieldLabelRowClass}>
+            <legend className={fieldLabelClass}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <LockIcon size={16} />
                 <span>Who can open this ticket</span>
               </span>
             </legend>
           </div>
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             Private by default. Only you and the people checked below can open this file or link
             (viewers can be granted read access).
           </p>

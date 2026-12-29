@@ -37,6 +37,16 @@ import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
 import { DayEventsTopSection } from "./DayEventsSection";
 import { Attribution } from "../maps/Attribution";
+import {
+  btnClass,
+  emptyJournalCardClass,
+  emptyJournalCopyClass,
+  emptyJournalIconClass,
+  emptyJournalTitleClass,
+  metaTextClass,
+  mutedCopyClass,
+  pillClass,
+} from "../uiClasses";
 import { TravelLegConnector } from "./TravelLegConnector";
 import { TravelTotalsBanner } from "./TravelTotalsBanner";
 
@@ -196,14 +206,14 @@ export function TripItineraryTab({
 
   return (
     <div
-      className="container trip-tab-page max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
+      className="w-full mx-auto px-[var(--gutter)] trip-tab-page max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
       aria-label="Plan view"
       data-stop-panel
       data-dragging={drag ? true : undefined}
     >
       {activeDateSummary && (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[0.9375rem] font-[650] text-text-secondary tabular">{activeDateSummary}</span>
+          <span className="text-[0.9375rem] font-[650] text-text-secondary tabular-nums">{activeDateSummary}</span>
         </div>
       )}
 
@@ -235,7 +245,7 @@ export function TripItineraryTab({
                   aria-hidden="true"
                   style={{ backgroundColor: dayColor(idx) }}
                 />
-                <span className="tabular">
+                <span className="tabular-nums">
                   {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
                 </span>
               </button>
@@ -245,12 +255,12 @@ export function TripItineraryTab({
       )}
 
       {daySlots.length === 0 ? (
-        <div className="empty-journal-card">
-          <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
-          <h3 className="empty-journal-title">
+        <div className={emptyJournalCardClass}>
+          <img src={iconUrl} alt="" width={48} height={48} className={emptyJournalIconClass} />
+          <h3 className={emptyJournalTitleClass}>
             {isUndated ? "No dates set yet" : "No stops yet"}
           </h3>
-          <p className="empty-journal-copy">
+          <p className={emptyJournalCopyClass}>
             {isUndated
               ? canEdit
                 ? "Collect places in Saved while dates are open, or set trip dates when you are ready to plan day by day."
@@ -261,12 +271,12 @@ export function TripItineraryTab({
           </p>
           <div className="mb-[var(--spacing,0.25rem)] flex flex-wrap items-center justify-center gap-2">
             {canEdit && isUndated && onSetDates && (
-              <button type="button" className="btn btn-primary" onClick={onSetDates}>
+              <button type="button" className={btnClass("primary")} onClick={onSetDates}>
                 Set dates
               </button>
             )}
             {isUndated && onGoToSaved && (
-              <button type="button" className="btn btn-secondary" onClick={onGoToSaved}>
+              <button type="button" className={btnClass("secondary")} onClick={onGoToSaved}>
                 Go to Saved
               </button>
             )}
@@ -280,7 +290,7 @@ export function TripItineraryTab({
           )}
         </div>
       ) : (
-        <div className="day-sections">
+        <div className="flex flex-col gap-8">
           {visibleSlots.map((slot) => {
             const color = dayColor(daySlots.indexOf(slot));
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
@@ -312,24 +322,24 @@ export function TripItineraryTab({
             return (
               <section
                 key={slot.date}
-                className="day-section"
+                className="flex flex-col gap-4"
                 data-drop-day={slot.date}
                 data-drop-end={gap === slot.stops.length || undefined}
                 aria-labelledby={`day-heading-${slot.date}`}
               >
-                <div className="day-section-header">
-                  <div className="day-section-title-wrap">
-                    <div className="day-section-badges">
+                <div className="flex items-end justify-between gap-4 flex-wrap pb-3 border-b [border-bottom-style:solid] border-b-divider">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {slot.dayNumber && (
-                        <span className="pill pill--selected tabular">Day {slot.dayNumber}</span>
+                        <span className={pillClass("selected", "tabular-nums")}>Day {slot.dayNumber}</span>
                       )}
                       {slot.isOutsideTripRange && (
-                        <span className="pill pill--sunset">Outside trip dates</span>
+                        <span className={pillClass("sunset")}>Outside trip dates</span>
                       )}
-                      {slot.title && <span className="meta-text tabular">{longDate}</span>}
+                      {slot.title && <span className={`${metaTextClass} tabular-nums`}>{longDate}</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <h3 id={`day-heading-${slot.date}`} className="day-section-title tabular">
+                      <h3 id={`day-heading-${slot.date}`} className="m-0 text-[1.25rem] leading-[1.3] font-semibold tabular-nums">
                         {slot.title || longDate}
                       </h3>
                       {canEdit && onEditDay && (
@@ -399,13 +409,13 @@ export function TripItineraryTab({
                   />
                 )}
                 {displayedStops.length === 0 ? (
-                  <div className="empty-day-card">
-                    <p className="muted-copy">
+                  <div className="px-6 py-5 rounded-surface bg-surface border border-dashed border-divider flex items-center justify-between gap-4 flex-wrap">
+                    <p className={mutedCopyClass}>
                       {drag ? "Drop stop here" : "No stops planned for this day yet."}
                     </p>
                   </div>
                 ) : (
-                  <ol className="timeline-list">
+                  <ol className="list-none m-0 p-0 flex flex-col gap-4">
                     {displayedStops.map((stop, idx) => {
                       const fullIndex = slot.stops.indexOf(stop);
                       const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;

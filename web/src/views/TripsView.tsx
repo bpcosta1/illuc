@@ -23,6 +23,16 @@ import {
 } from "../components/Icons";
 import { TripFormModal } from "../components/TripFormModal";
 import { UpdateNoticeCard } from "../components/UpdateNoticeCard";
+import {
+  bannerBodyClass,
+  btnClass,
+  emptyJournalCardClass,
+  emptyJournalCopyClass,
+  emptyJournalIconClass,
+  emptyJournalTitleClass,
+  inlineBannerClass,
+  mutedCopyClass,
+} from "../components/uiClasses";
 
 const indexHeaderClass =
   "index-header flex items-center justify-between px-[6%] py-5 border-b [border-bottom-style:solid] border-b-divider " +
@@ -30,11 +40,18 @@ const indexHeaderClass =
   "[@media_(max-width:_700px)]:py-2.5";
 
 const sectionBarActionsClass =
-  "section-bar-actions [@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:fixed " +
+  "flex items-center gap-3 [@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:fixed " +
   "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:bottom-[calc(16px_+_env(safe-area-inset-bottom))] " +
   "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[inset-inline:16px] " +
   "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:z-3 " +
   "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[box-shadow:0_12px_0_16px_var(--color-canvas)]";
+
+const tripCardClass =
+  "rounded-surface bg-surface border border-solid border-divider shadow-soft " +
+  "[transition:transform_var(--transition-fast),box-shadow_var(--transition-fast),border-color_var(--transition-fast)] overflow-hidden";
+
+const metaChipClass =
+  "inline-flex items-center gap-1.5 text-[0.875rem] leading-[1.38] text-text-secondary";
 
 const tripFilterClass =
   "flex items-center gap-8 border-b [border-bottom-style:solid] border-b-divider mb-7 [&_button]:min-h-12 " +
@@ -147,7 +164,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
   const visible = showPast ? past : upcoming;
 
   return (
-    <div className="page-shell">
+    <div className="min-h-screen flex flex-col pb-12">
       <header className={indexHeaderClass}>
         <a
           href="/"
@@ -165,21 +182,21 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         <UserMenu onSettings={onSettings} />
       </header>
 
-      <main id="main-content" className="container page-content trips-home max-w-295 [padding-block:48px_80px] [@media_(max-width:_700px)]:[padding-block:26px_104px]">
+      <main id="main-content" className="w-full mx-auto px-[var(--gutter)] trips-home max-w-295 flex flex-col gap-6 [padding-block:48px_80px] [@media_(max-width:_700px)]:[padding-block:26px_104px]">
         {!online && (
-          <div className="inline-banner inline-banner--connection" role="status">
+          <div className={inlineBannerClass("connection")} role="status">
             <WifiOffIcon size={18} />
             <span>You appear to be offline. Editing requires a connection to your Illuc server.</span>
           </div>
         )}
 
         {(loading || trips.length > 0 || error) && (
-          <div className="section-bar">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
             <h1 className="m-0 text-[clamp(2.25rem,4vw,3.25rem)] tracking-[-.065em] leading-[1.1]">My trips</h1>
             <div className={sectionBarActionsClass}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className={btnClass("primary")}
                 onClick={() => setShowNewTrip(true)}
               >
                 <PlusIcon size={18} />
@@ -190,12 +207,12 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         )}
 
         {error && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
-            <span className="banner-body">{error}</span>
+            <span className={bannerBodyClass}>{error}</span>
             <button
               type="button"
-              className="btn btn-secondary btn-compact"
+              className={btnClass("secondary", { compact: true })}
               onClick={() => void loadTrips()}
             >
               <RefreshIcon size={15} />
@@ -205,27 +222,27 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         )}
 
         {loading ? (
-          <div className="trip-grid" aria-busy="true" aria-label="Loading trips">
+          <div className="grid grid-cols-1 gap-5 min-[720px]:grid-cols-2 min-[1080px]:grid-cols-3" aria-busy="true" aria-label="Loading trips">
             {[1, 2, 3].map((idx) => (
-              <div key={idx} className="trip-card trip-card--skeleton" aria-hidden="true">
-                <div className="skeleton-line skeleton-line--title" />
-                <div className="skeleton-line skeleton-line--meta" />
-                <div className="skeleton-line skeleton-line--body" />
+              <div key={idx} className={`${tripCardClass} p-6 flex flex-col gap-3`} aria-hidden="true">
+                <div className="rounded-lg bg-surface-subtle h-6 w-[68%]" />
+                <div className="rounded-lg bg-surface-subtle h-4 w-[52%]" />
+                <div className="rounded-lg bg-surface-subtle h-9 w-[92%]" />
               </div>
             ))}
           </div>
         ) : trips.length === 0 && !error ? (
-          <section className="empty-journal-card" aria-labelledby="empty-trips-heading">
-            <img src={iconUrl} alt="" width={56} height={56} className="empty-journal-icon" />
-            <h3 id="empty-trips-heading" className="empty-journal-title">
+          <section className={emptyJournalCardClass} aria-labelledby="empty-trips-heading">
+            <img src={iconUrl} alt="" width={56} height={56} className={emptyJournalIconClass} />
+            <h3 id="empty-trips-heading" className={emptyJournalTitleClass}>
               Where to next?
             </h3>
-            <p className="empty-journal-copy">
+            <p className={emptyJournalCopyClass}>
               Start with a destination. Add stops, flights and bookings as your plans take shape.
             </p>
             <button
               type="button"
-              className="btn btn-primary"
+              className={btnClass("primary")}
               onClick={() => setShowNewTrip(true)}
             >
               <PlusIcon size={18} />
@@ -238,7 +255,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
               <button type="button" aria-pressed={!showPast} onClick={() => setFilter("upcoming")}>Upcoming {upcoming.length}</button>
               <button type="button" aria-pressed={showPast} onClick={() => setFilter("past")}>Past {past.length}</button>
             </nav>
-            {!visible.length && <p className="muted-copy">{showPast ? "No past trips." : "No upcoming trips."}</p>}
+            {!visible.length && <p className={mutedCopyClass}>{showPast ? "No past trips." : "No upcoming trips."}</p>}
             {visible.map((trip, index) => {
               const featured = !showPast && index === 0;
               const dayCount = computeTripDayCount(trip.startDate, trip.endDate);
@@ -253,8 +270,8 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                     <div className={tripCopyClass}>
                       {featured && <span className="text-[.75rem] uppercase tracking-[.14em] font-[680]">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
                       <h3 className={tripCardTitleClass}>{trip.title}</h3>
-                      <div className="trip-card-meta">
-                        <span className="meta-chip tabular">
+                      <div className="flex flex-wrap gap-[8px_16px]">
+                        <span className={`${metaChipClass} tabular-nums`}>
                           <CalendarIcon size={15} />
                           <span>
                             {formatDateRange(trip.startDate, trip.endDate)}
@@ -262,7 +279,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                           </span>
                         </span>
 
-                        <span className="meta-chip tabular">
+                        <span className={`${metaChipClass} tabular-nums`}>
                           <MapPinIcon size={15} />
                           <span>
                             {trip.stopCount} {trip.stopCount === 1 ? "stop" : "stops"}
@@ -270,14 +287,14 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                         </span>
 
                         {trip.homeTimeZone && (
-                          <span className="meta-chip" title={trip.homeTimeZone}>
+                          <span className={metaChipClass} title={trip.homeTimeZone}>
                             <GlobeIcon size={15} />
                             <span>{getTimeZoneEntry(trip.homeTimeZone)?.city ?? trip.homeTimeZone} time</span>
                           </span>
                         )}
 
                         {(trip.memberCount > 1 || trip.role !== "owner") && (
-                          <span className="meta-chip tabular">
+                          <span className={`${metaChipClass} tabular-nums`}>
                             <UsersIcon size={15} />
                             <span>
                               {trip.role === "owner"
@@ -291,7 +308,9 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                       </div>
 
                       {trip.description && (
-                        <p className="trip-card-description [@media_(max-width:_700px)]:[.index-trip_&]:hidden">{trip.description}</p>
+                        <p className="m-0 text-[0.9375rem] leading-[1.5] text-text-secondary line-clamp-2 wrap-anywhere [@media_(max-width:_700px)]:[.index-trip_&]:hidden">
+                          {trip.description}
+                        </p>
                       )}
                     </div>
                     <span className={openTripClass}>{featured && "Open trip"}<ArrowRightIcon size={18} /></span>

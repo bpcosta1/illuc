@@ -349,7 +349,7 @@ export function TimeZoneCombobox({
             id={listboxId}
             role="listbox"
             aria-label="Time zones"
-            className={`tz-listbox tz-listbox--${floating?.placement ?? "bottom"}`}
+            className={`tz-listbox${floating?.placement === "top" ? " tz-listbox--top" : ""} z-220 flex flex-col overflow-hidden rounded-button border border-solid border-divider bg-surface text-text-primary shadow-dialog`}
             style={
               floating?.style ?? {
                 position: "fixed",
@@ -361,18 +361,21 @@ export function TimeZoneCombobox({
             }
           >
             {results.length === 0 ? (
-              <div className="tz-empty" role="status">
+              <div className="px-4 py-5 text-[0.9375rem] leading-[1.45] text-text-secondary text-center" role="status">
                 No matching time zones for "{query.trim()}". Try a country, nearby major city, or
                 UTC offset.
               </div>
             ) : (
               <>
                 {!effectiveSearchQuery && (
-                  <div className="tz-listbox-header" aria-hidden="true">
+                  <div
+                    className="px-4 py-2 text-[0.75rem] font-semibold text-text-secondary bg-surface-subtle border-b [border-bottom-style:solid] border-b-divider shrink-0"
+                    aria-hidden="true"
+                  >
                     Popular & nearby zones - type any city or country
                   </div>
                 )}
-                <div className="tz-option-list">
+                <div className="overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] p-1 flex flex-col gap-0.5">
                   {results.map((item, idx) => {
                     const isSelected = canonicalSelected === item.entry.id;
                     const isActive = idx === clampedActiveIndex;
@@ -384,8 +387,14 @@ export function TimeZoneCombobox({
                         aria-selected={isSelected}
                         data-option-index={idx}
                         data-active={isActive ? "true" : undefined}
-                        className={`tz-option${isActive ? " tz-option--active" : ""}${
-                          isSelected ? " tz-option--selected" : ""
+                        className={`flex items-center justify-between gap-3 min-h-12 px-3 py-2 rounded-field cursor-pointer [transition:background-color_var(--transition-fast)] ${
+                          isSelected && isActive
+                            ? "bg-selected [box-shadow:inset_0_0_0_1px_var(--color-action)]"
+                            : isSelected
+                              ? "bg-selected"
+                              : isActive
+                                ? "bg-surface-subtle"
+                                : ""
                         }`}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onMouseDown={(e) => {
@@ -394,9 +403,11 @@ export function TimeZoneCombobox({
                         }}
                         onClick={() => selectOption(item.entry.id)}
                       >
-                        <div className="tz-option-main">
-                          <span className="tz-option-label">{item.entry.label}</span>
-                          <span className="tz-option-sub">
+                        <div className="min-w-0 flex-1 flex flex-col gap-px">
+                          <span className="text-[0.9375rem] leading-[1.35] font-semibold text-text-primary overflow-hidden text-ellipsis whitespace-nowrap">
+                            {item.entry.label}
+                          </span>
+                          <span className="text-[0.8125rem] leading-[1.35] text-text-secondary overflow-hidden text-ellipsis whitespace-nowrap">
                             <span>{item.entry.id}</span>
                             {item.entry.regionDetail && item.entry.id !== "UTC" && (
                               <>
@@ -406,10 +417,16 @@ export function TimeZoneCombobox({
                             )}
                           </span>
                         </div>
-                        <div className="tz-option-aside">
-                          <span className="tz-offset-pill tabular">{item.offsetLabel}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-pill border border-solid border-divider text-[0.75rem] font-semibold whitespace-nowrap tabular-nums ${
+                              isSelected ? "bg-surface text-text-primary" : "bg-canvas text-text-secondary"
+                            }`}
+                          >
+                            {item.offsetLabel}
+                          </span>
                           {isSelected && (
-                            <span className="tz-option-check" aria-hidden="true">
+                            <span className="inline-flex items-center text-action" aria-hidden="true">
                               <CheckIcon size={16} />
                             </span>
                           )}
@@ -425,15 +442,24 @@ export function TimeZoneCombobox({
         )
       : null;
 
+  const tzActionBtnClass =
+    "inline-flex items-center justify-center w-9 h-9 p-0 border-0 rounded-[10px] bg-transparent text-text-secondary shrink-0 " +
+    "[transition:background-color_var(--transition-fast),color_var(--transition-fast),transform_var(--transition-fast)] " +
+    "enabled:hover:bg-surface-subtle enabled:hover:text-text-primary";
+
   return (
-    <div ref={containerRef} className="tz-combobox">
+    <div ref={containerRef} className="flex flex-col gap-1.5 min-w-0">
       <div
         ref={controlRef}
-        className={`tz-combobox-control${isOpen ? " tz-combobox-control--open" : ""}${
-          ariaInvalid ? " tz-combobox-control--invalid" : ""
+        className={`flex items-center gap-1 w-full min-h-[var(--field-height)] pl-2.5 pr-1.5 py-0 rounded-field border border-solid text-text-primary [transition:border-color_var(--transition-fast),background-color_var(--transition-fast),box-shadow_var(--transition-fast)] ${
+          ariaInvalid
+            ? `border-danger focus-within:border-danger focus-within:shadow-[var(--focus-ring-danger)] ${isOpen ? "bg-surface" : "bg-canvas"}`
+            : isOpen
+              ? "border-action bg-surface shadow-[var(--focus-ring)]"
+              : "border-divider bg-canvas hover:[&:not(:focus-within)]:border-[var(--color-field-border-hover)] focus-within:border-action focus-within:bg-surface focus-within:shadow-[var(--focus-ring)]"
         }`}
       >
-        <span className="tz-search-icon" aria-hidden="true">
+        <span className="inline-flex items-center justify-center text-text-secondary shrink-0" aria-hidden="true">
           <SearchIcon size={16} />
         </span>
 
@@ -442,7 +468,7 @@ export function TimeZoneCombobox({
           id={id}
           type="text"
           role="combobox"
-          className="tz-combobox-input"
+          className="flex-1 min-w-0 w-full min-h-[calc(var(--field-height)-2px)] p-1 border-0 bg-transparent text-text-primary text-[0.875rem] leading-[1.45] focus:outline-none placeholder:text-text-secondary/80"
           value={inputValue}
           onChange={(e) => handleInputChange(e.target.value)}
           onFocus={handleInputFocus}
@@ -473,7 +499,10 @@ export function TimeZoneCombobox({
         />
 
         {!isEditing && selectedOffset && (
-          <span className="tz-inline-offset tabular" aria-hidden="true">
+          <span
+            className="shrink-0 px-2 py-0.5 rounded-pill bg-surface-subtle border border-solid border-divider text-text-secondary text-[0.75rem] font-semibold whitespace-nowrap tabular-nums"
+            aria-hidden="true"
+          >
             {selectedOffset.offsetLabel}
           </span>
         )}
@@ -481,7 +510,7 @@ export function TimeZoneCombobox({
         {showClear && (
           <button
             type="button"
-            className="tz-action-btn"
+            className={tzActionBtnClass}
             aria-label="Clear time zone"
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleClear}
@@ -492,7 +521,7 @@ export function TimeZoneCombobox({
 
         <button
           type="button"
-          className={`tz-action-btn tz-chevron-btn${isOpen ? " tz-chevron-btn--open" : ""}`}
+          className={`${tzActionBtnClass} [&_svg]:[transition:transform_var(--transition-fast)]${isOpen ? " [&_svg]:rotate-180" : ""}`}
           tabIndex={-1}
           aria-label={isOpen ? "Close time zone options" : "Show time zone options"}
           aria-expanded={isOpen}
@@ -505,7 +534,7 @@ export function TimeZoneCombobox({
       </div>
 
       {selectedEntry && selectedOffset && (
-        <p className="tz-selected-caption tabular">
+        <p className="tz-selected-caption m-0 text-[0.8125rem] leading-[1.38] text-text-secondary tabular-nums">
           <span>{selectedEntry.id}</span>
           <span aria-hidden="true"> · </span>
           <span>

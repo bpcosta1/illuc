@@ -30,6 +30,31 @@ import { LocationSearch } from "./maps/LocationSearch";
 import { Modal } from "./Modal";
 import { TimeZoneCombobox } from "./TimeZoneCombobox";
 import { FixedConfirmationShiftNotice } from "./trip/FixedConfirmationShiftNotice";
+import {
+  btnClass,
+  btnLinkClass,
+  checkboxRowClass,
+  conflictCardActionsClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  conflictServerSummaryClass,
+  conflictSummaryLabelClass,
+  conflictSummaryNoteClass,
+  conflictSummaryValueClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldHintClass,
+  fieldLabelClass,
+  fieldLabelRowClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  requiredMarkClass,
+  textareaClass,
+} from "./uiClasses";
 
 interface TripFormModalProps {
   mode: "create" | "edit";
@@ -279,14 +304,14 @@ export function TripFormModal({
       onClose={saving ? () => undefined : onClose}
       size="medium"
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={handleCancel} disabled={saving}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || !confirmed || (Boolean(conflict) && !conflict?.reloadedTrip)}
           >
             {saveButtonLabel}
@@ -294,14 +319,14 @@ export function TripFormModal({
         </div>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="form-stack" noValidate>
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className={formStackClass} noValidate>
         {conflict && (
-          <div className="conflict-card" role="alert">
-            <div className="conflict-card-header">
+          <div className={conflictCardClass} role="alert">
+            <div className={conflictCardHeaderClass}>
               <AlertIcon size={20} />
               <div>
-                <h3 className="conflict-card-title">Trip updated on another device</h3>
-                <p className="conflict-card-copy">
+                <h3 className={conflictCardTitleClass}>Trip updated on another device</h3>
+                <p className={conflictCardCopyClass}>
                   {conflict.reloadedTrip
                     ? `Latest server version (rev ${conflict.reloadedTrip.revision}) is loaded below. Your draft is still intact - review and save your draft, or discard it.`
                     : `Your edit was based on rev ${conflict.expectedRevision ?? baseRevision}${
@@ -312,9 +337,9 @@ export function TripFormModal({
             </div>
 
             {conflict.reloadedTrip && (
-              <div className="conflict-server-summary">
-                <p className="conflict-summary-label">Latest saved on server</p>
-                <p className="conflict-summary-value">
+              <div className={conflictServerSummaryClass}>
+                <p className={conflictSummaryLabelClass}>Latest saved on server</p>
+                <p className={conflictSummaryValueClass}>
                   <strong>{conflict.reloadedTrip.title}</strong> ·{" "}
                   {formatDateRange(conflict.reloadedTrip.startDate, conflict.reloadedTrip.endDate)}
                   {conflict.reloadedTrip.homeTimeZone
@@ -322,16 +347,16 @@ export function TripFormModal({
                     : ""}
                 </p>
                 {conflict.reloadedTrip.description && (
-                  <p className="conflict-summary-note">{conflict.reloadedTrip.description}</p>
+                  <p className={conflictSummaryNoteClass}>{conflict.reloadedTrip.description}</p>
                 )}
               </div>
             )}
 
-            <div className="conflict-card-actions">
+            <div className={conflictCardActionsClass}>
               {!conflict.reloadedTrip && onReloadLatest && (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className={btnClass("primary")}
                   onClick={() => void handleReloadKeepDraft()}
                   disabled={reloading}
                 >
@@ -342,7 +367,7 @@ export function TripFormModal({
               {onReloadLatest && (
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className={btnClass("secondary")}
                   onClick={() => void handleDiscardAndReload()}
                   disabled={reloading}
                 >
@@ -354,7 +379,7 @@ export function TripFormModal({
         )}
 
         {submitError && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{submitError}</span>
           </div>
@@ -379,20 +404,20 @@ export function TripFormModal({
               {zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone ? (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                   onClick={() => setDraft((prev) => ({ ...prev, homeTimeZone: zone }))}
                 >
                   <GlobeIcon size={14} />
                   <span>Use {formatTimeZoneFriendly(zone)} ({zone})</span>
                 </button>
               ) : zone && isValidIanaTimeZone(zone) && zone === draft.homeTimeZone ? (
-                <span className="field-hint">
+                <span className={fieldHintClass}>
                   Time zone confirmed: {formatTimeZoneFriendly(zone)} ({zone})
                 </span>
               ) : null}
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() => setDraft((prev) => ({ ...prev, destination: null }))}
               >
                 Clear destination
@@ -401,16 +426,16 @@ export function TripFormModal({
           </div>
         )}
         {fieldErrors.filter(({ field }) => field === "destination" || field.startsWith("destination.")).map(({ field, message }) => (
-          <p key={field} className="field-error" role="alert">{message}</p>
+          <p key={field} className={fieldErrorClass} role="alert">{message}</p>
         ))}
-        <div className="field">
-          <label htmlFor={`${formId}-title`} className="field-label">
-            Trip name <span className="required-mark">*</span>
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
+            Trip name <span className={requiredMarkClass}>*</span>
           </label>
           <input
             id={`${formId}-title`}
             type="text"
-            className="input"
+            className={inputClass()}
             value={draft.title}
             onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
             placeholder="e.g. Lisbon to Tokyo Autumn"
@@ -420,7 +445,7 @@ export function TripFormModal({
             aria-describedby={errorFor("title") ? `${formId}-title-err` : undefined}
           />
           {errorFor("title") && (
-            <p id={`${formId}-title-err`} className="field-error" role="alert">
+            <p id={`${formId}-title-err`} className={fieldErrorClass} role="alert">
               {errorFor("title")}
             </p>
           )}
@@ -445,7 +470,7 @@ export function TripFormModal({
               <strong>Date change preview</strong>
               {canShiftFlexible && (
                 <div className="flex flex-col gap-2" role="radiogroup" aria-label="How to handle existing stops">
-                  <label className="checkbox-row">
+                  <label className={checkboxRowClass}>
                     <input
                       type="radio"
                       name={`${formId}-shift-mode`}
@@ -454,7 +479,7 @@ export function TripFormModal({
                     />
                     <span>Keep existing calendar dates (default)</span>
                   </label>
-                  <label className="checkbox-row">
+                  <label className={checkboxRowClass}>
                     <input
                       type="radio"
                       name={`${formId}-shift-mode`}
@@ -478,15 +503,15 @@ export function TripFormModal({
             </div>
           )}
 
-        <div className="field">
-          <div className="field-label-row">
-            <label htmlFor={`${formId}-tz`} className="field-label">
+        <div className={fieldClass}>
+          <div className={fieldLabelRowClass}>
+            <label htmlFor={`${formId}-tz`} className={fieldLabelClass}>
               Home time zone
             </label>
             {draft.homeTimeZone !== browserTimeZone && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() =>
                   setDraft((prev) => ({ ...prev, homeTimeZone: browserTimeZone }))
                 }
@@ -507,24 +532,24 @@ export function TripFormModal({
               errorFor("homeTimeZone") ? `${formId}-tz-err` : `${formId}-tz-hint`
             }
           />
-          <p id={`${formId}-tz-hint`} className="field-hint">
+          <p id={`${formId}-tz-hint`} className={fieldHintClass}>
             Default time zone for new stops. Each stop can still use its own departure and arrival
             zones.
           </p>
           {errorFor("homeTimeZone") && (
-            <p id={`${formId}-tz-err`} className="field-error" role="alert">
+            <p id={`${formId}-tz-err`} className={fieldErrorClass} role="alert">
               {errorFor("homeTimeZone")}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-description`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-description`} className={fieldLabelClass}>
             Notes & overview
           </label>
           <textarea
             id={`${formId}-description`}
-            className="textarea"
+            className={textareaClass}
             rows={4}
             value={draft.description}
             onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
@@ -533,7 +558,7 @@ export function TripFormModal({
             aria-invalid={Boolean(errorFor("description"))}
           />
           {errorFor("description") && (
-            <p className="field-error" role="alert">
+            <p className={fieldErrorClass} role="alert">
               {errorFor("description")}
             </p>
           )}
@@ -562,7 +587,7 @@ export function TripFormModal({
                   : "Undated - opens in Saved to collect ideas first"}
               </span>
             </div>
-            <label className="checkbox-row">
+            <label className={checkboxRowClass}>
               <input
                 type="checkbox"
                 checked={confirmed}

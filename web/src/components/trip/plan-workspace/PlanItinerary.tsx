@@ -36,6 +36,12 @@ import { useStopDrag } from "../useStopDrag";
 import { PlanStopRows } from "./PlanStopRows";
 import type { EditPlace } from "./types";
 
+import {
+  btnClass,
+  emptyJournalIconClass,
+  fieldHintClass,
+  mutedCopyClass,
+} from "../../uiClasses";
 import { planPaneHeaderClass, planReadingClass } from "./planPaneClasses";
 
 const planDayCardClass =
@@ -249,12 +255,12 @@ export function PlanItinerary({
                 alt=""
                 width={40}
                 height={40}
-                className="empty-journal-icon"
+                className={emptyJournalIconClass}
               />
               <h2 className="m-0 text-[1.0625rem] font-bold">
                 {isUndatedTrip ? "No dates set yet" : "No stops yet"}
               </h2>
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {isUndatedTrip
                   ? canEdit
                     ? "Collect places in Saved while dates are open, or set trip dates when you are ready to plan day by day."
@@ -268,7 +274,7 @@ export function PlanItinerary({
                   {canEdit && onSetDates && (
                     <button
                       type="button"
-                      className="btn btn-primary btn-compact"
+                      className={btnClass("primary", { compact: true })}
                       onClick={onSetDates}
                     >
                       Set dates
@@ -277,7 +283,7 @@ export function PlanItinerary({
                   {onGoToSaved && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-compact"
+                      className={btnClass("secondary", { compact: true })}
                       onClick={onGoToSaved}
                     >
                       Go to Saved
@@ -524,7 +530,7 @@ export function PlanItinerary({
           {!showMapControls && <Attribution labels={travelCredits} />}
           {shownDays.some((slot) => slot.stops.length > 1) &&
             (capabilities?.routing === false || !autoTravelEnabled) && (
-              <p className="field-hint">
+              <p className={fieldHintClass}>
                 {autoTravelEnabled
                   ? "Travel estimates are unavailable."
                   : "Automatic travel estimates are off."}{" "}
@@ -533,7 +539,7 @@ export function PlanItinerary({
             )}
           {!showMapControls && configError && (
             <button
-              className="btn btn-secondary"
+              className={btnClass("secondary")}
               type="button"
               onClick={retryConfig}
             >
@@ -545,7 +551,7 @@ export function PlanItinerary({
             (!mapVisible || mapPhase === "failed") && (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={btnClass("secondary")}
                 onClick={() =>
                   setEdit({
                     point: bias ?? null,

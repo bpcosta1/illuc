@@ -14,6 +14,12 @@ interface ModalProps {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const modalPanelSizeClasses = {
+  compact: "min-[640px]:max-w-[480px]",
+  medium: "min-[640px]:max-w-[600px]",
+  wide: "min-[640px]:max-w-[760px]",
+} as const;
+
 export function Modal({
   title,
   subtitle,
@@ -94,7 +100,7 @@ export function Modal({
 
   return (
     <div
-      className={`modal-backdrop ${classes?.backdrop ?? ""}`}
+      className={`modal-backdrop fixed inset-0 z-100 bg-[rgba(15,15,15,0.54)] flex items-end justify-center p-0 min-[640px]:items-center min-[640px]:p-6 ${classes?.backdrop ?? ""}`}
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
@@ -104,32 +110,50 @@ export function Modal({
     >
       <div
         ref={panelRef}
-        className={`modal-panel modal-panel--${size} ${classes?.panel ?? ""}`}
+        className={`modal-panel w-full max-h-[94vh] bg-surface text-text-primary border border-solid border-divider rounded-t-surface rounded-b-none shadow-dialog flex flex-col overflow-hidden min-[640px]:rounded-surface min-[640px]:max-h-[90vh] ${modalPanelSizeClasses[size]} ${classes?.panel ?? ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        <div className={`modal-header ${classes?.header ?? ""}`}>
-          <div className="modal-header-copy">
-            <h2 id={titleId} className={`modal-title ${classes?.title ?? ""}`}>
+        <div
+          className={`flex items-start justify-between gap-3 pt-[18px] px-[22px] pb-3.5 border-b [border-bottom-style:solid] border-b-divider ${classes?.header ?? ""}`}
+        >
+          <div className="min-w-0">
+            <h2
+              id={titleId}
+              className={`m-0 text-[1.125rem] leading-[1.28] tracking-[-0.025em] font-bold ${classes?.title ?? ""}`}
+            >
               {title}
             </h2>
-            {subtitle && <p className="modal-subtitle">{subtitle}</p>}
+            {subtitle && (
+              <p className="mt-[3px] mx-0 mb-0 text-[0.8125rem] leading-[1.4] text-text-secondary wrap-anywhere">
+                {subtitle}
+              </p>
+            )}
           </div>
           <button
             type="button"
-            className="btn-icon"
+            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] p-0 border border-solid border-transparent rounded-[10px] -mt-0.5 -mr-1 bg-transparent text-text-secondary [transition:background-color_var(--transition-fast),color_var(--transition-fast)] enabled:[&:hover]:bg-surface-subtle enabled:[&:hover]:text-text-primary"
             onClick={() => onCloseRef.current()}
             aria-label="Close dialog"
           >
             <CloseIcon size={20} />
           </button>
         </div>
-        <div ref={bodyRef} className="modal-body">
+        <div
+          ref={bodyRef}
+          className="modal-body flex-1 overflow-y-auto px-[22px] py-[18px] [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent]"
+        >
           {children}
         </div>
-        {footer && <div className={`modal-footer ${classes?.footer ?? ""}`}>{footer}</div>}
+        {footer && (
+          <div
+            className={`px-[22px] py-3.5 border-t [border-top-style:solid] border-t-divider bg-surface [&_.btn]:min-h-9.5 [&_.btn]:px-4 [&_.btn]:py-0 [&_.btn]:text-[0.84375rem] ${classes?.footer ?? ""}`}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

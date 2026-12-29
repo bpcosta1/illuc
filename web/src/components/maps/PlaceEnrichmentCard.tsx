@@ -163,7 +163,7 @@ export function PlaceEnrichmentCard({
               {enrichment.phone && (
                 <a
                   href={`tel:${enrichment.phone.replace(/\s+/g, "")}`}
-                  className="text-text-secondary underline decoration-divider underline-offset-2 hover:text-text-primary tabular"
+                  className="text-text-secondary underline decoration-divider underline-offset-2 hover:text-text-primary tabular-nums"
                 >
                   {enrichment.phone}
                 </a>

@@ -361,7 +361,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                         <span className={settingsMutedChipClass}>Invite only</span>
                       )}
                       {isAdmin && adminSummary && (
-                        <span className={`${settingsMutedChipClass} tabular`}>
+                        <span className={`${settingsMutedChipClass} tabular-nums`}>
                           {adminSummary.userCount}{" "}
                           {adminSummary.userCount === 1 ? "account" : "accounts"}
                           {adminSummary.pendingInviteCount > 0

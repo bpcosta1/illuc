@@ -11,6 +11,7 @@ import {
   type SearchScopeArea,
 } from "../../lib/searchScope";
 import { BookmarkIcon, CloseIcon, MapPinIcon, SearchIcon } from "../Icons";
+import { btnLinkClass, fieldErrorClass, fieldHintClass, fieldLabelClass, inputClass } from "../uiClasses";
 import { Attribution } from "./Attribution";
 
 const searchMatchesClass =
@@ -362,7 +363,7 @@ export function LocationSearch({
         }
       }}
     >
-      <label className={hideLabel ? "sr-only" : "field-label"} htmlFor={id}>
+      <label className={hideLabel ? "sr-only" : fieldLabelClass} htmlFor={id}>
         {label}
       </label>
       <div className={placeSearchInputClass}>
@@ -387,7 +388,7 @@ export function LocationSearch({
           aria-keyshortcuts={shortcut ? "Control+K Meta+K" : undefined}
           aria-activedescendant={expanded && options[active] ? id + "-" + active : undefined}
           type="text"
-          className="input"
+          className={inputClass()}
           autoComplete="off"
           maxLength={160}
           aria-controls={id + "-results"}
@@ -509,7 +510,7 @@ export function LocationSearch({
         {statusText && (
           <div className="search-status-row">
             <p
-              className={hasError ? "field-error" : "field-hint"}
+              className={hasError ? fieldErrorClass : fieldHintClass}
               role={hasError ? "alert" : "status"}
             >
               {statusText}
@@ -517,7 +518,7 @@ export function LocationSearch({
             {!hasError && !pending && activeArea && provider && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => applyScope({ mode: "anywhere" }, true)}
               >

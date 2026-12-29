@@ -186,7 +186,7 @@ export function SavedPlaceDayPicker({
                       <CheckIcon size={14} className="text-[#2d6843] [:root[data-resolved-theme=dark]_&]:text-[#84dfa2]" aria-hidden="true" />
                     )}
                   </span>
-                  <span className="text-[0.8125rem] text-text-secondary tabular">{dateLabel}</span>
+                  <span className="text-[0.8125rem] text-text-secondary tabular-nums">{dateLabel}</span>
                 </button>
               );
             })}

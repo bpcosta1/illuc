@@ -22,6 +22,26 @@ import { AlertIcon, ArrowRightIcon, ClockIcon, RefreshIcon } from "./Icons";
 import { Modal } from "./Modal";
 import { FixedConfirmationShiftNotice } from "./trip/FixedConfirmationShiftNotice";
 import { ScheduleImpactPreview } from "./trip/ScheduleImpactPreview";
+import {
+  btnClass,
+  checkboxRowClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  metaTextClass,
+  mutedCopyClass,
+  mutedInlineClass,
+  pillClass,
+  segmentedBtnClass,
+  segmentedClass,
+} from "./uiClasses";
 
 interface MoveStopModalProps {
   snapshot: TripSnapshot;
@@ -253,14 +273,14 @@ export function MoveStopModal({
       onClose={onClose}
       size="compact"
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={
               busy ||
               conflictRev !== null ||
@@ -273,21 +293,21 @@ export function MoveStopModal({
         </div>
       }
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="form-stack">
+      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className={formStackClass}>
         {conflictRev !== null ? (
-          <div className="conflict-card" role="alert">
-            <div className="conflict-card-header">
+          <div className={conflictCardClass} role="alert">
+            <div className={conflictCardHeaderClass}>
               <AlertIcon size={18} />
               <div>
-                <h3 className="conflict-card-title">Itinerary changed elsewhere</h3>
-                <p className="conflict-card-copy">
+                <h3 className={conflictCardTitleClass}>Itinerary changed elsewhere</h3>
+                <p className={conflictCardCopyClass}>
                   Reload revision {conflictRev} to move this stop safely. Your chosen day is kept.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              className="btn btn-primary"
+              className={btnClass("primary")}
               onClick={() => void handleReload()}
               disabled={busy}
             >
@@ -297,7 +317,7 @@ export function MoveStopModal({
           </div>
         ) : (
           error && (
-            <div className="inline-banner inline-banner--error" role="alert">
+            <div className={inlineBannerClass("error")} role="alert">
               <AlertIcon size={18} />
               <span>{error}</span>
             </div>
@@ -305,9 +325,9 @@ export function MoveStopModal({
         )}
 
         {daySlots.length > 0 && (
-          <div className="field">
-            <span className="field-label">Trip days</span>
-            <div className="move-day-list">
+          <div className={fieldClass}>
+            <span className={fieldLabelClass}>Trip days</span>
+            <div className="flex flex-col gap-2 max-h-[240px] overflow-y-auto">
               {daySlots.map((slot) => {
                 const pill = formatLocalDatePill(slot.date);
                 const selected = targetDayDate === slot.date;
@@ -315,7 +335,9 @@ export function MoveStopModal({
                   <button
                     key={slot.date}
                     type="button"
-                    className={`move-day-option ${selected ? "move-day-option--selected" : ""}`}
+                    className={`flex items-center justify-between gap-3 min-h-12 px-4 py-2 rounded-field border border-solid text-left ${
+                      selected ? "bg-selected border-action" : "border-divider bg-canvas"
+                    }`}
                     onClick={() => {
                       setTargetDayDate(slot.date);
                       if (slot.date !== initialTargetDay && placement === "custom") {
@@ -323,14 +345,14 @@ export function MoveStopModal({
                       }
                     }}
                   >
-                    <span className="move-day-main">
+                    <span className="flex flex-col text-[0.875rem]">
                       <strong>
                         {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
                         {slot.title ? ` · ${slot.title}` : ""}
                       </strong>
-                      <span className="muted-inline">{formatLocalDateLong(slot.date)}</span>
+                      <span className={mutedInlineClass}>{formatLocalDateLong(slot.date)}</span>
                     </span>
-                    <span className="pill tabular">
+                    <span className={pillClass("default", "tabular-nums")}>
                       {slot.stops.length} {slot.stops.length === 1 ? "stop" : "stops"}
                     </span>
                   </button>
@@ -340,8 +362,8 @@ export function MoveStopModal({
           </div>
         )}
 
-        <div className="field">
-          <label htmlFor={`${formId}-date`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-date`} className={fieldLabelClass}>
             Or choose any calendar date
           </label>
           <MomentField
@@ -358,19 +380,19 @@ export function MoveStopModal({
           />
         </div>
 
-        <fieldset className="field">
-          <legend className="field-label">Placement on that day</legend>
-          <div className="segmented">
+        <fieldset className={fieldClass}>
+          <legend className={fieldLabelClass}>Placement on that day</legend>
+          <div className={segmentedClass}>
             <button
               type="button"
-              className={`segmented-btn ${placement === "start" ? "segmented-btn--selected" : ""}`}
+              className={segmentedBtnClass(placement === "start")}
               onClick={() => setPlacement("start")}
             >
               Start of day
             </button>
             <button
               type="button"
-              className={`segmented-btn ${placement === "end" ? "segmented-btn--selected" : ""}`}
+              className={segmentedBtnClass(placement === "end")}
               onClick={() => setPlacement("end")}
             >
               End of day
@@ -386,20 +408,20 @@ export function MoveStopModal({
             </div>
 
             {clearTimes ? (
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 Scheduled times will be removed. This stop will move to{" "}
                 <strong>{formatLocalDateLong(cleanTargetDay)}</strong> as an untimed stop.
               </p>
             ) : (
-              <div className="flex flex-col gap-1.5 tabular">
+              <div className="flex flex-col gap-1.5 tabular-nums">
                 <div className="flex items-center justify-between flex-wrap gap-[6px_12px] text-[0.84375rem]">
-                  <span className="meta-text">Current</span>
+                  <span className={metaTextClass}>Current</span>
                   <span>
                     {formatLocalDatePill(stop.dayDate).monthDay} · {currentRangeText}
                   </span>
                 </div>
                 <div className="flex items-center justify-between flex-wrap gap-[6px_12px] text-[0.84375rem] text-text-primary">
-                  <span className="meta-text">
+                  <span className={metaTextClass}>
                     <ArrowRightIcon size={13} /> New
                   </span>
                   <span>
@@ -407,21 +429,21 @@ export function MoveStopModal({
                       {formatLocalDatePill(cleanTargetDay).monthDay} · {nextRangeText}
                     </strong>
                     {nextSchedule?.dayOffsetBadge && (
-                      <span className="pill pill--sunset"> {nextSchedule.dayOffsetBadge}</span>
+                      <span className={pillClass("sunset")}> {nextSchedule.dayOffsetBadge}</span>
                     )}
                     {nextSchedule?.durationText && (
-                      <span className="pill"> {nextSchedule.durationText}</span>
+                      <span className={pillClass()}> {nextSchedule.durationText}</span>
                     )}
                   </span>
                 </div>
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   Clock times, time zones, and overnight offsets are preserved.
                 </p>
               </div>
             )}
 
             {!clearTimes && movePreview.warnings.length > 0 && (
-              <div className="inline-banner inline-banner--error" role="alert">
+              <div className={inlineBannerClass("error")} role="alert">
                 <AlertIcon size={16} />
                 <div>
                   {movePreview.warnings.map((warning) => (
@@ -433,7 +455,7 @@ export function MoveStopModal({
               </div>
             )}
 
-            <label className="checkbox-row">
+            <label className={checkboxRowClass}>
               <input
                 type="checkbox"
                 checked={clearTimes}

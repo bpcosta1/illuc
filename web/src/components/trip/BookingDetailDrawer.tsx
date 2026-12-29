@@ -27,6 +27,7 @@ import {
   TrashIcon,
 } from "../Icons";
 import { bookingBadgeClass, bookingPillActionClass, ticketListClass } from "./bookingControlStyles";
+import { fieldHintClass, metaTextClass, pillClass } from "../uiClasses";
 import {
   formatBookingDetailSchedule,
   formatFileSize,
@@ -214,11 +215,11 @@ export function BookingDetailDrawer({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className={`pill pill--category pill--${activeBooking.category}`}>
+            <span className={pillClass("category", `pill--${activeBooking.category}`)}>
               <BookingCategoryIcon category={activeBooking.category} size={14} />
               <span>{BOOKING_CATEGORY_LABELS[activeBooking.category]}</span>
             </span>
-            {activeBooking.isLegacy && <span className="pill">Stop reference</span>}
+            {activeBooking.isLegacy && <span className={pillClass()}>Stop reference</span>}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -296,7 +297,7 @@ export function BookingDetailDrawer({
         <div className="flex flex-col gap-1.5">
           <h3 className="m-0 text-[1.5rem] leading-[1.22] font-[750] tracking-[-0.025em] text-text-primary wrap-anywhere">{activeBooking.title}</h3>
           {activeSchedule && (
-            <p className="m-0 text-[0.9375rem] leading-[1.45] text-text-secondary tabular">{activeSchedule}</p>
+            <p className="m-0 text-[0.9375rem] leading-[1.45] text-text-secondary tabular-nums">{activeSchedule}</p>
           )}
           {activeAddress && entry.linkedStops.length <= 1 && (
             <p className="m-0 text-[0.9375rem] leading-[1.45] text-text-secondary">{activeAddress}</p>
@@ -310,7 +311,7 @@ export function BookingDetailDrawer({
               <AlertIcon size={16} />
               <span>Confirmed time differs from plan</span>
             </span>
-            <ul className="m-0 pl-5 flex flex-col gap-1 text-text-secondary tabular">
+            <ul className="m-0 pl-5 flex flex-col gap-1 text-text-secondary tabular-nums">
               {entry.discrepancies.map((item) => (
                 <li key={item.stop.id}>
                   <strong>{item.stop.title}</strong>: Booked {item.bookedText} - Planned{" "}
@@ -403,7 +404,7 @@ export function BookingDetailDrawer({
                         <span className={bookingBadgeClass}>{legLabel}</span>{" "}
                         {stop.title}
                       </span>
-                      <span className="text-[0.8125rem] text-text-secondary tabular">
+                      <span className="text-[0.8125rem] text-text-secondary tabular-nums">
                         {dayNumber ? `Day ${dayNumber} · ` : ""}
                         {formatLocalDateLong(stop.dayDate)}
                         {timeText ? ` · ${timeText}` : ""}
@@ -443,7 +444,7 @@ export function BookingDetailDrawer({
         {entry.linkedStays.map((stay) => (
           <section key={stay.id} className="flex flex-col gap-2">
             {stay.title !== activeBooking.title && <strong>{stay.title}</strong>}
-            <p className="tabular">{staySchedule(stay)}</p>
+            <p className="tabular-nums">{staySchedule(stay)}</p>
             <p>{stay.location?.address ?? stay.location?.name}</p>
             {canManageBookings && onEditStay && (
               <button type="button" className={bookingPillActionClass} disabled={!online}
@@ -457,7 +458,7 @@ export function BookingDetailDrawer({
             {transport.segments.map((segment) => (
               <div key={segment.id}>
                 <strong>{segmentRoute(segment)}</strong>
-                <p className="tabular">{segmentSchedule(segment)}</p>
+                <p className="tabular-nums">{segmentSchedule(segment)}</p>
                 <p>{[segment.carrier, segment.serviceNumber].filter(Boolean).join(" ")}</p>
               </div>
             ))}
@@ -469,7 +470,7 @@ export function BookingDetailDrawer({
         ))}
         {entry.linkedStops.length === 0 && !entry.linkedStays.length && !entry.linkedTransports.length && !activeBooking.isLegacy && (
           <div className="flex flex-col gap-2">
-            <p className="field-hint">Not linked to a plan stop yet.</p>
+            <p className={fieldHintClass}>Not linked to a plan stop yet.</p>
             {canManageBookings && activeBooking.sourceBooking && (
               <button
                 type="button"
@@ -495,15 +496,15 @@ export function BookingDetailDrawer({
                 <div className="flex flex-col gap-1 min-w-0">
                   <span className="text-[0.8125rem] font-medium text-text-secondary">Confirmation reference</span>
                   {activeBooking.provider && (
-                    <span className="booking-provider">{activeBooking.provider}</span>
+                    <span className="text-[0.875rem] font-semibold text-text-primary">{activeBooking.provider}</span>
                   )}
                   {activeBooking.referenceCode ? (
                     <code className="font-mono text-[1.25rem] leading-[1.3] font-semibold tracking-[0.02em] text-text-primary
-                            wrap-anywhere tabular">
+                            wrap-anywhere tabular-nums">
                       {activeBooking.referenceCode}
                     </code>
                   ) : (
-                    <span className="meta-text">No reference code</span>
+                    <span className={metaTextClass}>No reference code</span>
                   )}
                 </div>
 
@@ -635,7 +636,7 @@ export function BookingDetailDrawer({
                               </span>
                               {forMe && <span className={bookingBadgeClass}>Mine</span>}
                             </span>
-                            <span className="text-[0.8125rem] text-text-secondary wrap-anywhere tabular">
+                            <span className="text-[0.8125rem] text-text-secondary wrap-anywhere tabular-nums">
                               {ticket.holderIds.length > 0 ? `${ticket.label} · ` : ""}
                               {isFileTicket
                                 ? online

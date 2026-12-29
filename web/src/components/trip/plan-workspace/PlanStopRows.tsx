@@ -1,4 +1,5 @@
 import { Fragment,type CSSProperties } from "react";
+import { btnLinkClass } from "../../uiClasses";
 import type {
 ItineraryStop,
 MapsConfig,
@@ -379,7 +380,7 @@ export function PlanStopRows({
           }}
         >
           <span
-            className={`${planStopPinClass} tabular`}
+            className={`${planStopPinClass} tabular-nums`}
             style={point ? { backgroundColor: dayTint } : undefined}
           >
             {point ? (
@@ -393,12 +394,12 @@ export function PlanStopRows({
               {hasEyebrow && (
                 <span className="flex flex-wrap items-center gap-[4px_6px] max-w-none mb-px">
                   {timeRangeText && (
-                    <span className="text-[0.78125rem] font-[650] text-text-primary leading-[1.3] tracking-[-0.01em] tabular">
+                    <span className="text-[0.78125rem] font-[650] text-text-primary leading-[1.3] tracking-[-0.01em] tabular-nums">
                       {timeRangeText}
                     </span>
                   )}
                   {showDuration && (
-                    <span className="inline-flex items-center gap-[5px] text-[0.75rem] font-medium leading-[1.3] text-text-secondary tabular">
+                    <span className="inline-flex items-center gap-[5px] text-[0.75rem] font-medium leading-[1.3] text-text-secondary tabular-nums">
                       {timeRangeText && (
                         <span className="opacity-55" aria-hidden="true">
                           ·
@@ -408,13 +409,13 @@ export function PlanStopRows({
                     </span>
                   )}
                   {showStayNights && stop.end?.date && (
-                    <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-text-secondary bg-surface-subtle border border-solid border-divider tabular">
+                    <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-text-secondary bg-surface-subtle border border-solid border-divider tabular-nums">
                       {stayNights}n · Out{" "}
                       {formatLocalDatePill(stop.end.date).monthDay}
                     </span>
                   )}
                   {showDayOffset && (
-                    <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-[color:var(--color-sunset-text)] bg-[var(--color-sunset-surface)] tabular">
+                    <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-[color:var(--color-sunset-text)] bg-[var(--color-sunset-surface)] tabular-nums">
                       {schedule.dayOffsetBadge}
                     </span>
                   )}
@@ -522,7 +523,7 @@ export function PlanStopRows({
           {canEdit && onSortDayByTime && (
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               disabled={busy}
               onClick={() => onSortDayByTime(slot)}
             >
@@ -532,7 +533,7 @@ export function PlanStopRows({
           {canEdit && (
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               disabled={busy}
               onClick={() => onEditStop(stop)}
             >
@@ -542,7 +543,7 @@ export function PlanStopRows({
           {canEdit && (
             <button
               type="button"
-              className="btn-link"
+              className={btnLinkClass()}
               disabled={busy}
               onClick={() => onMoveDayStop(stop)}
             >
@@ -556,7 +557,7 @@ export function PlanStopRows({
                 <button
                   key={issue.id}
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={() => onKeepConflict(issue.id)}
                 >
                   Keep conflict

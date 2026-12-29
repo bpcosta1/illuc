@@ -6,6 +6,7 @@ import {
 } from "../../api/types";
 import type { StopDraft } from "../../lib/drafts";
 import { CategoryIcon } from "../Icons";
+import { btnLinkClass } from "../uiClasses";
 
 interface StopCategoryFieldsProps {
   draft: StopDraft;
@@ -30,7 +31,7 @@ export function StopCategoryFields({
         </span>
         <button
           type="button"
-          className="btn-link"
+          className={btnLinkClass()}
           aria-expanded={showCategoryPicker}
           onClick={() => setShowCategoryPicker((prev) => !prev)}
         >

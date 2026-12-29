@@ -14,6 +14,7 @@ import {
   settingsRowTitleClass,
   settingsSymbolClass,
 } from "./settingsClasses";
+import { btnClass, inlineBannerClass, mutedCopyClass } from "./uiClasses";
 
 interface SessionsSettingsProps {
   initialSessions?: SessionInfo[] | null;
@@ -121,14 +122,14 @@ export function SessionsSettings({
       </section>
 
       {error && (
-        <div className="inline-banner inline-banner--error" role="alert">
+        <div className={inlineBannerClass("error")} role="alert">
           <AlertIcon size={18} />
           <span>{error}</span>
         </div>
       )}
 
       {statusMessage && (
-        <div className="inline-banner inline-banner--info" role="status">
+        <div className={inlineBannerClass("info")} role="status">
           <CheckIcon size={18} />
           <span>{statusMessage}</span>
         </div>
@@ -136,11 +137,11 @@ export function SessionsSettings({
 
       {loading && sessions.length === 0 ? (
         <section className={settingsCardClass}>
-          <p className="muted-copy">Loading active sessions...</p>
+          <p className={mutedCopyClass}>Loading active sessions...</p>
         </section>
       ) : sessions.length === 0 ? (
         <section className={settingsCardClass}>
-          <p className="muted-copy">No active sessions found.</p>
+          <p className={mutedCopyClass}>No active sessions found.</p>
         </section>
       ) : (
         <section className={settingsListCardClass} aria-label="Signed-in devices">
@@ -159,7 +160,7 @@ export function SessionsSettings({
 
                   <div className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
                     <h4 className={settingsRowTitleClass}>{deviceLabel}</h4>
-                    <p className={`${settingsRowDescriptionClass} tabular`}>
+                    <p className={`${settingsRowDescriptionClass} tabular-nums`}>
                       {confirming
                         ? "Sign out this device?"
                         : `Last active ${formatRelativeTimestamp(item.lastUsedAt)} · Expires ${formatRelativeTimestamp(item.expiresAt)}`}
@@ -173,7 +174,7 @@ export function SessionsSettings({
                       <>
                         <button
                           type="button"
-                          className="btn btn-primary btn-compact"
+                          className={btnClass("primary", { compact: true })}
                           onClick={() => void handleRevoke(item)}
                           disabled={isBusy}
                         >
@@ -195,7 +196,7 @@ export function SessionsSettings({
                     ) : (
                       <button
                         type="button"
-                        className="btn btn-secondary btn-compact"
+                        className={btnClass("secondary", { compact: true })}
                         onClick={() => {
                           setConfirmId(item.sessionId);
                           setError(null);

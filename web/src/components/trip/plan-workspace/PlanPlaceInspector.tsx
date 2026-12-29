@@ -255,12 +255,12 @@ export function PlanPlaceInspector({
               ) : lookingUpAddress ? (
                 <span role="status">Finding address...</span>
               ) : (
-                <span className="tabular">
+                <span className="tabular-nums">
                   {formatCoordinatesLabel(place.latitude, place.longitude)}
                 </span>
               ))}
             {selectedPlacePlannedBadge && (
-              <span className="inline-flex items-center gap-[var(--spacing,0.25rem)] font-semibold text-[#2d6843] [[data-resolved-theme=dark]_&]:text-[#84dfa2] tabular">
+              <span className="inline-flex items-center gap-[var(--spacing,0.25rem)] font-semibold text-[#2d6843] [[data-resolved-theme=dark]_&]:text-[#84dfa2] tabular-nums">
                 <CheckIcon size={13} />
                 {selectedPlacePlannedBadge}
               </span>
@@ -284,7 +284,7 @@ export function PlanPlaceInspector({
               )}
               <Attribution labels={inspectorCredits} />
               {showVisiblePlaceStatus && (
-                <p className="field-hint" role="status">
+                <p className="field-hint m-0 text-[0.75rem] leading-[1.42] text-text-secondary" role="status">
                   {placeStatus}
                 </p>
               )}
@@ -454,7 +454,7 @@ export function PlanPlaceInspector({
                               ? `Day ${slot.dayNumber}`
                               : pill.weekday}
                           </strong>
-                          <span className="tabular">
+                          <span className="tabular-nums">
                             {slot.dayNumber
                               ? `${pill.weekday}, ${pill.monthDay}`
                               : formatLocalDateLong(slot.date)}

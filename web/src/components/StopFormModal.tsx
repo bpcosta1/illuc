@@ -1,5 +1,6 @@
 import { AlertIcon,PlusIcon } from "./Icons";
 import { Modal } from "./Modal";
+import { btnClass, inlineBannerClass } from "./uiClasses";
 import { StopBasicsFields } from "./stop-form/StopBasicsFields";
 import { StopBookingFields } from "./stop-form/StopBookingFields";
 import { StopCategoryFields } from "./stop-form/StopCategoryFields";
@@ -123,13 +124,13 @@ export function StopFormModal({
         panel: "modal-panel--stop min-[960px]:h-dvh min-[960px]:max-h-dvh min-[960px]:w-[min(510px,100%)] min-[960px]:rounded-none",
         header: mode === "create" ? "border-0! pb-0" : undefined,
         title: mode === "create" ? "text-[2rem] tracking-[-0.06em]" : undefined,
-        footer: mode === "create" ? "border-0! [&_.btn]:min-h-[52px] [&_.btn]:flex-1" : undefined,
+        footer: mode === "create" ? "border-0! [&_.btn]:min-h-[52px]! [&_.btn]:flex-1" : undefined,
       }}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
-            className="btn btn-secondary"
+            className={btnClass("secondary")}
             onClick={handleCancel}
             disabled={saving}
           >
@@ -138,7 +139,7 @@ export function StopFormModal({
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || (Boolean(conflict) && !conflict?.reloadedSnapshot)}
           >
             {mode === "create" && <PlusIcon size={18} />}
@@ -164,7 +165,7 @@ export function StopFormModal({
         />
 
         {submitError && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{submitError}</span>
           </div>

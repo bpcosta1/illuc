@@ -19,6 +19,20 @@ import { Modal } from "../Modal";
 import {
   bookingCheckClass,
 } from "./bookingCheckClasses";
+import {
+  btnClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+} from "../uiClasses";
 
 export interface DayOriginModalProps {
   snapshot: TripSnapshot;
@@ -134,14 +148,14 @@ export function DayOriginModal({
         if (!saving) onClose();
       }}
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || conflictRev !== null}
           >
             {saving ? "Saving..." : "Save starting point"}
@@ -149,19 +163,19 @@ export function DayOriginModal({
         </div>
       }
     >
-      <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)}>
+      <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)}>
         {conflictRev !== null && (
-          <div className="conflict-card" role="alert">
-            <div className="conflict-card-header">
+          <div className={conflictCardClass} role="alert">
+            <div className={conflictCardHeaderClass}>
               <AlertIcon size={18} />
               <div>
-                <h3 className="conflict-card-title">Itinerary changed elsewhere</h3>
-                <p className="conflict-card-copy">Reload revision {conflictRev} to save safely.</p>
+                <h3 className={conflictCardTitleClass}>Itinerary changed elsewhere</h3>
+                <p className={conflictCardCopyClass}>Reload revision {conflictRev} to save safely.</p>
               </div>
             </div>
             <button
               type="button"
-              className="btn btn-primary btn-compact"
+              className={btnClass("primary", { compact: true })}
               disabled={reloading}
               onClick={() => void handleReload()}
             >
@@ -172,13 +186,13 @@ export function DayOriginModal({
         )}
 
         {error && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="form-stack" role="radiogroup" aria-label="Starting point mode">
+        <div className={formStackClass} role="radiogroup" aria-label="Starting point mode">
           <label className={bookingCheckClass}>
             <input
               type="radio"
@@ -212,13 +226,13 @@ export function DayOriginModal({
           )}
 
           {choice === "stay" && stays.length > 0 && (
-            <div className="field" style={{ paddingLeft: 24 }}>
-              <label htmlFor={`${formId}-stay`} className="field-label">
+            <div className={fieldClass} style={{ paddingLeft: 24 }}>
+              <label htmlFor={`${formId}-stay`} className={fieldLabelClass}>
                 Stay
               </label>
               <select
                 id={`${formId}-stay`}
-                className="input"
+                className={inputClass()}
                 value={stayId}
                 onChange={(e) => setStayId(e.target.value)}
               >
@@ -250,8 +264,8 @@ export function DayOriginModal({
           </label>
 
           {choice === "custom" && (
-            <div className="field" style={{ paddingLeft: 24 }}>
-              <label htmlFor={`${formId}-custom-loc`} className="field-label">
+            <div className={fieldClass} style={{ paddingLeft: 24 }}>
+              <label htmlFor={`${formId}-custom-loc`} className={fieldLabelClass}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <MapPinIcon size={14} />
                   <span>Location</span>
@@ -303,7 +317,7 @@ export function DayOriginModal({
         </div>
 
         {resolved.overlappingStays.length > 1 && (
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             <BedIcon size={14} style={{ verticalAlign: "middle", marginRight: 4 }} />
             {resolved.overlappingStays.length} stays cover the night before this day.
           </p>

@@ -4,6 +4,14 @@ import type { TripDaySlot } from "../../lib/dates";
 import { formatLocalDateLong } from "../../lib/dates";
 import type { StopDraft } from "../../lib/drafts";
 import { MomentField } from "../Pickers";
+import {
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldLabelClass,
+  inputClass,
+  requiredMarkClass,
+} from "../uiClasses";
 
 interface StopBasicsFieldsProps {
   formId: string;
@@ -31,15 +39,15 @@ export function StopBasicsFields({
   return (
     <>
       {/* Stop title */}
-      <div className="field">
-        <label htmlFor={`${formId}-title`} className="field-label">
-          Stop name <span className="required-mark">*</span>
+      <div className={fieldClass}>
+        <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
+          Stop name <span className={requiredMarkClass}>*</span>
         </label>
         <input
           id={`${formId}-title`}
           data-initial-focus
           type="text"
-          className="input"
+          className={inputClass()}
           value={draft.title}
           onChange={(e) =>
             setDraft((prev) => ({ ...prev, title: e.target.value }))
@@ -58,22 +66,22 @@ export function StopBasicsFields({
           aria-invalid={Boolean(errorFor("title"))}
         />
         {errorFor("title") && (
-          <p className="field-error" role="alert">
+          <p className={fieldErrorClass} role="alert">
             {errorFor("title")}
           </p>
         )}
       </div>
 
       {/* Trip day picker & optional time */}
-      <div className="field-grid-2">
-        <div className="field">
-          <label htmlFor={`${formId}-day`} className="field-label">
-            Trip day <span className="required-mark">*</span>
+      <div className={fieldGrid2Class}>
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-day`} className={fieldLabelClass}>
+            Trip day <span className={requiredMarkClass}>*</span>
           </label>
           {tripDaySlots.length > 0 ? (
             <select
               id={`${formId}-day`}
-              className="input"
+              className={inputClass()}
               value={draft.dayDate}
               aria-invalid={Boolean(errorFor("dayDate"))}
               onChange={(e) => {
@@ -131,14 +139,14 @@ export function StopBasicsFields({
             />
           )}
           {errorFor("dayDate") && (
-            <p className="field-error" role="alert">
+            <p className={fieldErrorClass} role="alert">
               {errorFor("dayDate")}
             </p>
           )}
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-time`} className="field-label">
+        <div className={fieldClass}>
+          <label htmlFor={`${formId}-time`} className={fieldLabelClass}>
             {isTransport
               ? "Departure time"
               : isLodging

@@ -3,6 +3,7 @@ import type { IllucApiClient } from "../../api/client";
 import type { MapPlaceCategory, MapsConfig, PinnedLocation } from "../../api/types";
 import { EXPLORE_CATEGORIES, mapError, useMapRequest, viewportQueries, type Coordinates, type MapBounds } from "../../lib/maps";
 import { Attribution } from "./Attribution";
+import { btnClass, fieldHintClass, inputClass } from "../uiClasses";
 
 const placeResultClass =
   "place-result grid grid-cols-[20px_minmax(0,1fr)_16px] gap-3 items-center p-3.5 rounded-xl [&_strong]:block " +
@@ -64,7 +65,7 @@ export function ExplorePlaces({
   return (
     <section className="map-panel" aria-label="Explore places">
       <div className="map-panel-heading"><h3>Explore nearby</h3></div>
-      {!capabilities?.places ? <p className="field-hint">Nearby search is unavailable on this server.</p> : (
+      {!capabilities?.places ? <p className={fieldHintClass}>Nearby search is unavailable on this server.</p> : (
         <>
           <div className="map-segments map-categories" role="group" aria-label="Place category">
             {(Object.keys(EXPLORE_CATEGORIES) as MapPlaceCategory[]).map((value) => (
@@ -78,14 +79,14 @@ export function ExplorePlaces({
             ))}
           </div>
           <form className="explore-search" onSubmit={(event) => { event.preventDefault(); searchArea(true); }}>
-            <input type="search" className="input" placeholder="Place name or type" aria-label="Search places by name" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
-            <button type="submit" className="btn btn-secondary btn-compact" disabled={busy || !online || (!bounds && !bias)}>Search nearby</button>
-            <button type="button" className="btn btn-primary btn-compact" disabled={busy || !online || (!bounds && !bias)} onClick={() => searchArea()}>
+            <input type="search" className={inputClass()} placeholder="Place name or type" aria-label="Search places by name" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
+            <button type="submit" className={btnClass("secondary", { compact: true })} disabled={busy || !online || (!bounds && !bias)}>Search nearby</button>
+            <button type="button" className={btnClass("primary", { compact: true })} disabled={busy || !online || (!bounds && !bias)} onClick={() => searchArea()}>
               {bounds ? "Search this area" : "Search near trip"}
             </button>
           </form>
-          {status && <p className="field-hint" role="status">{status}</p>}
-          {!bounds && !bias && <p className="field-hint">Open the map or add a located stop to search nearby.</p>}
+          {status && <p className={fieldHintClass} role="status">{status}</p>}
+          {!bounds && !bias && <p className={fieldHintClass}>Open the map or add a located stop to search nearby.</p>}
           {!!results.length && (
             <ul className="place-results" aria-label="Nearby places">
               {results.map((location) => (
