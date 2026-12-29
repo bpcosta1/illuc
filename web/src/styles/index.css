@@ -15,7 +15,7 @@
   letter-spacing: -.045em;
 }
 .index-header .btn-secondary { padding: 0; width: 48px; border: 0; }
-.account-avatar, .featured .open-trip, .plan-day-quick-add, .index-days .plan-day-chip--active {
+.account-avatar, .featured .open-trip {
   background: var(--color-action);
   color: var(--color-on-action);
 }
@@ -544,16 +544,6 @@
 }
 
 /* Undated trip guidance, active date bar, and trip creation confirmation */
-.plan-panel-date-summary {
-  font-size: 0.875rem;
-  font-weight: 650;
-  color: var(--color-text-secondary);
-  margin-right: auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .plan-active-date-bar {
   display: flex;
   align-items: center;
@@ -567,40 +557,6 @@
 }
 .trip-tab-toolbar--end {
   justify-content: flex-end;
-}
-.undated-trip-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-divider);
-  border-radius: 14px;
-  background: var(--color-surface-subtle);
-}
-.undated-trip-banner-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 180px;
-}
-.undated-trip-banner-copy strong {
-  font-size: 0.875rem;
-  color: var(--color-text-primary);
-}
-.undated-trip-banner-copy span {
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-}
-.undated-empty-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 4px;
 }
 .trip-destination-confirm {
   margin-top: 8px;
@@ -659,62 +615,9 @@
 }
 
 /* Schedule */
-.plan-panel--left {
-  inset: 0 auto 0 0;
-  width: var(--plan-width);
-  border: 0;
-  border-right: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-.plan-panel--left .plan-panel-scroll { padding: 18px 22px; gap: 28px; }
 .index-days { gap: 6px; }
 .index-days button { flex-direction: column; justify-content: center; padding: 8px 4px; min-width: 62px; min-height: 74px; border: 0; background: var(--color-surface-subtle); border-radius: 14px; }
 .index-days strong { font-size: .875rem; }
-.index-days .plan-day-chip--active { background: var(--color-action); }
-.plan-day-card { border: 0; padding: 0; gap: 16px; }
-.plan-day-card-header { flex-wrap: wrap; }
-.plan-day-badge { display: none; }
-.plan-day-date { white-space: normal; font-size: 1.15rem; color: var(--color-text-primary); letter-spacing: -.035em; }
-.plan-day-quick-add { width: auto; height: 46px; gap: 6px; padding: 0 16px; border-radius: 40px; font-size: .875rem; font-weight: 600; }
-.plan-day-quick-add:hover { background: var(--color-action-hover); }
-.plan-stop-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 0;
-  border: 0;
-  padding: 12px 0;
-  position: relative;
-}
-.plan-stop-row:not(:last-child)::before,
-.plan-stop-row:not(:first-child) .plan-stop-main::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 19px;
-  height: calc(50% + 3px);
-  border-left: 2px dashed var(--color-divider);
-  pointer-events: none;
-}
-.plan-stop-row:not(:first-child) .plan-stop-main::before { top: -3px; }
-.plan-stop-main { align-items: center; min-width: 0; flex: 1; gap: 12px; }
-.plan-stop-actions { padding: 0; border: none; }
-.plan-stop-actions summary { width: 36px; height: 46px; border: 0; }
-.plan-stop-pin { width: 32px; height: 32px; background: var(--color-action); color: var(--color-on-action); position: relative; }
-.plan-stop-info { gap: 5px; }
-.plan-stop-title { font-size: 1.1rem; letter-spacing: -.035em; }
-.plan-stop-meta { font-size: .875rem; }
-.plan-stop-meta.tabular { order: -1; color: var(--color-text-primary); font-weight: 650; }
-.plan-stop-meta svg { display: none; }
-.plan-stop-bookings code { overflow-wrap: anywhere; }
-.plan-panel-scroll { container-type: inline-size; }
-@container (max-width: 325px) {
-  .plan-stop-main { gap: 7px; }
-  .plan-stop-title { font-size: 1rem; }
-}
 
 /* Keep map controls out of the route. */
 .plan-top-bar { background: transparent; border: 0; padding: 0; box-shadow: none; gap: 8px; }
@@ -804,10 +707,6 @@
 }
 
 /* Integrated Timeline Add Stop & Compact Category Popover */
-.plan-day-stop-count {
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-}
 .timeline-add-stop-wrap {
   position: relative;
   margin-top: 12px;
@@ -896,41 +795,6 @@
 }
 
 /* Labeled Place Card Actions */
-.plan-dock-actions--labeled {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.plan-dock-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 13px;
-  border: 1px solid var(--color-divider);
-  border-radius: 999px;
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease;
-}
-.plan-dock-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-}
-.plan-dock-btn[aria-pressed="true"] {
-  background: var(--color-surface-subtle);
-  border-color: var(--color-text-secondary);
-}
-@container (max-width: 325px) {
-  .plan-day-date { font-size: 1rem; }
-  .plan-day-quick-add { padding: 0 10px; }
-}
 
 /* Account and settings */
 .index-brand, .brand-pill { text-decoration: none; color: inherit; }
@@ -962,8 +826,6 @@
 
 /* Compact desktop header rules */
 /* Day plan */
-.plan-panel--left .plan-panel-scroll { padding: 20px 26px; gap: 32px; }
-.plan-panel-scroll > * { flex: none; min-width: 0; }
 .calendar-heading { justify-content: space-between; margin-bottom: 14px; }
 .calendar-heading .btn-link { color: var(--color-text-secondary); font-size: .9rem; white-space: nowrap; }
 .calendar-heading .btn-link:hover { text-decoration: underline; }
@@ -971,12 +833,6 @@
 .index-days button { flex: 1 0 64px; max-width: 90px; min-height: 78px; }
 .index-days strong { font-size: 1.36rem; letter-spacing: -.04em; }
 .index-days button:hover { background: var(--color-selected); }
-.index-days .plan-day-chip--active:hover { background: var(--color-action-hover); }
-.plan-day-date { font-size: 1.6rem; letter-spacing: -.055em; }
-.plan-day-card-toggle { flex: 0 1 auto; }
-.plan-day-card-header { justify-content: space-between; }
-.plan-stop-row { padding-block: 16px; }
-.plan-stop-list .plan-stop-main { gap: 14px; }
 .map-privacy { margin-top: auto; padding: 12px 0; }
 .plan-top-bar { width: min(100%, 560px); }
 .plan-top-bar-slot { right: 80px; top: 20px; }
@@ -1004,8 +860,6 @@
 .place-result[aria-selected=true] i { border: 5px solid; }
 @media (max-width: 959px) {
   .plan-top-bar-slot { top: 14px; right: 72px; }
-  .plan-mobile-sheet .plan-panel-scroll { padding: 14px 18px calc(92px + env(safe-area-inset-bottom)); gap: 22px; }
-  .plan-day-date { font-size: 1.25rem; }
 }
 
 .stop-when, .chosen-place { padding: 12px 14px; background: var(--color-surface-subtle); border-radius: 14px; justify-content: space-between; }
@@ -1077,19 +931,6 @@
 }
 
 .stop-actions-menu summary svg { transform: rotate(90deg); }
-.plan-stop-row {
-  border-radius: 16px;
-  transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-.plan-stop-main[data-movable] { cursor: grab; user-select: none; }
-.plan-stop-main[data-movable] .plan-stop-pin { touch-action: none; }
-.plan-stop-row:has(.stop-actions-menu[open]),
-.plan-panel-scroll:not([data-dragging]) .plan-stop-row:hover {
-  background: var(--color-surface-subtle);
-  box-shadow: 0 0 0 6px var(--color-surface-subtle);
-}
-.plan-stop-row--selected .plan-stop-pin { outline: 1px solid var(--color-action); outline-offset: 3px; }
-.plan-stop-row[data-moving] .plan-stop-main { opacity: .35; }
 [data-stop-panel][data-dragging] * { cursor: grabbing; user-select: none; }
 [data-dragging] .itinerary-day-pills,
 [data-dragging] .index-calendar {
@@ -1098,12 +939,6 @@
   background: var(--color-surface);
   z-index: 3;
   box-shadow: 0 -20px var(--color-surface), 0 8px var(--color-surface);
-}
-.plan-panel-scroll[data-dragging] .plan-day-empty {
-  border: 1px dashed var(--color-text-secondary);
-  padding: 32px 8px;
-  text-align: center;
-  border-radius: 16px;
 }
 [data-stop-row], [data-drop-day] { position: relative; }
 [data-stop-row][data-drop-before]::after,
@@ -1412,295 +1247,8 @@
 }
 
 /* Saved places split map panel */
-.saved-split-scroll {
-  gap: 16px;
-}
-
-.saved-split-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.saved-split-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 10px;
-  margin-inline: -10px;
-  border-bottom: 1px solid var(--color-divider);
-  border-radius: 16px;
-  transition: background-color var(--transition-fast);
-}
-
-.saved-split-row:last-child {
-  border-bottom: 0;
-}
-
-.saved-split-row:hover {
-  background: var(--color-surface-subtle);
-}
-
-.saved-split-row:hover .place-thumb-img {
-  transform: scale(1.04);
-}
-
-.saved-split-row--selected {
-  background: var(--color-surface-subtle);
-  border-bottom-color: transparent;
-}
-
-.saved-split-row-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.saved-split-select {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.saved-split-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 1px;
-}
-
-.saved-split-title {
-  font-size: 0.96875rem;
-  line-height: 1.25;
-  font-weight: 660;
-  letter-spacing: -0.025em;
-  color: var(--color-text-primary);
-  overflow-wrap: anywhere;
-}
-
-.saved-split-meta {
-  font-size: 0.8125rem;
-  line-height: 1.35;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.saved-split-note {
-  font-size: 0.84375rem;
-  line-height: 1.4;
-  color: var(--color-text-primary);
-  opacity: 0.86;
-  overflow-wrap: anywhere;
-}
-
-.saved-split-inline-action {
-  padding-left: 48px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.saved-split-row--has-photo .saved-split-inline-action {
-  padding-left: 68px;
-}
-
-.saved-place-inline-add,
-.saved-place-inline-planned {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  margin-left: -8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  transition: background-color var(--transition-fast);
-}
-
-.saved-place-inline-add:hover:not(:disabled) {
-  background: var(--color-selected);
-}
-
-.saved-place-inline-add--open {
-  background: var(--color-action);
-  color: var(--color-on-action);
-}
-
-.saved-place-inline-planned {
-  color: #2d6843;
-}
-
-.saved-place-inline-planned:hover {
-  background: #edf6ee;
-}
-
-:root[data-resolved-theme="dark"] .saved-place-inline-planned {
-  color: #84dfa2;
-}
-
-:root[data-resolved-theme="dark"] .saved-place-inline-planned:hover {
-  background: rgba(68, 179, 108, 0.16);
-}
-
-.saved-split-empty {
-  padding: 20px 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
 
 /* Redesigned Place Dock & Instant Save Toast */
-.plan-dock-toast {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 18px;
-  border-radius: 14px;
-  background: #161616;
-  color: #ffffff;
-  font-size: 0.875rem;
-  font-weight: 520;
-  box-shadow: var(--shadow-dialog);
-  max-width: min(520px, 100%);
-}
-
-:root[data-resolved-theme="dark"] .plan-dock-toast {
-  background: #f5f5f5;
-  color: #111111;
-}
-
-.plan-dock-toast-undo {
-  margin-left: 10px;
-  padding: 2px 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.plan-dock-toast-undo:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.plan-inspector-card--place {
-  min-width: 0;
-  padding: 9px 11px;
-  border-radius: 17px;
-}
-
-.plan-inspector-card--place .plan-dock-row {
-  gap: 10px;
-}
-
-.plan-inspector-card--place .plan-dock-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-}
-
-.plan-inspector-card--place .plan-dock-copy {
-  flex: 1 1 auto;
-}
-
-.plan-inspector-card--place .plan-inspector-title {
-  font-size: 0.8125rem;
-  letter-spacing: -0.025em;
-  white-space: normal;
-}
-
-.plan-inspector-card--place .plan-dock-meta {
-  font-size: 0.6875rem;
-}
-
-.plan-inspector-card--place .plan-dock-icon-btn,
-.plan-inspector-card--place .plan-dock-close {
-  width: 32px;
-  height: 32px;
-}
-
-.plan-inspector-card--place .plan-dock-primary {
-  height: 32px;
-  padding: 0 11px;
-  font-size: 0.75rem;
-}
-
-.plan-inspector-card--place .plan-dock-actions {
-  margin-left: 0;
-  gap: 6px;
-}
-
-.plan-inspector-card--place button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-@container (min-width: 460px) {
-  .plan-inspector-card--place {
-    width: fit-content;
-  }
-
-  .plan-inspector-card--place .plan-dock-row {
-    display: flex;
-  }
-
-  .plan-inspector-card--place .plan-dock-close {
-    align-self: center;
-  }
-}
-
-@container (max-width: 459px) {
-  .plan-inspector-card--place .plan-dock-icon-btn,
-  .plan-inspector-card--place .plan-dock-close {
-    width: 40px;
-    height: 40px;
-  }
-
-  .plan-inspector-card--place .plan-dock-primary {
-    height: 40px;
-  }
-}
-
-.plan-place-dock-planned {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #2d6843;
-  font-weight: 600;
-}
-
-:root[data-resolved-theme="dark"] .plan-place-dock-planned {
-  color: #84dfa2;
-}
-
-.plan-place-dock-note {
-  margin: 4px 0 0;
-  font-size: 0.84375rem;
-  line-height: 1.4;
-  color: var(--color-text-primary);
-  opacity: 0.86;
-}
 
 /* Map bookmark pin glyph and circular medallion / POI labels */
 .map-poi-pin-bookmark {
@@ -1954,95 +1502,6 @@
 }
 
 /* Docked Right-Edge Map Collapse / Expand Arrow */
-.plan-map-edge-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  border: 1px solid var(--color-divider);
-  border-right: 0;
-  border-radius: 14px 0 0 14px;
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  box-shadow: -4px 4px 18px rgba(0, 0, 0, 0.11);
-  cursor: pointer;
-  padding: 0;
-  transition:
-    background-color var(--transition-fast),
-    padding-right var(--transition-fast),
-    box-shadow var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-:root[data-resolved-theme="dark"] .plan-map-edge-toggle {
-  box-shadow: -4px 4px 22px rgba(0, 0, 0, 0.44);
-}
-
-.plan-map-edge-toggle--hide {
-  position: absolute;
-  z-index: 6;
-  top: max(50%, min(405px, 100% - 44px));
-  width: 28px;
-  height: 60px;
-}
-
-.plan-map-edge-toggle--show {
-  position: fixed;
-  z-index: 16;
-  height: 54px;
-  padding: 0 12px 0 10px;
-  border-radius: 16px 0 0 16px;
-}
-
-.plan-map-edge-toggle:hover,
-.plan-map-edge-toggle:focus-visible {
-  background: var(--color-surface-subtle);
-  border-color: var(--color-text-secondary);
-}
-
-.plan-map-edge-toggle--hide:hover,
-.plan-map-edge-toggle--hide:focus-visible {
-  width: 32px;
-}
-
-.plan-map-edge-toggle--show:hover,
-.plan-map-edge-toggle--show:focus-visible {
-  padding-right: 15px;
-}
-
-.plan-map-edge-toggle:focus-visible {
-  outline: 2px solid var(--color-action);
-  outline-offset: 2px;
-}
-
-.plan-map-edge-toggle[data-tooltip]::before {
-  content: attr(data-tooltip);
-  position: absolute;
-  right: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%) translateX(4px);
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--color-action);
-  color: var(--color-on-action);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: var(--shadow-dialog);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.plan-map-edge-toggle[data-tooltip]:hover::before,
-.plan-map-edge-toggle[data-tooltip]:focus-visible::before {
-  opacity: 1;
-  transform: translateY(-50%) translateX(0);
-}
 
 @media (min-width: 960px) {
   .itinerary-expanded-page {
@@ -2051,11 +1510,6 @@
 }
 
 /* Trip Planning Redesign: Days, Travel Legs, Stays, Conflicts, Collections & Directions */
-.plan-panel-cta {
-  min-height: 36px;
-  padding: 0 14px;
-  font-size: 0.8125rem;
-}
 
 .calendar-heading-actions {
   display: inline-flex;
@@ -2090,19 +1544,6 @@
   border-color: var(--color-action);
 }
 
-.plan-day-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.plan-day-subdate {
-  margin: -10px 0 0;
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-}
-
-.plan-day-note,
 .day-section-note {
   margin: 0;
   font-size: 0.9rem;
@@ -2119,15 +1560,6 @@
 }
 
 /* Arrival, Checkout & Staying Tonight Continuations */
-.day-continuations-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.day-continuations-list--stays {
-  margin-top: 6px;
-}
 
 .day-continuation {
   display: flex;
@@ -2193,42 +1625,6 @@
 }
 
 /* Compact Timeline Rows, Ticket Shortcuts, Notes & Conflicts */
-.plan-stop-top-line {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.plan-stop-time {
-  font-size: 0.84375rem;
-  font-weight: 650;
-  color: var(--color-text-primary);
-}
-
-.plan-stop-note {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 5px;
-  font-size: 0.84375rem;
-  line-height: 1.4;
-  color: var(--color-text-primary);
-  opacity: 0.86;
-  overflow-wrap: anywhere;
-}
-
-.plan-stop-note svg {
-  flex: none;
-  margin-top: 3px;
-  color: var(--color-text-secondary);
-}
-
-.plan-stop-trailing {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
 
 .stop-ticket-pill {
   display: inline-flex;
@@ -2295,27 +1691,6 @@
   background: var(--color-surface-subtle);
 }
 
-.plan-stop-row--conflict {
-  background: var(--color-error-surface);
-}
-
-.plan-stop-conflict-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.78125rem;
-  font-weight: 600;
-  color: var(--color-error);
-}
-
-.plan-conflict-resolve-row {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 0 6px 46px;
-}
-
 .stop-card--conflict {
   border-color: var(--color-error-border);
 }
@@ -2340,24 +1715,9 @@
 }
 
 /* Inline Travel Leg Connectors */
-.plan-travel-row,
 .timeline-travel-item {
   list-style: none;
   position: relative;
-}
-
-.plan-travel-row {
-  padding: 2px 0 4px 46px;
-}
-
-.plan-travel-row::before {
-  content: "";
-  position: absolute;
-  top: -10px;
-  bottom: -10px;
-  left: 19px;
-  border-left: 2px dashed var(--color-divider);
-  pointer-events: none;
 }
 
 .timeline-travel-item {
@@ -2494,21 +1854,6 @@
 }
 
 /* Floating Map Bottom Summary Pill */
-.plan-map-summary-pill {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font-size: 0.84375rem;
-  font-weight: 600;
-  box-shadow: var(--shadow-card);
-}
 
 /* Saved Places Filter Stack, Collections & Visit Chips */
 .saved-filter-stack {
@@ -2554,14 +1899,6 @@
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.03em;
-}
-
-.saved-place-collection-tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
 }
 
 .saved-collection-tag {
@@ -2749,22 +2086,6 @@
   align-items: center;
   gap: 8px;
   cursor: pointer;
-}
-
-.plan-map-day-choice .plan-day-badge,
-.plan-day-card-header .plan-day-badge {
-  display: inline-flex;
-  color: #fff;
-}
-
-.index-days .plan-day-chip {
-  box-shadow: inset 0 -3px var(--day-color, transparent);
-}
-
-.index-days .plan-day-chip--active,
-.index-days .plan-day-chip--active:hover {
-  background: var(--day-color, var(--color-action));
-  color: #fff;
 }
 
 .plan-explore-panel .explore-search {
