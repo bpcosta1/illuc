@@ -1151,8 +1151,25 @@ class IllucApiClient(
         is ApiResult.Failure -> response
     }
 
-    suspend fun getPlaceDetail(session: ActiveSession, sourceId: String): ApiResult<PlaceLocation> =
-        mapsRequest(session, "/api/v1/maps/places/detail", mapOf("sourceId" to sourceId))
+    suspend fun getPlaceDetail(
+        session: ActiveSession,
+        sourceId: String? = null,
+        name: String? = null,
+        latitude: Double? = null,
+        longitude: Double? = null,
+    ): ApiResult<PlaceLocation> {
+        val params = buildMap {
+            sourceId?.takeIf(String::isNotBlank)?.let { put("sourceId", it) }
+            if (sourceId.isNullOrBlank()) {
+                name?.takeIf(String::isNotBlank)?.let { put("name", it) }
+                if (latitude != null && longitude != null) {
+                    put("latitude", latitude.toString())
+                    put("longitude", longitude.toString())
+                }
+            }
+        }
+        return mapsRequest(session, "/api/v1/maps/places/detail", params)
+    }
 
     suspend fun calculateRoute(session: ActiveSession, request: RouteRequest): ApiResult<RouteResponse> =
         mapsRequest(session, "/api/v1/routes", method = "POST", payload = json.encodeToString(request))

@@ -3,12 +3,30 @@ package app.illuc.android.data.model
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class PlaceEnrichment(
+    val summary: String? = null,
+    val imageUrl: String? = null,
+    val imageAttribution: String? = null,
+    val imageLicense: String? = null,
+    val imageSourceUrl: String? = null,
+    val wikipediaUrl: String? = null,
+    val wikidataId: String? = null,
+    val website: String? = null,
+    val phone: String? = null,
+    val openingHours: String? = null,
+    val cuisine: String? = null,
+    val fee: String? = null,
+    val wheelchair: String? = null,
+)
+
+@Serializable
 data class LocationMetadata(
     val category: String? = null,
     val timeZone: String? = null,
     val source: String? = null,
     val sourceId: String? = null,
     val attribution: List<String> = emptyList(),
+    val enrichment: PlaceEnrichment? = null,
 )
 
 @Serializable
@@ -31,7 +49,9 @@ data class MapCapabilities(
     val reverseGeocoding: Boolean = false,
     val places: Boolean = false,
     val placeDetails: Boolean = false,
+    val placeEnrichment: Boolean = false,
     val routing: Boolean = false,
+    val transitRouting: Boolean = false,
     val optimizationPreview: Boolean = false,
     val manualPins: Boolean = false,
     val savedPlaces: Boolean = false,

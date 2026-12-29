@@ -306,7 +306,14 @@ class IllucRepository(
         apiClient.lookupLocations(it, lookup, parameters)
     }
 
-    suspend fun getPlaceDetail(sourceId: String) = providerCall { apiClient.getPlaceDetail(it, sourceId) }
+    suspend fun getPlaceDetail(
+        sourceId: String? = null,
+        name: String? = null,
+        latitude: Double? = null,
+        longitude: Double? = null,
+    ) = providerCall {
+        apiClient.getPlaceDetail(it, sourceId = sourceId, name = name, latitude = latitude, longitude = longitude)
+    }
 
     suspend fun calculateRoute(request: RouteRequest) = providerCall { apiClient.calculateRoute(it, request) }
 

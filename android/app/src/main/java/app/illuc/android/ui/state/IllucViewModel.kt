@@ -529,7 +529,12 @@ class IllucViewModel(
 
     suspend fun mapLookup(type: MapLookup, parameters: Map<String, String>) = repository.lookupLocations(type, parameters)
 
-    suspend fun mapPlaceDetail(sourceId: String) = repository.getPlaceDetail(sourceId)
+    suspend fun mapPlaceDetail(
+        sourceId: String? = null,
+        name: String? = null,
+        latitude: Double? = null,
+        longitude: Double? = null,
+    ) = repository.getPlaceDetail(sourceId = sourceId, name = name, latitude = latitude, longitude = longitude)
 
     suspend fun calculateMapRoute(request: RouteRequest) = repository.calculateRoute(request)
 

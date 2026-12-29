@@ -492,4 +492,58 @@ class IllucApiClientTest {
         assertTrue(badDownload is ApiResult.Failure)
         server.takeRequest()
     }
+
+    @Test
+    fun `getPlaceDetail supports sourceId and name plus coordinates and decodes place enrichment`() = runTest {
+        val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
+        val enrichedBody = """
+            {
+              "name": "Eiffel Tower",
+              "address": "Avenue Anatole France 5, Paris",
+              "latitude": 48.85837,
+              "longitude": 2.29448,
+              "metadata": {
+                "category": "attraction",
+                "source": "osm",
+                "sourceId": "osm:way:5013364",
+                "attribution": ["© OpenStreetMap contributors", "Wikipedia", "Wikimedia Commons"],
+                "enrichment": {
+                  "summary": "Wrought-iron lattice tower on the Champ de Mars in Paris.",
+                  "imageUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour_Eiffel.jpg/640px-Tour_Eiffel.jpg",
+                  "imageAttribution": "Benh / Wikimedia Commons",
+                  "imageLicense": "CC BY-SA 3.0",
+                  "imageSourceUrl": "https://commons.wikimedia.org/wiki/File:Tour_Eiffel.jpg",
+                  "wikipediaUrl": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+                  "wikidataId": "Q243",
+                  "website": "https://www.toureiffel.paris",
+                  "openingHours": "Mo-Su 09:00-23:45",
+                  "fee": "Admission fee",
+                  "wheelchair": "limited"
+                }
+              }
+            }
+        """.trimIndent()
+
+        server.enqueue(MockResponse.Builder().code(200).body(enrichedBody).build())
+        val byId = client.getPlaceDetail(session, sourceId = "osm:way:5013364") as ApiResult.Success
+        val reqById = server.takeRequest()
+        assertEquals("/api/v1/maps/places/detail?sourceId=osm%3Away%3A5013364", reqById.target)
+        assertEquals("Q243", byId.data.metadata?.enrichment?.wikidataId)
+        assertEquals("CC BY-SA 3.0", byId.data.metadata?.enrichment?.imageLicense)
+        assertEquals("Mo-Su 09:00-23:45", byId.data.metadata?.enrichment?.openingHours)
+
+        server.enqueue(MockResponse.Builder().code(200).body(enrichedBody).build())
+        val byName = client.getPlaceDetail(
+            session,
+            name = "Eiffel Tower",
+            latitude = 48.85837,
+            longitude = 2.29448,
+        ) as ApiResult.Success
+        val reqByName = server.takeRequest()
+        assertTrue(reqByName.target.startsWith("/api/v1/maps/places/detail?"))
+        assertTrue(reqByName.target.contains("name=Eiffel%20Tower") || reqByName.target.contains("name=Eiffel+Tower"))
+        assertTrue(reqByName.target.contains("latitude=48.85837"))
+        assertTrue(reqByName.target.contains("longitude=2.29448"))
+        assertEquals("https://en.wikipedia.org/wiki/Eiffel_Tower", byName.data.metadata?.enrichment?.wikipediaUrl)
+    }
 }

@@ -146,9 +146,60 @@ internal fun MapPlaceDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<ApiError?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
-    var detailsFetched by remember { mutableStateOf(false) }
+    var detailsFetched by remember { mutableStateOf(location.metadata?.enrichment != null) }
+    var loadingDetails by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val saved = initial.saved
+
+    LaunchedEffect(initial.location, capabilities.placeDetails, online) {
+        val sourceId = initial.location.metadata?.sourceId
+        val initialPoint = initial.location.point()
+        val canAutoFetch = !initial.manual &&
+            saved == null &&
+            capabilities.placeDetails &&
+            online &&
+            !detailsFetched &&
+            (sourceId != null || (initialPoint != null && initial.location.name.isNotBlank()))
+        if (!canAutoFetch) return@LaunchedEffect
+        loadingDetails = true
+        try {
+            val response = if (sourceId != null) {
+                viewModel.mapPlaceDetail(sourceId = sourceId)
+            } else {
+                viewModel.mapPlaceDetail(
+                    name = initial.location.name,
+                    latitude = initialPoint?.latitude,
+                    longitude = initialPoint?.longitude,
+                )
+            }
+            if (response is ApiResult.Success) {
+                val detail = response.data
+                val mergedAttribution = (location.metadata?.attribution.orEmpty() + detail.metadata?.attribution.orEmpty()).distinct()
+                val mergedMeta = (detail.metadata ?: location.metadata)?.copy(
+                    category = detail.metadata?.category ?: location.metadata?.category,
+                    timeZone = detail.metadata?.timeZone ?: location.metadata?.timeZone,
+                    source = detail.metadata?.source ?: location.metadata?.source,
+                    sourceId = detail.metadata?.sourceId ?: location.metadata?.sourceId,
+                    attribution = mergedAttribution,
+                    enrichment = detail.metadata?.enrichment ?: location.metadata?.enrichment,
+                )
+                location = location.copy(
+                    name = detail.name.ifBlank { location.name },
+                    address = detail.address ?: location.address,
+                    latitude = detail.latitude ?: location.latitude,
+                    longitude = detail.longitude ?: location.longitude,
+                    metadata = mergedMeta,
+                )
+                name = location.name
+                address = location.address.orEmpty()
+                latitude = location.latitude?.toString().orEmpty()
+                longitude = location.longitude?.toString().orEmpty()
+            }
+            detailsFetched = true
+        } finally {
+            loadingDetails = false
+        }
+    }
     val current = location.copy(
         name = name.trim(),
         address = address.trim().ifBlank { null },
@@ -229,6 +280,14 @@ internal fun MapPlaceDialog(
                     Text("$distance straight-line from the nearest visible stop", style = MaterialTheme.typography.bodySmall)
                 }
                 LocationProvenance(location)
+                if (loadingDetails) {
+                    Text("Loading place details…", style = MaterialTheme.typography.bodySmall)
+                }
+                PlaceEnrichmentSection(
+                    enrichment = location.metadata?.enrichment,
+                    placeName = location.name,
+                    online = online,
+                )
                 location.metadata?.timeZone?.let { Text("Suggested time zone · $it") }
                 if (initial.manual && point != null && capabilities.reverseGeocoding && online) {
                     TextButton(enabled = !busy, onClick = {
@@ -253,13 +312,13 @@ internal fun MapPlaceDialog(
                     }) { Text("Look up address and time zone") }
                 }
                 val sourceId = initial.location.metadata?.sourceId
-                if (sourceId != null && capabilities.placeDetails && online && !detailsFetched && saved == null) {
+                if (sourceId != null && capabilities.placeDetails && online && !detailsFetched && !loadingDetails && saved == null) {
                     TextButton(enabled = !busy, onClick = {
                         busy = true
                         error = null
                         scope.launch {
                             try {
-                                when (val response = viewModel.mapPlaceDetail(sourceId)) {
+                                when (val response = viewModel.mapPlaceDetail(sourceId = sourceId)) {
                                     is ApiResult.Success -> {
                                         location = response.data
                                         name = location.name
