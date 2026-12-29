@@ -92,6 +92,8 @@ const editDayClass =
   "[@container_(max-width:380px)]:size-10";
 
 const planExplorePanelClass =
+  "bg-surface text-text-primary overflow-auto pointer-events-auto [&_.explore-search]:flex " +
+  "[&_.explore-search]:flex-wrap [&_.explore-search]:gap-1.5 [&_.explore-search_input]:flex-[1_1_100%] " +
   "plan-explore-panel p-0 max-h-none border-0 rounded-none shadow-none [&_.map-panel]:px-0 [&_.map-panel]:py-1 " +
   "[&_.map-panel]:border-0 [&_.map-panel]:bg-transparent [&_.map-panel-heading]:hidden";
 

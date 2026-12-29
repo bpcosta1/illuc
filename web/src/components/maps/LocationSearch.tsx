@@ -13,15 +13,42 @@ import {
 import { BookmarkIcon, CloseIcon, MapPinIcon, SearchIcon } from "../Icons";
 import { Attribution } from "./Attribution";
 
+const searchMatchesClass =
+  "search-matches max-h-[min(48dvh,420px)] overflow-y-auto p-1 bg-surface rounded-2xl [.plan-top-bar_&]:absolute " +
+  "[.plan-top-bar_&]:w-full [.plan-top-bar_&]:top-[calc(100%_+_8px)] [.plan-top-bar_&]:p-2 [.plan-top-bar_&]:border " +
+  "[.plan-top-bar_&]:border-solid [.plan-top-bar_&]:border-divider [.plan-top-bar_&]:shadow-dialog " +
+  "[&_.field-hint]:p-2.5 [&>.map-attribution]:px-3.5 [&>.map-attribution]:pt-1.5 [&>.map-attribution]:pb-1 " +
+  "[&_.place-results_li]:border-0 [&_.place-results_li]:p-0.5";
+
+const placeResultClass =
+  "place-result grid grid-cols-[20px_minmax(0,1fr)_16px] gap-3 items-center p-3.5 rounded-xl [&_strong]:block " +
+  "[&_strong]:text-[.96rem] [&_strong]:text-text-primary [&_strong]:mb-[3px] [&[aria-selected=true]]:bg-selected " +
+  "[&_i]:w-4 [&_i]:h-4 [&_i]:border [&_i]:border-solid [&_i]:border-current [&_i]:rounded-[50%] " +
+  "[&[aria-selected=true]_i]:border-5 [&[aria-selected=true]_i]:border-solid [&[aria-selected=true]_i]:border-current";
+
 const placeSearchInputClass =
+  "[.place-search_&]:flex [.place-search_&]:items-center [.place-search_&]:gap-0 [.place-search_&]:bg-surface " +
+  "[.place-search_&]:border [.place-search_&]:border-solid [.place-search_&]:border-divider " +
+  "[.place-search_&]:rounded-[14px] [.place-search_&]:px-1.5 [.place-search_&]:py-0 [.place-search_&]:min-h-13 " +
+  "focus-within:[box-shadow:inset_0_0_0_1px_currentColor] focus-within:border-current " +
+  "[.place-search_&_.input]:min-w-0 [.place-search_&_.input]:flex-1 [.place-search_&_.input]:px-1 " +
+  "[.place-search_&_.input]:py-0 [.place-search_&_.input]:border-0 [.place-search_&_.input]:outline-none " +
+  "[.place-search_&_.input]:shadow-none [.place-search_&_.input]:bg-transparent [&_button]:border-0 " +
+  "[&_button]:text-inherit [&_button]:bg-transparent [&_button]:w-10 [&_button]:h-10.5 [&_button]:grid " +
+  "[&_button]:place-items-center [.plan-top-bar_&]:rounded-[32px] " +
+  "[.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:border-transparent [.plan-top-bar_&:focus-within]:border-current " +
   "place-search-input [.plan-stage--island_&]:min-h-[var(--plan-control-size)] [.plan-stage--island_&]:px-2 " +
   "[.plan-stage--island_&]:bg-[var(--plan-floating-bg)] [.plan-stage--island_&]:border-[var(--plan-floating-border)] " +
   "[.plan-stage--island_&]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] " +
   "[.plan-stage--island_&:focus-within]:border-text-primary [.plan-stage--island_&_.input]:min-h-11 " +
   "[.plan-stage--island_&_.input]:text-[1rem] [.plan-stage--island_&_.input]:text-ellipsis";
 
+const shortcutKeyClass =
+  "font-medium text-[.78rem] font-sans text-text-secondary bg-surface-subtle border border-solid border-divider " +
+  "rounded-[7px]";
+
 const mapSearchShortcutsClass =
-  "flex flex-none gap-[5px] px-[4px_8px] [&_kbd]:m-0 [&_kbd]:whitespace-nowrap [&_kbd]:px-1.5 [&_kbd]:py-1 " +
+  "flex flex-none gap-[5px] [padding-inline:4px_8px] " +
   "[.plan-stage--island[data-wide-map-controls=true]_&]:hidden " +
   "[@media_(max-width:_959px)]:[.plan-stage--island_&]:hidden";
 
@@ -326,7 +353,7 @@ export function LocationSearch({
 
   return (
     <div
-      className="place-search"
+      className="place-search [.plan-top-bar_&]:w-full [.plan-top-bar_&]:m-0 [.plan-top-bar_&]:relative"
       data-search-scope={activeScopeLabel}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -421,9 +448,10 @@ export function LocationSearch({
         ) : (
           shortcut && (showPlatformShortcuts ? (
             <span className={mapSearchShortcutsClass} aria-hidden="true">
-              <kbd>⌘ K</kbd><kbd>Ctrl K</kbd>
+              <kbd className={`${shortcutKeyClass} m-0 whitespace-nowrap px-1.5 py-1`}>⌘ K</kbd>
+              <kbd className={`${shortcutKeyClass} m-0 whitespace-nowrap px-1.5 py-1`}>Ctrl K</kbd>
             </span>
-          ) : <kbd>Ctrl + K</kbd>)
+          ) : <kbd className={`${shortcutKeyClass} px-2 py-[5px] mr-2.5`}>Ctrl + K</kbd>)
         )}
       </div>
 
@@ -477,7 +505,7 @@ export function LocationSearch({
         </div>
       )}
 
-      <div className="search-matches" hidden={!expanded}>
+      <div className={searchMatchesClass} hidden={!expanded}>
         {statusText && (
           <div className="search-status-row">
             <p
@@ -510,7 +538,7 @@ export function LocationSearch({
                   role="option"
                   aria-selected={active === index}
                   id={id + "-" + index}
-                  className="place-result"
+                  className={placeResultClass}
                   tabIndex={-1}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => select(index)}

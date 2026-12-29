@@ -379,8 +379,8 @@ export function MoveStopModal({
         </fieldset>
 
         {movePreview?.hasTimes && changingDay && (
-          <div className="move-preview-card" role="region" aria-label="Schedule preview">
-            <div className="move-preview-header">
+          <div className="flex flex-col gap-2.5 px-3.5 py-3 rounded-[14px] border border-solid border-divider bg-surface-subtle" role="region" aria-label="Schedule preview">
+            <div className="flex items-center gap-1.5 text-[0.875rem]">
               <ClockIcon size={15} />
               <strong>Schedule preview</strong>
             </div>
@@ -391,14 +391,14 @@ export function MoveStopModal({
                 <strong>{formatLocalDateLong(cleanTargetDay)}</strong> as an untimed stop.
               </p>
             ) : (
-              <div className="move-preview-shift tabular">
-                <div className="move-preview-row">
+              <div className="flex flex-col gap-1.5 tabular">
+                <div className="flex items-center justify-between flex-wrap gap-[6px_12px] text-[0.84375rem]">
                   <span className="meta-text">Current</span>
                   <span>
                     {formatLocalDatePill(stop.dayDate).monthDay} · {currentRangeText}
                   </span>
                 </div>
-                <div className="move-preview-row move-preview-row--next">
+                <div className="flex items-center justify-between flex-wrap gap-[6px_12px] text-[0.84375rem] text-text-primary">
                   <span className="meta-text">
                     <ArrowRightIcon size={13} /> New
                   </span>
@@ -425,7 +425,7 @@ export function MoveStopModal({
                 <AlertIcon size={16} />
                 <div>
                   {movePreview.warnings.map((warning) => (
-                    <p key={warning} className="move-preview-warning-line">
+                    <p key={warning} className="m-0 text-[0.8125rem]">
                       {warning}
                     </p>
                   ))}

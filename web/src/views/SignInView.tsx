@@ -141,7 +141,7 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
         <div className="artwork-scrim artwork-scrim--signin" aria-hidden="true" />
 
         <div className="artwork-topbar">
-          <a className="glass-control brand-pill" href="/">
+          <a className="glass-control brand-pill no-underline text-inherit" href="/">
             <img src={iconUrl} alt="" className="brand-icon" width={28} height={28} />
             <span className="brand-wordmark">Illuc</span>
           </a>

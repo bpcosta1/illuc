@@ -25,7 +25,7 @@ const dayTileClass =
   "[@container_(max-width:380px)]:basis-[39px]";
 
 const planDateScrollClass =
-  "flex items-stretch min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:thin] [overscroll-behavior-x:contain] " +
+  "plan-date-scroll flex items-stretch min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:thin] [overscroll-behavior-x:contain] " +
   "p-0.5 -m-0.5 [scroll-padding:2px] [@container_(max-width:380px)]:gap-1";
 
 interface PlanDateStripProps {

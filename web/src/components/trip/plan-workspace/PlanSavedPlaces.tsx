@@ -265,7 +265,7 @@ export function PlanSavedPlaces({
                         ? "Every saved place is already in your itinerary."
                         : "No saved places match this filter."}
               </p>
-              <div className="saved-empty-filter-actions">
+              <div className="flex items-center gap-2 flex-wrap">
                 {activeSavedSearch.trim() && (
                   <button
                     type="button"

@@ -21,6 +21,10 @@ import {
 } from "../lib/dates";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./Icons";
 
+const detailsReadonlyFieldClass =
+  "flex items-center gap-[9px] min-h-[var(--field-height)] px-[11px] py-1.5 border border-solid border-divider " +
+  "rounded-field bg-surface-subtle text-text-primary text-[0.875rem] leading-[1.4]";
+
 export interface DateRangeFieldProps {
   id?: string;
   label?: string;
@@ -98,8 +102,8 @@ export function DateRangeField({
         <span id={labelId} className="field-label">
           {label}
         </span>
-        <div className="details-readonly-field tabular" aria-labelledby={labelId}>
-          <CalendarIcon size={15} className="details-field-icon" />
+        <div className={`${detailsReadonlyFieldClass} tabular`} aria-labelledby={labelId}>
+          <CalendarIcon size={15} className="flex-none text-text-secondary" />
           <span>{displaySummary || "Not set"}</span>
           {dayCount && (
             <span className="date-range-length-badge">

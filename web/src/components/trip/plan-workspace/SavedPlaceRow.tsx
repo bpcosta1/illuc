@@ -24,6 +24,11 @@ SavedPlaceDayPicker,
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import type { DeletePlace,EditPlace } from "./types";
 
+const savedPlaceSuggestPillClass =
+  "inline-flex items-center gap-[5px] min-h-8 px-[11px] py-0 border border-dashed border-divider rounded-pill " +
+  "bg-transparent text-text-secondary text-[0.78125rem] font-semibold whitespace-nowrap " +
+  "[&:hover:not(:disabled)]:bg-surface-subtle [&:hover:not(:disabled)]:text-text-primary";
+
 const savedSplitRowClass =
   "saved-split-row -mx-2.5 flex items-start gap-3 rounded-2xl px-2.5 py-3 border-b [border-bottom-style:solid] " +
   "border-b-divider [transition:background-color_var(--transition-fast)] last:border-b-0 [&:hover]:bg-surface-subtle";
@@ -142,7 +147,7 @@ export function SavedPlaceRow({
             showHeartBadge
             fallback={
               <span
-                className="saved-place-icon-badge saved-place-icon-badge--compact"
+                className="flex-none w-11 h-11 rounded-[13px] bg-surface-subtle text-text-primary grid place-items-center w-9 h-9 rounded-[11px]"
                 aria-hidden="true"
               >
                 <PoiSymbolIcon symbol={visual.symbol} size={18} />
@@ -164,7 +169,7 @@ export function SavedPlaceRow({
             {!activeCollection && placeCollections.length > 0 && (
               <span className="mt-[var(--spacing,0.25rem)] inline-flex flex-wrap items-center gap-1.5">
                 {placeCollections.map((col) => (
-                  <span key={col.id} className="saved-collection-tag">
+                  <span key={col.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-surface-subtle text-text-secondary text-[0.75rem] font-[560]">
                     <FolderIcon size={11} />
                     <span>{col.name}</span>
                   </span>
@@ -193,7 +198,7 @@ export function SavedPlaceRow({
               <button
                 key={match.stop.id}
                 type="button"
-                className="saved-place-suggest-pill"
+                className={savedPlaceSuggestPillClass}
                 disabled={busy || !online}
                 onClick={() => handleLinkSuggestedStop(item, match)}
               >

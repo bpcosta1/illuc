@@ -37,6 +37,24 @@ import {
 } from "./Icons";
 import { StopActionsMenu } from "./trip/StopActionsMenu";
 
+const stopCardClass =
+  "stop-card [&_.location-address-row]:flex-nowrap [&_.location-address-row_.inline-copy-btn]:p-[5px] " +
+  "[&_.location-address-row_.inline-copy-btn]:border-0 [&_.location-address-row_.inline-copy-btn_svg]:mt-0";
+
+const stopTicketPillClass =
+  "inline-flex items-center gap-[5px] min-h-7 px-2.5 py-0 rounded-pill border border-solid border-divider " +
+  "bg-surface-subtle text-text-primary text-[0.75rem] font-semibold whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast)] [&:hover]:bg-selected";
+
+const stopCardHeaderToolsClass =
+  "inline-flex items-center gap-1 ml-auto shrink-0 [&_.btn-action-subtle]:border-0 [&_.btn-action-subtle]:min-w-8.5 " +
+  "[&_.btn-action-subtle]:w-8.5 [&_.btn-action-subtle]:h-9 [&_.btn-action-subtle]:p-0";
+
+const stopConflictBannerClass =
+  "flex items-center flex-wrap gap-[6px_10px] px-3 py-2 rounded-[10px] bg-error-surface border border-solid " +
+  "border-error-border text-[0.8125rem] text-text-primary [&_.btn-link]:min-h-7 [&_.btn-link]:px-1.5 " +
+  "[&_.btn-link]:py-0 [&_.btn-link]:text-[0.8125rem]";
+
 interface StopCardProps {
   stop: ItineraryStop;
   index: number;
@@ -156,8 +174,8 @@ export function StopCard({
       </div>
 
       <article
-        className={`stop-card${mapSelected ? " stop-card--map-selected" : ""}${
-          scheduleConflict ? " stop-card--conflict" : ""
+        className={`${stopCardClass}${mapSelected ? " stop-card--map-selected" : ""}${
+          scheduleConflict ? " border-error-border" : ""
         }`}
         id={`itinerary-stop-${stop.id}`}
         tabIndex={-1}
@@ -214,7 +232,7 @@ export function StopCard({
               {primaryBookingId && onOpenBooking && (
                 <button
                   type="button"
-                  className="stop-ticket-pill"
+                  className={stopTicketPillClass}
                   onClick={() => onOpenBooking(primaryBookingId, stop.id)}
                 >
                   <TicketIcon size={13} />
@@ -229,7 +247,7 @@ export function StopCard({
             <h4 className="stop-card-title">{stop.title}</h4>
           </div>
 
-          <div className="stop-card-header-tools">
+          <div className={stopCardHeaderToolsClass}>
             <PlaceThumbnail
               src={stop.location?.metadata?.enrichment?.imageUrl}
               alt={stop.title}
@@ -241,7 +259,7 @@ export function StopCard({
                 href={directionsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-action-subtle stop-directions-link"
+                className="btn-action-subtle inline-flex items-center justify-center no-underline text-inherit"
                 aria-label={
                   directions?.includesOrigin
                     ? `Directions to ${stop.title}`
@@ -308,7 +326,7 @@ export function StopCard({
               );
             }
             return (
-              <div key={issue.id} className="stop-conflict-banner" role="status">
+              <div key={issue.id} className={stopConflictBannerClass} role="status">
                 <AlertIcon size={15} />
                 <span>{issue.message}</span>
                 {canEdit && onSortDayByTime && issue.kind === "out_of_order" && (
@@ -355,7 +373,7 @@ export function StopCard({
           })
         ) : (
           scheduleConflict && (
-            <div className="stop-conflict-banner" role="status">
+            <div className={stopConflictBannerClass} role="status">
               <AlertIcon size={15} />
               <span>{scheduleConflict.message}</span>
               {canEdit && onSortDayByTime && (
@@ -383,7 +401,7 @@ export function StopCard({
         )}
 
         {bookingDiscrepancies.map(({ booking, message }) => (
-          <div key={booking.id} className="stop-conflict-banner" role="status">
+          <div key={booking.id} className={stopConflictBannerClass} role="status">
             <AlertIcon size={15} />
             <span>{message}</span>
             {onOpenBooking && (

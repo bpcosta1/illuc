@@ -4,6 +4,12 @@ import type { MapPlaceCategory, MapsConfig, PinnedLocation } from "../../api/typ
 import { EXPLORE_CATEGORIES, mapError, useMapRequest, viewportQueries, type Coordinates, type MapBounds } from "../../lib/maps";
 import { Attribution } from "./Attribution";
 
+const placeResultClass =
+  "place-result grid grid-cols-[20px_minmax(0,1fr)_16px] gap-3 items-center p-3.5 rounded-xl [&_strong]:block " +
+  "[&_strong]:text-[.96rem] [&_strong]:text-text-primary [&_strong]:mb-[3px] [&[aria-selected=true]]:bg-selected " +
+  "[&_i]:w-4 [&_i]:h-4 [&_i]:border [&_i]:border-solid [&_i]:border-current [&_i]:rounded-[50%] " +
+  "[&[aria-selected=true]_i]:border-5 [&[aria-selected=true]_i]:border-solid [&[aria-selected=true]_i]:border-current";
+
 export function ExplorePlaces({
   api, capabilities, bounds, getBounds, getCenter, bias, online, onSelect, results, onResults,
 }: {
@@ -84,7 +90,7 @@ export function ExplorePlaces({
             <ul className="place-results" aria-label="Nearby places">
               {results.map((location) => (
                 <li key={location.metadata?.sourceId ?? `${location.name}:${location.longitude}:${location.latitude}`}>
-                  <button type="button" className="place-result" onClick={() => onSelect(location)}>
+                  <button type="button" className={placeResultClass} onClick={() => onSelect(location)}>
                     <strong>{location.name}</strong>
                     {location.address && <span>{location.address}</span>}
                   </button>

@@ -134,7 +134,7 @@ export function InviteView({
 
         <div className="artwork-topbar">
           <a
-            className="glass-control brand-pill"
+            className="glass-control brand-pill no-underline text-inherit"
             href="/"
             aria-label="Illuc home"
             onClick={(event) => {

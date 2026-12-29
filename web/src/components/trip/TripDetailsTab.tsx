@@ -32,6 +32,26 @@ import { Attribution } from "../maps/Attribution";
 import { LocationSearch } from "../maps/LocationSearch";
 import { FixedConfirmationShiftNotice } from "./FixedConfirmationShiftNotice";
 
+const detailsReadonlyFieldClass =
+  "flex items-center gap-[9px] min-h-[var(--field-height)] px-[11px] py-1.5 border border-solid border-divider " +
+  "rounded-field bg-surface-subtle text-text-primary text-[0.875rem] leading-[1.4]";
+
+const detailsDestinationFieldClass =
+  "flex items-center gap-[9px] min-h-[var(--field-height)] px-[11px] py-1.5 border border-solid border-divider " +
+  "rounded-field bg-canvas text-text-primary text-[0.875rem] leading-[1.4]";
+
+const detailsFieldClearClass =
+  "flex-none w-7 h-7 grid place-items-center border-0 rounded-lg bg-transparent text-text-secondary " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] [&:hover]:bg-surface-subtle " +
+  "[&:hover]:text-text-primary";
+
+const detailsDeleteBtnClass =
+  "flex-none inline-flex items-center justify-center gap-[7px] min-h-8.5 px-[13px] py-0 border border-solid " +
+  "border-danger-border rounded-pill bg-surface text-danger text-[0.8125rem] font-[620] " +
+  "[transition:background-color_var(--transition-fast),border-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "[&:hover]:bg-danger [&:hover]:border-danger [&:hover]:text-white " +
+  "[:root[data-resolved-theme=dark]_&:hover]:text-[#111111]";
+
 interface TripDetailsTabProps {
   snapshot: TripSnapshot;
   mapsConfig?: MapsConfig;
@@ -323,13 +343,13 @@ export function TripDetailsTab({
 
   return (
     <div
-      className={embedded ? "trip-details-embedded" : "container trip-tab-page trip-details-page"}
+      className={embedded ? "flex flex-col gap-5" : "container trip-tab-page max-w-205 pt-8 [@media_(max-width:_720px)]:pt-5"}
       aria-label="Trip details view"
     >
       {(!embedded || !canEdit) && (
         <div className="trip-tab-toolbar">
-          <div className="trip-details-heading">
-            {!embedded && <h2 className="workspace-page-title">Trip details</h2>}
+          <div className="flex flex-col gap-1">
+            {!embedded && <h2 className="m-0 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.12] font-[730] tracking-[-0.05em] text-text-primary">Trip details</h2>}
             {!canEdit && <p className="meta-text">View only - you cannot edit this trip.</p>}
           </div>
         </div>
@@ -337,7 +357,7 @@ export function TripDetailsTab({
 
       <form
         id={formId}
-        className="details-editor-form"
+        className="flex flex-col gap-[15px]"
         onSubmit={(event) => void handleSubmit(event)}
         noValidate
       >
@@ -422,7 +442,7 @@ export function TripDetailsTab({
               aria-describedby={errorFor("title") ? `${formId}-title-err` : undefined}
             />
           ) : (
-            <div className="details-readonly-field">{trip.title}</div>
+            <div className={detailsReadonlyFieldClass}>{trip.title}</div>
           )}
           {errorFor("title") && (
             <p id={`${formId}-title-err`} className="field-error" role="alert">
@@ -437,12 +457,12 @@ export function TripDetailsTab({
           </span>
           {destination ? (
             <div
-              className="details-destination-field"
+              className={detailsDestinationFieldClass}
               role="group"
               aria-labelledby={`${formId}-dest-label`}
             >
-              <MapPinIcon size={17} className="details-field-icon" />
-              <div className="details-destination-value">
+              <MapPinIcon size={17} className="flex-none text-text-secondary" />
+              <div className="flex-1 min-w-0 flex flex-col gap-px wrap-anywhere">
                 <span>
                   {destination.address &&
                   destination.address.toLowerCase() !== destination.name.toLowerCase() &&
@@ -453,13 +473,13 @@ export function TripDetailsTab({
                 {destination.address &&
                   destination.address.toLowerCase() !== destination.name.toLowerCase() &&
                   !destination.address.toLowerCase().startsWith(destination.name.toLowerCase()) && (
-                    <span className="details-destination-sub">{destination.address}</span>
+                    <span className="text-[0.78125rem] leading-[1.35] text-text-secondary">{destination.address}</span>
                   )}
               </div>
               {canEdit && (
                 <button
                   type="button"
-                  className="details-field-clear"
+                  className={detailsFieldClearClass}
                   aria-label="Clear destination"
                   title="Clear destination"
                   onClick={() => setDraft((prev) => ({ ...prev, destination: null }))}
@@ -479,8 +499,8 @@ export function TripDetailsTab({
               onSelect={(location) => setDraft((prev) => ({ ...prev, destination: location }))}
             />
           ) : (
-            <div className="details-readonly-field details-readonly-field--muted">
-              <MapPinIcon size={16} className="details-field-icon" />
+            <div className={`${detailsReadonlyFieldClass} text-text-secondary`}>
+              <MapPinIcon size={16} className="flex-none text-text-secondary" />
               <span>
                 {canEdit
                   ? online
@@ -492,7 +512,7 @@ export function TripDetailsTab({
           )}
 
           {destination && (
-            <div className="details-destination-meta">
+            <div className="flex items-center flex-wrap gap-[4px_12px]">
               <Attribution labels={destination.metadata?.attribution} />
               {canEdit && zone && isValidIanaTimeZone(zone) && zone !== draft.homeTimeZone && (
                 <button
@@ -533,10 +553,10 @@ export function TripDetailsTab({
           (canShiftFlexible ||
             affectedOutsideStops.length > 0 ||
             fixedShiftAnalysis.warningLines.length > 0) && (
-            <div className="date-shift-preview" role="region" aria-label="Date change preview">
+            <div className="flex flex-col gap-2.5 px-3.5 py-3 rounded-[14px] border border-solid border-divider bg-surface-subtle" role="region" aria-label="Date change preview">
               <strong>Date change preview</strong>
               {canShiftFlexible && (
-                <div className="date-shift-options" role="radiogroup" aria-label="How to handle existing stops">
+                <div className="flex flex-col gap-2" role="radiogroup" aria-label="How to handle existing stops">
                   <label className="checkbox-row">
                     <input
                       type="radio"
@@ -620,8 +640,8 @@ export function TripDetailsTab({
               ariaDescribedBy={errorFor("homeTimeZone") ? `${formId}-tz-err` : undefined}
             />
           ) : (
-            <div className="details-readonly-field" title={trip.homeTimeZone ?? undefined}>
-              <GlobeIcon size={16} className="details-field-icon" />
+            <div className={detailsReadonlyFieldClass} title={trip.homeTimeZone ?? undefined}>
+              <GlobeIcon size={16} className="flex-none text-text-secondary" />
               <span>
                 {trip.homeTimeZone
                   ? `${formatTimeZoneFriendly(trip.homeTimeZone)} (${trip.homeTimeZone})`
@@ -654,7 +674,7 @@ export function TripDetailsTab({
               aria-invalid={Boolean(errorFor("description"))}
             />
           ) : (
-            <div className="details-readonly-field details-readonly-field--multiline">
+            <div className={`${detailsReadonlyFieldClass} items-start min-h-21 py-[9px]`}>
               {trip.description ? (
                 <p className="details-notes-text">{trip.description}</p>
               ) : (
@@ -670,7 +690,7 @@ export function TripDetailsTab({
         </div>
 
         {showActions && (
-          <div className="details-form-actions">
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t [border-top-style:solid] border-t-divider">
             <button
               type="button"
               className="btn btn-secondary btn-compact"
@@ -691,17 +711,17 @@ export function TripDetailsTab({
       </form>
 
       {isOwner && (
-        <section className="details-danger-zone" aria-label="Danger zone">
-          <div className="details-danger-header">
-            <div className="details-danger-copy">
-              <h3 className="details-danger-title">Danger zone</h3>
-              <p className="details-danger-desc">
+        <section className="mt-2 px-4 py-3.5 border border-solid border-danger-border rounded-[14px] bg-danger-surface flex flex-col gap-2.5" aria-label="Danger zone">
+          <div className="flex items-center justify-between gap-3.5 flex-wrap">
+            <div className="flex flex-col gap-0.5 min-w-0 flex-[1_1_200px]">
+              <h3 className="m-0 text-[0.8125rem] font-[680] tracking-[-0.005em] text-danger">Danger zone</h3>
+              <p className="m-0 text-[0.78125rem] leading-[1.4] text-text-secondary">
                 Permanently delete this trip along with all stops, saved places, and bookings.
               </p>
             </div>
             <button
               type="button"
-              className="details-delete-btn"
+              className={detailsDeleteBtnClass}
               onClick={onDeleteTrip}
             >
               <TrashIcon size={15} />

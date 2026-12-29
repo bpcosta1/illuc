@@ -40,6 +40,11 @@ import {
   settingsSymbolClass,
 } from "../components/settingsClasses";
 
+const indexHeaderClass =
+  "index-header flex items-center justify-between px-[6%] py-5 border-b [border-bottom-style:solid] border-b-divider " +
+  "[&_.btn-secondary]:p-0 [&_.btn-secondary]:w-12 [&_.btn-secondary]:border-0 [@media_(max-width:_700px)]:px-5 " +
+  "[@media_(max-width:_700px)]:py-2.5";
+
 const themePreviewClass =
   "grid gap-2 px-[14%] py-5 rounded-[9px] border border-solid border-[rgba(136,136,136,0.22)] " +
   "[@media_(max-width:_760px)]:py-3.5 [@media_(max-width:_760px)]:gap-1.5";
@@ -106,10 +111,10 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
 
   return (
     <div className="min-h-dvh flex flex-col bg-canvas min-[761px]:h-dvh min-[761px]:overflow-hidden">
-      <header className="index-header flex-none relative z-20 bg-canvas">
+      <header className={`${indexHeaderClass} flex-none relative z-20 bg-canvas`}>
         <a
           href="/"
-          className="index-brand"
+          className="flex items-center gap-2.5 text-[1.875rem] font-[750] tracking-[-.045em] no-underline text-inherit"
           aria-label="Illuc home"
           onClick={(event) => {
             if (

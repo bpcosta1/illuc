@@ -37,9 +37,33 @@ import {
 } from "../Icons";
 import { Attribution } from "../maps/Attribution";
 
+const travelLegDirectionsLinkClass =
+  "inline-flex items-center gap-[5px] min-h-8.5 text-[0.8125rem] font-semibold text-text-primary no-underline px-2.5 py-0 rounded-full [transition:background_150ms_ease] [&:hover]:bg-surface-subtle";
+
+const travelLegMenuItemClass =
+  "flex items-center gap-[9px] w-full min-h-9.5 px-2.5 py-0 border-0 rounded-[9px] bg-transparent text-text-primary " +
+  "text-[0.875rem] font-[520] text-left no-underline cursor-pointer [&:hover]:bg-surface-subtle aria-checked:bg-surface-subtle aria-checked:font-[640] " +
+  "focus-visible:bg-surface-subtle";
+
+const travelLegMenuClass =
+  "travel-leg-menu fixed z-80 w-[min(296px,calc(100vw_-_24px))] max-h-[min(68dvh,480px)] overflow-y-auto " +
+  "overscroll-contain [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent] p-[5px] " +
+  "rounded-[14px] border border-solid border-divider bg-surface shadow-dialog flex flex-col gap-0.5";
+
+const travelLegClass =
+  "inline-flex items-center gap-[5px] min-h-7 px-2 py-0.5 border border-solid border-transparent rounded-pill " +
+  "bg-transparent text-text-secondary text-[0.8125rem] font-[520] " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "[.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] " +
+  "[.plan-reading_&]:bg-surface-subtle";
+
+const travelLegUncertaintyClass =
+  "inline-flex items-center gap-[5px] min-h-9 bg-transparent border-0 px-1 py-0 text-text-secondary text-[.8125rem] " +
+  "[&:hover]:text-text-primary [&[aria-expanded=true]_svg:last-child]:rotate-[180deg]";
+
 const travelLegTriggerClass =
-  "travel-leg-trigger [.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] " +
-  "[.plan-reading_&]:bg-surface-subtle [.plan-reading_&:hover]:bg-selected";
+  `${travelLegClass} travel-leg-trigger [&:hover]:bg-surface-subtle [&:hover]:text-text-primary ` +
+  "[.plan-reading_&:hover]:bg-selected";
 
 interface TravelLegConnectorProps {
   fromStop?: ItineraryStop;
@@ -288,7 +312,7 @@ export function TravelLegConnector({
       href={directions.url}
       target="_blank"
       rel="noopener noreferrer"
-      className={hasPicker ? "travel-leg-menu-item" : "travel-leg-directions-link"}
+      className={hasPicker ? travelLegMenuItemClass : travelLegDirectionsLinkClass}
       role={hasPicker ? "menuitem" : undefined}
       aria-label={
         directions.includesOrigin
@@ -313,12 +337,12 @@ export function TravelLegConnector({
 
   return (
     <div
-      className={`travel-leg-connector travel-leg-connector--${variant}`}
+      className={`relative inline-flex items-center flex-wrap gap-2 travel-leg-connector--${variant}`}
       ref={rootRef}
     >
       <div className="travel-leg-main-row">
         {hasPicker ? (
-          <div className="travel-leg-picker">
+          <div className="relative inline-flex">
             <button
               type="button"
               className={`${travelLegTriggerClass} tabular${
@@ -342,14 +366,14 @@ export function TravelLegConnector({
               createPortal(
                 <div
                   ref={menuRef}
-                  className="travel-leg-menu"
+                  className={travelLegMenuClass}
                   data-placement={floating?.placement ?? "bottom"}
                   style={floating?.style}
                   role="menu"
                   aria-label={`Travel mode to ${toStop.title}`}
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <div className="travel-leg-menu-heading">
+                  <div className="px-2.5 pt-1.5 pb-1 text-[0.72rem] font-[620] text-text-secondary">
                     Travel from {fromTitle} to {toStop.title}
                   </div>
                   {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
@@ -358,13 +382,13 @@ export function TravelLegConnector({
                       type="button"
                       role="menuitemradio"
                       aria-checked={activeMode === modeOption}
-                      className={`travel-leg-menu-item ${activeMode === modeOption ? "travel-leg-menu-item--active" : ""}`}
+                      className={travelLegMenuItemClass}
                       onClick={() => applyChoice(modeOption)}
                     >
                       <ModeIcon mode={modeOption} size={15} />
                       <span>{routeModes[modeOption]}</span>
                       {activeMode === modeOption && (
-                        <CheckIcon size={14} className="travel-leg-check" />
+                        <CheckIcon size={14} className="ml-auto" />
                       )}
                     </button>
                   ))}
@@ -373,13 +397,13 @@ export function TravelLegConnector({
                       type="button"
                       role="menuitemradio"
                       aria-checked={activeMode === "transit" && !hasManualTransit}
-                      className={`travel-leg-menu-item ${activeMode === "transit" && !hasManualTransit ? "travel-leg-menu-item--active" : ""}`}
+                      className={travelLegMenuItemClass}
                       onClick={() => applyChoice("transit", null)}
                     >
                       <TrainIcon size={15} />
                       <span>Public transport</span>
                       {activeMode === "transit" && !hasManualTransit && (
-                        <CheckIcon size={14} className="travel-leg-check" />
+                        <CheckIcon size={14} className="ml-auto" />
                       )}
                     </button>
                   )}
@@ -514,19 +538,19 @@ export function TravelLegConnector({
                     type="button"
                     role="menuitemradio"
                     aria-checked={isSkipped}
-                    className={`travel-leg-menu-item ${isSkipped ? "travel-leg-menu-item--active" : ""}`}
+                    className={travelLegMenuItemClass}
                     onClick={() => applyChoice(isSkipped ? "walking" : "skip")}
                   >
                     <ClockIcon size={15} />
                     <span>{isSkipped ? "Restore travel estimate" : "Skip this leg"}</span>
-                    {isSkipped && <CheckIcon size={14} className="travel-leg-check" />}
+                    {isSkipped && <CheckIcon size={14} className="ml-auto" />}
                   </button>
                 </div>,
                 document.body,
               )}
           </div>
         ) : (
-          <span className="travel-leg-static [.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] [.plan-reading_&]:bg-surface-subtle tabular">
+          <span className={`${travelLegClass} tabular`}>
             <ModeIcon mode={activeMode} size={14} />
             {triggerLabelContent}
           </span>
@@ -536,7 +560,7 @@ export function TravelLegConnector({
         {uncertain && (
           <button
             type="button"
-            className="travel-leg-uncertainty"
+            className={travelLegUncertaintyClass}
             aria-expanded={showIssue}
             title={scheduleIssue.message}
             onClick={() => setExpandedIssue(showIssue ? undefined : scheduleIssue.id)}

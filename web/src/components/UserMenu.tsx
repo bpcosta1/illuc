@@ -2,6 +2,24 @@ import { useEffect, useRef } from "react";
 import { useAuth } from "../lib/auth";
 import { LogOutIcon, MoreIcon } from "./Icons";
 
+const userMenuClass =
+  "user-menu flex items-center gap-3 min-w-0 w-full [&_summary]:flex [&_summary]:items-center [&_summary]:gap-3 " +
+  "[&_summary]:pt-1.5 [&_summary]:pr-2.5 [&_summary]:pb-1.5 [&_summary]:pl-1.5 [&_summary]:min-w-10.5 " +
+  "[&_summary]:min-h-10.5 [&_summary]:rounded-[14px] [&_summary]:[transition:background-color_var(--transition-fast)] " +
+  "[.index-header_&]:w-auto [.index-header_&]:max-w-[48%] [&_strong]:whitespace-nowrap [&_strong]:overflow-hidden " +
+  "[&_strong]:text-ellipsis [&_strong]:text-[.95rem] [&_summary>svg]:ml-auto [&_summary>svg]:flex-none " +
+  "[&_summary:hover]:bg-surface-subtle [&_[open]_summary]:bg-surface-subtle " +
+  "[@media_(max-width:_760px)]:[&_strong]:hidden [@media_(max-width:_760px)]:gap-0.5 " +
+  "[@media_(max-width:_760px)]:[.index-header_&_summary]:gap-1.5 " +
+  "[@media_(max-width:_760px)]:[.index-header_&_summary]:pt-1 " +
+  "[@media_(max-width:_760px)]:[.index-header_&_summary]:pr-2 " +
+  "[@media_(max-width:_760px)]:[.index-header_&_summary]:pb-1 " +
+  "[@media_(max-width:_760px)]:[.index-header_&_summary]:pl-1";
+
+const accountAvatarClass =
+  "account-avatar flex items-center bg-action text-on-action w-11 h-11 justify-center text-[.875rem] font-[650] " +
+  "rounded-[50%] [.user-menu_&]:flex-none [.user-menu_&]:w-9 [.user-menu_&]:h-9 [.user-menu_&]:text-[.8rem]";
+
 export function UserMenu({ onSettings }: { onSettings: () => void }) {
   const { user, signOut } = useAuth();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -19,8 +37,8 @@ export function UserMenu({ onSettings }: { onSettings: () => void }) {
   }, []);
 
   return (
-    <div className="user-menu">
-      <details className="account-menu" ref={menu}
+    <div className={userMenuClass}>
+      <details className="account-menu [.user-menu_&]:flex-1 [.user-menu_&]:min-w-0" ref={menu}
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
         }}
@@ -31,7 +49,7 @@ export function UserMenu({ onSettings }: { onSettings: () => void }) {
           }
         }}>
         <summary role="button" aria-label="Account menu">
-          <span className="account-avatar" aria-hidden="true">{name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
+          <span className={accountAvatarClass} aria-hidden="true">{name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</span>
           <strong title={name}>{name}</strong>
           <MoreIcon />
         </summary>

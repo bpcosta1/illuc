@@ -417,7 +417,7 @@ export function PlanPlaceInspector({
                   role="menu"
                   aria-label="Choose itinerary day"
                 >
-                  <div className="saved-day-menu-title">Add to itinerary</div>
+                  <div className="text-[0.9rem] font-bold text-text-primary px-2.5 pt-1.5 pb-2.5">Add to itinerary</div>
                   {days.map((slot) => {
                     const isCurrent = slot.date === activeTargetDay;
                     const alreadyPlannedOnDay =

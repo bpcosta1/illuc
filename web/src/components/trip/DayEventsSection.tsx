@@ -22,6 +22,14 @@ import {
   TransportModeIcon,
 } from "../Icons";
 
+const stopTicketPillClass =
+  "inline-flex items-center gap-[5px] min-h-7 px-2.5 py-0 rounded-pill border border-solid border-divider " +
+  "bg-surface-subtle text-text-primary text-[0.75rem] font-semibold whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast)] [&:hover]:bg-selected";
+
+const dayContinuationClass =
+  "flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] border border-solid border-divider bg-surface-subtle";
+
 export interface DayEventsSectionProps {
   snapshot: TripSnapshot;
   dayDate: string;
@@ -83,17 +91,17 @@ export function DayEventsTopSection({
     <div className="flex flex-col gap-2" data-day-events-top={dayDate}>
       {/* Morning starting origin row */}
       {showOriginRow && (
-        <div className="day-continuation day-continuation--origin" data-origin-source={origin.source}>
+        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] border border-solid border-divider bg-surface-subtle day-continuation--origin" data-origin-source={origin.source}>
           <button
             type="button"
-            className="day-continuation-main"
+            className="flex-1 min-w-0 flex items-start gap-2.5 p-0 border-0 bg-transparent text-inherit text-left"
             onClick={() => {
               if (origin.stay && onOpenStay) onOpenStay(origin.stay);
               else if (origin.arrival && onOpenTransport) onOpenTransport(origin.arrival.transport);
               else if (canEdit && onChangeOrigin) onChangeOrigin(dayDate, origin);
             }}
           >
-            <span className="day-continuation-icon" aria-hidden="true">
+            <span className="flex-none w-7 h-7 rounded-[9px] bg-surface border border-solid border-divider text-text-primary grid place-items-center mt-px" aria-hidden="true">
               {origin.source === "overnight_arrival" && origin.arrival ? (
                 <TransportModeIcon
                   mode={origin.arrival.segment.mode ?? origin.arrival.transport.mode}
@@ -105,8 +113,8 @@ export function DayEventsTopSection({
                 <MapPinIcon size={15} />
               )}
             </span>
-            <span className="day-continuation-copy">
-              <span className="day-continuation-kicker">
+            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+              <span className="text-[0.75rem] font-[650] text-text-secondary">
                 {origin.source === "overnight_arrival"
                   ? "Morning arrival"
                   : origin.isOverridden
@@ -114,11 +122,11 @@ export function DayEventsTopSection({
                     : "Morning starting point"}
                 {origin.isTentative ? " · Tentative" : ""}
               </span>
-              <strong className="day-continuation-title">
+              <strong className="text-[0.9rem] font-[650] text-text-primary wrap-anywhere">
                 Starting from {origin.label}
               </strong>
               {(origin.location?.address || origin.hasOverlap) && (
-                <span className="day-continuation-meta">
+                <span className="text-[0.8125rem] text-text-secondary wrap-anywhere">
                   {[
                     origin.location?.address,
                     origin.hasOverlap
@@ -136,7 +144,7 @@ export function DayEventsTopSection({
             {canEdit && onChangeOrigin && (
               <button
                 type="button"
-                className="stop-ticket-pill"
+                className={stopTicketPillClass}
                 onClick={() => onChangeOrigin(dayDate, origin)}
               >
                 <span>Change</span>
@@ -147,20 +155,20 @@ export function DayEventsTopSection({
       )}
 
       {showUnsetOrigin && (
-        <div className="day-continuation day-continuation--origin">
-          <div className="day-continuation-main" style={{ cursor: "default" }}>
-            <span className="day-continuation-icon" aria-hidden="true">
+        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] border border-solid border-divider bg-surface-subtle day-continuation--origin">
+          <div className="flex-1 min-w-0 flex items-start gap-2.5 p-0 border-0 bg-transparent text-inherit text-left" style={{ cursor: "default" }}>
+            <span className="flex-none w-7 h-7 rounded-[9px] bg-surface border border-solid border-divider text-text-primary grid place-items-center mt-px" aria-hidden="true">
               <MapPinIcon size={15} />
             </span>
-            <span className="day-continuation-copy">
-              <span className="day-continuation-kicker">
+            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+              <span className="text-[0.75rem] font-[650] text-text-secondary">
                 {origin.source === "override_none" ? "Starting point hidden for this day" : "No starting point set"}
               </span>
             </span>
           </div>
           <button
             type="button"
-            className="stop-ticket-pill"
+            className={stopTicketPillClass}
             onClick={() => onChangeOrigin?.(dayDate, origin)}
           >
             <span>Change</span>
@@ -194,30 +202,30 @@ export function DayEventsTopSection({
               )
             : null;
         return (
-          <div key={`checkout:${stay.id}`} className="day-continuation day-continuation--checkout">
+          <div key={`checkout:${stay.id}`} className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] border border-solid border-divider bg-surface-subtle day-continuation--checkout">
             <button
               type="button"
-              className="day-continuation-main"
+              className="flex-1 min-w-0 flex items-start gap-2.5 p-0 border-0 bg-transparent text-inherit text-left"
               onClick={() => onOpenStay?.(stay)}
             >
-              <span className="day-continuation-icon" aria-hidden="true">
+              <span className="flex-none w-7 h-7 rounded-[9px] bg-surface border border-solid border-divider text-text-primary grid place-items-center mt-px" aria-hidden="true">
                 <BedIcon size={15} />
               </span>
-              <span className="day-continuation-copy">
-                <span className="day-continuation-kicker tabular">
+              <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <span className="text-[0.75rem] font-[650] text-text-secondary tabular">
                   {timeText ? `Check-out ${timeText}` : "Check-out"}
                   {stay.tentative ? " · Tentative" : ""}
                 </span>
-                <strong className="day-continuation-title">{stay.title}</strong>
+                <strong className="text-[0.9rem] font-[650] text-text-primary wrap-anywhere">{stay.title}</strong>
                 {stay.location?.address && (
-                  <span className="day-continuation-meta">{stay.location.address}</span>
+                  <span className="text-[0.8125rem] text-text-secondary wrap-anywhere">{stay.location.address}</span>
                 )}
               </span>
             </button>
             {booking && onOpenBooking && (
               <button
                 type="button"
-                className="stop-ticket-pill"
+                className={stopTicketPillClass}
                 onClick={() => onOpenBooking(booking.id)}
               >
                 <TicketIcon size={13} />
@@ -255,25 +263,25 @@ export function DayEventsTopSection({
             : null;
         const nights = formatStayNights(stay.checkInDate, stay.checkOutDate);
         return (
-          <div key={`checkin:${stay.id}`} className="day-continuation day-continuation--staying">
+          <div key={`checkin:${stay.id}`} className="flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] border border-solid border-divider bg-surface-subtle day-continuation--staying">
             <button
               type="button"
-              className="day-continuation-main"
+              className="flex-1 min-w-0 flex items-start gap-2.5 p-0 border-0 bg-transparent text-inherit text-left"
               onClick={() => onOpenStay?.(stay)}
             >
-              <span className="day-continuation-icon" aria-hidden="true">
+              <span className="flex-none w-7 h-7 rounded-[9px] bg-surface border border-solid border-divider text-text-primary grid place-items-center mt-px" aria-hidden="true">
                 {stay.needsReview ? <AlertIcon size={15} /> : <BedIcon size={15} />}
               </span>
-              <span className="day-continuation-copy">
-                <span className="day-continuation-kicker tabular">
+              <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <span className="text-[0.75rem] font-[650] text-text-secondary tabular">
                   {timeText ? `Check-in ${timeText}` : "Check-in"}
                   {nights ? ` · ${nights}` : ""}
                   {stay.tentative ? " · Tentative" : ""}
                   {stay.needsReview ? " · Needs review" : ""}
                 </span>
-                <strong className="day-continuation-title">{stay.title}</strong>
+                <strong className="text-[0.9rem] font-[650] text-text-primary wrap-anywhere">{stay.title}</strong>
                 {(stay.location?.address || (stay.location?.name && stay.location.name !== stay.title)) && (
-                  <span className="day-continuation-meta">
+                  <span className="text-[0.8125rem] text-text-secondary wrap-anywhere">
                     {stay.location.address || stay.location.name}
                   </span>
                 )}
@@ -282,7 +290,7 @@ export function DayEventsTopSection({
             {booking && onOpenBooking && (
               <button
                 type="button"
-                className="stop-ticket-pill"
+                className={stopTicketPillClass}
                 onClick={() => onOpenBooking(booking.id)}
               >
                 <TicketIcon size={13} />
@@ -371,20 +379,20 @@ function TransportEventRow({
   const carrierText = [segment.carrier, segment.serviceNumber].filter(Boolean).join(" ");
 
   return (
-    <div className={`day-continuation day-continuation--${kind === "arrival" ? "arrival" : "transport"}`}>
+    <div className={`${dayContinuationClass} day-continuation--${kind === "arrival" ? "arrival" : "transport"}`}>
       <button
         type="button"
-        className="day-continuation-main"
+        className="flex-1 min-w-0 flex items-start gap-2.5 p-0 border-0 bg-transparent text-inherit text-left"
         onClick={() => onOpenTransport?.(transport)}
       >
-        <span className="day-continuation-icon" aria-hidden="true">
+        <span className="flex-none w-7 h-7 rounded-[9px] bg-surface border border-solid border-divider text-text-primary grid place-items-center mt-px" aria-hidden="true">
           <TransportModeIcon mode={effectiveMode} size={15} />
         </span>
-        <span className="day-continuation-copy">
-          <span className="day-continuation-kicker tabular">{kicker}</span>
-          <strong className="day-continuation-title">{transport.title}</strong>
+        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <span className="text-[0.75rem] font-[650] text-text-secondary tabular">{kicker}</span>
+          <strong className="text-[0.9rem] font-[650] text-text-primary wrap-anywhere">{transport.title}</strong>
           {(routeText || carrierText) && (
-            <span className="day-continuation-meta">
+            <span className="text-[0.8125rem] text-text-secondary wrap-anywhere">
               {[routeText, carrierText].filter(Boolean).join(" · ")}
             </span>
           )}
@@ -393,7 +401,7 @@ function TransportEventRow({
       {booking && onOpenBooking && (
         <button
           type="button"
-          className="stop-ticket-pill"
+          className={stopTicketPillClass}
           onClick={() => onOpenBooking(booking.id)}
         >
           <TicketIcon size={13} />

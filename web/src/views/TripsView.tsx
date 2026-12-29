@@ -24,6 +24,60 @@ import {
 import { TripFormModal } from "../components/TripFormModal";
 import { UpdateNoticeCard } from "../components/UpdateNoticeCard";
 
+const indexHeaderClass =
+  "index-header flex items-center justify-between px-[6%] py-5 border-b [border-bottom-style:solid] border-b-divider " +
+  "[&_.btn-secondary]:p-0 [&_.btn-secondary]:w-12 [&_.btn-secondary]:border-0 [@media_(max-width:_700px)]:px-5 " +
+  "[@media_(max-width:_700px)]:py-2.5";
+
+const sectionBarActionsClass =
+  "section-bar-actions [@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:fixed " +
+  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:bottom-[calc(16px_+_env(safe-area-inset-bottom))] " +
+  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[inset-inline:16px] " +
+  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:z-3 " +
+  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[box-shadow:0_12px_0_16px_var(--color-canvas)]";
+
+const tripFilterClass =
+  "flex items-center gap-8 border-b [border-bottom-style:solid] border-b-divider mb-7 [&_button]:min-h-12 " +
+  "[&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:font-semibold " +
+  "[&_button]:text-text-secondary [&_button]:border-b-2 [&_button]:[border-bottom-style:solid] " +
+  "[&_button]:border-b-transparent [&_[aria-pressed=true]]:border-current [&_[aria-pressed=true]]:text-text-primary " +
+  "[@media_(max-width:_700px)]:mb-4.5";
+
+const tripCardTriggerClass =
+  "w-full grid grid-cols-[108px_minmax(0,1fr)_auto] items-center gap-6 [padding:20px_clamp(12px,2vw,24px)] bg-surface " +
+  "border-0 border-b [border-bottom-style:solid] border-b-divider text-left text-inherit [&:hover]:bg-surface-subtle " +
+  "[.featured_&]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] [.featured_&]:grid-rows-[1fr_auto] [.featured_&]:min-h-86 " +
+  "[.featured_&]:border [.featured_&]:border-solid [.featured_&]:border-divider [.featured_&]:rounded-3xl " +
+  "[.featured_&]:overflow-hidden [.featured_&]:p-0 [.featured_&]:gap-[28px_0] [.featured_&]:mb-3 " +
+  "[@media_(max-width:_700px)]:grid-cols-[74px_minmax(0,1fr)_auto] [@media_(max-width:_700px)]:gap-3 " +
+  "[@media_(max-width:_700px)]:py-4 [@media_(max-width:_700px)]:[.featured_&]:flex " +
+  "[@media_(max-width:_700px)]:[.featured_&]:flex-col [@media_(max-width:_700px)]:[.featured_&]:items-stretch " +
+  "[@media_(max-width:_700px)]:[.featured_&]:gap-4";
+
+const tripPhotoClass =
+  "object-cover rounded-[14px] w-full h-18.5 [.featured_&]:[grid-area:1_/_2_/_3] [.featured_&]:h-full " +
+  "[.featured_&]:min-h-full [.featured_&]:max-h-105 [.featured_&]:rounded-none [@media_(max-width:_700px)]:h-15.5 " +
+  "[@media_(max-width:_700px)]:[.featured_&]:h-40 [@media_(max-width:_700px)]:[.featured_&]:min-h-0";
+
+const tripCopyClass =
+  "grid min-w-0 gap-2 [.featured_&]:px-9 [.featured_&]:pt-9 [.featured_&]:pb-0 [.featured_&]:gap-4 " +
+  "[@media_(max-width:_700px)]:[.featured_&]:px-5 [@media_(max-width:_700px)]:[.featured_&]:py-0 " +
+  "[@media_(max-width:_700px)]:[.featured_&]:gap-2";
+
+const tripCardTitleClass =
+  "m-0 text-[1.375rem] leading-[1.15] tracking-[-.045em] wrap-anywhere " +
+  "[.featured_&]:text-[clamp(2.4rem,4.5vw,4.25rem)] [.featured_&]:tracking-[-.065em] [.featured_&]:leading-[1.03] " +
+  "[@media_(max-width:_700px)]:text-[1.125rem]";
+
+const openTripClass =
+  "flex items-center [.featured_&]:bg-action [.featured_&]:text-on-action [.featured_&]:mx-9 [.featured_&]:mt-0 " +
+  "[.featured_&]:mb-9 [.featured_&]:rounded-[50px] [.featured_&]:px-5.5 [.featured_&]:py-3.5 [.featured_&]:gap-3 " +
+  "[.featured_&]:justify-self-start [.featured_&]:text-[.9375rem] [.featured_&]:font-semibold " +
+  "[@media_(max-width:_700px)]:[.featured_&]:self-end [@media_(max-width:_700px)]:[.featured_&]:bg-transparent " +
+  "[@media_(max-width:_700px)]:[.featured_&]:text-inherit [@media_(max-width:_700px)]:[.featured_&]:mx-5 " +
+  "[@media_(max-width:_700px)]:[.featured_&]:mt-0 [@media_(max-width:_700px)]:[.featured_&]:mb-4.5 " +
+  "[@media_(max-width:_700px)]:[.featured_&]:p-0";
+
 interface TripsViewProps {
   onSettings: () => void;
   onOpenTrip: (tripId: string) => void;
@@ -94,10 +148,10 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
 
   return (
     <div className="page-shell">
-      <header className="index-header">
+      <header className={indexHeaderClass}>
         <a
           href="/"
-          className="index-brand"
+          className="flex items-center gap-2.5 text-[1.875rem] font-[750] tracking-[-.045em] no-underline text-inherit"
           aria-label="Illuc home"
           onClick={(event) => {
             if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -111,7 +165,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         <UserMenu onSettings={onSettings} />
       </header>
 
-      <main id="main-content" className="container page-content trips-home">
+      <main id="main-content" className="container page-content trips-home max-w-295 [padding-block:48px_80px] [@media_(max-width:_700px)]:[padding-block:26px_104px]">
         {!online && (
           <div className="inline-banner inline-banner--connection" role="status">
             <WifiOffIcon size={18} />
@@ -121,8 +175,8 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
 
         {(loading || trips.length > 0 || error) && (
           <div className="section-bar">
-            <h1 className="index-title">My trips</h1>
-            <div className="section-bar-actions">
+            <h1 className="m-0 text-[clamp(2.25rem,4vw,3.25rem)] tracking-[-.065em] leading-[1.1]">My trips</h1>
+            <div className={sectionBarActionsClass}>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -180,7 +234,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
           </section>
         ) : (
           <section aria-label="My trips">
-            <nav className="trip-filter" aria-label="Trip dates">
+            <nav className={tripFilterClass} aria-label="Trip dates">
               <button type="button" aria-pressed={!showPast} onClick={() => setFilter("upcoming")}>Upcoming {upcoming.length}</button>
               <button type="button" aria-pressed={showPast} onClick={() => setFilter("past")}>Past {past.length}</button>
             </nav>
@@ -192,13 +246,13 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                 <article key={trip.id} className={featured ? "index-trip featured" : "index-trip"}>
                   <button
                     type="button"
-                    className="trip-card-trigger"
+                    className={tripCardTriggerClass}
                     onClick={() => onOpenTrip(trip.id)}
                   >
-                    <img alt="" className="trip-photo" src={tripPhoto(trip)} loading={featured ? "eager" : "lazy"} />
-                    <div className="trip-copy">
-                      {featured && <span className="trip-eyebrow">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
-                      <h3 className="trip-card-title">{trip.title}</h3>
+                    <img alt="" className={tripPhotoClass} src={tripPhoto(trip)} loading={featured ? "eager" : "lazy"} />
+                    <div className={tripCopyClass}>
+                      {featured && <span className="text-[.75rem] uppercase tracking-[.14em] font-[680]">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
+                      <h3 className={tripCardTitleClass}>{trip.title}</h3>
                       <div className="trip-card-meta">
                         <span className="meta-chip tabular">
                           <CalendarIcon size={15} />
@@ -237,10 +291,10 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                       </div>
 
                       {trip.description && (
-                        <p className="trip-card-description">{trip.description}</p>
+                        <p className="trip-card-description [@media_(max-width:_700px)]:[.index-trip_&]:hidden">{trip.description}</p>
                       )}
                     </div>
-                    <span className="open-trip">{featured && "Open trip"}<ArrowRightIcon size={18} /></span>
+                    <span className={openTripClass}>{featured && "Open trip"}<ArrowRightIcon size={18} /></span>
                   </button>
                 </article>
               );

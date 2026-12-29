@@ -369,7 +369,7 @@ export function TripFormModal({
             }));
           }} />
         {destination && (
-          <div className="map-zone-suggestion trip-destination-confirm" role="group" aria-label="Selected destination">
+          <div className="map-zone-suggestion mt-2 px-3 py-2.5 border border-solid border-divider rounded-xl bg-surface-subtle flex flex-col gap-1.5" role="group" aria-label="Selected destination">
             <div className="trip-destination-confirm-main">
               <strong>{destination.name}</strong>
               {destination.address && <span>{destination.address}</span>}
@@ -441,10 +441,10 @@ export function TripFormModal({
         {mode === "edit" &&
           dateChangeAnalysis?.hasDateChange &&
           (canShiftFlexible || (fixedShiftAnalysis?.warningLines.length ?? 0) > 0) && (
-            <div className="date-shift-preview" role="region" aria-label="Date change preview">
+            <div className="flex flex-col gap-2.5 px-3.5 py-3 rounded-[14px] border border-solid border-divider bg-surface-subtle" role="region" aria-label="Date change preview">
               <strong>Date change preview</strong>
               {canShiftFlexible && (
-                <div className="date-shift-options" role="radiogroup" aria-label="How to handle existing stops">
+                <div className="flex flex-col gap-2" role="radiogroup" aria-label="How to handle existing stops">
                   <label className="checkbox-row">
                     <input
                       type="radio"
@@ -539,7 +539,7 @@ export function TripFormModal({
           )}
         </div>
         {mode === "create" && (
-          <div className="trip-create-confirmation" role="region" aria-label="Trip creation summary">
+          <div className="px-3.5 py-3 border border-solid border-divider rounded-[14px] bg-surface-subtle grid gap-1.5" role="region" aria-label="Trip creation summary">
             <div className="trip-create-confirm-row">
               <span className="trip-create-confirm-label">Destination</span>
               <span className="trip-create-confirm-value">

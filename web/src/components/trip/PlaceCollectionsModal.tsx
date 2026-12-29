@@ -85,12 +85,12 @@ export function PlaceCollectionsModal({
       <div className="form-stack">
         {feedback}
         {collections.length > 0 ? (
-          <ul className="collection-check-list" aria-label="Trip collections">
+          <ul className="list-none m-0 p-0 flex flex-col gap-1" aria-label="Trip collections">
             {collections.map((collection) => {
               const checked = collection.placeIds.includes(place.id);
               return (
                 <li key={collection.id}>
-                  <label className="collection-check-row">
+                  <label className="flex items-center gap-2.5 min-h-11 px-2.5 py-0 rounded-[10px] cursor-pointer [&:hover]:bg-surface-subtle">
                     <input
                       type="checkbox"
                       checked={checked}
@@ -98,7 +98,7 @@ export function PlaceCollectionsModal({
                       onChange={() => handleToggle(collection)}
                     />
                     <FolderIcon size={16} />
-                    <span className="collection-check-name">{collection.name}</span>
+                    <span className="flex-1 min-w-0 font-[550] wrap-anywhere">{collection.name}</span>
                     <span className="meta-text tabular">{collection.placeIds.length}</span>
                   </label>
                 </li>
@@ -111,7 +111,7 @@ export function PlaceCollectionsModal({
           </p>
         )}
 
-        <form className="collection-inline-create" onSubmit={handleCreate}>
+        <form className="flex items-stretch gap-2 [&_.input]:flex-1 [&_.input]:min-w-0" onSubmit={handleCreate}>
           <label htmlFor={newNameId} className="sr-only">
             New collection name
           </label>

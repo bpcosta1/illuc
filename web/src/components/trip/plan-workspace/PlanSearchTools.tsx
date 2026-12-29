@@ -27,13 +27,17 @@ const planSearchToolsClass =
   "[@media_(max-width:_959px)]:gap-2";
 
 const planMapDisclosureClass =
+  "[&_summary]:items-center [&_summary]:gap-1.5 [&_summary]:min-h-8 [&_summary]:cursor-pointer " +
+  "[&_summary]:text-[.8125rem] [&_summary]:font-[650] [&_summary]:text-text-primary [&_summary]:shadow-card " +
   "plan-map-disclosure relative pointer-events-auto [&>summary]:grid [&>summary]:place-items-center " +
-  "[&>summary]:w-[var(--plan-control-size)] [&>summary]:h-[var(--plan-control-size)] [&>summary]:p-0 " +
+  "[&>summary]:w-[var(--plan-control-size)] [&>summary]:h-[var(--plan-control-size)] [&>summary]:p-0 [&>summary]:border [&>summary]:border-solid " +
   "[&>summary]:border-[var(--plan-floating-border)] [&>summary]:rounded-pill [&>summary]:bg-[var(--plan-floating-bg)] " +
   "[&>summary]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] " +
   "[&>summary:is(:hover,:focus-visible)]:bg-surface [&[open]>summary]:bg-surface";
 
 const planMapDisclosureContentClass =
+  "bg-surface text-text-primary border border-solid border-divider rounded-2xl p-3 shadow-card overflow-auto " +
+  "pointer-events-auto absolute z-1 grid " +
   "plan-map-disclosure-content left-auto right-0 top-[calc(100%_+_8px)] transform-none " +
   "w-[min(340px,calc(100vw_-_86px))] max-h-[min(56dvh,500px)] gap-2 " +
   "[.plan-stage--island[data-wide-map-controls=true]_&]:right-13.5 " +
@@ -141,7 +145,7 @@ export function PlanSearchTools({
         >
           <div className={planSearchToolsClass}>
             {(searchEnabled || savedPlaces.length > 0) && (
-              <div className="plan-top-bar flex-[1_1_0] min-w-0">
+              <div className="plan-top-bar bg-transparent border-0 p-0 shadow-none gap-2 w-[min(100%,560px)] [&_.field-hint:empty]:hidden [&_.field-label]:absolute [&_.field-label]:[clip-path:inset(50%)] flex-[1_1_0] min-w-0">
                 <LocationSearch
                   api={api}
                   capabilities={online ? capabilities : undefined}
@@ -209,7 +213,7 @@ export function PlanSearchTools({
                         </div>
                         {days.map((slot, index) => (
                           <label
-                            className="plan-map-day-choice"
+                            className="plan-map-day-choice flex items-center gap-2 cursor-pointer"
                             key={slot.date}
                           >
                             <input

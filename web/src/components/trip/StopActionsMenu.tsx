@@ -16,6 +16,13 @@ import {
   TrashIcon,
 } from "../Icons";
 
+const stopActionsLinkClass =
+  "[.stop-actions-popover_&]:flex [.stop-actions-popover_&]:items-center [.stop-actions-popover_&]:gap-2 " +
+  "[.stop-actions-popover_&]:min-h-10 [.stop-actions-popover_&]:px-[9px] [.stop-actions-popover_&]:py-0 " +
+  "[.stop-actions-popover_&]:rounded-lg [.stop-actions-popover_&]:text-text-primary " +
+  "[.stop-actions-popover_&]:no-underline [.stop-actions-popover_&]:[font-size:inherit] " +
+  "[.stop-actions-popover_&:hover]:bg-surface-subtle [.stop-actions-popover_&:focus-visible]:bg-surface-subtle";
+
 const planIconBtnClass =
   "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
   "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
@@ -94,7 +101,7 @@ export function StopActionsMenu({
 
   return (
     <details
-      className="stop-actions-menu"
+      className="stop-actions-menu [&:not(.plan-reading_*)_summary_svg]:[transform:rotate(90deg)]"
       ref={ref}
       onToggle={(event) => {
         const menu = event.currentTarget;
@@ -146,7 +153,7 @@ export function StopActionsMenu({
               )}
               {booking.referenceCode && copyAction(`Copy booking reference ${booking.referenceCode}`, booking.referenceCode)}
               {booking.url && (
-                <a href={booking.url} target="_blank" rel="noopener noreferrer" className="stop-actions-link">
+                <a href={booking.url} target="_blank" rel="noopener noreferrer" className={stopActionsLinkClass}>
                   <ExternalLinkIcon size={15} />
                   Open booking link
                 </a>
@@ -160,7 +167,7 @@ export function StopActionsMenu({
             href={directionsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="stop-actions-link"
+            className={stopActionsLinkClass}
             onClick={() => ref.current?.removeAttribute("open")}
           >
             <DirectionsIcon size={15} />

@@ -196,14 +196,14 @@ export function TripItineraryTab({
 
   return (
     <div
-      className="container trip-tab-page itinerary-expanded-page"
+      className="container trip-tab-page max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
       aria-label="Plan view"
       data-stop-panel
       data-dragging={drag ? true : undefined}
     >
       {activeDateSummary && (
-        <div className="plan-active-date-bar">
-          <span className="plan-active-date-label tabular">{activeDateSummary}</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[0.9375rem] font-[650] text-text-secondary tabular">{activeDateSummary}</span>
         </div>
       )}
 
@@ -328,7 +328,7 @@ export function TripItineraryTab({
                       )}
                       {slot.title && <span className="meta-text tabular">{longDate}</span>}
                     </div>
-                    <div className="day-heading-line">
+                    <div className="flex items-center gap-1.5">
                       <h3 id={`day-heading-${slot.date}`} className="day-section-title tabular">
                         {slot.title || longDate}
                       </h3>
@@ -344,7 +344,7 @@ export function TripItineraryTab({
                         </button>
                       )}
                     </div>
-                    {slot.notes && <p className="day-section-note">{slot.notes}</p>}
+                    {slot.notes && <p className="m-0 text-[0.9rem] leading-[1.48] text-text-secondary whitespace-pre-wrap wrap-anywhere">{slot.notes}</p>}
                     {dayLegs.length > 0 && <TravelTotalsBanner legs={dayLegs} />}
                   </div>
                 </div>
@@ -499,7 +499,7 @@ export function TripItineraryTab({
                             onDelete={onDelete}
                           />
                           {nextStop && onSetTravelMode && (
-                            <li className="timeline-travel-item">
+                            <li className="list-none relative pt-0 pr-0 pb-3 pl-12">
                               <TravelLegConnector
                                 fromStop={stop}
                                 toStop={nextStop}

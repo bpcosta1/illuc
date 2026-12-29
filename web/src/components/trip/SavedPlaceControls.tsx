@@ -16,6 +16,49 @@ import {
   TrashIcon,
 } from "../Icons";
 
+const savedDayMenuClass =
+  "saved-day-menu absolute top-[calc(100%_+_8px)] right-0 z-30 w-64 max-h-72.5 overflow-y-auto p-2.5 border " +
+  "border-solid border-divider rounded-[17px] bg-surface shadow-dialog [@media_(max-width:_720px)]:right-auto " +
+  "[@media_(max-width:_720px)]:left-0";
+
+const savedDayChoiceClass =
+  "w-full flex items-center justify-between gap-2.5 min-h-10.5 px-[11px] py-0 border-0 rounded-[10px] bg-transparent " +
+  "text-text-primary text-[0.875rem] text-left [transition:background-color_var(--transition-fast)] " +
+  "[&:hover:not(:disabled)]:bg-surface-subtle focus-visible:bg-surface-subtle";
+
+const stopActionsLinkClass =
+  "[.stop-actions-popover_&]:flex [.stop-actions-popover_&]:items-center [.stop-actions-popover_&]:gap-2 " +
+  "[.stop-actions-popover_&]:min-h-10 [.stop-actions-popover_&]:px-[9px] [.stop-actions-popover_&]:py-0 " +
+  "[.stop-actions-popover_&]:rounded-lg [.stop-actions-popover_&]:text-text-primary " +
+  "[.stop-actions-popover_&]:no-underline [.stop-actions-popover_&]:text-[inherit] " +
+  "[.stop-actions-popover_&:hover]:bg-surface-subtle [.stop-actions-popover_&:focus-visible]:bg-surface-subtle";
+
+const savedSearchBoxClass =
+  "relative flex items-center w-[min(260px,100%)] min-h-10 pt-0 pr-2.5 pb-0 pl-3 border border-solid border-divider " +
+  "rounded-xl bg-surface gap-2 [transition:border-color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
+  "focus-within:border-action focus-within:[box-shadow:0_0_0_1px_var(--color-action)] " +
+  "[@media_(max-width:_720px)]:w-full";
+
+const savedSearchInputClass =
+  "flex-1 min-w-0 border-0 bg-transparent text-text-primary text-[0.875rem] leading-[1.4] px-0 py-1.5 outline-0 " +
+  "[&::placeholder]:text-text-secondary";
+
+const savedSearchClearClass =
+  "flex-none w-6.5 h-6.5 grid place-items-center border-0 rounded-pill bg-transparent text-text-secondary " +
+  "[&:hover]:bg-surface-subtle [&:hover]:text-text-primary";
+
+const savedFilterPillClass =
+  "inline-flex items-center justify-center min-h-9 px-3.5 py-0 border border-solid border-transparent rounded-pill " +
+  "bg-surface-subtle text-text-primary text-[0.84375rem] font-semibold whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] [&:hover]:bg-selected";
+
+const savedPlaceAddClass =
+  "inline-flex items-center gap-1.5 min-h-9.5 px-[15px] py-0 border-0 rounded-pill " +
+  "bg-surface-subtle text-text-primary text-[0.84375rem] font-semibold whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "[&:hover:not(:disabled):not([aria-expanded=true])]:bg-selected disabled:opacity-50 " +
+  "disabled:cursor-not-allowed aria-expanded:bg-action aria-expanded:text-on-action";
+
 const inlineAddClass =
   "-ml-2 inline-flex items-center gap-[5px] px-2 py-[3px] border-0 rounded-lg text-[0.8125rem] font-semibold " +
   "[transition:background-color_var(--transition-fast)] " +
@@ -86,10 +129,10 @@ export function SavedPlaceDayPicker({
   const triggerClass =
     variant === "inline"
       ? `${inlineAddClass} ${open ? "text-on-action bg-action" : "text-text-primary bg-transparent"}`
-      : `saved-place-add-btn ${open ? "saved-place-add-btn--open" : ""}`;
+      : savedPlaceAddClass;
 
   return (
-    <div className="saved-day-picker" ref={rootRef}>
+    <div className="relative inline-flex" ref={rootRef}>
       <button
         type="button"
         className={triggerClass}
@@ -111,13 +154,13 @@ export function SavedPlaceDayPicker({
 
       {open && days.length > 0 && (
         <div
-          className={`saved-day-menu ${align === "left" ? "saved-day-menu--left" : ""}`}
+          className={`${savedDayMenuClass} ${align === "left" ? "right-auto left-0" : ""}`}
           role="menu"
           aria-label={`Add ${place.location.name} to itinerary`}
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="saved-day-menu-title">Add to itinerary</div>
-          <div className="saved-day-menu-list">
+          <div className="text-[0.9rem] font-bold text-text-primary px-2.5 pt-1.5 pb-2.5">Add to itinerary</div>
+          <div className="flex flex-col gap-0.5">
             {days.map((slot) => {
               const pill = formatLocalDatePill(slot.date);
               const alreadyOnDay = plannedDates.has(slot.date);
@@ -130,20 +173,20 @@ export function SavedPlaceDayPicker({
                   key={slot.date}
                   type="button"
                   role="menuitem"
-                  className={`saved-day-choice ${alreadyOnDay ? "saved-day-choice--planned" : ""}`}
+                  className={`${savedDayChoiceClass} ${alreadyOnDay ? "saved-day-choice--planned" : ""}`}
                   disabled={busy || !online}
                   onClick={() => {
                     setOpen(false);
                     onAddToDay(place, slot.date);
                   }}
                 >
-                  <span className="saved-day-choice-label">
+                  <span className="inline-flex items-center gap-1.5 [&_strong]:font-semibold">
                     <strong>{dayLabel}</strong>
                     {alreadyOnDay && (
-                      <CheckIcon size={14} className="saved-day-choice-check" aria-hidden="true" />
+                      <CheckIcon size={14} className="text-[#2d6843] [:root[data-resolved-theme=dark]_&]:text-[#84dfa2]" aria-hidden="true" />
                     )}
                   </span>
-                  <span className="saved-day-choice-date tabular">{dateLabel}</span>
+                  <span className="text-[0.8125rem] text-text-secondary tabular">{dateLabel}</span>
                 </button>
               );
             })}
@@ -201,7 +244,7 @@ export function SavedPlaceActionsMenu({
 
   return (
     <details
-      className="stop-actions-menu saved-actions-menu"
+      className="stop-actions-menu"
       ref={ref}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -213,7 +256,7 @@ export function SavedPlaceActionsMenu({
     >
       <summary
         role="button"
-        className={`${planIconBtnClass} saved-more-btn`}
+        className={`${planIconBtnClass} w-9 h-9 rounded-pill`}
         aria-label={`More actions for ${place.location.name}`}
         title="More actions"
       >
@@ -235,7 +278,7 @@ export function SavedPlaceActionsMenu({
             href={directionsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="stop-actions-link"
+            className={stopActionsLinkClass}
             onClick={() => ref.current?.removeAttribute("open")}
           >
             <DirectionsIcon size={15} />
@@ -344,12 +387,12 @@ export function SavedFilterControls({
     : null;
 
   return (
-    <div className={`saved-filter-stack ${compact ? "saved-filter-stack--compact" : ""}`}>
-      <div className={`saved-search-box ${compact ? "saved-search-box--split" : ""}`}>
-        <SearchIcon size={compact ? 15 : 16} className="saved-search-icon" />
+    <div className={`flex flex-col gap-3 pb-4 border-b [border-bottom-style:solid] border-b-divider ${compact ? "saved-filter-stack--compact gap-2.5 pb-3" : ""}`}>
+      <div className={`${savedSearchBoxClass} ${compact ? "w-full min-h-9.5" : ""}`}>
+        <SearchIcon size={compact ? 15 : 16} className="flex-none text-text-secondary" />
         <input
           type="search"
-          className="saved-search-input"
+          className={savedSearchInputClass}
           aria-label="Search saved places"
           placeholder="Search saved places"
           value={search}
@@ -358,7 +401,7 @@ export function SavedFilterControls({
         {search && (
           <button
             type="button"
-            className="saved-search-clear"
+            className={savedSearchClearClass}
             aria-label="Clear saved places search"
             onClick={() => onSearchChange("")}
           >
@@ -368,13 +411,13 @@ export function SavedFilterControls({
       </div>
 
       <div
-        className={`saved-filter-pills ${compact ? "saved-filter-pills--compact" : ""}`}
+        className={`flex items-center flex-wrap gap-2 ${compact ? "gap-1.5 pb-4 border-b [border-bottom-style:solid] border-b-divider [.saved-filter-stack--compact_&]:pb-0 [.saved-filter-stack--compact_&]:border-b-0" : ""}`}
         role="group"
         aria-label="Filter saved places"
       >
         <button
           type="button"
-          className={`saved-filter-pill ${filter === "all" ? "saved-filter-pill--active" : ""}`}
+          className={`${savedFilterPillClass} ${filter === "all" ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
           aria-pressed={filter === "all"}
           onClick={() => onFilterChange("all")}
         >
@@ -388,7 +431,7 @@ export function SavedFilterControls({
             <button
               key={collection.id}
               type="button"
-              className={`saved-filter-pill ${filter === key ? "saved-filter-pill--active" : ""}`}
+              className={`${savedFilterPillClass} ${filter === key ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
               aria-pressed={filter === key}
               onClick={() => onFilterChange(key)}
             >
@@ -400,7 +443,7 @@ export function SavedFilterControls({
         {collections.length > 0 && (
           <button
             type="button"
-            className={`saved-filter-pill ${filter === "unfiled" ? "saved-filter-pill--active" : ""}`}
+            className={`${savedFilterPillClass} ${filter === "unfiled" ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
             aria-pressed={filter === "unfiled"}
             onClick={() => onFilterChange("unfiled")}
           >
@@ -410,7 +453,7 @@ export function SavedFilterControls({
 
         <button
           type="button"
-          className={`saved-filter-pill ${filter === "unplanned" ? "saved-filter-pill--active" : ""}`}
+          className={`${savedFilterPillClass} ${filter === "unplanned" ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
           aria-pressed={filter === "unplanned"}
           onClick={() => onFilterChange("unplanned")}
         >
@@ -419,7 +462,7 @@ export function SavedFilterControls({
 
         <button
           type="button"
-          className={`saved-filter-pill ${filter === "planned" ? "saved-filter-pill--active" : ""}`}
+          className={`${savedFilterPillClass} ${filter === "planned" ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
           aria-pressed={filter === "planned"}
           onClick={() => onFilterChange("planned")}
         >
@@ -432,7 +475,7 @@ export function SavedFilterControls({
             <button
               key={label}
               type="button"
-              className={`saved-filter-pill ${filter === key ? "saved-filter-pill--active" : ""}`}
+              className={`${savedFilterPillClass} ${filter === key ? "bg-action text-on-action [&:hover]:bg-action [&:hover]:text-on-action" : ""}`}
               aria-pressed={filter === key}
               onClick={() => onFilterChange(key)}
             >
@@ -444,7 +487,7 @@ export function SavedFilterControls({
         {canEdit && (
           <button
             type="button"
-            className="saved-filter-pill saved-filter-pill--add"
+            className={`${savedFilterPillClass} border border-dashed border-divider bg-transparent text-text-secondary gap-1 [&:hover]:text-text-primary [&:hover]:border-text-secondary`}
             disabled={busy || !online}
             onClick={onCreateCollection}
           >
@@ -455,10 +498,10 @@ export function SavedFilterControls({
       </div>
 
       {activeCollection && (
-        <div className="saved-collection-header">
-          <h3 className="saved-collection-title">{activeCollection.name}</h3>
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <h3 className="m-0 text-[1.25rem] font-bold tracking-[-0.03em]">{activeCollection.name}</h3>
           {canEdit && (
-            <details className="stop-actions-menu saved-actions-menu" ref={menuRef}>
+            <details className="stop-actions-menu" ref={menuRef}>
               <summary
                 role="button"
                 className={planIconBtnClass}

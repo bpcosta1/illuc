@@ -28,6 +28,65 @@ import {
   WhatsAppIcon,
 } from "../Icons";
 
+const tripRolePillClass =
+  "inline-flex items-center gap-1 min-h-7.5 px-2.5 py-1 border border-solid border-divider rounded-full " +
+  "bg-surface-subtle text-text-secondary text-[0.75rem] font-semibold whitespace-nowrap";
+
+const tripRoleMenuClass =
+  "trip-role-menu fixed z-90 min-w-61 max-w-[calc(100vw_-_24px)] p-[5px] border border-solid border-divider " +
+  "rounded-[14px] bg-surface shadow-dialog grid gap-0.5";
+
+const tripPopItemClass =
+  "flex items-center gap-2.5 w-full min-h-9.5 px-2.5 py-0 border-0 rounded-[9px] bg-transparent text-text-primary " +
+  "text-[0.875rem] font-[530] text-left cursor-pointer [&:hover:not(:disabled)]:bg-surface-subtle";
+
+const tripPopItemDangerClass =
+  "text-[#c62828] [[data-resolved-theme=dark]_&]:text-[#f87171] " +
+  "[&:hover:not(:disabled)]:[background:color-mix(in_srgb,currentColor_10%,transparent)]";
+
+const tripPeopleTriggerClass =
+  "inline-flex items-center gap-2 min-h-11 border-solid border-transparent rounded-full " +
+  "bg-transparent text-inherit cursor-pointer [transition:background_150ms_ease,border-color_150ms_ease] " +
+  "[&:hover]:bg-surface-subtle [&:hover]:border-divider [&[aria-expanded=true]]:bg-surface-subtle " +
+  "[&[aria-expanded=true]]:border-divider";
+
+const tripMembersPopoverClass =
+  "trip-members-popover absolute top-[calc(100%_+_8px)] right-0 z-60 w-[min(392px,calc(100vw_-_24px))] " +
+  "max-h-[calc(100dvh_-_96px)] flex flex-col border border-solid border-divider rounded-[18px] bg-surface " +
+  "shadow-dialog overflow-hidden [@media_(max-width:_900px)]:fixed [@media_(max-width:_900px)]:top-16.5 " +
+  "[@media_(max-width:_900px)]:right-3 [@media_(max-width:_900px)]:left-3 [@media_(max-width:_900px)]:w-auto";
+
+const tripMembersHeadClass =
+  "flex items-center justify-between pt-[13px] pr-[13px] pb-[11px] pl-4.5 border-b [border-bottom-style:solid] " +
+  "border-b-divider flex-none [&_h3]:m-0 [&_h3]:text-[1rem] [&_h3]:font-[670]";
+
+const tripMembersCloseClass =
+  "inline-flex items-center justify-center w-8.5 h-8.5 border-0 rounded-[10px] bg-transparent text-text-secondary " +
+  "cursor-pointer [&:hover]:bg-surface-subtle [&:hover]:text-text-primary";
+
+const tripAvatarClass =
+  "trip-avatar inline-grid place-items-center w-8.5 h-8.5 rounded-[50%] text-[0.75rem] font-bold border-2 " +
+  "border-solid border-surface flex-none [&.av-0]:bg-[#dfdacf] [&.av-0]:text-[#453f35] [&.av-1]:bg-[#d1dfe4] " +
+  "[&.av-1]:text-[#2f4249] [&.av-2]:bg-[#e3d7df] [&.av-2]:text-[#4d3444] [&.av-3]:bg-[#d5e2d5] " +
+  "[&.av-3]:text-[#2f4733] [&.av-4]:bg-[#e5ddd0] [&.av-4]:text-[#4d3e2b] [.trip-member-row_&]:border-0";
+
+const tripSegClass =
+  "inline-flex p-0.5 rounded-full border border-solid border-divider bg-surface-subtle [&_button]:min-h-6.5 " +
+  "[&_button]:px-2.5 [&_button]:py-0 [&_button]:border-0 [&_button]:rounded-full [&_button]:bg-transparent " +
+  "[&_button]:text-text-secondary [&_button]:text-[0.75rem] [&_button]:font-semibold [&_button]:cursor-pointer " +
+  "[&_button[aria-pressed=true]]:bg-surface [&_button[aria-pressed=true]]:text-text-primary " +
+  "[&_button[aria-pressed=true]]:[box-shadow:0_1px_3px_rgba(0,0,0,0.12)]";
+
+const tripInviteCopyClass =
+  "trip-invite-copy inline-flex items-center gap-[5px] min-h-8 px-2.5 py-0 border border-solid border-divider " +
+  "rounded-lg bg-surface text-text-primary text-[0.78rem] font-semibold cursor-pointer flex-none " +
+  "[&:hover]:bg-surface-subtle";
+
+const tripSocialBtnClass =
+  "inline-flex flex-col items-center justify-center gap-1 min-h-13.5 px-1 py-1.5 border border-solid border-divider " +
+  "rounded-xl bg-surface text-text-primary text-[0.72rem] font-semibold no-underline cursor-pointer " +
+  "[&:hover]:bg-surface-subtle";
+
 const tripHeaderAvatarClass =
   "trip-header-avatar grid place-items-center w-9 h-9 border-2 border-solid border-surface rounded-[50%] " +
   "text-[.75rem] font-[650] [.trip-header-avatar+&]:-ml-2 " +
@@ -74,11 +133,11 @@ function MemberRoleMenu({
   });
 
   return (
-    <div className="trip-role-anchor">
+    <div className="relative flex-none">
       <button
         ref={triggerRef}
         type="button"
-        className="trip-role-pill trip-role-pill--btn"
+        className={`${tripRolePillClass} trip-role-pill--btn text-text-primary cursor-pointer [&:hover]:border-text-secondary`}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={busy}
@@ -91,7 +150,7 @@ function MemberRoleMenu({
       {open && (
         <div
           ref={menuRef}
-          className="trip-role-menu"
+          className={tripRoleMenuClass}
           data-placement={floating?.placement ?? "bottom"}
           style={floating?.style}
           role="menu"
@@ -101,31 +160,31 @@ function MemberRoleMenu({
             type="button"
             role="menuitemradio"
             aria-checked={member.role === "editor"}
-            className={`trip-pop-item ${member.role === "editor" ? "trip-pop-item--active" : ""}`}
+            className={`${tripPopItemClass} ${member.role === "editor" ? "font-[640]" : ""}`}
             disabled={busy}
             onClick={() => onRoleChange("editor")}
           >
             <span>Editor</span>
-            <span className="trip-pop-meta">Edit stops &amp; tickets</span>
+            <span className="ml-auto text-[0.75rem] text-text-secondary font-[480]">Edit stops &amp; tickets</span>
             {member.role === "editor" && <CheckIcon size={14} />}
           </button>
           <button
             type="button"
             role="menuitemradio"
             aria-checked={member.role === "viewer"}
-            className={`trip-pop-item ${member.role === "viewer" ? "trip-pop-item--active" : ""}`}
+            className={`${tripPopItemClass} ${member.role === "viewer" ? "font-[640]" : ""}`}
             disabled={busy}
             onClick={() => onRoleChange("viewer")}
           >
             <span>Viewer</span>
-            <span className="trip-pop-meta">Own tickets only</span>
+            <span className="ml-auto text-[0.75rem] text-text-secondary font-[480]">Own tickets only</span>
             {member.role === "viewer" && <CheckIcon size={14} />}
           </button>
-          <div className="trip-pop-sep" role="separator" />
+          <div className="h-px bg-divider mx-1 my-1" role="separator" />
           <button
             type="button"
             role="menuitem"
-            className="trip-pop-item trip-pop-item--danger"
+            className={`${tripPopItemClass} ${tripPopItemDangerClass}`}
             disabled={busy}
             onClick={onRequestRemove}
           >
@@ -394,11 +453,11 @@ export function TripMembersPopover({
   const activeInvites = data?.tripInvitations ?? [];
 
   return (
-    <div className="trip-members-anchor" ref={rootRef}>
+    <div className="relative" ref={rootRef}>
       <button
         ref={triggerRef}
         type="button"
-        className={`trip-header-icon-btn trip-people-trigger h-12 justify-center ${showAvatars ? "w-auto p-0 border-0 bg-transparent" : "w-12"}`}
+        className={`trip-header-icon-btn ${tripPeopleTriggerClass} h-12 justify-center ${showAvatars ? "w-auto p-0 border-0" : "w-12 border pt-1 pr-2 pb-1 pl-2.5"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={isOwner ? "Trip members and invite link" : "Trip members"}
@@ -426,12 +485,12 @@ export function TripMembersPopover({
 
       {open && (
         <div
-          className="trip-members-popover [@media_(max-width:_959px)]:[.trip-workspace-shell--floating_&]:top-[61px]"
+          className={`${tripMembersPopoverClass} [@media_(max-width:_959px)]:[.trip-workspace-shell--floating_&]:top-[61px]`}
           role="dialog"
           aria-label="Trip members"
         >
-          <div className="trip-members-head">
-            <div className="trip-members-head-title">
+          <div className={tripMembersHeadClass}>
+            <div className="flex items-center gap-2">
               <h3>Trip members</h3>
               <span className="trip-tab-count tabular">
                 {orderedMembers.length || count}
@@ -439,7 +498,7 @@ export function TripMembersPopover({
             </div>
             <button
               type="button"
-              className="trip-members-close"
+              className={tripMembersCloseClass}
               aria-label="Close members"
               onClick={() => {
                 onOpenChange(false);
@@ -450,25 +509,25 @@ export function TripMembersPopover({
             </button>
           </div>
 
-          <div className="trip-members-body">
+          <div className="overflow-y-auto flex-1 min-h-0">
             {error && (
-              <div className="inline-banner inline-banner--error trip-members-banner" role="alert">
+              <div className="inline-banner inline-banner--error mx-4 mt-3 mb-0" role="alert">
                 <AlertIcon size={16} />
                 <span>{error}</span>
               </div>
             )}
             {statusMessage && (
-              <div className="inline-banner inline-banner--info trip-members-banner" role="status">
+              <div className="inline-banner inline-banner--info mx-4 mt-3 mb-0" role="status">
                 <CheckIcon size={16} />
                 <span>{statusMessage}</span>
               </div>
             )}
 
-            <div className="trip-members-section">
+            <div className="px-4.5 py-3.5 border-b [border-bottom-style:solid] border-b-divider last:border-b-0">
               {loading && orderedMembers.length === 0 ? (
                 <p className="muted-copy" role="status">Loading members...</p>
               ) : (
-                <ul className="trip-members-list">
+                <ul className="list-none m-0 p-0 grid gap-2">
                   {orderedMembers.map((member, idx) => {
                     const isMe = member.user.id === currentUser?.id;
                     const isMemberOwner = member.role === "owner";
@@ -480,16 +539,16 @@ export function TripMembersPopover({
 
                     return (
                       <li key={member.user.id} className="trip-member-item">
-                        <div className="trip-member-row">
-                          <span className={`trip-avatar ${AVATAR_TONES[idx % AVATAR_TONES.length]}`} aria-hidden="true">
+                        <div className="trip-member-row flex items-center gap-2.5 min-h-10.5">
+                          <span className={`${tripAvatarClass} ${AVATAR_TONES[idx % AVATAR_TONES.length]}`} aria-hidden="true">
                             {initials(member.user.displayName || member.user.username)}
                           </span>
-                          <div className="trip-member-copy">
-                            <div className="trip-member-name">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[0.875rem] font-semibold leading-[1.25] overflow-hidden text-ellipsis whitespace-nowrap">
                               {member.user.displayName || member.user.username}
-                              {isMe && <span className="trip-member-you"> (you)</span>}
+                              {isMe && <span className="font-[480] text-text-secondary"> (you)</span>}
                             </div>
-                            <div className="trip-member-handle">@{member.user.username}</div>
+                            <div className="text-[0.75rem] text-text-secondary">@{member.user.username}</div>
                           </div>
                           {canManage ? (
                             <MemberRoleMenu
@@ -515,7 +574,7 @@ export function TripMembersPopover({
                               }}
                             />
                           ) : (
-                            <span className="trip-role-pill">{roleLabel}</span>
+                            <span className={tripRolePillClass}>{roleLabel}</span>
                           )}
                         </div>
                       </li>
@@ -525,13 +584,13 @@ export function TripMembersPopover({
               )}
 
               {removeCandidate && (
-                <div className="trip-members-confirm" role="alertdialog" aria-label="Confirm member removal">
+                <div className="mt-2.5 p-3 border border-solid border-divider rounded-xl bg-surface-subtle text-[0.8125rem] [&_p]:mx-0 [&_p]:mt-0 [&_p]:mb-2.5" role="alertdialog" aria-label="Confirm member removal">
                   <p>Remove @{removeCandidate.user.username} from {trip.title}? Their offline copies will be cleared on their next successful sync.</p>
                   <label>
                     <input type="checkbox" checked={revokeOnRemove} onChange={(event) => setRevokeOnRemove(event.target.checked)} />
                     Revoke all current trip-join links
                   </label>
-                  <div className="trip-members-confirm-actions">
+                  <div className="flex justify-end gap-2">
                     <button type="button" className="btn btn-secondary btn-compact" disabled={Boolean(busyId)} onClick={() => setRemoveCandidate(null)}>Cancel</button>
                     <button type="button" className="btn btn-danger btn-compact" disabled={Boolean(busyId)} onClick={() => void handleRemoveMember(removeCandidate)}>Remove member</button>
                   </div>
@@ -540,10 +599,10 @@ export function TripMembersPopover({
             </div>
 
             {isOwner && (
-              <div className="trip-members-section">
-                <div className="trip-members-sec-head">
-                  <span className="trip-members-sec-label">Share invite link</span>
-                  <div className="trip-seg" role="group" aria-label="Invite link permission">
+              <div className="px-4.5 py-3.5 border-b [border-bottom-style:solid] border-b-divider last:border-b-0">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-[0.75rem] font-[650] text-text-secondary">Share invite link</span>
+                  <div className={tripSegClass} role="group" aria-label="Invite link permission">
                     <button
                       type="button"
                       aria-pressed={inviteRole === "editor"}
@@ -569,28 +628,28 @@ export function TripMembersPopover({
 
                 {inviteUrl && createdInvite ? (
                   <>
-                    <div className="trip-invite-box">
-                      <span className="trip-invite-url" title={inviteUrl}>
+                    <div className="flex items-center gap-2 pt-1.5 pr-1.5 pb-1.5 pl-3 border border-solid border-divider rounded-xl bg-surface-subtle">
+                      <span className="flex-1 min-w-0 [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] text-[0.78rem] whitespace-nowrap overflow-hidden text-ellipsis" title={inviteUrl}>
                         {inviteUrl}
                       </span>
                       <button
                         type="button"
-                        className="trip-invite-copy"
+                        className={tripInviteCopyClass}
                         onClick={() => void handleCopy(inviteUrl, "link", "Invite link copied.")}
                       >
                         {copiedKey === "link" ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                         <span>{copiedKey === "link" ? "Copied" : "Copy"}</span>
                       </button>
                     </div>
-                    <p className="trip-members-hint">
+                    <p className="mx-0 mt-2 mb-0 text-[0.75rem] text-text-secondary leading-[1.4]">
                       Existing Illuc users join as{" "}
                       <strong>{createdInvite.invitation.role === "editor" ? "Editor" : "Viewer"}</strong> ·
                       expires {formatRelativeTimestamp(createdInvite.invitation.expiresAt)}. Does not allow
                       new account registration.
                     </p>
-                    <div className="trip-share-socials">
+                    <div className="grid grid-cols-[repeat(4,1fr)] gap-1.5 mt-2.5">
                       <a
-                        className="trip-social-btn"
+                        className={tripSocialBtnClass}
                         href={`https://wa.me/?text=${encodeURIComponent(shareMessage)}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -600,14 +659,14 @@ export function TripMembersPopover({
                       </a>
                       <button
                         type="button"
-                        className="trip-social-btn"
+                        className={tripSocialBtnClass}
                         onClick={() => void handleShareInstagram()}
                       >
                         <InstagramIcon size={18} />
                         <span>Instagram</span>
                       </button>
                       <a
-                        className="trip-social-btn"
+                        className={tripSocialBtnClass}
                         href={`https://t.me/share/url?url=${encodeURIComponent(inviteUrl)}&text=${encodeURIComponent(`Join my "${trip.title}" trip on Illuc`)}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -617,7 +676,7 @@ export function TripMembersPopover({
                       </a>
                       <button
                         type="button"
-                        className="trip-social-btn"
+                        className={tripSocialBtnClass}
                         onClick={() => void handleShareNative()}
                       >
                         <ShareIcon size={18} />
@@ -627,9 +686,9 @@ export function TripMembersPopover({
                   </>
                 ) : (
                   <div className="trip-invite-create">
-                    <div className="trip-invite-create-row">
+                    <div className="flex gap-2 items-center">
                       <select
-                        className="trip-invite-expiry"
+                        className="flex-1 min-w-0 min-h-9.5 px-2.5 py-0 border border-solid border-divider rounded-[10px] bg-surface-subtle text-text-primary text-[0.8125rem]"
                         aria-label="Invite link expiry"
                         value={inviteExpiryDays}
                         onChange={(e) => setInviteExpiryDays(Number(e.target.value))}
@@ -649,7 +708,7 @@ export function TripMembersPopover({
                         <span>{creatingInvite ? "Creating..." : "Create link"}</span>
                       </button>
                     </div>
-                    <p className="trip-members-hint">
+                    <p className="mx-0 mt-2 mb-0 text-[0.75rem] text-text-secondary leading-[1.4]">
                       Share a link for existing Illuc users to join as{" "}
                       {inviteRole === "editor" ? "Editor" : "Viewer"}. New accounts can only be invited from
                       global Settings.
@@ -658,12 +717,12 @@ export function TripMembersPopover({
                 )}
 
                 {activeInvites.length > 0 && (
-                  <div className="trip-active-invites">
-                    <div className="trip-members-sec-label">Active links ({activeInvites.length})</div>
-                    <ul className="trip-active-invites-list">
+                  <div className="mt-3.5 pt-3 border-t [border-top-style:solid] border-t-divider">
+                    <div className="text-[0.75rem] font-[650] text-text-secondary">Active links ({activeInvites.length})</div>
+                    <ul className="list-none mx-0 mt-2 mb-0 p-0 grid gap-2">
                       {activeInvites.map((inv) => (
-                        <li key={inv.id} className="trip-active-invite-row">
-                          <div className="trip-active-invite-meta">
+                        <li key={inv.id} className="flex items-center justify-between gap-2.5">
+                          <div className="grid gap-px text-[0.75rem] text-text-secondary [&_strong]:text-[0.8125rem] [&_strong]:text-text-primary">
                             <strong>{inv.role === "editor" ? "Editor" : "Viewer"} link</strong>
                             <span>
                               Expires {formatRelativeTimestamp(inv.expiresAt)}
@@ -674,7 +733,7 @@ export function TripMembersPopover({
                           </div>
                           <button
                             type="button"
-                            className="btn-link trip-revoke-link"
+                            className="btn-link text-[0.78rem] text-[#c62828] [[data-resolved-theme=dark]_&]:text-[#f87171]"
                             disabled={busyId === inv.id}
                             onClick={() => void handleRevokeInvite(inv.id)}
                           >
@@ -689,11 +748,11 @@ export function TripMembersPopover({
             )}
 
             {!isOwner && (
-              <div className="trip-members-section">
+              <div className="px-4.5 py-3.5 border-b [border-bottom-style:solid] border-b-divider last:border-b-0">
                 {confirmLeave ? (
-                  <div className="trip-members-confirm" role="alertdialog" aria-label="Confirm leaving trip">
+                  <div className="mt-2.5 p-3 border border-solid border-divider rounded-xl bg-surface-subtle text-[0.8125rem] [&_p]:mx-0 [&_p]:mt-0 [&_p]:mb-2.5" role="alertdialog" aria-label="Confirm leaving trip">
                     <p>Leave <strong>{trip.title}</strong>? You will need a new invite link to rejoin.</p>
-                    <div className="trip-members-confirm-actions">
+                    <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         className="btn btn-secondary btn-compact"
@@ -715,7 +774,7 @@ export function TripMembersPopover({
                 ) : (
                   <button
                     type="button"
-                    className="trip-pop-item trip-pop-item--danger"
+                    className={`${tripPopItemClass} ${tripPopItemDangerClass}`}
                     onClick={() => setConfirmLeave(true)}
                   >
                     <LogOutIcon size={15} />
