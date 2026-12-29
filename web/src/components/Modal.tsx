@@ -8,6 +8,7 @@ interface ModalProps {
   size?: "compact" | "medium" | "wide";
   children: ReactNode;
   footer?: ReactNode;
+  classes?: { backdrop?: string; panel?: string; header?: string; title?: string; footer?: string };
 }
 
 const FOCUSABLE_SELECTOR =
@@ -20,6 +21,7 @@ export function Modal({
   size = "medium",
   children,
   footer,
+  classes,
 }: ModalProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ export function Modal({
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop ${classes?.backdrop ?? ""}`}
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
@@ -102,15 +104,15 @@ export function Modal({
     >
       <div
         ref={panelRef}
-        className={`modal-panel modal-panel--${size}`}
+        className={`modal-panel modal-panel--${size} ${classes?.panel ?? ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        <div className="modal-header">
+        <div className={`modal-header ${classes?.header ?? ""}`}>
           <div className="modal-header-copy">
-            <h2 id={titleId} className="modal-title">
+            <h2 id={titleId} className={`modal-title ${classes?.title ?? ""}`}>
               {title}
             </h2>
             {subtitle && <p className="modal-subtitle">{subtitle}</p>}
@@ -127,7 +129,7 @@ export function Modal({
         <div ref={bodyRef} className="modal-body">
           {children}
         </div>
-        {footer && <div className="modal-footer">{footer}</div>}
+        {footer && <div className={`modal-footer ${classes?.footer ?? ""}`}>{footer}</div>}
       </div>
     </div>
   );

@@ -2076,31 +2076,6 @@ button {
   gap: 14px;
 }
 
-.form-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.form-section-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-1);
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.form-section-toggles {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -2294,24 +2269,6 @@ button {
   border-color: var(--color-action);
   color: var(--color-text-primary);
   font-weight: 600;
-}
-
-.schedule-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-field);
-  background: var(--color-surface-subtle);
-  font-size: 0.9375rem;
-  font-weight: 500;
-}
-
-.schedule-arrow {
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-text-secondary);
 }
 
 .moment-fields {
@@ -2665,36 +2622,6 @@ button {
   color: var(--color-text-secondary);
 }
 
-.booking-draft-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.booking-draft-card {
-  padding: var(--space-4);
-  border-radius: var(--radius-field);
-  background: var(--color-surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.booking-draft-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.booking-draft-badge {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 /* Move day modal */
 .move-day-list {
   display: flex;
@@ -2854,13 +2781,6 @@ button {
 }
 
 /* Visit duration presets, schedule impact preview, travel totals & leg controls (#4) */
-.duration-presets-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 .duration-custom-input {
   width: 84px;
   min-height: 32px;

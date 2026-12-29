@@ -183,7 +183,7 @@
 }
 
 @media (min-width: 768px) {
-  .modal-panel:has(.stop-editor) {
+  .modal-panel--stop {
     animation: illuc-drawer-in var(--duration-base) var(--ease-out-quart) both;
   }
 }
