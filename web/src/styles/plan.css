@@ -35,9 +35,6 @@
   @apply flex-1 min-h-0 [overflow-y:auto] [padding:10px] flex;
   @apply flex-col gap-2.5;
 }
-.plan-day-chips {
-  @apply flex-none flex items-center gap-1.5 [overflow-x:auto] pb-0.5 [scrollbar-width:thin];
-}
 
 .plan-day-chip {
   @apply flex-none inline-flex items-center gap-1.5 min-h-9 [padding:0_11px] rounded-pill;
@@ -51,14 +48,6 @@
 
 .plan-day-chip--active {
   @apply [background:var(--color-selected)] [border-color:var(--color-action)] text-action;
-}
-
-.plan-day-chip-count {
-  @apply text-[0.75rem] text-text-secondary;
-}
-
-.plan-day-chip--active .plan-day-chip-count {
-  @apply text-action;
 }
 .plan-day-cards {
   @apply flex flex-col gap-2.5;
@@ -82,30 +71,12 @@
   @apply flex items-center gap-1.5;
 }
 
-.plan-day-card-toggle {
-  @apply flex-1 min-w-0 min-h-9 flex items-center gap-2 [padding:2px_4px] [border:none];
-  @apply rounded-[10px] [background:transparent] text-text-primary text-left;
-}
-
-.plan-day-card-toggle:hover {
-  @apply [background:var(--color-surface-subtle)];
-}
-
 .plan-day-badge {
   @apply flex-none inline-flex items-center [padding:2px_8px] rounded-pill [color:#ffffff] text-[0.75rem] font-bold;
 }
 
 .plan-day-date {
   @apply flex-1 min-w-0 text-[0.8125rem] font-semibold text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis;
-}
-
-.plan-day-quick-add {
-  @apply flex-none inline-flex items-center justify-center w-9 h-9 rounded-[10px];
-  @apply [border:1px_solid_var(--color-divider)] [background:var(--color-surface)] text-action;
-}
-
-.plan-day-quick-add:hover {
-  @apply [background:var(--color-selected)];
 }
 
 .plan-day-card-body {
@@ -172,15 +143,6 @@
   @apply inline-flex items-center gap-1 text-[0.75rem] text-text-secondary [overflow-wrap:anywhere];
 }
 
-.plan-stop-bookings {
-  @apply inline-flex items-center gap-1 text-[0.75rem] text-action font-semibold;
-}
-
-.plan-stop-bookings code {
-  font-family: var(--font-mono);
-  @apply text-[0.75rem];
-}
-
 .plan-stop-actions {
   @apply flex items-center justify-end gap-0.5 [border-top:1px_solid_var(--color-divider)] pt-1;
 }
@@ -197,10 +159,6 @@
 
 .plan-icon-btn:disabled {
   @apply [opacity:0.35] [cursor:not-allowed];
-}
-
-.plan-icon-btn--danger:hover:not(:disabled) {
-  @apply [background:var(--color-error-surface)] [color:var(--color-error)];
 }
 .plan-map-footer {
   @apply absolute bottom-3 [left:var(--map-inset-left,_12px)] [right:var(--map-inset-right,_12px)] [z-index:4] flex flex-col items-center gap-2 pointer-events-none [container-type:inline-size];
@@ -312,27 +270,6 @@
   @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-w-60;
 }
 
-.plan-dock-lookup {
-  @apply inline-flex items-center gap-1 [border:0] [background:transparent] [padding:2px_5px] [margin:-2px_-5px];
-  @apply rounded-[8px];
-  font: inherit;
-  @apply font-medium text-text-primary cursor-pointer;
-  transition: background-color var(--transition-fast), opacity var(--transition-fast);
-}
-
-.plan-dock-lookup:hover:not(:disabled) {
-  @apply [background:var(--color-surface-subtle)];
-}
-
-.plan-dock-lookup:focus-visible {
-  @apply [outline:2px_solid_var(--color-action)];
-  @apply [outline-offset:2px];
-}
-
-.plan-dock-lookup:disabled {
-  @apply [opacity:0.55] [cursor:default];
-}
-
 .plan-dock-extra {
   @apply flex flex-col gap-0.5 mt-0.5;
 }
@@ -343,25 +280,6 @@
 
 .plan-dock-actions {
   @apply flex-none flex items-center gap-2 ml-1;
-}
-
-.plan-dock-icon-btn {
-  @apply flex-none w-9.5 h-9.5 rounded-pill;
-  @apply [border:1px_solid_var(--color-divider)] [background:var(--color-surface)] text-text-primary grid [place-items:center] p-0 cursor-pointer;
-  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-}
-
-.plan-dock-icon-btn:hover:not(:disabled) {
-  @apply [background:var(--color-surface-subtle)] [border-color:var(--color-text-secondary)];
-}
-
-.plan-dock-icon-btn:focus-visible {
-  @apply [outline:2px_solid_var(--color-action)];
-  @apply [outline-offset:2px];
-}
-
-.plan-dock-icon-btn--danger:hover:not(:disabled) {
-  @apply [background:var(--color-error-surface)] [border-color:var(--color-error-border)] [color:var(--color-error)];
 }
 
 .plan-dock-day-picker {
@@ -513,14 +431,6 @@
   @apply [padding-bottom:calc(88px_+_env(safe-area-inset-bottom))];
 }
 
-.plan-mobile-sheet-header {
-  @apply flex-none flex items-center justify-between gap-2 [padding:10px_12px] [border-bottom:1px_solid_var(--color-divider)];
-}
-
-.plan-mobile-sheet-title {
-  @apply m-0 text-[1rem] font-bold;
-}
-
 @supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
   .plan-panel {
     @apply [background:var(--color-glass-bg)] [border-color:var(--color-glass-border)] [backdrop-filter:blur(var(--glass-blur))_saturate(var(--glass-saturation))];
@@ -554,7 +464,6 @@
 }
 
 
-.plan-day-quick-add,
 .index-days .plan-day-chip--active {
   @apply [background:var(--color-action)] text-on-action;
 }
@@ -588,8 +497,6 @@
 .plan-day-card-header { @apply flex-wrap; }
 .plan-day-badge { @apply hidden; }
 .plan-day-date { @apply whitespace-normal text-[1.15rem] text-text-primary [letter-spacing:-.035em]; }
-.plan-day-quick-add { @apply w-auto h-11.5 gap-1.5 [padding:0_16px] rounded-[40px] text-[.875rem] font-semibold; }
-.plan-day-quick-add:hover { @apply [background:var(--color-action-hover)]; }
 .plan-stop-row {
   @apply flex flex-row items-center gap-0 [border:0] [padding:12px_0] relative;
 }
@@ -608,17 +515,11 @@
 .plan-stop-meta { @apply text-[.875rem]; }
 .plan-stop-meta.tabular { @apply [order:-1] text-text-primary [font-weight:650]; }
 .plan-stop-meta svg { @apply hidden; }
-.plan-stop-bookings code { @apply [overflow-wrap:anywhere]; }
 .plan-panel-scroll { @apply [container-type:inline-size]; }
 
 @container (max-width: 325px) {
   .plan-stop-main { @apply gap-1.75; }
   .plan-stop-title { @apply text-[1rem]; } }
-
-
-.plan-day-stop-count {
-  @apply text-[0.8125rem] text-text-secondary;
-}
 .plan-dock-actions--labeled {
   @apply flex items-center gap-2 flex-wrap;
 }
@@ -635,15 +536,13 @@
 }
 
 @container (max-width: 325px) {
-  .plan-day-date { @apply text-[1rem]; }
-  .plan-day-quick-add { @apply [padding:0_10px]; } }
+  .plan-day-date { @apply text-[1rem]; } }
 
 
 .plan-panel--left .plan-panel-scroll { @apply [padding:20px_26px] gap-8; }
 .plan-panel-scroll > * { @apply flex-none min-w-0; }
 .index-days .plan-day-chip--active:hover { @apply [background:var(--color-action-hover)]; }
 .plan-day-date { @apply text-[1.6rem] [letter-spacing:-.055em]; }
-.plan-day-card-toggle { @apply [flex:0_1_auto]; }
 .plan-day-card-header { @apply justify-between; }
 .plan-stop-row { @apply py-4; }
 .plan-stop-list .plan-stop-main { @apply gap-3.5; }
@@ -780,7 +679,6 @@
   @apply text-[0.6875rem];
 }
 
-.plan-inspector-card--place .plan-dock-icon-btn,
 .plan-inspector-card--place .plan-dock-close {
   @apply w-8 h-8;
 }
@@ -812,8 +710,7 @@
 }
 
 @container (max-width: 459px) {
-  .plan-inspector-card--place .plan-dock-icon-btn,
-.plan-inspector-card--place .plan-dock-close {
+  .plan-inspector-card--place .plan-dock-close {
     @apply w-10 h-10;
   }
 
@@ -1248,15 +1145,6 @@
 
 .plan-date-chip:focus-visible { outline-offset: -3px; }
 .plan-date-chip:is([aria-current="page"], [aria-pressed="true"]):focus-visible { outline-color: var(--color-on-action); }
-
-.plan-show-map {
-  align-self: center;
-  flex: none;
-  gap: 8px;
-  border-color: transparent;
-  background: var(--color-surface-subtle);
-  border-radius: var(--radius-pill);
-}
 
 .plan-reading .plan-day-cards { gap: 32px; }
 .plan-reading .plan-day-card { gap: 12px; background: transparent; padding: 0; }
@@ -1756,7 +1644,6 @@
 
 .plan-stage--island .plan-explore-panel .map-panel { padding: 4px 0; border: 0; background: transparent; }
 .plan-stage--island .plan-explore-panel .map-panel-heading { display: none; }
-.plan-stage--island .plan-map-disclosure-content .map-privacy { margin: 0; padding-block: 4px; }
 
 .plan-stage--island .plan-map-tools {
   top: var(--plan-content-top);

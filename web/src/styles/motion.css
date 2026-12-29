@@ -397,17 +397,6 @@
  * Loading Skeleton Shimmer, Tactile Press & Selected Map Pin Pulse
  * ========================================================================== */
 
-.plan-skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-subtle) 25%,
-    color-mix(in srgb, var(--color-divider) 55%, var(--color-surface-subtle)) 50%,
-    var(--color-surface-subtle) 75%
-  );
-  background-size: 200% 100%;
-  animation: illuc-shimmer 1.65s ease-in-out infinite;
-}
-
 .btn,
 .plan-date-chip,
 .travel-leg-trigger,
@@ -477,7 +466,6 @@
   .plan-map-summary-pill,
   .inline-banner,
   .plan-day-cards,
-  .plan-skeleton,
   .map-canvas .map-marker--selected,
   .trip-invite-copy svg {
     animation: none !important;

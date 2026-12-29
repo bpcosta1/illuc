@@ -54,7 +54,7 @@
   color: inherit;
 }
 .trip-card-trigger:hover { background: var(--color-surface-subtle); }
-.trip-photo, .sidebar-cover {
+.trip-photo {
   object-fit: cover;
   border-radius: 14px;
   width: 100%;
@@ -103,8 +103,7 @@
 /* Single-row Trip Topbar & Anchored Popovers */
 
 /* Trip Members Trigger & Anchored Popover */
-.trip-members-anchor,
-.trip-options-anchor {
+.trip-members-anchor {
   position: relative;
 }
 .trip-people-trigger {
@@ -125,10 +124,6 @@
   background: var(--color-surface-subtle);
   border-color: var(--color-divider);
 }
-.trip-people-stack {
-  display: inline-flex;
-  align-items: center;
-}
 .trip-avatar {
   display: inline-grid;
   place-items: center;
@@ -140,27 +135,11 @@
   border: 2px solid var(--color-surface);
   flex: none;
 }
-.trip-people-stack .trip-avatar + .trip-avatar {
-  margin-left: -8px;
-}
 .trip-avatar.av-0 { background: #dfdacf; color: #453f35; }
 .trip-avatar.av-1 { background: #d1dfe4; color: #2f4249; }
 .trip-avatar.av-2 { background: #e3d7df; color: #4d3444; }
 .trip-avatar.av-3 { background: #d5e2d5; color: #2f4733; }
 .trip-avatar.av-4 { background: #e5ddd0; color: #4d3e2b; }
-.trip-avatar--add {
-  background: var(--color-surface-subtle);
-  color: var(--color-text-primary);
-  border: 1.5px dashed color-mix(in srgb, var(--color-text-secondary) 55%, transparent);
-  margin-left: -6px;
-  font-size: 0.9375rem;
-}
-.trip-people-view-tag {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
 .trip-members-popover {
   position: absolute;
   top: calc(100% + 8px);
@@ -303,20 +282,6 @@
   z-index: 90;
   min-width: 244px;
   max-width: calc(100vw - 24px);
-  padding: 5px;
-  border: 1px solid var(--color-divider);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-dialog);
-  display: grid;
-  gap: 2px;
-}
-.trip-options-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 60;
-  min-width: 210px;
   padding: 5px;
   border: 1px solid var(--color-divider);
   border-radius: 14px;
@@ -526,13 +491,6 @@
   gap: 8px;
 }
 
-@media (max-width: 1100px) {
-  .trip-brand-wordmark,
-  .trip-brand-divider {
-    display: none;
-  }
-}
-
 @media (max-width: 900px) {
   .trip-members-popover {
     position: fixed;
@@ -555,9 +513,6 @@
   font-weight: 650;
   color: var(--color-text-secondary);
 }
-.trip-tab-toolbar--end {
-  justify-content: flex-end;
-}
 .trip-destination-confirm {
   margin-top: 8px;
   padding: 10px 12px;
@@ -568,26 +523,6 @@
   flex-direction: column;
   gap: 6px;
 }
-.trip-destination-confirm-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.trip-destination-confirm-meta {
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-.trip-destination-tz-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--color-divider);
-}
 .trip-create-confirmation {
   padding: 12px 14px;
   border: 1px solid var(--color-divider);
@@ -595,23 +530,6 @@
   background: var(--color-surface-subtle);
   display: grid;
   gap: 6px;
-}
-.trip-create-confirmation-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 0.84375rem;
-}
-.trip-create-confirmation-row dt {
-  color: var(--color-text-secondary);
-  font-weight: 600;
-}
-.trip-create-confirmation-row dd {
-  margin: 0;
-  text-align: right;
-  color: var(--color-text-primary);
-  font-weight: 560;
 }
 
 /* Schedule */
@@ -798,7 +716,7 @@
 
 /* Account and settings */
 .index-brand, .brand-pill { text-decoration: none; color: inherit; }
-.user-menu, .user-menu summary, .stop-when, .entry-actions, .chosen-place, .note-trigger, .calendar-heading {
+.user-menu, .user-menu summary {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -817,7 +735,6 @@
   transition: background-color var(--transition-fast);
 }
 .user-menu summary:hover, .user-menu [open] summary { background: var(--color-surface-subtle); }
-.note-trigger { color: inherit; background: none; border: 0; font: inherit; }
 @media (max-width: 760px) {
   .user-menu strong { display: none; }
   .user-menu { gap: 2px; }
@@ -826,14 +743,10 @@
 
 /* Compact desktop header rules */
 /* Day plan */
-.calendar-heading { justify-content: space-between; margin-bottom: 14px; }
-.calendar-heading .btn-link { color: var(--color-text-secondary); font-size: .9rem; white-space: nowrap; }
-.calendar-heading .btn-link:hover { text-decoration: underline; }
 .index-days { gap: 10px; }
 .index-days button { flex: 1 0 64px; max-width: 90px; min-height: 78px; }
 .index-days strong { font-size: 1.36rem; letter-spacing: -.04em; }
 .index-days button:hover { background: var(--color-selected); }
-.map-privacy { margin-top: auto; padding: 12px 0; }
 .plan-top-bar { width: min(100%, 560px); }
 .plan-top-bar-slot { right: 80px; top: 20px; }
 .plan-top-bar .field-label { position: absolute; clip-path: inset(50%); }
@@ -860,74 +773,6 @@
 .place-result[aria-selected=true] i { border: 5px solid; }
 @media (max-width: 959px) {
   .plan-top-bar-slot { top: 14px; right: 72px; }
-}
-
-.stop-when, .chosen-place { padding: 12px 14px; background: var(--color-surface-subtle); border-radius: 14px; justify-content: space-between; }
-.entry-actions .btn { flex: 1; font-size: .875rem; padding: 0 8px; }
-.chosen-place > div { flex: 1; overflow-wrap: anywhere; }
-.chosen-place p { font-size: .85rem; color: var(--color-text-secondary); margin: 3px 0; }
-.note-trigger { border-block: 1px solid var(--color-divider); padding: 18px 0; color: var(--color-text-secondary); }
-.note-trigger svg:last-child { margin-left: auto; }
-@media (max-width: 440px) {
-  .stop-when { flex-wrap: wrap; gap: 0; padding: 8px; }
-  .entry-actions .btn svg { display: none; }
-  .entry-actions { gap: 4px; flex-wrap: wrap; }
-  .entry-actions .btn { font-size: .8rem; }
-}
-
-.trip-header-actions-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-.trip-share {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  padding: 0;
-}
-.trip-share:hover .trip-header-btn { background: var(--color-surface-subtle); }
-.member-stack { display: none; }
-@media (min-width: 1240px) {
-  .trip-header-actions-row {
-    order: 1;
-    width: 100%;
-    margin-left: 0;
-    gap: 8px;
-  }
-  .trip-header-tabs-bar { order: 2; }
-  .trip-header-actions-row .trip-header-details-btn,
-  .trip-header-actions-row .trip-share {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .trip-header-actions-row .trip-header-details-btn,
-  .trip-header-actions-row .trip-share .trip-header-btn {
-    width: 100%;
-    min-height: 40px;
-    padding: 0 12px;
-    gap: 6px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--color-divider);
-    background: var(--color-surface);
-    font-size: .84375rem;
-    font-weight: 600;
-  }
-  .member-stack { display: none; }
-}
-@media (min-width: 1240px) and (max-height: 680px) {
-  .sidebar-cover { display: none; }
-}
-@media (max-width: 700px) {
-  .trip-header-actions-row .trip-header-details-btn,
-  .trip-share .trip-header-btn { min-width: 36px; min-height: 36px; padding: 0; border: 0; }
-  .trip-header-actions-row .hide-on-phone,
-  .trip-share .hide-on-phone { display: none; }
 }
 
 .stop-actions-menu summary svg { transform: rotate(90deg); }
@@ -988,13 +833,6 @@
 .itinerary-expanded-page {
   max-width: 1020px;
   padding-top: var(--space-8);
-}
-
-.trip-tab-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .saved-filter-pills {
@@ -1511,39 +1349,6 @@
 
 /* Trip Planning Redesign: Days, Travel Legs, Stays, Conflicts, Collections & Directions */
 
-.calendar-heading-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.plan-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  color: var(--color-text-secondary);
-  font-size: 0.78125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.plan-filter-chip:hover {
-  background: var(--color-surface-subtle);
-  color: var(--color-text-primary);
-}
-
-.plan-filter-chip--active {
-  background: var(--color-action);
-  color: var(--color-on-action);
-  border-color: var(--color-action);
-}
-
 .day-section-note {
   margin: 0;
   font-size: 0.9rem;
@@ -1758,10 +1563,6 @@
   color: var(--color-text-primary);
 }
 
-.travel-leg-trigger--skipped {
-  opacity: 0.72;
-}
-
 .travel-leg-menu {
   position: fixed;
   z-index: 80;
@@ -1913,13 +1714,6 @@
   font-weight: 560;
 }
 
-.saved-place-visit-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .saved-place-suggest-pill {
   display: inline-flex;
   align-items: center;
@@ -1983,7 +1777,6 @@
 
 /* Move Stop Preview, Date Shift Preview & Booking Link Picker */
 .move-preview-card,
-.move-booking-warning,
 .date-shift-preview {
   display: flex;
   flex-direction: column;
@@ -1992,10 +1785,6 @@
   border-radius: 14px;
   border: 1px solid var(--color-divider);
   background: var(--color-surface-subtle);
-}
-
-.move-booking-warning {
-  border-color: var(--color-error-border);
 }
 
 .move-preview-header {

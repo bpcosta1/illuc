@@ -17,7 +17,7 @@ Keep `main` untouched; land verified commits only on `refactor/overnight`.
 - [x] `W2` Split `web/src/components/StopFormModal.tsx` (1,993 lines) into focused form sections/hooks and migrate modal/form styles to Tailwind v4 utilities. Complete the full split and Tailwind migration of this target in one run. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
 - [x] `W3` Split `web/src/views/TripDetailView.tsx` (1,621 lines) into header/tab/action subcomponents and migrate layout styles to Tailwind v4 utilities. Complete the full split and Tailwind migration of this target in one run. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
 - [x] `W4` Split `web/src/components/trip/TripPlanWorkspace.tsx` (3,700 lines) into focused state hooks and presentational subcomponents, and migrate panel/itinerary styles from `app.css` / `index.css` / `maps.css` to Tailwind v4 utilities. (`codex` / `gpt-6.2-sol`, `reasoningEffort: high`)
-- [ ] `W5` Split `web/src/App.test.tsx` (2,355 lines) into feature-focused test suites and prune any remaining dead selectors from legacy CSS stylesheets. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
+- [x] `W5` Split `web/src/App.test.tsx` (2,355 lines) into feature-focused test suites and prune any remaining dead selectors from legacy CSS stylesheets. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
 
 ## Android Track (verify: `(cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug)`)
 - [x] `A1` Split `android/app/src/main/java/app/illuc/android/ui/screens/PlanningEditors.kt` (1,982 lines) into focused editor composables/state helpers. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
