@@ -24,7 +24,7 @@ Keep `main` untouched; land verified commits only on `refactor/overnight`.
 - [x] `A2` Split `android/app/src/main/java/app/illuc/android/ui/maps/TripMapScreen.kt` (2,348 lines) into map canvas, overlays, bottom sheets, and state helpers. (`codex` / `gpt-6.2-sol`, `reasoningEffort: high`)
 - [x] `A3` Refactor `android/app/src/main/java/app/illuc/android/ui/state/IllucViewModel.kt` (3,063 lines) by extracting cohesive feature state delegates/controllers while keeping `IllucViewModel` public API intact. (`codex` / `gpt-6.2-sol`, `reasoningEffort: high`)
 - [x] `A4` Split `android/app/src/main/java/app/illuc/android/data/repository/IllucRepository.kt` (1,927 lines) into domain-focused repository collaborators (preserving Room sync, offline fallback, and revocation purge invariants). (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
-- [ ] `A5` Split `android/app/src/main/java/app/illuc/android/data/api/IllucApiClient.kt` (1,450 lines) into endpoint-grouped HTTP helpers while preserving DTO compatibility. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
+- [x] `A5` Split `android/app/src/main/java/app/illuc/android/data/api/IllucApiClient.kt` (1,450 lines) into endpoint-grouped HTTP helpers while preserving DTO compatibility. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
 
 ## Backend Track (verify: `(cd backend && ./gradlew check installDist)`)
 - [x] `B1` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt` (1,600 lines) into cohesive domain services/helpers preserving route contracts and revision conflict behavior. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
