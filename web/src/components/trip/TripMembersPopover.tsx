@@ -386,7 +386,7 @@ export function TripMembersPopover({
       <button
         ref={triggerRef}
         type="button"
-        className={`trip-header-icon-btn trip-people-trigger${showAvatars ? " trip-people-trigger--avatars" : ""}`}
+        className={`trip-header-icon-btn trip-people-trigger h-12 justify-center ${showAvatars ? "trip-people-trigger--avatars" : "w-12"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={isOwner ? "Trip members and invite link" : "Trip members"}

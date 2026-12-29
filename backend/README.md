@@ -33,4 +33,4 @@ For shared settings see [operator configuration](../docs/deployment.md#configura
 
 ## Contracts
 
-[OpenAPI](openapi.yaml) defines endpoints, payloads and errors. The [contract tests](src/test/kotlin/app/illuc/backend/OpenApiContractTest.kt) and [integration tests](src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt) exercise the implementation. Follow the [client update steps](../web/README.md#api-changes) after changing it. The [map integration notes](maps-contract.md) explain routing, attribution and the gateway.
+[OpenAPI](openapi.yaml) defines endpoints, payloads and errors. The [contract tests](src/test/kotlin/app/illuc/backend/OpenApiContractTest.kt) and [integration tests](src/test/kotlin/app/illuc/backend) exercise the implementation. Follow the [client update steps](../web/README.md#api-changes) after changing it. The [map integration notes](maps-contract.md) explain routing, attribution and the gateway.
