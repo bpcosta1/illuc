@@ -151,7 +151,7 @@ export function StopFormModal({
         id={formId}
         onSubmit={(e) => void handleSubmit(e)}
         className={`flex flex-col gap-4 ${mode === "create"
-          ? "[&_.place-search_.field-label]:mb-2 [&_.place-search_.field-label]:text-[1rem] [&_.place-search_.place-search-input]:rounded-[12px]"
+          ? "[&_.place-search_.field-label]:mb-2 [&_.place-search_.field-label]:text-[1rem] [&_.place-search_.place-search-input [.plan-stage--island_&]:min-h-[var(--plan-control-size)] [.plan-stage--island_&]:px-2 [.plan-stage--island_&]:bg-[var(--plan-floating-bg)] [.plan-stage--island_&]:border-[var(--plan-floating-border)] [.plan-stage--island_&]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] [.plan-stage--island_&:focus-within]:border-text-primary [.plan-stage--island_&_.input]:min-h-11 [.plan-stage--island_&_.input]:text-[1rem] [.plan-stage--island_&_.input]:text-ellipsis]:rounded-[12px]"
           : ""}`}
         noValidate
       >

@@ -37,6 +37,83 @@ import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import { isGenericPlaceName } from "./placeIdentity";
 import type { EditPlace } from "./types";
 
+const planDockRowClass =
+  "flex min-w-0 items-center gap-3.5 [@container_(max-width:540px)]:grid " +
+  "[@container_(max-width:540px)]:grid-cols-[auto_minmax(0,1fr)_auto] [@container_(max-width:540px)]:items-center " +
+  "[@container_(max-width:540px)]:gap-2.5 [.plan-inspector-card--place_&]:gap-2.5 " +
+  "[@container_(min-width:460px)]:[.plan-inspector-card--place_&]:flex";
+
+const planDockBadgeClass =
+  "plan-dock-badge grid h-10 w-10 flex-none place-items-center rounded-xl text-[color:var(--dock-badge-fg)] " +
+  "bg-[var(--dock-badge-bg)] [@container_(max-width:540px)]:column-start-1 [@container_(max-width:540px)]:row-start-1 " +
+  "[@container_(max-width:540px)]:h-9.5 [@container_(max-width:540px)]:w-9.5 [.plan-inspector-card--place_&]:h-8.5 " +
+  "[.plan-inspector-card--place_&]:w-8.5 [.plan-inspector-card--place_&]:rounded-[10px]";
+
+const planDockCopyClass =
+  "flex min-w-0 flex-1 flex-col gap-[3px] [@container_(max-width:540px)]:column-start-2 " +
+  "[@container_(max-width:540px)]:row-start-1 [.plan-inspector-card--place_&]:flex-auto";
+
+const planInspectorTitleClass =
+  "plan-inspector-title overflow-hidden text-[0.96875rem] leading-[1.25] font-bold tracking-[-0.02em] text-ellipsis " +
+  "whitespace-nowrap text-text-primary [@container_(max-width:540px)]:whitespace-normal " +
+  "[.plan-inspector-card--place_&]:text-[0.8125rem] [.plan-inspector-card--place_&]:tracking-[-0.025em] " +
+  "[.plan-inspector-card--place_&]:whitespace-normal";
+
+const planDockMetaClass =
+  "flex min-w-0 flex-wrap items-center gap-[5px] text-[0.8125rem] leading-[1.3] text-text-secondary " +
+  "[.plan-inspector-card--place_&]:text-[0.6875rem]";
+
+const planDockAddressClass =
+  "max-w-60 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap [@container_(max-width:540px)]:max-w-full " +
+  "[@container_(max-width:540px)]:whitespace-normal";
+
+const planDockActionsClass =
+  "plan-dock-actions ml-[var(--spacing,0.25rem)] flex flex-none items-center gap-2 " +
+  "[@container_(max-width:540px)]:[grid-column:1_/_-1] [@container_(max-width:540px)]:row-start-2 " +
+  "[@container_(max-width:540px)]:ml-0 [.plan-inspector-card--place_&]:ml-0 [.plan-inspector-card--place_&]:gap-1.5";
+
+const planDockBtnClass =
+  "plan-dock-btn inline-flex min-h-10 items-center justify-center gap-1.5 px-[13px] py-0 border border-solid " +
+  "border-divider cursor-pointer rounded-full text-[0.8125rem] font-semibold whitespace-nowrap text-text-primary " +
+  "[text-decoration-line:none] bg-surface [transition:background_150ms_ease,border-color_150ms_ease] " +
+  "[&:hover:not(:disabled)]:bg-surface-subtle aria-pressed:border-text-secondary aria-pressed:bg-surface-subtle";
+
+const planDockPrimaryClass =
+  "plan-dock-primary inline-flex h-9.5 items-center justify-center gap-1.5 rounded-pill px-[15px] py-0 text-on-action " +
+  "bg-action border border-solid border-transparent font-sans font-semibold text-[0.84375rem] leading-[1] " +
+  "cursor-pointer whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast),transform_var(--transition-fast)] " +
+  "[&:hover:not(:disabled)]:bg-action-hover [&:active:not(:disabled)]:bg-action-active focus-visible:outline-2 " +
+  "focus-visible:outline-solid focus-visible:outline-action focus-visible:outline-offset-2 " +
+  "[@container_(max-width:540px)]:[.plan-dock-actions_&]:w-full " +
+  "[@container_(max-width:540px)]:[.plan-dock-actions_&]:flex-1 [.plan-inspector-card--place_&]:h-8 " +
+  "[.plan-inspector-card--place_&]:px-[11px] [.plan-inspector-card--place_&]:py-0 " +
+  "[.plan-inspector-card--place_&]:text-[0.75rem] [@container_(max-width:459px)]:[.plan-inspector-card--place_&]:h-10";
+
+const planDockDayMenuClass =
+  "plan-dock-day-menu absolute right-0 bottom-[calc(100%_+_8px)] max-h-60 min-w-52.5 overflow-y-auto rounded-2xl " +
+  "p-1.5 z-10 flex flex-col gap-0.5 shadow-dialog bg-surface border border-solid border-divider";
+
+const planDockDayOptionClass =
+  "flex w-full items-center justify-between gap-2.5 px-2.5 py-2 border-0 cursor-pointer rounded-[10px] text-left " +
+  "text-text-primary bg-transparent [transition:background-color_var(--transition-fast)] [&:hover]:bg-surface-subtle " +
+  "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-action focus-visible:-outline-offset-2";
+
+const planDockDayOptionTextClass =
+  "flex min-w-0 flex-col gap-px [&_strong]:text-[0.8125rem] [&_strong]:leading-[1.25] [&_strong]:font-[650] " +
+  "[&_span]:text-[0.75rem] [&_span]:leading-[1.25] [&_span]:text-text-secondary";
+
+const planDockCloseClass =
+  "h-8.5 w-8.5 flex-none rounded-pill grid cursor-pointer place-items-center p-0 text-text-secondary bg-transparent " +
+  "border-0 [transition:background-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "[&:hover]:text-text-primary [&:hover]:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-solid " +
+  "focus-visible:outline-action focus-visible:outline-offset-2 [@container_(max-width:540px)]:column-start-3 " +
+  "[@container_(max-width:540px)]:row-start-1 [@container_(max-width:540px)]:self-start " +
+  "[.plan-inspector-card--place_&]:h-8 [.plan-inspector-card--place_&]:w-8 " +
+  "[@container_(min-width:460px)]:[.plan-inspector-card--place_&]:self-center " +
+  "[@container_(max-width:459px)]:[.plan-inspector-card--place_&]:h-10 " +
+  "[@container_(max-width:459px)]:[.plan-inspector-card--place_&]:w-10";
+
 interface PlanPlaceInspectorProps {
   placeCategoryGroup:
     | "Sights"
@@ -152,29 +229,29 @@ export function PlanPlaceInspector({
 }: PlanPlaceInspectorProps) {
   return (
     <>
-      <div className="plan-dock-row">
+      <div className={planDockRowClass}>
         <span
-          className="plan-dock-badge"
+          className={planDockBadgeClass}
           data-category={placeCategoryGroup?.toLowerCase() ?? "default"}
           aria-hidden="true"
         >
           <PoiSymbolIcon symbol={activePoiVisual?.symbol} size={17} />
         </span>
-        <div className="plan-dock-copy">
-          <strong className="plan-inspector-title" title={place.name}>
+        <div className={planDockCopyClass}>
+          <strong className={planInspectorTitleClass} title={place.name}>
             {place.name}
           </strong>
-          <div className="plan-dock-meta" title={place.address ?? undefined}>
+          <div className={planDockMetaClass} title={place.address ?? undefined}>
             {showPlaceCategoryGroup && <span>{placeCategoryGroup}</span>}
             {showPlaceCategoryGroup && placeCategoryLabel && (
-              <span className="plan-dock-sep" aria-hidden="true">
+              <span className="opacity-55 select-none" aria-hidden="true">
                 ·
               </span>
             )}
             {placeCategoryLabel && <span>{placeCategoryLabel}</span>}
             {!hasPlaceCategoryMeta &&
               (place.address ? (
-                <span className="plan-dock-address">{place.address}</span>
+                <span className={planDockAddressClass}>{place.address}</span>
               ) : lookingUpAddress ? (
                 <span role="status">Finding address...</span>
               ) : (
@@ -183,25 +260,25 @@ export function PlanPlaceInspector({
                 </span>
               ))}
             {selectedPlacePlannedBadge && (
-              <span className="plan-place-dock-planned tabular">
+              <span className="inline-flex items-center gap-[var(--spacing,0.25rem)] font-semibold text-[#2d6843] [[data-resolved-theme=dark]_&]:text-[#84dfa2] tabular">
                 <CheckIcon size={13} />
                 {selectedPlacePlannedBadge}
               </span>
             )}
           </div>
           {Number.isFinite(detourMeters) && (
-            <span className="plan-inspector-sub">
+            <span className="text-[0.78125rem] text-text-secondary">
               {formatDistanceMeters(detourMeters)} straight-line from the
               nearest visible stop
             </span>
           )}
           {selectedSavedPlace?.notes && (
-            <p className="plan-place-dock-note">{selectedSavedPlace.notes}</p>
+            <p className="mx-0 mt-1 mb-0 text-[0.84375rem] leading-[1.4] text-text-primary opacity-86">{selectedSavedPlace.notes}</p>
           )}
           {hasPlaceExtra && (
-            <div className="plan-dock-extra">
+            <div className="mt-0.5 flex flex-col gap-0.5 [&_.field-hint]:m-0 [&_.field-hint]:text-[0.75rem]">
               {place.metadata?.timeZone && (
-                <span className="plan-inspector-sub">
+                <span className="text-[0.78125rem] text-text-secondary">
                   Suggested time zone · {place.metadata.timeZone}
                 </span>
               )}
@@ -214,13 +291,13 @@ export function PlanPlaceInspector({
             </div>
           )}
         </div>
-        <div className="plan-dock-actions plan-dock-actions--labeled">
+        <div className={`${planDockActionsClass} flex flex-wrap items-center gap-2`}>
           {selectedPlaceDirections && (
             <a
               href={selectedPlaceDirections.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="plan-dock-btn"
+              className={planDockBtnClass}
               aria-label={selectedPlaceDirections.label}
               title={selectedPlaceDirections.label}
             >
@@ -231,7 +308,7 @@ export function PlanPlaceInspector({
           {canEdit && (selectedSavedPlace || capabilities?.savedPlaces) && (
             <button
               type="button"
-              className="plan-dock-btn"
+              className={planDockBtnClass}
               aria-label={selectedSavedPlace ? "Saved" : "Save place"}
               title={
                 selectedSavedPlace ? "Remove from saved places" : "Save place"
@@ -255,7 +332,7 @@ export function PlanPlaceInspector({
           {canEdit && selectedSavedPlace && (
             <button
               type="button"
-              className="plan-dock-btn"
+              className={planDockBtnClass}
               aria-label="Edit details"
               title="Edit saved place details"
               disabled={busy}
@@ -278,7 +355,7 @@ export function PlanPlaceInspector({
           {canEdit && selectedPlacePlannedMatches[0] ? (
             <button
               type="button"
-              className="plan-dock-primary"
+              className={planDockPrimaryClass}
               disabled={busy}
               onClick={() => {
                 const match = selectedPlacePlannedMatches[0]!;
@@ -290,10 +367,10 @@ export function PlanPlaceInspector({
               <span>Edit stop</span>
             </button>
           ) : canEdit ? (
-            <div className="plan-dock-day-picker" ref={dayPickerRef}>
+            <div className="relative inline-flex [@container_(max-width:540px)]:flex-1" ref={dayPickerRef}>
               <button
                 type="button"
-                className="plan-dock-primary"
+                className={planDockPrimaryClass}
                 disabled={busy || (Boolean(selectedSavedPlace) && !online)}
                 aria-haspopup={hasMultipleDays ? "menu" : undefined}
                 aria-expanded={hasMultipleDays ? dayMenuOpen : undefined}
@@ -330,13 +407,13 @@ export function PlanPlaceInspector({
                 {hasMultipleDays && (
                   <ChevronDownIcon
                     size={14}
-                    className={`plan-dock-chevron ${dayMenuOpen ? "plan-dock-chevron--open" : ""}`}
+                    className={`ml-px opacity-82 [transition:transform_var(--transition-fast)] ${dayMenuOpen ? "rotate-[180deg]" : ""}`}
                   />
                 )}
               </button>
               {hasMultipleDays && dayMenuOpen && (
                 <div
-                  className="plan-dock-day-menu"
+                  className={planDockDayMenuClass}
                   role="menu"
                   aria-label="Choose itinerary day"
                 >
@@ -353,7 +430,7 @@ export function PlanPlaceInspector({
                         key={slot.date}
                         type="button"
                         role="menuitem"
-                        className={`plan-dock-day-option ${isCurrent ? "plan-dock-day-option--active" : ""}`}
+                        className={`${planDockDayOptionClass} ${isCurrent ? "bg-selected" : ""}`}
                         onClick={() => {
                           setDayMenuPlace(null);
                           if (selectedSavedPlace) {
@@ -371,7 +448,7 @@ export function PlanPlaceInspector({
                           setPlace(undefined);
                         }}
                       >
-                        <span className="plan-dock-day-option-text">
+                        <span className={planDockDayOptionTextClass}>
                           <strong>
                             {slot.dayNumber
                               ? `Day ${slot.dayNumber}`
@@ -397,7 +474,7 @@ export function PlanPlaceInspector({
         </div>
         <button
           type="button"
-          className="plan-dock-close"
+          className={planDockCloseClass}
           aria-label="Close details"
           title="Close details"
           onClick={() => {

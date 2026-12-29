@@ -37,6 +37,10 @@ import {
 } from "../Icons";
 import { Attribution } from "../maps/Attribution";
 
+const travelLegTriggerClass =
+  "travel-leg-trigger [.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] " +
+  "[.plan-reading_&]:bg-surface-subtle [.plan-reading_&:hover]:bg-selected";
+
 interface TravelLegConnectorProps {
   fromStop?: ItineraryStop;
   fromOrigin?: DayOrigin;
@@ -317,7 +321,7 @@ export function TravelLegConnector({
           <div className="travel-leg-picker">
             <button
               type="button"
-              className={`travel-leg-trigger tabular${
+              className={`${travelLegTriggerClass} tabular${
                 isFailed || isMissingLocation ? " travel-leg-trigger--warn" : ""
               }`}
               ref={triggerRef}
@@ -522,7 +526,7 @@ export function TravelLegConnector({
               )}
           </div>
         ) : (
-          <span className="travel-leg-static tabular">
+          <span className="travel-leg-static [.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] [.plan-reading_&]:bg-surface-subtle tabular">
             <ModeIcon mode={activeMode} size={14} />
             {triggerLabelContent}
           </span>

@@ -16,6 +16,21 @@ import {
   TrashIcon,
 } from "../Icons";
 
+const inlineAddClass =
+  "-ml-2 inline-flex items-center gap-[5px] px-2 py-[3px] border-0 rounded-lg text-[0.8125rem] font-semibold " +
+  "[transition:background-color_var(--transition-fast)] " +
+  "[&:hover:not(:disabled):not([aria-expanded=true])]:bg-selected";
+
+const planIconBtnClass =
+  "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
+  "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
+  "disabled:opacity-35";
+
+const stopActionsPopoverClass =
+  "stop-actions-popover [.plan-reading_&]:w-[min(250px,100cqw)] [.plan-reading_&]:max-h-[min(260px,32dvh)] " +
+  "[.plan-reading_&]:overflow-auto [.plan-reading_&]:overscroll-contain " +
+  "[.plan-reading_.stop-actions-menu[data-open-above]_&]:[inset:auto_0_calc(100%_+_4px)_auto]";
+
 export type { SavedPlacesFilter };
 
 interface SavedPlaceDayPickerProps {
@@ -70,7 +85,7 @@ export function SavedPlaceDayPicker({
 
   const triggerClass =
     variant === "inline"
-      ? `saved-place-inline-add ${open ? "saved-place-inline-add--open" : ""}`
+      ? `${inlineAddClass} ${open ? "text-on-action bg-action" : "text-text-primary bg-transparent"}`
       : `saved-place-add-btn ${open ? "saved-place-add-btn--open" : ""}`;
 
   return (
@@ -198,14 +213,14 @@ export function SavedPlaceActionsMenu({
     >
       <summary
         role="button"
-        className="plan-icon-btn saved-more-btn"
+        className={`${planIconBtnClass} saved-more-btn`}
         aria-label={`More actions for ${place.location.name}`}
         title="More actions"
       >
         <MoreIcon size={18} />
       </summary>
       <div
-        className="stop-actions-popover"
+        className={stopActionsPopoverClass}
         role="group"
         aria-label={`Actions for ${place.location.name}`}
       >
@@ -446,12 +461,12 @@ export function SavedFilterControls({
             <details className="stop-actions-menu saved-actions-menu" ref={menuRef}>
               <summary
                 role="button"
-                className="plan-icon-btn"
+                className={planIconBtnClass}
                 aria-label={`Collection options for ${activeCollection.name}`}
               >
                 <MoreIcon size={18} />
               </summary>
-              <div className="stop-actions-popover" role="group" aria-label="Collection actions">
+              <div className={stopActionsPopoverClass} role="group" aria-label="Collection actions">
                 <button
                   type="button"
                   disabled={busy || !online}

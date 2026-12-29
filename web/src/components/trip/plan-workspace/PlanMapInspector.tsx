@@ -18,6 +18,16 @@ import { PlanPlaceInspector } from "./PlanPlaceInspector";
 import { PlanStopInspector } from "./PlanStopInspector";
 import type { EditPlace } from "./types";
 
+const planInspectorCardClass =
+  "plan-inspector-card pointer-events-auto w-fit max-w-[min(680px,100%)] min-w-[min(480px,100%)] " +
+  "backdrop-filter-[blur(var(--glass-blur))_saturate(var(--glass-saturation))] bg-[var(--color-glass-panel-bg)] " +
+  "border border-solid border-divider rounded-[20px] px-3.5 py-3 wrap-anywhere " +
+  "[box-shadow:0_12px_34px_rgba(15,15,15,0.14),0_2px_6px_rgba(15,15,15,0.06)] " +
+  "[[data-resolved-theme=dark]_&]:[box-shadow:0_14px_38px_rgba(0,0,0,0.45),0_2px_8px_rgba(0,0,0,0.28)] " +
+  "[@media_(prefers-reduced-transparency:_reduce)]:backdrop-filter-none " +
+  "[@media_(prefers-reduced-transparency:_reduce)]:bg-surface [@container_(max-width:540px)]:w-full " +
+  "[@container_(max-width:540px)]:min-w-0 [@container_(max-width:540px)]:p-3";
+
 interface PlanMapInspectorProps {
   inspectorOpen: boolean;
   place: PinnedLocation | undefined;
@@ -167,7 +177,7 @@ export function PlanMapInspector({
     <>
       {inspectorOpen && (
         <div
-          className={`plan-inspector-card ${place ? "plan-inspector-card--place" : ""}`}
+          className={`${planInspectorCardClass} ${place ? "plan-inspector-card--place min-w-0 rounded-[17px] px-[11px] py-[9px] [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-55 [@container_(min-width:460px)]:w-fit" : ""}`}
           role="region"
           aria-label="Selected place details"
         >

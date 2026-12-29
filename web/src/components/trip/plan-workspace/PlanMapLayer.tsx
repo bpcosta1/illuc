@@ -121,7 +121,7 @@ export function PlanMapLayer({
     <>
       {/* Full-bleed Map Layer */}
       {mapOpen && (
-        <div className="plan-map-layer" inert={!showMapControls}>
+        <div className="plan-map-layer absolute inset-0" inert={!showMapControls}>
           {mapVisible ? (
             <MapCanvas
               key={retryMap}

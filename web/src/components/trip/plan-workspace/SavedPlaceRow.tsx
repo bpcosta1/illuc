@@ -24,6 +24,15 @@ SavedPlaceDayPicker,
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import type { DeletePlace,EditPlace } from "./types";
 
+const savedSplitRowClass =
+  "saved-split-row -mx-2.5 flex items-start gap-3 rounded-2xl px-2.5 py-3 border-b [border-bottom-style:solid] " +
+  "border-b-divider [transition:background-color_var(--transition-fast)] last:border-b-0 [&:hover]:bg-surface-subtle";
+
+const savedPlaceInlinePlannedClass =
+  "-ml-2 inline-flex items-center gap-[5px] px-2 py-[3px] border-0 rounded-lg text-[0.8125rem] font-semibold " +
+  "text-[#2d6843] bg-transparent [transition:background-color_var(--transition-fast)] [&:hover]:bg-[#edf6ee] " +
+  "[[data-resolved-theme=dark]_&]:text-[#84dfa2] [[data-resolved-theme=dark]_&:hover]:bg-[rgba(68,179,108,0.16)]";
+
 interface SavedPlaceRowProps {
   selectedSavedPlace: SavedPlace | undefined;
   item: SavedPlace;
@@ -114,14 +123,14 @@ export function SavedPlaceRow({
   return (
     <li
       key={item.id}
-      className={`saved-split-row ${isSelected ? "saved-split-row--selected" : ""}${
+      className={`${savedSplitRowClass} ${isSelected ? "border-b-transparent bg-surface-subtle" : ""}${
         savedImageUrl ? " saved-split-row--has-photo" : ""
       }`}
     >
       <div className="flex-1 min-w-0 flex flex-col gap-1.75">
         <button
           type="button"
-          className="saved-split-select"
+          className="flex w-full cursor-pointer items-start gap-3 p-0 text-left text-inherit bg-transparent border-0"
           aria-pressed={isSelected}
           onClick={() => selectPin(`saved:${item.id}`)}
         >
@@ -153,7 +162,7 @@ export function SavedPlaceRow({
               </span>
             )}
             {!activeCollection && placeCollections.length > 0 && (
-              <span className="saved-place-collection-tags">
+              <span className="mt-[var(--spacing,0.25rem)] inline-flex flex-wrap items-center gap-1.5">
                 {placeCollections.map((col) => (
                   <span key={col.id} className="saved-collection-tag">
                     <FolderIcon size={11} />
@@ -165,12 +174,12 @@ export function SavedPlaceRow({
           </span>
         </button>
 
-        <div className="saved-split-inline-action">
+        <div className="flex flex-wrap items-center gap-1.5 pl-12 [.saved-split-row--has-photo_&]:pl-17">
           {plannedMatches.map((match) => (
             <button
               key={match.stop.id}
               type="button"
-              className="saved-place-inline-planned tabular"
+              className={`${savedPlaceInlinePlannedClass} tabular`}
               onClick={() => onViewStopInItinerary(match.stop)}
             >
               <CheckIcon size={14} />

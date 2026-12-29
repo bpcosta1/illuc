@@ -36,6 +36,19 @@ import { useStopDrag } from "../useStopDrag";
 import { PlanStopRows } from "./PlanStopRows";
 import type { EditPlace } from "./types";
 
+import { planPaneHeaderClass, planReadingClass } from "./planPaneClasses";
+
+const planDayCardClass =
+  "plan-day-card bg-transparent border-0 flex flex-col gap-3 rounded-2xl p-0 [.plan-day-card+&]:pt-7 " +
+  "[.plan-day-card+&]:border-t [.plan-day-card+&]:[border-top-style:solid] [.plan-day-card+&]:border-t-divider " +
+  "[.plan-day-card+&]:rounded-none";
+
+const planDayEmptyClass =
+  "mx-1 my-0.5 text-[0.8125rem] text-text-secondary [.plan-panel-scroll[data-dragging]_&]:px-2 " +
+  "[.plan-panel-scroll[data-dragging]_&]:py-8 [.plan-panel-scroll[data-dragging]_&]:text-center " +
+  "[.plan-panel-scroll[data-dragging]_&]:border [.plan-panel-scroll[data-dragging]_&]:border-dashed " +
+  "[.plan-panel-scroll[data-dragging]_&]:border-text-secondary [.plan-panel-scroll[data-dragging]_&]:rounded-2xl";
+
 interface PlanItineraryProps {
   days: TripDaySlot[];
   singleSelectedSlot: TripDaySlot | null;
@@ -187,13 +200,13 @@ export function PlanItinerary({
   bias,
 }: PlanItineraryProps) {
   return (
-    <div className="plan-pane-shell" data-stop-panel>
+    <div className="flex-1 min-h-0 flex flex-col rounded-[inherit] overflow-hidden @container" data-stop-panel>
       {(days.length > 0 || singleSelectedSlot) && (
         <div
-          className="plan-pane-fixed-header"
+          className={planPaneHeaderClass}
           data-scrolled={panelScrolled || undefined}
         >
-          <div className="plan-reading-inner plan-pane-header-inner">
+          <div className="w-[min(100%,892px)] mx-auto flex flex-col gap-5">
             <PlanDateStrip
               days={days}
               selectedDay={selectedDay}
@@ -205,7 +218,7 @@ export function PlanItinerary({
               onSelectDay={(dayDate) => onSelectDay(dayDate)}
             />
             {singleSelectedSlot && (
-              <div className="plan-pane-day-summary">
+              <div className="flex flex-col gap-2">
                 {renderDayHeaderContent(singleSelectedSlot)}
               </div>
             )}
@@ -214,7 +227,7 @@ export function PlanItinerary({
       )}
       <div
         ref={panelScrollRef}
-        className="plan-panel-scroll plan-reading"
+        className={`plan-panel-scroll min-h-0 flex-1 overflow-y-auto @container [&>*]:min-w-0 [&>*]:flex-none ${planReadingClass}`}
         data-stop-scroll
         data-dragging={drag ? true : undefined}
         onScroll={(event) => {
@@ -228,9 +241,9 @@ export function PlanItinerary({
           );
         }}
       >
-        <div className="plan-reading-inner">
+        <div className="w-[min(100%,892px)] mx-auto flex flex-col gap-5">
           {days.length === 0 ? (
-            <div className="plan-empty-card">
+            <div className="bg-surface border border-solid border-divider flex flex-col gap-2 rounded-2xl px-4 py-5 items-center text-center">
               <img
                 src={iconUrl}
                 alt=""
@@ -238,7 +251,7 @@ export function PlanItinerary({
                 height={40}
                 className="empty-journal-icon"
               />
-              <h2 className="plan-empty-title">
+              <h2 className="m-0 text-[1.0625rem] font-bold">
                 {isUndatedTrip ? "No dates set yet" : "No stops yet"}
               </h2>
               <p className="muted-copy">
@@ -251,7 +264,7 @@ export function PlanItinerary({
                     : "No stops have been added to this trip yet."}
               </p>
               {isUndatedTrip && (
-                <div className="undated-empty-actions">
+                <div className="mb-[var(--spacing,0.25rem)] flex flex-wrap items-center justify-center gap-2">
                   {canEdit && onSetDates && (
                     <button
                       type="button"
@@ -287,7 +300,7 @@ export function PlanItinerary({
               )}
             </div>
           ) : (
-            <div key={committedDay} className="plan-day-cards">
+            <div key={committedDay} className="plan-day-cards flex flex-col gap-8">
               {shownDays.map((slot) => {
                 const dayIndex = days.indexOf(slot);
                 const dayTint = dayColor(dayIndex);
@@ -333,7 +346,7 @@ export function PlanItinerary({
                 return (
                   <section
                     key={slot.date}
-                    className="plan-day-card"
+                    className={planDayCardClass}
                     data-drop-day={slot.date}
                     data-drop-end={gap === slot.stops.length || undefined}
                     aria-labelledby={`plan-day-heading-${slot.date}`}
@@ -347,7 +360,7 @@ export function PlanItinerary({
                       inert={isCollapsed || undefined}
                     >
                       <div className="plan-day-collapse-inner">
-                        <div className="plan-day-card-body">
+                        <div className="flex flex-col gap-3">
                           <DayEventsTopSection
                             snapshot={snapshot}
                             dayDate={slot.date}
@@ -360,7 +373,7 @@ export function PlanItinerary({
                             onOpenBooking={onOpenBooking}
                           />
                           {topContinuations.length > 0 && (
-                            <div className="day-continuations-list">
+                            <div className="flex flex-col gap-2">
                               {topContinuations.map((continuation) => (
                                 <DayContinuationBanner
                                   key={`${continuation.kind}:${continuation.stop.id}`}
@@ -410,13 +423,13 @@ export function PlanItinerary({
                             />
                           )}
                           {displayedStops.length === 0 ? (
-                            <p className="plan-day-empty">
+                            <p className={planDayEmptyClass}>
                               {drag
                                 ? "Drop stop here"
                                 : "No stops planned for this day yet."}
                             </p>
                           ) : (
-                            <ol className="plan-stop-list">
+                            <ol className="plan-stop-list m-0 flex list-none flex-col gap-0 p-0">
                               {displayedStops.map((stop, idx) => {
                                 return (
                                   <PlanStopRows
@@ -476,7 +489,7 @@ export function PlanItinerary({
                           )}
 
                           {nightStays.length > 0 && (
-                            <div className="day-continuations-list day-continuations-list--stays">
+                            <div className="flex flex-col gap-2 mt-1.5">
                               {nightStays.map((continuation) => (
                                 <DayContinuationBanner
                                   key={`${continuation.kind}:${continuation.stop.id}`}

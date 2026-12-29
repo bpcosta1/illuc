@@ -28,6 +28,18 @@ import {
   WhatsAppIcon,
 } from "../Icons";
 
+const tripHeaderAvatarClass =
+  "trip-header-avatar grid place-items-center w-9 h-9 border-2 border-solid border-surface rounded-[50%] " +
+  "text-[.75rem] font-[650] [.trip-header-avatar+&]:-ml-2 " +
+  "[@media_(max-width:_959px)]:w-[31px] [@media_(max-width:_959px)]:h-[31px] " +
+  "[@media_(max-width:_959px)]:text-[.6875rem] [@media_(max-width:_959px)]:[.trip-header-avatar+&]:ml-[-7px]";
+
+const memberAvatarPalette = [
+  "bg-[#222426] text-white",
+  "bg-[#dadce0] text-[#30343b]",
+  "bg-[#696e77] text-white [@media_(max-width:_360px)]:hidden",
+];
+
 function MemberRoleMenu({
   member,
   roleLabel,
@@ -386,7 +398,7 @@ export function TripMembersPopover({
       <button
         ref={triggerRef}
         type="button"
-        className={`trip-header-icon-btn trip-people-trigger h-12 justify-center ${showAvatars ? "trip-people-trigger--avatars" : "w-12"}`}
+        className={`trip-header-icon-btn trip-people-trigger h-12 justify-center ${showAvatars ? "w-auto p-0 border-0 bg-transparent" : "w-12"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={isOwner ? "Trip members and invite link" : "Trip members"}
@@ -394,27 +406,27 @@ export function TripMembersPopover({
         onClick={() => onOpenChange(!open)}
       >
         {showAvatars ? (
-          <span className="trip-member-stack" aria-hidden="true">
+          <span className="inline-flex items-center px-1" aria-hidden="true">
             {orderedMembers.length ? orderedMembers.slice(0, 3).map((member, index) => (
-              <span className={`trip-header-avatar trip-header-avatar--${index}`} key={member.user.id}>
+              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[index]}`} key={member.user.id}>
                 {initials(member.user.displayName || member.user.username)}
               </span>
             )) : currentUser ? (
-              <span className="trip-header-avatar trip-header-avatar--0">
+              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}>
                 {initials(currentUser.displayName || currentUser.username)}
               </span>
             ) : (
-              <span className="trip-header-avatar trip-header-avatar--0"><UsersIcon size={16} /></span>
+              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}><UsersIcon size={16} /></span>
             )}
-            {count > 3 && <span className="trip-header-avatar trip-header-avatar--overflow">+{count - 3}</span>}
-            {isOwner && <span className="trip-header-avatar trip-header-avatar--invite"><PlusIcon size={18} /></span>}
+            {count > 3 && <span className={`${tripHeaderAvatarClass} bg-selected text-text-primary [@media_(max-width:_959px)]:hidden`}>+{count - 3}</span>}
+            {isOwner && <span className={`${tripHeaderAvatarClass} trip-header-avatar--invite relative bg-surface text-text-primary`}><PlusIcon size={18} /></span>}
           </span>
         ) : <UsersIcon size={18} />}
       </button>
 
       {open && (
         <div
-          className="trip-members-popover"
+          className="trip-members-popover [@media_(max-width:_959px)]:[.trip-workspace-shell--floating_&]:top-[61px]"
           role="dialog"
           aria-label="Trip members"
         >

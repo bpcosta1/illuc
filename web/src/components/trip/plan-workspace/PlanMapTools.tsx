@@ -7,6 +7,13 @@ MapCanvasControls,
 MapPin,
 } from "../../maps/MapCanvas";
 
+const planMapToolsClass =
+  "plan-map-tools border-[var(--plan-floating-border)] rounded-[25px] overflow-auto [scrollbar-width:thin] " +
+  "bg-[var(--plan-floating-bg)] backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] [&_button]:w-12 " +
+  "[&_button]:h-12 [&_button]:border-b [&_button]:[border-bottom-style:solid] [&_button]:border-b-divider " +
+  "[&_button:last-child]:border-b-0 [@media_(max-width:_959px)]:right-3 [@media_(max-width:_959px)]:[&_button]:w-11 " +
+  "[@media_(max-width:_959px)]:[&_button]:h-11 [@media_(max-width:_959px)_and_(max-height:_610px)]:[&_button]:h-9";
+
 interface PlanMapToolsProps {
   showMapControls: boolean;
   mapVisible: boolean;
@@ -37,7 +44,7 @@ export function PlanMapTools({
   return (
     <>
       {showMapControls && mapVisible && mapPhase === "ready" && (
-        <div className="plan-map-tools" role="group" aria-label="Map actions">
+        <div className={planMapToolsClass} role="group" aria-label="Map actions">
           <button
             type="button"
             className="plan-top-pill-btn"
@@ -67,7 +74,7 @@ export function PlanMapTools({
               <path d="M5 12h14" />
             </svg>
           </button>
-          <div className="plan-map-tools-sep" aria-hidden="true" />
+          <div className="plan-map-tools-sep hidden" aria-hidden="true" />
           <button
             type="button"
             className="plan-top-pill-btn plan-map-3d-btn"
@@ -107,7 +114,7 @@ export function PlanMapTools({
               <path d="M12 3v14l-7 4Z" fill="currentColor" />
             </svg>
           </button>
-          <div className="plan-map-tools-sep" aria-hidden="true" />
+          <div className="plan-map-tools-sep hidden" aria-hidden="true" />
           <button
             type="button"
             className="plan-top-pill-btn"

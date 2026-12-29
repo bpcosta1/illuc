@@ -81,6 +81,64 @@ import { usePlanTravel } from "./plan-workspace/usePlanTravel";
 import type { SavedPlacesFilter } from "./SavedPlaceControls";
 import { DayTravelSummary } from "./TravelTotalsBanner";
 
+const planDayDateClass =
+  "min-w-0 flex-1 overflow-hidden text-[1.375rem] font-[720] text-ellipsis whitespace-normal text-text-primary " +
+  "tracking-[-.055em] m-0 leading-[1.2] wrap-anywhere [@container_(max-width:380px)]:text-[1.125rem]";
+
+const editDayClass =
+  "plan-edit-day inline-flex size-10.5 items-center justify-center rounded-full border border-solid border-divider " +
+  "bg-transparent text-text-secondary [&:hover:not(:disabled)]:bg-surface-subtle " +
+  "[&:hover:not(:disabled)]:text-text-primary disabled:cursor-not-allowed disabled:opacity-35 " +
+  "[@container_(max-width:380px)]:size-10";
+
+const planExplorePanelClass =
+  "plan-explore-panel p-0 max-h-none border-0 rounded-none shadow-none [&_.map-panel]:px-0 [&_.map-panel]:py-1 " +
+  "[&_.map-panel]:border-0 [&_.map-panel]:bg-transparent [&_.map-panel-heading]:hidden";
+
+const planMapCreditsClass =
+  "plan-map-credits absolute z-8 [inset:auto_0_0] min-h-[var(--plan-credits-height)] flex items-center justify-center " +
+  "flex-wrap gap-[0_10px] px-2.5 py-[3px] text-text-secondary bg-surface text-center text-[.75rem] " +
+  "[&_.map-attribution]:[font-size:inherit] [&_.map-attribution]:m-0 [@media_(max-width:_959px)]:text-[.6875rem]";
+
+const planCreditDisclosureClass =
+  "[&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:underline [&>summary::-webkit-details-marker]:hidden " +
+  "[&_.map-style-credits]:absolute [&_.map-style-credits]:bottom-[calc(100%_+_6px)] [&_.map-style-credits]:right-4 " +
+  "[&_.map-style-credits]:w-[max-content] [&_.map-style-credits]:max-w-[calc(100vw_-_32px)] " +
+  "[&_.map-style-credits]:border [&_.map-style-credits]:border-solid [&_.map-style-credits]:border-divider " +
+  "[&_.map-style-credits]:rounded-xl [&_.map-style-credits]:px-4 [&_.map-style-credits]:py-3 " +
+  "[&_.map-style-credits]:bg-surface [&_.map-style-credits]:shadow-card";
+
+const planPanelLeftClass =
+  "plan-panel--left border border-solid border-[var(--plan-floating-border)] rounded-[var(--plan-panel-radius)] " +
+  "bg-[var(--plan-dense-bg)] backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] shadow-card overflow-visible " +
+  "[.plan-stage--island[data-map-open=false]_&]:border-divider " +
+  "[.plan-stage--island[data-map-open=false]_&]:bg-surface " +
+  "[.plan-stage--island[data-map-open=false]_&]:backdrop-filter-none";
+
+const planCollapseBtnClass =
+  "plan-collapse-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-[50%] text-text-secondary " +
+  "bg-surface border border-solid border-divider " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] absolute top-10 right-[-17px] " +
+  "z-9 shadow-soft [&:hover]:text-text-primary [&:hover]:bg-surface-subtle";
+
+const planMapFooterClass =
+  "plan-map-footer @container pointer-events-none absolute left-[var(--map-inset-left,12px)] z-4 flex flex-col " +
+  "items-center gap-2 [transition:left_var(--transition-base),right_var(--transition-base)]";
+
+const planDockToastClass =
+  "plan-dock-toast pointer-events-auto inline-flex max-w-[min(520px,100%)] items-center gap-2.5 rounded-[14px] px-4.5 " +
+  "py-[11px] text-[0.875rem] font-[520] text-white shadow-dialog bg-[#161616] " +
+  "[[data-resolved-theme=dark]_&]:text-[#111111] [[data-resolved-theme=dark]_&]:bg-[#f5f5f5]";
+
+const planDockToastUndoClass =
+  "ml-2.5 px-1 py-0.5 font-[650] text-inherit underline-offset-3 bg-transparent border-0 underline " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
+
+const planMapSummaryPillClass =
+  "plan-map-summary-pill pointer-events-auto inline-flex min-h-10 items-center gap-2 rounded-pill px-4 py-0 " +
+  "text-[0.84375rem] font-semibold text-text-primary shadow-card bg-surface border border-solid border-divider " +
+  "[@media_(max-width:_959px)]:max-w-full";
+
 export type TripMapPlaceSelections = Partial<
   Record<"plan" | "saved", MapPlaceSelection>
 >;
@@ -762,17 +820,17 @@ export function TripPlanWorkspace({
 
     return (
       <>
-        <header className="plan-day-card-header">
-          <div className="plan-day-heading">
+        <header className="plan-day-card-header flex [align-items:start] gap-3 flex-nowrap justify-between [@container_(max-width:380px)]:gap-1.5">
+          <div className="min-w-0 flex-1">
             {selectedDay === "all" && slot.title && (
-              <p className="plan-day-subdate tabular">{longDate}</p>
+              <p className="mx-0 mt-0 mb-1 text-[0.8125rem] text-text-secondary tabular">{longDate}</p>
             )}
             {slot.isOutsideTripRange && (
-              <span className="plan-mini-pill plan-mini-pill--sunset">
+              <span className="rounded-pill px-1.5 py-px text-[0.6875rem] font-bold text-[color:var(--color-sunset-text)] bg-[var(--color-sunset-surface)]">
                 Outside trip dates
               </span>
             )}
-            <h2 id={`plan-day-heading-${slot.date}`} className="plan-day-date">
+            <h2 id={`plan-day-heading-${slot.date}`} className={planDayDateClass}>
               {slot.title || dayHeading}
             </h2>
             <DayTravelSummary
@@ -782,11 +840,11 @@ export function TripPlanWorkspace({
               onToggle={() => toggleDayCollapsed(slot.date)}
             />
           </div>
-          <div className="plan-day-header-actions">
+          <div className="inline-flex items-center gap-2 [@container_(max-width:380px)]:gap-1">
             {canEdit && onEditDay && (
               <button
                 type="button"
-                className="plan-icon-btn plan-edit-day"
+                className={editDayClass}
                 aria-label={`Edit details for ${longDate}`}
                 title="Edit day title and note"
                 onClick={() => onEditDay(slot)}
@@ -797,11 +855,11 @@ export function TripPlanWorkspace({
             {canEdit &&
               renderDayAdd(
                 slot,
-                `plan-day-add${selectedDay !== "all" ? " plan-day-add--selected" : ""}`,
+                `plan-day-add${selectedDay !== "all" ? " [@media_(max-width:_959px)]:hidden" : ""}`,
               )}
           </div>
         </header>
-        {slot.notes && <p className="plan-day-note">{slot.notes}</p>}
+        {slot.notes && <p className="m-0 text-[0.9rem] leading-[1.48] wrap-anywhere whitespace-pre-wrap text-text-secondary">{slot.notes}</p>}
       </>
     );
   }
@@ -1009,7 +1067,7 @@ export function TripPlanWorkspace({
   function renderExplore() {
     if (!capabilities?.places) return null;
     return (
-      <div className="plan-explore-panel">
+      <div className={planExplorePanelClass}>
         <ExplorePlaces
           api={api}
           bounds={mapControlsRef.current?.getBounds() ?? null}
@@ -1044,7 +1102,7 @@ export function TripPlanWorkspace({
   function renderMapCredits() {
     if (!showMapControls || !mapCredits || !style) return null;
     return (
-      <div className="plan-map-credits" aria-label="Map attribution">
+      <div className={planMapCreditsClass} aria-label="Map attribution">
         <Attribution
           labels={[
             ...(style.attribution ?? []),
@@ -1055,7 +1113,7 @@ export function TripPlanWorkspace({
           ]}
         />
         {style.mode === "openfreemap" && (
-          <details className="plan-credit-disclosure">
+          <details className={planCreditDisclosureClass}>
             <summary>Map credits</summary>
             <MapStyleCredits dark={useIndexStyle} />
           </details>
@@ -1070,7 +1128,7 @@ export function TripPlanWorkspace({
   return (
     <section
       ref={stageRef}
-      className="plan-stage plan-stage--island"
+      className="plan-stage relative isolate w-full flex-1 overflow-hidden bg-surface-subtle min-h-0 plan-stage--island [&[data-resizing=true]]:select-none"
       data-map-open={mapOpen}
       data-panel-open={leftOpen}
       data-map-view={showMapControls}
@@ -1195,7 +1253,7 @@ export function TripPlanWorkspace({
       {wide && (leftOpen || !mapOpen) && (
         <aside
           id={sidePanelId}
-          className="plan-panel plan-panel--left"
+          className={`absolute z-5 flex flex-col min-w-0 ${planPanelLeftClass}`}
           aria-label={isSavedMode ? "Saved places" : "Days"}
         >
           {isSavedMode ? renderSavedPlacesContent() : renderDaysContent()}
@@ -1203,7 +1261,7 @@ export function TripPlanWorkspace({
             <button
               ref={collapsePanelRef}
               type="button"
-              className="plan-collapse-btn"
+              className={planCollapseBtnClass}
               aria-label={
                 isSavedMode
                   ? "Collapse Saved places panel"
@@ -1245,15 +1303,15 @@ export function TripPlanWorkspace({
       />
 
       {showMapControls && (
-        <div className="plan-map-footer">
+        <div className={planMapFooterClass}>
           {saveToast && (
-            <div className="plan-dock-toast" role="status">
+            <div className={planDockToastClass} role="status">
               <CheckIcon size={16} />
               <span>{saveToast.message}</span>
               {saveToast.kind === "saved" && canEdit && (
                 <button
                   type="button"
-                  className="plan-dock-toast-undo"
+                  className={planDockToastUndoClass}
                   disabled={busy || !online}
                   onClick={() => {
                     const savedItem = savedPlaces.find(
@@ -1270,7 +1328,7 @@ export function TripPlanWorkspace({
               )}
               <button
                 type="button"
-                className="plan-dock-toast-undo"
+                className={planDockToastUndoClass}
                 disabled={busy || !online}
                 onClick={handleUndoToast}
               >
@@ -1283,7 +1341,7 @@ export function TripPlanWorkspace({
             !saveToast &&
             isSavedMode &&
             filteredSavedEntries.length > 0 && (
-              <div className="plan-map-summary-pill tabular" role="status">
+              <div className={`${planMapSummaryPillClass} tabular`} role="status">
                 <BookmarkIcon size={15} />
                 <span>
                   {savedSummaryLabel} · {filteredSavedEntries.length}{" "}
@@ -1296,7 +1354,7 @@ export function TripPlanWorkspace({
             !saveToast &&
             (!wide || !leftOpen) &&
             visibleTravelTotals && (
-              <div className="plan-map-summary-pill tabular" role="status">
+              <div className={`${planMapSummaryPillClass} tabular`} role="status">
                 {visibleTravelTotals.totals.singleMode === "cycling" ? (
                   <BikeIcon size={15} />
                 ) : visibleTravelTotals.totals.singleMode === "driving" ? (
@@ -1381,7 +1439,7 @@ export function TripPlanWorkspace({
       {/* Mobile Overlay Sheet (< 960px) */}
       {!wide && activePhoneView === "list" && (
         <div
-          className="plan-mobile-sheet"
+          className="absolute inset-0 z-5 flex flex-col overflow-hidden bg-surface"
           role="region"
           aria-label={isSavedMode ? "Saved places panel" : "Days panel"}
         >

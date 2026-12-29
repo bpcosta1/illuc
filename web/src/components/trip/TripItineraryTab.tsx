@@ -40,6 +40,20 @@ import { Attribution } from "../maps/Attribution";
 import { TravelLegConnector } from "./TravelLegConnector";
 import { TravelTotalsBanner } from "./TravelTotalsBanner";
 
+const planDayChipClass =
+  "inline-flex min-h-9 flex-none items-center gap-1.5 rounded-pill px-[11px] py-0 text-[0.8125rem] font-semibold " +
+  "whitespace-nowrap text-text-primary bg-surface border border-solid border-divider " +
+  "[transition:background-color_var(--transition-fast),border-color_var(--transition-fast)] " +
+  "[&:hover:not([aria-current=page])]:bg-surface-subtle " +
+  "[.index-days_&]:[box-shadow:inset_0_-3px_var(--day-color,transparent)] " +
+  "aria-[current=page]:bg-[var(--day-color,var(--color-action))] aria-[current=page]:border-action " +
+  "aria-[current=page]:text-white";
+
+const planIconBtnClass =
+  "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
+  "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
+  "disabled:opacity-35";
+
 interface TripItineraryTabProps {
   snapshot?: TripSnapshot;
   daySlots: TripDaySlot[];
@@ -197,7 +211,7 @@ export function TripItineraryTab({
         <nav className="itinerary-day-pills" aria-label="Filter itinerary by day">
           <button
             type="button"
-            className={`plan-day-chip ${activeSelectedDay === "all" ? "plan-day-chip--active" : ""}`}
+            className={planDayChipClass}
             aria-current={activeSelectedDay === "all" ? "page" : undefined}
             onClick={() => onSelectDay("all")}
           >
@@ -212,7 +226,7 @@ export function TripItineraryTab({
                 key={slot.date}
                 data-preview-day={slot.date}
                 type="button"
-                className={`plan-day-chip ${active ? "plan-day-chip--active" : ""}`}
+                className={planDayChipClass}
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelectDay(slot.date)}
               >
@@ -245,7 +259,7 @@ export function TripItineraryTab({
                 ? "Add your first flight, hotel check-in, meal, or activity."
                 : "No itinerary stops have been added to this trip yet."}
           </p>
-          <div className="undated-empty-actions">
+          <div className="mb-[var(--spacing,0.25rem)] flex flex-wrap items-center justify-center gap-2">
             {canEdit && isUndated && onSetDates && (
               <button type="button" className="btn btn-primary" onClick={onSetDates}>
                 Set dates
@@ -321,7 +335,7 @@ export function TripItineraryTab({
                       {canEdit && onEditDay && (
                         <button
                           type="button"
-                          className="plan-icon-btn"
+                          className={planIconBtnClass}
                           aria-label={`Edit details for ${longDate}`}
                           title="Edit day title and note"
                           onClick={() => onEditDay(slot)}
@@ -350,7 +364,7 @@ export function TripItineraryTab({
                 )}
 
                 {topContinuations.length > 0 && (
-                  <div className="day-continuations-list">
+                  <div className="flex flex-col gap-2">
                     {topContinuations.map((continuation) => (
                       <DayContinuationBanner
                         key={`${continuation.kind}:${continuation.stop.id}`}
@@ -525,7 +539,7 @@ export function TripItineraryTab({
                 )}
 
                 {nightStays.length > 0 && (
-                  <div className="day-continuations-list day-continuations-list--stays">
+                  <div className="flex flex-col gap-2 mt-1.5">
                     {nightStays.map((continuation) => (
                       <DayContinuationBanner
                         key={`${continuation.kind}:${continuation.stop.id}`}

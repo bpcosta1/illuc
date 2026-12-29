@@ -16,6 +16,16 @@ import {
   TrashIcon,
 } from "../Icons";
 
+const planIconBtnClass =
+  "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
+  "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
+  "disabled:opacity-35";
+
+const stopActionsPopoverClass =
+  "stop-actions-popover [.plan-reading_&]:w-[min(250px,100cqw)] [.plan-reading_&]:max-h-[min(260px,32dvh)] " +
+  "[.plan-reading_&]:overflow-auto [.plan-reading_&]:overscroll-contain " +
+  "[.plan-reading_.stop-actions-menu[data-open-above]_&]:[inset:auto_0_calc(100%_+_4px)_auto]";
+
 export function StopActionsMenu({
   stop,
   index,
@@ -103,13 +113,13 @@ export function StopActionsMenu({
     >
       <summary
         role="button"
-        className="plan-icon-btn"
+        className={planIconBtnClass}
         aria-label={`More actions for ${stop.title}`}
         title="Stop actions"
       >
         <MoreIcon size={17} />
       </summary>
-      <div className="stop-actions-popover" role="group" aria-label={`Actions for ${stop.title}`}>
+      <div className={stopActionsPopoverClass} role="group" aria-label={`Actions for ${stop.title}`}>
         {linkedBookings && <span className="sr-only" role="status">{copied && "Copied to clipboard"}</span>}
         {bookingId && !linkedBookings && onOpenBooking && (
           <button

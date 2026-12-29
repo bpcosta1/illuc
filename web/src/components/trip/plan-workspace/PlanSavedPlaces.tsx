@@ -23,6 +23,12 @@ import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import { SavedPlaceRow } from "./SavedPlaceRow";
 import type { CollectionEditor,DeletePlace,EditPlace } from "./types";
 
+import { planPaneHeaderClass, planReadingClass } from "./planPaneClasses";
+
+const undatedTripBannerCopyClass =
+  "flex min-w-0 flex-col gap-0.5 flex-[1_1_180px] [&_strong]:text-[0.875rem] [&_strong]:text-text-primary " +
+  "[&_span]:text-[0.8125rem] [&_span]:text-text-secondary";
+
 interface PlanSavedPlacesProps {
   panelScrolled: boolean;
   canEdit: boolean;
@@ -148,17 +154,17 @@ export function PlanSavedPlaces({
   bias,
 }: PlanSavedPlacesProps) {
   return (
-    <div className="plan-pane-shell">
+    <div className="flex-1 min-h-0 flex flex-col rounded-[inherit] overflow-hidden @container">
       <div
-        className="plan-pane-fixed-header"
+        className={planPaneHeaderClass}
         data-scrolled={panelScrolled || undefined}
       >
-        <div className="plan-reading-inner">
+        <div className="w-[min(100%,892px)] mx-auto flex flex-col gap-5">
           <div className="flex items-center justify-between gap-3">
             {canEdit ? (
               <button
                 type="button"
-                className="btn btn-primary btn-compact plan-panel-cta"
+                className="btn btn-primary btn-compact min-h-9 px-3.5 py-0 text-[0.8125rem]"
                 onClick={() => {
                   if (wide && !mapOpen) onShowMap?.();
                   else if (!wide) setPhoneView("map");
@@ -169,7 +175,7 @@ export function PlanSavedPlaces({
                 <span>Save place</span>
               </button>
             ) : (
-              <span className="plan-panel-date-summary">Saved ideas</span>
+              <span className="mr-auto min-w-0 overflow-hidden text-[0.875rem] font-[650] text-ellipsis whitespace-nowrap text-text-secondary">Saved ideas</span>
             )}
           </div>
         </div>
@@ -177,7 +183,7 @@ export function PlanSavedPlaces({
 
       <div
         ref={panelScrollRef}
-        className="plan-panel-scroll plan-reading saved-split-scroll"
+        className={`plan-panel-scroll min-h-0 flex-1 overflow-y-auto @container [&>*]:min-w-0 [&>*]:flex-none ${planReadingClass} gap-4`}
         onScroll={(event) => {
           const top = event.currentTarget.scrollTop;
           onScrollTopChange?.("saved", top);
@@ -189,14 +195,14 @@ export function PlanSavedPlaces({
           );
         }}
       >
-        <div className="plan-reading-inner">
+        <div className="w-[min(100%,892px)] mx-auto flex flex-col gap-5">
           {isUndatedTrip && (
             <div
-              className="undated-trip-banner"
+              className="flex flex-wrap items-center justify-between gap-[10px_12px] px-3.5 py-3 border border-solid border-divider rounded-[14px] bg-surface-subtle"
               role="region"
               aria-label="Undated trip"
             >
-              <div className="undated-trip-banner-copy">
+              <div className={undatedTripBannerCopyClass}>
                 <strong>No dates set yet</strong>
                 <span>
                   Collect ideas here, then add dates when you are ready to plan.
@@ -237,9 +243,9 @@ export function PlanSavedPlaces({
           )}
 
           {savedPlaces.length === 0 ? (
-            <div className="plan-empty-card">
+            <div className="bg-surface border border-solid border-divider flex flex-col gap-2 rounded-2xl px-4 py-5 items-center text-center">
               <BookmarkIcon size={32} />
-              <h3 className="plan-empty-title">No saved places yet</h3>
+              <h3 className="m-0 text-[1.0625rem] font-bold">No saved places yet</h3>
               <p className="muted-copy">
                 {canEdit
                   ? "Search for a place, click on the map, or drop a pin to save ideas for this trip."
@@ -247,7 +253,7 @@ export function PlanSavedPlaces({
               </p>
             </div>
           ) : filteredSavedEntries.length === 0 ? (
-            <div className="saved-split-empty">
+            <div className="flex flex-col items-start gap-2.5 px-1.5 py-5">
               <p className="muted-copy">
                 {activeSavedSearch.trim()
                   ? `No saved places match "${activeSavedSearch.trim()}".`

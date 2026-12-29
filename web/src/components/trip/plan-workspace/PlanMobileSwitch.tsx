@@ -4,6 +4,25 @@ import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
 import type { SlidingIndicatorState } from "../../../lib/useSlidingIndicator";
 import { ListIcon,MapIcon } from "../../Icons";
 
+const planMobileBarSlotClass =
+  "plan-mobile-bar-slot pointer-events-none absolute right-3 bottom-[max(12px,env(safe-area-inset-bottom))] left-3 " +
+  "z-6 flex justify-center [@media_(max-width:_959px)]:gap-3 [@media_(max-width:_959px)]:items-center";
+
+const planMobileBarClass =
+  "plan-mobile-bar pointer-events-auto min-h-12 w-[min(260px,100%)] shadow-dialog border border-solid border-divider " +
+  "[&_button]:min-h-12 [&_button]:flex-1 [@media_(max-width:_959px)]:w-auto [@media_(max-width:_959px)]:p-1 " +
+  "[@media_(max-width:_959px)]:rounded-pill [@media_(max-width:_959px)]:bg-[var(--plan-floating-bg)] " +
+  "[@media_(max-width:_959px)]:border-[var(--plan-floating-border)] " +
+  "[@media_(max-width:_959px)]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] " +
+  "[@media_(max-width:_959px)]:[&_button]:flex [@media_(max-width:_959px)]:[&_button]:items-center " +
+  "[@media_(max-width:_959px)]:[&_button]:justify-center [@media_(max-width:_959px)]:[&_button]:gap-[7px] " +
+  "[@media_(max-width:_959px)]:[&_button]:min-w-22 [@media_(max-width:_959px)]:[&_button]:px-3 " +
+  "[@media_(max-width:_959px)]:[&_button]:py-0 [@media_(max-width:_959px)]:[&_button]:rounded-pill " +
+  "[@media_(max-width:_959px)]:[&_button]:min-h-11 " +
+  "[@media_(max-width:_959px)]:[&:not([data-indicator-ready=true])_button[aria-pressed=true]]:shadow-soft " +
+  "[@media_(max-width:_959px)]:[&:not([data-indicator-ready=true])_button[aria-pressed=true]]:text-text-primary " +
+  "[@media_(max-width:_959px)]:[&:not([data-indicator-ready=true])_button[aria-pressed=true]]:bg-surface";
+
 interface PlanMobileSwitchProps {
   wide: boolean;
   mobileBarRef: RefObject<HTMLDivElement | null>;
@@ -33,10 +52,10 @@ export function PlanMobileSwitch({
     <>
       {/* Single Mobile List / Map Switch (< 960px) */}
       {!wide && (
-        <div className="plan-mobile-bar-slot">
+        <div className={planMobileBarSlotClass}>
           <div
             ref={mobileBarRef}
-            className="map-segments plan-mobile-bar"
+            className={`map-segments ${planMobileBarClass}`}
             role="group"
             aria-label="Switch between list and map"
             data-indicator-ready={mobileSwitchIndicator.ready || undefined}
@@ -70,7 +89,7 @@ export function PlanMobileSwitch({
             canEdit &&
             shownDays.length === 1 &&
             selectedDay !== "all" &&
-            renderDayAdd(shownDays[0]!, "plan-mobile-add")}
+            renderDayAdd(shownDays[0]!, "plan-mobile-add pointer-events-auto")}
         </div>
       )}
     </>

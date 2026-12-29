@@ -17,6 +17,34 @@ import type { MapCanvasControls } from "../../maps/MapCanvas";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import type { EditPlace } from "./types";
 
+const planTopBarSlotClass =
+  "plan-top-bar-slot [&:is([hidden])]:hidden [.plan-stage--island_&]:p-0 " +
+  "[@media_(max-width:_959px)]:[.plan-stage--island_&]:left-3 " +
+  "[@media_(max-width:_959px)]:[.plan-stage--island_&]:right-3";
+
+const planSearchToolsClass =
+  "flex [align-items:start] justify-center gap-2.5 w-[min(100%,536px)] [&:not(:has(.plan-top-bar))]:justify-end " +
+  "[@media_(max-width:_959px)]:gap-2";
+
+const planMapDisclosureClass =
+  "plan-map-disclosure relative pointer-events-auto [&>summary]:grid [&>summary]:place-items-center " +
+  "[&>summary]:w-[var(--plan-control-size)] [&>summary]:h-[var(--plan-control-size)] [&>summary]:p-0 " +
+  "[&>summary]:border-[var(--plan-floating-border)] [&>summary]:rounded-pill [&>summary]:bg-[var(--plan-floating-bg)] " +
+  "[&>summary]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] " +
+  "[&>summary:is(:hover,:focus-visible)]:bg-surface [&[open]>summary]:bg-surface";
+
+const planMapDisclosureContentClass =
+  "plan-map-disclosure-content left-auto right-0 top-[calc(100%_+_8px)] transform-none " +
+  "w-[min(340px,calc(100vw_-_86px))] max-h-[min(56dvh,500px)] gap-2 " +
+  "[.plan-stage--island[data-wide-map-controls=true]_&]:right-13.5 " +
+  "[.plan-stage--island[data-wide-map-controls=true]_&]:w-[min(306px,calc(100vw_-_var(--map-inset-left)_-_72px))] " +
+  "[@media_(max-width:_959px)]:right-12.5";
+
+const planDayBadgeClass =
+  "hidden flex-none items-center rounded-pill px-2 py-0.5 text-[0.75rem] font-bold text-white " +
+  "[.plan-map-day-choice_&]:inline-flex [.plan-map-day-choice_&]:text-white [.plan-day-card-header_&]:inline-flex " +
+  "[.plan-day-card-header_&]:text-white";
+
 interface PlanSearchToolsProps {
   mapOpen: boolean;
   wide: boolean;
@@ -108,12 +136,12 @@ export function PlanSearchTools({
     <>
       {mapOpen && (
         <div
-          className={`plan-top-bar-slot ${wide && !leftOpen ? "plan-top-bar-slot--inset" : ""}`}
+          className={`${planTopBarSlotClass} ${wide && !leftOpen ? "plan-top-bar-slot--inset" : ""}`}
           hidden={!showMapControls}
         >
-          <div className="plan-search-tools">
+          <div className={planSearchToolsClass}>
             {(searchEnabled || savedPlaces.length > 0) && (
-              <div className="plan-top-bar">
+              <div className="plan-top-bar flex-[1_1_0] min-w-0">
                 <LocationSearch
                   api={api}
                   capabilities={online ? capabilities : undefined}
@@ -137,7 +165,7 @@ export function PlanSearchTools({
 
             {!locatingStop && (!isSavedMode || hasSavedMapTools) && (
               <details
-                className="plan-map-disclosure"
+                className={planMapDisclosureClass}
                 ref={mapToolsRef}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || !event.currentTarget.open)
@@ -151,15 +179,15 @@ export function PlanSearchTools({
                   <SlidersIcon size={20} />
                 </summary>
                 <div
-                  className="plan-map-disclosure-content"
+                  className={planMapDisclosureContentClass}
                   aria-label="Map tools"
                 >
                   {!isSavedMode &&
                     days.length > 1 &&
                     onVisibleMapDatesChange && (
-                      <fieldset className="plan-map-day-options">
+                      <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-1.5 m-0 min-w-0 border-0 p-0 [&_legend]:font-bold [&_legend]:p-0 [&_legend]:mb-[5px]">
                         <legend>Map days</legend>
-                        <div className="plan-map-day-actions">
+                        <div className="flex flex-wrap gap-[4px_12px]">
                           <button
                             type="button"
                             className="btn-link"
@@ -203,7 +231,7 @@ export function PlanSearchTools({
                               }
                             />
                             <span
-                              className="plan-day-badge"
+                              className={planDayBadgeClass}
                               style={{ backgroundColor: dayColor(index) }}
                             >
                               {index + 1}
@@ -215,7 +243,7 @@ export function PlanSearchTools({
                     )}
                   {capabilities?.places && online && (
                     <details
-                      className="plan-map-utility"
+                      className="[&>summary]:py-2 [&>summary]:text-[.875rem] [&>summary]:font-[620] [&>summary]:cursor-pointer"
                       open={exploreOpen}
                       onToggle={(event) =>
                         setExploreOpen(event.currentTarget.open)
@@ -276,7 +304,7 @@ export function PlanSearchTools({
                   {import.meta.env.DEV &&
                     useIndexStyle &&
                     mapPhase === "ready" && (
-                      <div className="plan-map-day-actions">
+                      <div className="flex flex-wrap gap-[4px_12px]">
                         <button
                           type="button"
                           className="btn-link"

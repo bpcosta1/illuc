@@ -7,6 +7,15 @@ import {
 } from "../../lib/schedulePlanning";
 import { BikeIcon, CarIcon, ChevronDownIcon, ClockIcon, TrainIcon, WalkIcon } from "../Icons";
 
+const planDaySummaryClass =
+  "plan-day-summary inline-flex items-center flex-wrap gap-[8px_10px] px-0 py-[5px] min-h-8 border-0 rounded-[6px] " +
+  "text-text-secondary bg-transparent text-[.8125rem] font-[550] text-left [&:hover]:text-text-primary " +
+  "[@container_(max-width:380px)]:gap-[5px]";
+
+const planDaySummaryModesClass =
+  "flex flex-wrap gap-[5px_12px] border-l [border-left-style:solid] border-l-divider pl-2.5 " +
+  "[@container_(max-width:380px)]:gap-[5px_8px] [@container_(max-width:380px)]:pl-[5px]";
+
 interface TravelTotalsBannerProps {
   legs: readonly TravelLegSummary[];
   compact?: boolean;
@@ -59,15 +68,15 @@ export function DayTravelSummary({ stopCount, legs, collapsed, onToggle }: {
   });
 
   return (
-    <button className="plan-day-summary tabular" type="button" aria-expanded={!collapsed}
+    <button className={`${planDaySummaryClass} tabular`} type="button" aria-expanded={!collapsed}
       title={summary ?? undefined} onClick={onToggle}>
       <span>{stopCount} {stopCount === 1 ? "stop" : "stops"}</span>
       {modes.length > 0 && (
-        <span className="plan-day-summary-modes">
+        <span className={planDaySummaryModesClass}>
           {modes.map(({ mode, duration }) => {
             const Icon = modeIcons[mode];
             return (
-              <span className="plan-day-summary-mode" key={mode}>
+              <span className="flex items-center gap-[5px] whitespace-nowrap" key={mode}>
                 <Icon size={15} />
                 <span className="sr-only">{TRAVEL_MODE_LABELS[mode]} </span>
                 {formatTravelMinutes(duration)}

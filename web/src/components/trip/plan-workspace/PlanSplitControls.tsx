@@ -16,6 +16,25 @@ ListIcon,
 MapIcon,
 } from "../../Icons";
 
+const planEdgePillLeftClass =
+  "plan-edge-pill--left [.plan-stage--island_&]:top-[54%] [.plan-stage--island_&]:left-0 " +
+  "[.plan-stage--island_&]:w-auto [.plan-stage--island_&]:gap-[7px] [.plan-stage--island_&]:rounded-r-3xl " +
+  "[.plan-stage--island_&]:bg-[var(--plan-floating-bg)] [.plan-stage--island_&]:border-[var(--plan-floating-border)]";
+
+const planMapEdgeToggleClass =
+  "plan-map-edge-toggle top-[54%] right-0 inline-flex h-16 items-center justify-center gap-[5px] " +
+  "[transform:translateY(-50%)] border border-r-0 border-solid cursor-pointer rounded-l-[18px] " +
+  "text-text-primary [box-shadow:-4px_4px_18px_rgba(0,0,0,0.11)] " +
+  "[transition:background-color_var(--transition-fast),padding-right_var(--transition-fast),box-shadow_var(--transition-fast),border-color_var(--transition-fast)] " +
+  "[[data-resolved-theme=dark]_&]:[box-shadow:-4px_4px_22px_rgba(0,0,0,0.44)] " +
+  "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-action focus-visible:outline-offset-2";
+
+const hideMapClass =
+  "plan-map-edge-toggle--hide absolute z-6 w-8.5 p-0 bg-[var(--plan-floating-bg)] " +
+  "border-[var(--plan-floating-border)] backdrop-filter-[blur(var(--glass-blur))_saturate(120%)]";
+
+const showMapClass = "fixed z-16 py-0 pr-3 pl-2.5 bg-surface border-divider";
+
 interface PlanSplitControlsProps {
   canResizePanel: boolean;
   sidePanelId: string;
@@ -104,7 +123,7 @@ export function PlanSplitControls({
         <button
           type="button"
           ref={expandPanelRef}
-          className="plan-edge-pill plan-edge-pill--left"
+          className={`plan-edge-pill ${planEdgePillLeftClass}`}
           aria-label={
             isSavedMode ? "Expand Saved places panel" : "Expand Days panel"
           }
@@ -121,7 +140,7 @@ export function PlanSplitControls({
         <button
           ref={hideMapRef}
           type="button"
-          className="plan-map-edge-toggle plan-map-edge-toggle--hide"
+          className={`${planMapEdgeToggleClass} ${hideMapClass}`}
           aria-label="Hide map"
           title="Hide map"
           data-tooltip="Hide map"
@@ -135,7 +154,7 @@ export function PlanSplitControls({
         <button
           ref={showMapRef}
           type="button"
-          className="plan-map-edge-toggle plan-map-edge-toggle--show"
+          className={`${planMapEdgeToggleClass} ${showMapClass}`}
           aria-label="Show map"
           title="Show map"
           data-tooltip="Show map"

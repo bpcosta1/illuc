@@ -80,7 +80,7 @@ export function DayEventsTopSection({
   if (!hasAny) return null;
 
   return (
-    <div className="day-continuations-list" data-day-events-top={dayDate}>
+    <div className="flex flex-col gap-2" data-day-events-top={dayDate}>
       {/* Morning starting origin row */}
       {showOriginRow && (
         <div className="day-continuation day-continuation--origin" data-origin-source={origin.source}>

@@ -13,6 +13,18 @@ import {
 import { BookmarkIcon, CloseIcon, MapPinIcon, SearchIcon } from "../Icons";
 import { Attribution } from "./Attribution";
 
+const placeSearchInputClass =
+  "place-search-input [.plan-stage--island_&]:min-h-[var(--plan-control-size)] [.plan-stage--island_&]:px-2 " +
+  "[.plan-stage--island_&]:bg-[var(--plan-floating-bg)] [.plan-stage--island_&]:border-[var(--plan-floating-border)] " +
+  "[.plan-stage--island_&]:backdrop-filter-[blur(var(--glass-blur))_saturate(120%)] " +
+  "[.plan-stage--island_&:focus-within]:border-text-primary [.plan-stage--island_&_.input]:min-h-11 " +
+  "[.plan-stage--island_&_.input]:text-[1rem] [.plan-stage--island_&_.input]:text-ellipsis";
+
+const mapSearchShortcutsClass =
+  "flex flex-none gap-[5px] px-[4px_8px] [&_kbd]:m-0 [&_kbd]:whitespace-nowrap [&_kbd]:px-1.5 [&_kbd]:py-1 " +
+  "[.plan-stage--island[data-wide-map-controls=true]_&]:hidden " +
+  "[@media_(max-width:_959px)]:[.plan-stage--island_&]:hidden";
+
 interface SearchState {
   results: PinnedLocation[];
   error?: string;
@@ -326,7 +338,7 @@ export function LocationSearch({
       <label className={hideLabel ? "sr-only" : "field-label"} htmlFor={id}>
         {label}
       </label>
-      <div className="place-search-input">
+      <div className={placeSearchInputClass}>
         <button
           type="button"
           className="search-submit"
@@ -408,7 +420,7 @@ export function LocationSearch({
           </button>
         ) : (
           shortcut && (showPlatformShortcuts ? (
-            <span className="map-search-shortcuts" aria-hidden="true">
+            <span className={mapSearchShortcutsClass} aria-hidden="true">
               <kbd>⌘ K</kbd><kbd>Ctrl K</kbd>
             </span>
           ) : <kbd>Ctrl + K</kbd>)
