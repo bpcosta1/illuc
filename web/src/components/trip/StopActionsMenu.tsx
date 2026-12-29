@@ -15,23 +15,17 @@ import {
   TicketIcon,
   TrashIcon,
 } from "../Icons";
-
-const stopActionsLinkClass =
-  "[.stop-actions-popover_&]:flex [.stop-actions-popover_&]:items-center [.stop-actions-popover_&]:gap-2 " +
-  "[.stop-actions-popover_&]:min-h-10 [.stop-actions-popover_&]:px-[9px] [.stop-actions-popover_&]:py-0 " +
-  "[.stop-actions-popover_&]:rounded-lg [.stop-actions-popover_&]:text-text-primary " +
-  "[.stop-actions-popover_&]:no-underline [.stop-actions-popover_&]:[font-size:inherit] " +
-  "[.stop-actions-popover_&:hover]:bg-surface-subtle [.stop-actions-popover_&:focus-visible]:bg-surface-subtle";
+import {
+  stopActionsDangerClass,
+  stopActionsLinkClass,
+  stopActionsMenuClass,
+  stopActionsPopoverClass,
+} from "./stopActionsClasses";
 
 const planIconBtnClass =
   "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
   "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
   "disabled:opacity-35";
-
-const stopActionsPopoverClass =
-  "stop-actions-popover [.plan-reading_&]:w-[min(250px,100cqw)] [.plan-reading_&]:max-h-[min(260px,32dvh)] " +
-  "[.plan-reading_&]:overflow-auto [.plan-reading_&]:overscroll-contain " +
-  "[.plan-reading_.stop-actions-menu[data-open-above]_&]:[inset:auto_0_calc(100%_+_4px)_auto]";
 
 export function StopActionsMenu({
   stop,
@@ -101,7 +95,7 @@ export function StopActionsMenu({
 
   return (
     <details
-      className="stop-actions-menu [&:not(.plan-reading_*)_summary_svg]:[transform:rotate(90deg)]"
+      className={`${stopActionsMenuClass} [&:not(.plan-reading_*)_summary_svg]:[transform:rotate(90deg)]`}
       ref={ref}
       onToggle={(event) => {
         const menu = event.currentTarget;
@@ -204,7 +198,7 @@ export function StopActionsMenu({
             </button>
             <button
               type="button"
-              className="stop-actions-danger"
+              className={stopActionsDangerClass}
               disabled={busy}
               onClick={closeAfter(onDelete)}
             >

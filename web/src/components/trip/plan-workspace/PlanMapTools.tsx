@@ -7,6 +7,14 @@ MapCanvasControls,
 MapPin,
 } from "../../maps/MapCanvas";
 
+const planTopPillBtnClass =
+  "plan-top-pill-btn inline-flex items-center justify-center gap-[5px] min-h-10 pointer-coarse:min-h-12 " +
+  "px-[13px] py-0 border border-solid border-transparent rounded-pill bg-transparent text-text-primary " +
+  "text-[0.8125rem] font-[650] whitespace-nowrap [transition:background-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "hover:not-disabled:bg-surface-subtle aria-[pressed=true]:bg-action aria-[pressed=true]:text-on-action " +
+  "disabled:opacity-50 disabled:cursor-default " +
+  "[.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12";
+
 const planMapToolsClass =
   "absolute z-4 grid shadow-card [&_button]:p-0 [&_button]:rounded-none [&_button]:bg-transparent " +
   "[&_button]:text-text-primary [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center " +
@@ -53,7 +61,7 @@ export function PlanMapTools({
         <div className={planMapToolsClass} role="group" aria-label="Map actions">
           <button
             type="button"
-            className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12"
+            className={planTopPillBtnClass}
             aria-label="Zoom in"
             title="Zoom in"
             onClick={() => mapControlsRef.current?.zoomIn()}
@@ -62,7 +70,7 @@ export function PlanMapTools({
           </button>
           <button
             type="button"
-            className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12"
+            className={planTopPillBtnClass}
             aria-label="Zoom out"
             title="Zoom out"
             onClick={() => mapControlsRef.current?.zoomOut()}
@@ -83,7 +91,7 @@ export function PlanMapTools({
           <div className="plan-map-tools-sep hidden" aria-hidden="true" />
           <button
             type="button"
-            className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12 text-[0.75rem] font-[750] tracking-[0.02em]"
+            className={`${planTopPillBtnClass} text-[0.75rem] font-[750] tracking-[0.02em]`}
             aria-label={
               mapCameraView.pitch >= 10
                 ? "Switch to 2D view"
@@ -97,7 +105,7 @@ export function PlanMapTools({
           </button>
           <button
             type="button"
-            className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12"
+            className={planTopPillBtnClass}
             aria-label="Reset map north"
             title="Reset map orientation to north"
             onClick={() => mapControlsRef.current?.resetNorth()}
@@ -123,7 +131,7 @@ export function PlanMapTools({
           <div className="plan-map-tools-sep hidden" aria-hidden="true" />
           <button
             type="button"
-            className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12"
+            className={planTopPillBtnClass}
             aria-label="Fit pins"
             title="Fit pins"
             disabled={!pins.length}
@@ -134,7 +142,7 @@ export function PlanMapTools({
           {canEdit && capabilities?.manualPins && !locatingStop && (
             <button
               type="button"
-              className="plan-top-pill-btn [.plan-top-bar_&]:bg-surface [.plan-top-bar_&]:shadow-card [.plan-top-bar_&]:rounded-[50px] [.plan-top-bar_&]:min-h-12"
+              className={planTopPillBtnClass}
               aria-pressed={pinMode}
               title={pinMode ? "Cancel pin" : "Drop pin"}
               aria-label={pinMode ? "Cancel pin" : "Drop pin"}

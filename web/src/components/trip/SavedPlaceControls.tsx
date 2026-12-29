@@ -16,6 +16,13 @@ import {
   TrashIcon,
 } from "../Icons";
 
+import {
+  stopActionsDangerClass,
+  stopActionsLinkClass,
+  stopActionsMenuClass,
+  stopActionsPopoverClass,
+} from "./stopActionsClasses";
+
 const savedDayMenuClass =
   "saved-day-menu absolute top-[calc(100%_+_8px)] right-0 z-30 w-64 max-h-72.5 overflow-y-auto p-2.5 border " +
   "border-solid border-divider rounded-[17px] bg-surface shadow-dialog [@media_(max-width:_720px)]:right-auto " +
@@ -25,13 +32,6 @@ const savedDayChoiceClass =
   "w-full flex items-center justify-between gap-2.5 min-h-10.5 px-[11px] py-0 border-0 rounded-[10px] bg-transparent " +
   "text-text-primary text-[0.875rem] text-left [transition:background-color_var(--transition-fast)] " +
   "[&:hover:not(:disabled)]:bg-surface-subtle focus-visible:bg-surface-subtle";
-
-const stopActionsLinkClass =
-  "[.stop-actions-popover_&]:flex [.stop-actions-popover_&]:items-center [.stop-actions-popover_&]:gap-2 " +
-  "[.stop-actions-popover_&]:min-h-10 [.stop-actions-popover_&]:px-[9px] [.stop-actions-popover_&]:py-0 " +
-  "[.stop-actions-popover_&]:rounded-lg [.stop-actions-popover_&]:text-text-primary " +
-  "[.stop-actions-popover_&]:no-underline [.stop-actions-popover_&]:text-[inherit] " +
-  "[.stop-actions-popover_&:hover]:bg-surface-subtle [.stop-actions-popover_&:focus-visible]:bg-surface-subtle";
 
 const savedSearchBoxClass =
   "relative flex items-center w-[min(260px,100%)] min-h-10 pt-0 pr-2.5 pb-0 pl-3 border border-solid border-divider " +
@@ -68,11 +68,6 @@ const planIconBtnClass =
   "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
   "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
   "disabled:opacity-35";
-
-const stopActionsPopoverClass =
-  "stop-actions-popover [.plan-reading_&]:w-[min(250px,100cqw)] [.plan-reading_&]:max-h-[min(260px,32dvh)] " +
-  "[.plan-reading_&]:overflow-auto [.plan-reading_&]:overscroll-contain " +
-  "[.plan-reading_.stop-actions-menu[data-open-above]_&]:[inset:auto_0_calc(100%_+_4px)_auto]";
 
 export type { SavedPlacesFilter };
 
@@ -244,7 +239,7 @@ export function SavedPlaceActionsMenu({
 
   return (
     <details
-      className="stop-actions-menu"
+      className={stopActionsMenuClass}
       ref={ref}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -330,7 +325,7 @@ export function SavedPlaceActionsMenu({
         {canEdit && (
           <button
             type="button"
-            className="stop-actions-danger"
+            className={stopActionsDangerClass}
             disabled={busy || !online}
             onClick={runAction(onDelete)}
           >
@@ -501,7 +496,7 @@ export function SavedFilterControls({
         <div className="flex items-center justify-between gap-2 pt-1">
           <h3 className="m-0 text-[1.25rem] font-bold tracking-[-0.03em]">{activeCollection.name}</h3>
           {canEdit && (
-            <details className="stop-actions-menu" ref={menuRef}>
+            <details className={stopActionsMenuClass} ref={menuRef}>
               <summary
                 role="button"
                 className={planIconBtnClass}
@@ -523,7 +518,7 @@ export function SavedFilterControls({
                 </button>
                 <button
                   type="button"
-                  className="stop-actions-danger"
+                  className={stopActionsDangerClass}
                   disabled={busy || !online}
                   onClick={() => {
                     menuRef.current?.removeAttribute("open");

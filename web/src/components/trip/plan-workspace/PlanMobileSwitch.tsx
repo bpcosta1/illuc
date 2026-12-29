@@ -3,6 +3,7 @@ import type { TripDaySlot } from "../../../lib/dates";
 import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
 import type { SlidingIndicatorState } from "../../../lib/useSlidingIndicator";
 import { ListIcon,MapIcon } from "../../Icons";
+import { mapSegmentsClass } from "../../maps/mapUiClasses";
 
 const planMobileBarSlotClass =
   "plan-mobile-bar-slot pointer-events-none absolute right-3 bottom-[max(12px,env(safe-area-inset-bottom))] left-3 " +
@@ -55,7 +56,7 @@ export function PlanMobileSwitch({
         <div className={planMobileBarSlotClass}>
           <div
             ref={mobileBarRef}
-            className={`map-segments ${planMobileBarClass}`}
+            className={`${mapSegmentsClass} ${planMobileBarClass}`}
             role="group"
             aria-label="Switch between list and map"
             data-indicator-ready={mobileSwitchIndicator.ready || undefined}

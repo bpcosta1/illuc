@@ -1,46 +1,4 @@
-/* Trip Workspace & Map-First Plan Stylesheet */
-
-/* Compact Two-Tier Trip Workspace Header */
-
-/* Second Tier: Centered Workspace Tabs */
-
-.trip-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-text-secondary);
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-/* Main Workspace Container & Feedback */
-
-/* Map-First Plan Stage */
-
-.plan-map-layer .map-viewport {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  margin: 0;
-  border-radius: 0;
-}
-
-.plan-map-fallback-center {
-  position: absolute;
-  inset: 0;
-  padding-left: var(--map-inset-left, 16px);
-  padding-right: var(--map-inset-right, 16px);
-}
-
-.plan-stage .map-viewport .map-fallback {
-  padding-left: var(--map-inset-left, 24px);
-  padding-right: var(--map-inset-right, 24px);
-}
+/* MapLibre GL Overrides, Globe Backdrops, Medallions & Teardrop Pins */
 
 /* Dynamic MapLibre controls positioning inside open center */
 .plan-stage .maplibregl-ctrl-top-right {
@@ -53,278 +11,6 @@
   inset: auto var(--map-inset-right, 12px) 12px auto;
   max-width: calc(100% - var(--map-inset-left, 12px) - var(--map-inset-right, 12px) - 24px);
   transition: right var(--transition-base);
-}
-
-/* Center Top Floating Bar */
-.plan-top-bar-slot {
-  position: absolute;
-  top: 12px;
-  left: var(--map-inset-left, 12px);
-  right: var(--map-inset-right, 12px);
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-  padding-inline: 8px;
-  transition: left var(--transition-base), right var(--transition-base);
-}
-
-.plan-top-bar {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  border: 1px solid var(--color-divider);
-  box-shadow: var(--shadow-glass);
-  max-width: 100%;
-}
-
-.plan-top-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 40px;
-  padding: 0 13px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-text-primary);
-  font-size: 0.8125rem;
-  font-weight: 650;
-  white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-
-.plan-top-pill-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle);
-}
-
-.plan-top-pill-btn[aria-pressed="true"] {
-  background: var(--color-action);
-  color: var(--color-on-action);
-}
-
-.plan-top-pill-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.plan-instruction-pill {
-  pointer-events: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px 10px;
-  padding: 8px 14px;
-  border-radius: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-action);
-  box-shadow: var(--shadow-dialog);
-  font-size: 0.8125rem;
-  color: var(--color-text-primary);
-  max-width: min(560px, 100%);
-}
-
-.plan-instruction-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* Floating Collapsible Side Panels (Desktop) */
-
-.plan-edge-pill {
-  position: absolute;
-  top: 16px;
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font-size: 0.875rem;
-  font-weight: 650;
-  box-shadow: var(--shadow-glass);
-  transition: background-color var(--transition-fast);
-}
-
-.plan-edge-pill:hover {
-  background: var(--color-surface-subtle);
-}
-
-.plan-edge-pill--left {
-  left: 12px;
-}
-
-/* Day Filter Chips inside Left Panel & Itinerary Tab */
-.itinerary-day-pills {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: thin;
-}
-
-.day-color-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
-
-/* Day Cards & Compact Stops inside Left Panel */
-
-.stop-actions-menu { position: relative; }
-.stop-actions-menu > summary { list-style: none; cursor: pointer; }
-.stop-actions-menu > summary::-webkit-details-marker { display: none; }
-.stop-actions-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  right: 0;
-  display: grid;
-  min-width: 190px;
-  padding: 5px;
-  border: 1px solid var(--color-divider);
-  border-radius: 12px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-dialog);
-}
-.stop-actions-popover button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-.stop-actions-popover button:hover:not(:disabled),
-.stop-actions-popover button:focus-visible { background: var(--color-surface-subtle); }
-.stop-actions-popover button:disabled { opacity: 0.45; cursor: not-allowed; }
-.stop-actions-popover .stop-actions-danger { color: var(--color-error); }
-
-/* Stack the inspector above the attribution and route legend. */
-
-/* Mobile Plan Sheet & Bottom Switcher (< 960px) */
-
-/* Restrained liquid glass for floating panels & controls over the map */
-@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
-  .plan-top-bar,
-  .plan-edge-pill,
-  .map-glass,
-  .map-viewport .maplibregl-ctrl-group,
-  .map-viewport .maplibregl-ctrl-attrib {
-    background: var(--color-glass-bg);
-    border-color: var(--color-glass-border);
-    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .plan-top-bar,
-  .plan-edge-pill,
-  .map-glass,
-  .map-viewport .maplibregl-ctrl-group,
-  .map-viewport .maplibregl-ctrl-attrib {
-    background: var(--color-surface);
-    border-color: var(--color-divider);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-/* Dedicated Tab Pages (Itinerary, Transports, Bookings, Details) */
-.trip-tab-page {
-  max-width: 1040px;
-  padding-top: var(--space-5);
-  padding-bottom: var(--space-10);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.trip-tab-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.details-notes-text {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* Shared Map Primitives */
-.map-segments {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  border-radius: 14px;
-  padding: 3px;
-  background: var(--color-surface-subtle);
-  max-width: 100%;
-}
-
-.map-segments button {
-  min-height: 40px;
-  min-width: 0;
-  padding: 4px 11px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.map-segments button:hover {
-  color: var(--color-text-primary);
-}
-
-.map-segments button[aria-pressed="true"] {
-  background: var(--color-surface);
-  color: var(--color-action);
-  border-color: var(--color-divider);
-  box-shadow: var(--shadow-soft);
-}
-
-.map-panel > .map-segments:not(.map-categories) button {
-  flex: 1;
-}
-
-.map-viewport {
-  position: relative;
-  height: clamp(320px, 46vh, 560px);
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--color-surface-subtle);
 }
 
 /* Soft theme-matched backdrops visible around the globe when zoomed out */
@@ -352,24 +38,6 @@
   background: radial-gradient(circle at 60% 45%, #191c1e 0%, #090b0d 100%);
 }
 
-.map-canvas,
-.map-viewport .map-fallback {
-  position: absolute;
-  inset: 0;
-}
-
-.map-fallback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  text-align: center;
-  color: var(--color-text-secondary);
-  background: var(--color-surface-subtle);
-}
-
 .map-viewport--pin .maplibregl-canvas-container {
   cursor: crosshair;
 }
@@ -379,7 +47,6 @@
   z-index: 3;
 }
 
-.map-glass,
 .map-viewport .maplibregl-ctrl-group,
 .map-viewport .maplibregl-ctrl-attrib {
   color: var(--color-text-primary);
@@ -415,20 +82,27 @@
   filter: invert(1);
 }
 
-.map-source-warning {
-  position: absolute;
-  z-index: 2;
-  bottom: 8px;
-  left: var(--map-inset-left, 8px);
-  max-width: 72%;
-  background: var(--color-surface);
-  border: 1px solid var(--color-divider);
-  border-radius: 8px;
-  font-size: 0.75rem;
-  padding: 6px 8px;
-  margin: 0;
+@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
+  .map-viewport .maplibregl-ctrl-group,
+  .map-viewport .maplibregl-ctrl-attrib {
+    background: var(--color-glass-bg);
+    border-color: var(--color-glass-border);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .map-viewport .maplibregl-ctrl-group,
+  .map-viewport .maplibregl-ctrl-attrib {
+    background: var(--color-surface);
+    border-color: var(--color-divider);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Map markers & medallions */
 .map-canvas .map-marker {
   --pin-color: #111111;
   background: var(--pin-color);
@@ -759,197 +433,7 @@
   border: 3px solid #ececec;
 }
 
-.map-attribution {
-  color: var(--color-text-secondary);
-  display: block;
-  font-size: 0.6875rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.map-attribution a {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.map-action-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.map-action-row .btn,
-.place-search-input .btn {
-  min-height: 40px;
-}
-
-.explore-search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-.explore-search .input {
-  width: 100%;
-  min-width: 0;
-}
-
-.explore-search .btn {
-  justify-self: start;
-  min-height: 44px;
-}
-
-.map-style-credits {
-  border-top: 1px solid rgb(255 255 255 / 24%);
-  padding-top: 2px;
-}
-
-.pill--flight,
-.pill--transit {
-  border: 1px solid color-mix(in srgb, var(--color-action) 38%, var(--color-divider));
-}
-
-.map-panel {
-  display: grid;
-  gap: 8px;
-}
-
-.map-panel-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--color-text-secondary);
-  font-size: 0.8125rem;
-}
-
-.map-panel-heading h3 {
-  font-size: 0.9375rem;
-  margin: 0;
-  color: var(--color-text-primary);
-}
-
-.map-categories {
-  flex-wrap: wrap;
-}
-
-.place-search {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.place-search-input {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-}
-
-.place-search-input .input {
-  min-width: 0;
-}
-
-.place-search-input .btn {
-  flex: none;
-}
-
-.place-search p:empty {
-  display: none;
-}
-
-.place-results {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-
-.place-results {
-  max-height: none;
-  overflow: visible;
-}
-
-.place-results li {
-  border-bottom: 1px solid var(--color-divider);
-  padding: 6px 2px;
-  overflow-wrap: anywhere;
-}
-
-.place-results li:last-child {
-  border-bottom: none;
-}
-
-.place-result {
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.place-result:hover,
-.place-result:focus-visible {
-  background: var(--color-surface-subtle);
-}
-
-.place-result span {
-  color: var(--color-text-secondary);
-  font-size: 0.8125rem;
-}
-
-.place-results .map-attribution {
-  padding: 0 8px;
-}
-
-.map-zone-suggestion {
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  font-size: 0.8125rem;
-}
-
-.timeline-number {
-  color: #fff;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  font-size: 0.8125rem;
-  font-weight: 750;
-}
-
-.stop-card--map-selected {
-  border-color: var(--color-action);
-  box-shadow: 0 0 0 1px var(--color-action);
-}
-
-.stop-map-button {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.stop-map-button[aria-pressed="true"] {
-  background: var(--color-selected);
-  color: var(--color-action);
-}
-
-/* Mobile & Narrow Viewports (< 960px) */
 @media (max-width: 959px) {
-
   .plan-stage .maplibregl-ctrl-top-right {
     top: 68px;
     right: 10px;
@@ -959,79 +443,11 @@
     inset: auto 10px 68px auto;
     max-width: calc(100% - 20px);
   }
-
-  .plan-top-bar-slot {
-    left: 8px;
-    right: 8px;
-    padding-inline: 0;
-  }
-}
-
-@media (max-width: 520px) {
-
-  .place-search-input .btn {
-    max-width: 48%;
-    white-space: normal;
-    text-align: center;
-  }
 }
 
 @media (pointer: coarse) {
-  .map-segments button,
-  .plan-top-pill-btn,
-  .plan-edge-pill,
   .map-viewport .maplibregl-ctrl-group button {
     min-height: 48px;
-  }
-
-  .map-viewport .maplibregl-ctrl-group button {
     width: 48px;
   }
-}
-
-/* Issue #1: Scoped search controls, selected place summary, and full journey framing */
-.search-scope-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 0.78rem;
-}
-
-.plan-top-bar .search-scope-bar {
-  margin-top: 0;
-  padding: 2px 8px 4px;
-}
-
-.search-scope-label {
-  color: var(--color-text-secondary);
-  font-weight: 600;
-}
-
-.search-scope-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-divider);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.search-scope-chip--active {
-  background: var(--color-action);
-  color: var(--color-on-action);
-  border-color: var(--color-action);
-}
-
-.search-status-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }

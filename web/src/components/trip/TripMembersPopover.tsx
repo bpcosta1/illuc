@@ -499,7 +499,7 @@ export function TripMembersPopover({
           <div className={tripMembersHeadClass}>
             <div className="flex items-center gap-2">
               <h3>Trip members</h3>
-              <span className="trip-tab-count tabular-nums">
+              <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-pill bg-surface text-text-secondary text-[0.75rem] font-bold tabular-nums">
                 {orderedMembers.length || count}
               </span>
             </div>

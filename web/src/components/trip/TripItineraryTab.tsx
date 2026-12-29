@@ -206,7 +206,7 @@ export function TripItineraryTab({
 
   return (
     <div
-      className="w-full mx-auto px-[var(--gutter)] trip-tab-page max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
+      className="w-full mx-auto px-[var(--gutter)] trip-tab-page pb-[var(--space-10)] flex flex-col gap-[var(--space-5)] max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
       aria-label="Plan view"
       data-stop-panel
       data-dragging={drag ? true : undefined}
@@ -218,7 +218,7 @@ export function TripItineraryTab({
       )}
 
       {daySlots.length > 0 && (
-        <nav className="itinerary-day-pills" aria-label="Filter itinerary by day">
+        <nav className="itinerary-day-pills flex-none flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]" aria-label="Filter itinerary by day">
           <button
             type="button"
             className={planDayChipClass}
@@ -241,7 +241,7 @@ export function TripItineraryTab({
                 onClick={() => onSelectDay(slot.date)}
               >
                 <i
-                  className="day-color-dot"
+                  className="w-2 h-2 rounded-full flex-none"
                   aria-hidden="true"
                   style={{ backgroundColor: dayColor(idx) }}
                 />

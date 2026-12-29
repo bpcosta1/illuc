@@ -15,9 +15,13 @@ ChevronRightIcon,
 ListIcon,
 MapIcon,
 } from "../../Icons";
+import { mapGlassOverlayClass } from "../../maps/mapUiClasses";
 
 const planEdgePillLeftClass =
-  "plan-edge-pill--left [.plan-stage--island_&]:top-[54%] [.plan-stage--island_&]:left-0 " +
+  "plan-edge-pill--left absolute top-4 left-3 z-5 inline-flex items-center gap-1 min-h-11 pointer-coarse:min-h-12 " +
+  "px-3.5 py-0 rounded-pill text-[0.875rem] font-[650] [transition:background-color_var(--transition-fast)] " +
+  `hover:bg-surface-subtle ${mapGlassOverlayClass} ` +
+  "[.plan-stage--island_&]:top-[54%] [.plan-stage--island_&]:left-0 " +
   "[.plan-stage--island_&]:w-auto [.plan-stage--island_&]:gap-[7px] [.plan-stage--island_&]:rounded-r-3xl " +
   "[.plan-stage--island_&]:bg-[var(--plan-floating-bg)] [.plan-stage--island_&]:border-[var(--plan-floating-border)]";
 
@@ -123,7 +127,7 @@ export function PlanSplitControls({
         <button
           type="button"
           ref={expandPanelRef}
-          className={`plan-edge-pill ${planEdgePillLeftClass}`}
+          className={planEdgePillLeftClass}
           aria-label={
             isSavedMode ? "Expand Saved places panel" : "Expand Days panel"
           }

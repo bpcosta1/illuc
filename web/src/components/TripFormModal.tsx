@@ -394,7 +394,7 @@ export function TripFormModal({
             }));
           }} />
         {destination && (
-          <div className="map-zone-suggestion mt-2 px-3 py-2.5 border border-solid border-divider rounded-xl bg-surface-subtle flex flex-col gap-1.5" role="group" aria-label="Selected destination">
+          <div className="mt-2 px-3 py-2.5 border border-solid border-divider rounded-xl bg-surface-subtle flex flex-col gap-1.5 text-[0.8125rem] text-text-secondary" role="group" aria-label="Selected destination">
             <div className="trip-destination-confirm-main">
               <strong>{destination.name}</strong>
               {destination.address && <span>{destination.address}</span>}

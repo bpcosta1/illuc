@@ -5,6 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
 import { btnClass } from "../uiClasses";
+import { mapGlassOverlayClass } from "./mapUiClasses";
 import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
@@ -1129,16 +1130,16 @@ export function MapCanvas(props: MapCanvasProps) {
 
   return (
     <div
-      className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}
+      className={`map-viewport relative h-[clamp(320px,46vh,560px)] overflow-hidden isolate bg-surface-subtle${pinMode ? " map-viewport--pin" : ""}`}
       data-map-base={appearance?.base}
       data-map-center={cameraState?.center}
       data-map-zoom={cameraState?.zoom}
       data-map-pitch={cameraState?.pitch}
       data-map-bearing={cameraState?.bearing}
     >
-      <div className="map-canvas" ref={containerRef} aria-label="Interactive trip map" />
+      <div className="map-canvas absolute inset-0" ref={containerRef} aria-label="Interactive trip map" />
       {phase !== "ready" && (
-        <div className="map-fallback" role="status">
+        <div className="map-fallback absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-text-secondary bg-surface-subtle" role="status">
           {phase === "failed" ? (
             <>
               <span>The map could not load. You can still add places and edit their coordinates.</span>
@@ -1147,16 +1148,23 @@ export function MapCanvas(props: MapCanvasProps) {
           ) : "Loading trip map…"}
         </div>
       )}
-      {degraded && phase === "ready" && <p className="map-source-warning" role="status">Some map tiles could not load.</p>}
+      {degraded && phase === "ready" && (
+        <p
+          className="absolute z-2 bottom-2 left-[var(--map-inset-left,8px)] max-w-[72%] bg-surface border border-solid border-divider rounded-lg text-[0.75rem] px-2 py-1.5 m-0"
+          role="status"
+        >
+          Some map tiles could not load.
+        </p>
+      )}
       {phase === "ready" && !hideBuiltInActions && (
         <div className="map-camera-actions">
-          <button type="button" className="map-glass" disabled={!pins.length} onClick={() => {
+          <button type="button" className={mapGlassOverlayClass} disabled={!pins.length} onClick={() => {
             if (mapRef.current) fit(mapRef.current, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
           }}>Fit pins</button>
-          {props.onTogglePin && <button type="button" className="map-glass" aria-pressed={pinMode} onClick={props.onTogglePin}>
+          {props.onTogglePin && <button type="button" className={mapGlassOverlayClass} aria-pressed={pinMode} onClick={props.onTogglePin}>
             <MapPinIcon size={15} />{pinMode ? "Cancel pin" : "Drop pin"}
           </button>}
-          {pinMode && <button type="button" className="map-glass" onClick={() => {
+          {pinMode && <button type="button" className={mapGlassOverlayClass} onClick={() => {
             const center = mapRef.current?.getCenter().wrap();
             if (center) props.onPin(normalizedPoint(center.lng, center.lat));
           }}>Pin map center</button>}

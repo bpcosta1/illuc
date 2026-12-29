@@ -368,11 +368,11 @@ export function TripDetailsTab({
 
   return (
     <div
-      className={embedded ? "flex flex-col gap-5" : `${containerClass} trip-tab-page max-w-205 pt-8 [@media_(max-width:_720px)]:pt-5`}
+      className={embedded ? "flex flex-col gap-5" : `${containerClass} pb-[var(--space-10)] flex flex-col gap-[var(--space-5)] max-w-205 pt-8 [@media_(max-width:_720px)]:pt-5`}
       aria-label="Trip details view"
     >
       {(!embedded || !canEdit) && (
-        <div className="trip-tab-toolbar">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex flex-col gap-1">
             {!embedded && <h2 className="m-0 text-[clamp(1.75rem,3vw,2.25rem)] leading-[1.12] font-[730] tracking-[-0.05em] text-text-primary">Trip details</h2>}
             {!canEdit && <p className={metaTextClass}>View only - you cannot edit this trip.</p>}
@@ -701,7 +701,7 @@ export function TripDetailsTab({
           ) : (
             <div className={`${detailsReadonlyFieldClass} items-start min-h-21 py-[9px]`}>
               {trip.description ? (
-                <p className="details-notes-text">{trip.description}</p>
+                <p className="m-0 whitespace-pre-wrap wrap-anywhere">{trip.description}</p>
               ) : (
                 <span className={mutedCopyClass}>No trip notes yet.</span>
               )}

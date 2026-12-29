@@ -121,7 +121,10 @@ export function PlanMapLayer({
     <>
       {/* Full-bleed Map Layer */}
       {mapOpen && (
-        <div className="plan-map-layer absolute inset-0" inert={!showMapControls}>
+        <div
+          className="plan-map-layer absolute inset-0 [&_.map-viewport]:absolute [&_.map-viewport]:inset-0 [&_.map-viewport]:h-full [&_.map-viewport]:m-0 [&_.map-viewport]:rounded-none [&_.map-viewport_.map-fallback]:pl-[var(--map-inset-left,24px)] [&_.map-viewport_.map-fallback]:pr-[var(--map-inset-right,24px)]"
+          inert={!showMapControls}
+        >
           {mapVisible ? (
             <MapCanvas
               key={retryMap}
@@ -189,7 +192,7 @@ export function PlanMapLayer({
             />
           ) : (
             <div
-              className="map-fallback plan-map-fallback-center"
+              className="flex flex-col items-center justify-center gap-2 py-6 text-center text-text-secondary bg-surface-subtle absolute inset-0 pl-[var(--map-inset-left,16px)] pr-[var(--map-inset-right,16px)]"
               role="status"
             >
               <MapPinIcon size={28} />

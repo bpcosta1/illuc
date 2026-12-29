@@ -19,9 +19,18 @@ import { btnClass, btnLinkClass } from "../../uiClasses";
 import type { EditPlace } from "./types";
 
 const planTopBarSlotClass =
-  "plan-top-bar-slot [&:is([hidden])]:hidden [.plan-stage--island_&]:p-0 " +
+  "plan-top-bar-slot absolute top-3 left-[var(--map-inset-left,12px)] right-[var(--map-inset-right,12px)] z-4 flex flex-col " +
+  "items-center gap-2 pointer-events-none px-2 [transition:left_var(--transition-base),right_var(--transition-base)] " +
+  "[&:is([hidden])]:hidden [.plan-stage--island_&]:p-0 " +
+  "[@media_(max-width:_959px)]:left-2 [@media_(max-width:_959px)]:right-2 [@media_(max-width:_959px)]:px-0 " +
   "[@media_(max-width:_959px)]:[.plan-stage--island_&]:left-3 " +
   "[@media_(max-width:_959px)]:[.plan-stage--island_&]:right-3";
+
+const planInstructionPillClass =
+  "pointer-events-auto flex flex-wrap items-center justify-center gap-[6px_10px] px-3.5 py-2 rounded-2xl " +
+  "bg-surface border border-solid border-action shadow-dialog text-[0.8125rem] text-text-primary max-w-[min(560px,100%)]";
+
+const planInstructionActionsClass = "inline-flex items-center flex-wrap gap-1.5";
 
 const planSearchToolsClass =
   "flex [align-items:start] justify-center gap-2.5 w-[min(100%,536px)] [&:not(:has(.plan-top-bar))]:justify-end " +
@@ -146,7 +155,7 @@ export function PlanSearchTools({
         >
           <div className={planSearchToolsClass}>
             {(searchEnabled || savedPlaces.length > 0) && (
-              <div className="plan-top-bar bg-transparent border-0 p-0 shadow-none gap-2 w-[min(100%,560px)] [&_.field-hint:empty]:hidden [&_.field-label]:absolute [&_.field-label]:[clip-path:inset(50%)] flex-[1_1_0] min-w-0">
+              <div className="plan-top-bar pointer-events-auto inline-flex items-center flex-wrap justify-center rounded-pill max-w-full bg-transparent border-0 p-0 shadow-none gap-2 w-[min(100%,560px)] [&_.field-hint:empty]:hidden [&_.field-label]:absolute [&_.field-label]:[clip-path:inset(50%)] flex-[1_1_0] min-w-0">
                 <LocationSearch
                   api={api}
                   capabilities={online ? capabilities : undefined}
@@ -332,10 +341,10 @@ export function PlanSearchTools({
           </div>
 
           {locatingStop && (
-            <div className="plan-instruction-pill" role="status">
+            <div className={planInstructionPillClass} role="status">
               <strong>Set location for {locatingStop.title}</strong>
               <span>Click the map or search for a place.</span>
-              <div className="plan-instruction-actions">
+              <div className={planInstructionActionsClass}>
                 {mapVisible && mapPhase === "ready" && (
                   <button
                     type="button"
@@ -367,9 +376,9 @@ export function PlanSearchTools({
           )}
 
           {pinMode && !locatingStop && (
-            <div className="plan-instruction-pill" role="status">
+            <div className={planInstructionPillClass} role="status">
               <span>Click the map to drop a pin</span>
-              <div className="plan-instruction-actions">
+              <div className={planInstructionActionsClass}>
                 <button
                   type="button"
                   className={btnClass("primary", { compact: true })}

@@ -38,8 +38,15 @@ import {
 import { StopActionsMenu } from "./trip/StopActionsMenu";
 import { btnLinkClass, pillClass } from "./uiClasses";
 
-const stopCardClass =
-  "stop-card min-w-0 p-4 rounded-[18px] bg-surface border border-solid border-divider shadow-soft flex flex-col gap-3 min-[768px]:p-[18px]";
+function getStopCardClass(mapSelected: boolean, scheduleConflict: boolean): string {
+  const tone = mapSelected
+    ? "border-action [box-shadow:0_0_0_1px_var(--color-action)]"
+    : `${scheduleConflict ? "border-error-border" : "border-divider"} shadow-soft`;
+  return `stop-card min-w-0 p-4 rounded-[18px] bg-surface border border-solid ${tone} flex flex-col gap-3 min-[768px]:p-[18px]`;
+}
+
+const stopMapButtonClass =
+  "shrink-0 ml-auto aria-[pressed=true]:bg-selected aria-[pressed=true]:text-action";
 
 const stopTicketPillClass =
   "inline-flex items-center gap-[5px] min-h-7 px-2.5 py-0 rounded-pill border border-solid border-divider " +
@@ -194,7 +201,10 @@ export function StopCard({
       <div className="flex flex-col items-center pt-5" aria-hidden="true">
         <span className="timeline-node w-9 h-9 rounded-pill inline-flex items-center justify-center bg-selected text-action border border-solid border-divider shrink-0">
           {mapColor ? (
-            <span className="timeline-number" style={{ backgroundColor: mapColor }}>
+            <span
+              className="text-white rounded-full grid place-items-center w-full h-full text-[0.8125rem] font-[750]"
+              style={{ backgroundColor: mapColor }}
+            >
               {index + 1}
             </span>
           ) : (
@@ -205,9 +215,7 @@ export function StopCard({
       </div>
 
       <article
-        className={`${stopCardClass}${mapSelected ? " stop-card--map-selected" : ""}${
-          scheduleConflict ? " border-error-border" : ""
-        }`}
+        className={getStopCardClass(Boolean(mapSelected), Boolean(scheduleConflict))}
         id={`itinerary-stop-${stop.id}`}
         tabIndex={-1}
         aria-label={stop.title}
@@ -304,7 +312,7 @@ export function StopCard({
             {onShowOnMap && (
               <button
                 type="button"
-                className={`${btnActionSubtleClass} stop-map-button`}
+                className={`${btnActionSubtleClass} ${stopMapButtonClass}`}
                 aria-label={`Show ${stop.title} on map`}
                 aria-pressed={Boolean(mapSelected)}
                 onClick={() => onShowOnMap(stop)}
@@ -315,7 +323,7 @@ export function StopCard({
             {!onShowOnMap && canEdit && onLocate && (
               <button
                 type="button"
-                className={`${btnActionSubtleClass} stop-map-button`}
+                className={`${btnActionSubtleClass} ${stopMapButtonClass}`}
                 onClick={() => onLocate(stop)}
                 aria-label={`Set location for ${stop.title}`}
                 title="Set location"

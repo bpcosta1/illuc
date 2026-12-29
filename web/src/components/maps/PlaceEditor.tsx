@@ -137,10 +137,10 @@ export function PlaceEditor({
             )}
           </div>
         )}
-        <div className="map-action-row">
-          {!place && onAdd && <button className={btnClass("primary")} type="submit" disabled={busy || !validPoint || !locationDraft.name}>Add to itinerary</button>}
+        <div className="flex items-center flex-wrap gap-2">
+          {!place && onAdd && <button className={btnClass("primary", { minHeight: "min-h-10" })} type="submit" disabled={busy || !validPoint || !locationDraft.name}>Add to itinerary</button>}
           {onSave && (place || savedPlaces) && (
-            <button className={btnClass(place ? "primary" : "secondary")} type="button"
+            <button className={btnClass(place ? "primary" : "secondary", { minHeight: "min-h-10" })} type="button"
               disabled={busy || !online || !validPoint || !locationDraft.name}
               onClick={() => void onSave(locationDraft, notes.trim() || undefined)}>
               {place ? "Save changes" : "Save place"}
