@@ -1125,6 +1125,54 @@ try {
   await showIslandMap.waitFor();
   await showIslandMap.click();
   await confirmIslandLayout("restored-after-keyboard", 720);
+  await islandDivider.press("Home");
+  await confirmIslandLayout("before-left-collapse", 524);
+  {
+    const box = await islandDivider.boundingBox();
+    assert(box);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await island.page.mouse.move(x, y);
+    await island.page.mouse.down();
+    await island.page.mouse.move(x - 240, y, { steps: 6 });
+    await island.page.waitForFunction(() => {
+      const stage = document.querySelector(".plan-stage--island");
+      const panel = document.querySelector(".plan-panel--left");
+      const handle = document.querySelector(".plan-resize-handle");
+      const topBar = document.querySelector(".plan-top-bar-slot");
+      if (!stage || !panel || !handle || !topBar) return false;
+      const stageRect = stage.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const handleRect = handle.getBoundingClientRect();
+      const topBarRect = topBar.getBoundingClientRect();
+      return (
+        stage.getAttribute("data-edge-collapse") === "panel"
+        && Number(getComputedStyle(panel).opacity) === 0
+        && panelRect.right - stageRect.left <= 1
+        && Math.abs(handleRect.left - stageRect.left) <= 1
+        && Math.abs(topBarRect.left - stageRect.left - 86) <= 1
+      );
+    });
+    await island.page.mouse.move(x, y, { steps: 6 });
+    await island.page.waitForFunction(() => {
+      const stage = document.querySelector(".plan-stage--island");
+      const panel = document.querySelector(".plan-panel--left");
+      if (!stage || !panel) return false;
+      const stageRect = stage.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      return (
+        !stage.hasAttribute("data-edge-collapse")
+        && Number(getComputedStyle(panel).opacity) === 1
+        && Math.abs(panelRect.left - stageRect.left - 24) <= 1
+      );
+    });
+    await island.page.mouse.move(x - 240, y, { steps: 6 });
+    await island.page.mouse.up();
+    const expandPanel = islandMap.getByRole("button", { name: "Expand Days panel" });
+    await expandPanel.waitFor();
+    await expandPanel.click();
+    await confirmIslandLayout("reopened-after-left-collapse", 524);
+  }
   await island.page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await island.page.setViewportSize({ width: 1000, height: 940 });
   await island.page.locator('html[data-resolved-theme="dark"]').waitFor({ state: "attached" });

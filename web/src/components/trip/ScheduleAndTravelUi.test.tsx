@@ -327,4 +327,103 @@ describe("TravelLegConnector and itinerary parity (#4)", () => {
 
     Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });
   });
+
+  it("renders live public transport line badges, leg breakdown, typical schedule note, and transit directions link", () => {
+    const onSetMode = vi.fn();
+    const fromStop = makeStop({
+      id: "esb",
+      title: "Empire State Building",
+      location: { name: "Empire State Building", latitude: 40.7484, longitude: -73.9857 },
+    });
+    const toStop = makeStop({
+      id: "moma",
+      title: "MoMA",
+      location: { name: "MoMA", latitude: 40.7614, longitude: -73.9776 },
+    });
+
+    const transitLeg: TravelLeg = {
+      date: "2027-05-15",
+      fromEndpoint: stopEndpointKey("esb"),
+      toEndpoint: stopEndpointKey("moma"),
+      toStopId: "moma",
+      fromTitle: "Empire State Building",
+      toTitle: "MoMA",
+      fromLocation: fromStop.location,
+      toLocation: toStop.location,
+      mode: "transit",
+      manualDurationMinutes: null,
+      durationSeconds: 1080,
+      distanceMeters: null,
+      status: "estimated",
+      transitRoute: {
+        durationSeconds: 1080,
+        walkingDurationSeconds: 420,
+        walkingDistanceMeters: 520,
+        transfers: 0,
+        scheduleType: "typical",
+        legs: [
+          { mode: "walk", durationSeconds: 240, distanceMeters: 260, toName: "34 St-Herald Sq" },
+          {
+            mode: "subway",
+            durationSeconds: 360,
+            line: "D",
+            lineColor: "#EB6800",
+            lineTextColor: "#FFFFFF",
+            headsign: "Norwood-205 St",
+            fromName: "34 St-Herald Sq",
+            toName: "47-50 Sts-Rockefeller Ctr",
+            stopCount: 2,
+          },
+          { mode: "walk", durationSeconds: 180, distanceMeters: 260, fromName: "47-50 Sts-Rockefeller Ctr" },
+        ],
+        geometry: {
+          type: "MultiLineString",
+          coordinates: [
+            [[-73.9857, 40.7484], [-73.9878, 40.7497]],
+            [[-73.9878, 40.7497], [-73.9813, 40.7586]],
+            [[-73.9813, 40.7586], [-73.9776, 40.7614]],
+          ],
+        },
+        attribution: ["Transitous", "© OpenStreetMap contributors"],
+      },
+    };
+
+    render(
+      <TravelLegConnector
+        fromStop={fromStop}
+        toStop={toStop}
+        leg={transitLeg}
+        routingAvailable={false}
+        transitAvailable
+        autoEnabled
+        onSetMode={onSetMode}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: /Travel from Empire State Building to MoMA: D · 2 stops · 18 min/i,
+    });
+    expect(trigger).toHaveTextContent("D");
+    expect(trigger).toHaveTextContent("2 stops");
+    expect(trigger).toHaveTextContent("18 min");
+
+    fireEvent.click(trigger);
+
+    const menu = screen.getByRole("menu", { name: /Travel mode to MoMA/i });
+    expect(within(menu).getByText("Typical schedule")).toBeVisible();
+    expect(within(menu).getByText("18 min · Direct")).toBeVisible();
+    expect(within(menu).getByText("34 St-Herald Sq -> 47-50 Sts-Rockefeller Ctr")).toBeVisible();
+    expect(within(menu).getByRole("link", { name: "Transitous" })).toHaveAttribute(
+      "href",
+      "https://transitous.org/sources/",
+    );
+    const directions = within(menu).getByRole("menuitem", {
+      name: /Directions from Empire State Building to MoMA/i,
+    });
+    expect(directions).toHaveAttribute("href", expect.stringContaining("travelmode=transit"));
+    expect(directions).toHaveAttribute("href", expect.stringContaining("origin="));
+
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Public transport" }));
+    expect(onSetMode).toHaveBeenCalledWith("stop:esb", "transit", null, "stop:moma");
+  });
 });

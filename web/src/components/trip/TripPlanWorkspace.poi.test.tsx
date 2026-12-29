@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { IllucApiClient } from "../../api/client";
@@ -7,7 +7,7 @@ import type { ItineraryStop, PinnedLocation, PlaceCollection, SavedPlace, TripSn
 import type { TripDaySlot } from "../../lib/dates";
 import type { TravelLeg } from "../../lib/useDayTravel";
 import { ThemeProvider } from "../../lib/theme";
-import type { MapLines, MapPin } from "../maps/MapCanvas";
+import type { MapLines, MapPin, MapViewportSnapshot } from "../maps/MapCanvas";
 import type { PoiVisual } from "../../lib/mapPoi";
 import { TripPlanWorkspace } from "./TripPlanWorkspace";
 
@@ -15,6 +15,9 @@ let capturedPins: MapPin[] = [];
 let capturedLines: MapLines | undefined;
 let capturedOnSelectMapPoi: ((location: PinnedLocation, visual?: PoiVisual) => void) | undefined;
 let capturedOnPin: ((point: [number, number]) => void) | undefined;
+let capturedOnSelect: ((id: string) => void) | undefined;
+let capturedOnVisibleLandmarksChange: ((landmarks: PinnedLocation[]) => void) | undefined;
+let capturedOnViewportChange: ((viewport: MapViewportSnapshot) => void) | undefined;
 
 vi.mock("../maps/MapCanvas", () => ({
   MapCanvas: ({
@@ -22,16 +25,25 @@ vi.mock("../maps/MapCanvas", () => ({
     lines,
     onSelectMapPoi,
     onPin,
+    onSelect,
+    onVisibleLandmarksChange,
+    onViewportChange,
   }: {
     pins: MapPin[];
     lines?: MapLines;
     onSelectMapPoi?: (location: PinnedLocation, visual?: PoiVisual) => void;
     onPin?: (point: [number, number]) => void;
+    onSelect?: (id: string) => void;
+    onVisibleLandmarksChange?: (landmarks: PinnedLocation[]) => void;
+    onViewportChange?: (viewport: MapViewportSnapshot) => void;
   }) => {
     capturedPins = pins;
     capturedLines = lines;
     capturedOnSelectMapPoi = onSelectMapPoi;
     capturedOnPin = onPin;
+    capturedOnSelect = onSelect;
+    capturedOnVisibleLandmarksChange = onVisibleLandmarksChange;
+    capturedOnViewportChange = onViewportChange;
     return (
       <div data-testid="mock-map-canvas">
         <button
@@ -91,6 +103,7 @@ function renderWorkspace(options?: {
   initialCollections?: PlaceCollection[];
   panelMode?: "itinerary" | "saved";
   reverseGeocoding?: boolean;
+  placeDetails?: boolean;
   routingEnabled?: boolean;
   travelLegs?: Record<string, TravelLeg>;
   onSetTravelMode?: (
@@ -102,11 +115,16 @@ function renderWorkspace(options?: {
   onAddLocation?: (location: PinnedLocation, dayDate: string) => void;
   onHideMap?: () => void;
   reverseMapLocation?: IllucApiClient["reverseMapLocation"];
+  getMapPlaceDetail?: IllucApiClient["getMapPlaceDetail"];
+  discoverMapLandmarks?: IllucApiClient["discoverMapLandmarks"];
 }) {
   capturedPins = [];
   capturedLines = undefined;
   capturedOnSelectMapPoi = undefined;
   capturedOnPin = undefined;
+  capturedOnSelect = undefined;
+  capturedOnVisibleLandmarksChange = undefined;
+  capturedOnViewportChange = undefined;
   let idCounter = 1;
 
   const days: TripDaySlot[] = options?.days ?? [
@@ -248,6 +266,8 @@ function renderWorkspace(options?: {
           },
         ],
       }),
+    getMapPlaceDetail: options?.getMapPlaceDetail ?? vi.fn().mockRejectedValue(new Error("not found")),
+    discoverMapLandmarks: options?.discoverMapLandmarks ?? vi.fn().mockResolvedValue({ results: [] }),
     writeSavedPlace,
     deleteSavedPlace,
     addSavedPlaceToItinerary,
@@ -279,8 +299,9 @@ function renderWorkspace(options?: {
               geocoding: true,
               autocomplete: true,
               reverseGeocoding: options?.reverseGeocoding ?? true,
-              places: false,
-              placeDetails: false,
+              places: options?.placeDetails ?? false,
+              placeDetails: options?.placeDetails ?? false,
+              placeEnrichment: options?.placeDetails ?? false,
               routing: options?.routingEnabled ?? false,
               optimizationPreview: false,
               savedPlaces: true,
@@ -758,7 +779,15 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
 
     fireEvent.pointerDown(divider, { button: 0, clientX: 524, pointerId: 3 });
     fireEvent.pointerMove(window, { clientX: 350, pointerId: 3 });
+    expect(divider).toHaveAttribute("aria-valuenow", "0");
     expect(divider).toHaveAttribute("aria-valuetext", "Collapsed");
+    expect(stage).toHaveAttribute("data-edge-collapse", "panel");
+    fireEvent.pointerMove(window, { clientX: 400, pointerId: 3 });
+    expect(divider).toHaveAttribute("aria-valuenow", "524");
+    expect(divider).toHaveAttribute("aria-valuetext", "Default");
+    expect(stage).not.toHaveAttribute("data-edge-collapse");
+    fireEvent.pointerMove(window, { clientX: 350, pointerId: 3 });
+    expect(divider).toHaveAttribute("aria-valuenow", "0");
     expect(stage).toHaveAttribute("data-edge-collapse", "panel");
     fireEvent.pointerUp(window, { clientX: 350, pointerId: 3 });
     expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeVisible();
@@ -782,5 +811,530 @@ describe("TripPlanWorkspace POI marker, instant save, and Saved places split vie
       expect.objectContaining({ name: "Warszawa Zachodnia WKD" }),
       "2027-05-14",
     );
+  });
+
+  it("loads and renders landmark photo, summary, and practical facts on map POI click when placeDetails is enabled", async () => {
+    const user = userEvent.setup();
+    const getMapPlaceDetail = vi.fn().mockResolvedValue({
+      name: "Warszawa Zachodnia WKD",
+      address: "Aleje Jerozolimskie 144, Warszawa",
+      latitude: 52.21946,
+      longitude: 20.96557,
+      metadata: {
+        category: "halt",
+        source: "osm",
+        sourceId: "osm:node:555",
+        attribution: ["© OpenStreetMap contributors", "Wikipedia", "Wikimedia Commons"],
+        enrichment: {
+          summary: "Commuter rail station serving western Warsaw on the WKD line.",
+          imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/example/640px-station.jpg",
+          imageAttribution: "Test Author / Wikimedia Commons",
+          imageLicense: "CC BY-SA 4.0",
+          imageSourceUrl: "https://commons.wikimedia.org/wiki/File:station.jpg",
+          wikipediaUrl: "https://en.wikipedia.org/wiki/Warszawa_Zachodnia",
+          openingHours: "24/7",
+          website: "https://www.wkd.com.pl",
+          wheelchair: "yes",
+        },
+      },
+    });
+    renderWorkspace({ placeDetails: true, getMapPlaceDetail });
+
+    await user.click(screen.getByRole("button", { name: "Trigger POI click" }));
+    expect(getMapPlaceDetail).toHaveBeenCalledWith(
+      { name: "Warszawa Zachodnia WKD", latitude: 52.21946, longitude: 20.96557 },
+      expect.any(AbortSignal),
+    );
+
+    const dock = screen.getByRole("region", { name: "Selected place details" });
+    expect(await within(dock).findByText(/Commuter rail station serving western Warsaw/i)).toBeVisible();
+    const img = within(dock).getByRole("img", { name: "Warszawa Zachodnia WKD" });
+    expect(img).toHaveAttribute(
+      "src",
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/example/640px-station.jpg",
+    );
+    expect(within(dock).getByRole("link", { name: "Read on Wikipedia" })).toHaveAttribute(
+      "href",
+      "https://en.wikipedia.org/wiki/Warszawa_Zachodnia",
+    );
+    expect(within(dock).getByRole("link", { name: "wkd.com.pl" })).toHaveAttribute(
+      "href",
+      "https://www.wkd.com.pl",
+    );
+    expect(within(dock).getByText("24/7")).toBeVisible();
+    expect(within(dock).getByText("Wheelchair accessible")).toBeVisible();
+    expect(within(dock).getByRole("link", { name: /Test Author \/ Wikimedia Commons · CC BY-SA 4.0/i })).toBeVisible();
+
+    // If the image fails to load, the photo area is omitted cleanly while facts remain visible.
+    fireEvent.error(img);
+    expect(within(dock).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(dock).getByText(/Commuter rail station serving western Warsaw/i)).toBeVisible();
+  });
+
+  it("passes verified stop enrichment imageUrl onto circular stop map markers", () => {
+    const stopWithPhoto: ItineraryStop = {
+      id: "stop-esb",
+      tripId: "trip-1",
+      dayDate: "2027-05-14",
+      position: 0,
+      category: "activity",
+      title: "Empire State Building",
+      location: {
+        name: "Empire State Building",
+        latitude: 40.7484,
+        longitude: -73.9857,
+        metadata: {
+          enrichment: {
+            imageUrl: "https://upload.wikimedia.org/wikipedia/commons/1/10/Empire_State_Building.jpg",
+            summary: "102-story Art Deco skyscraper in Midtown Manhattan.",
+          },
+        },
+      },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+
+    renderWorkspace({
+      days: [{ date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [stopWithPhoto] }],
+    });
+
+    const stopPin = capturedPins.find((pin) => pin.id === "stop-esb");
+    expect(stopPin).toMatchObject({
+      title: "Empire State Building",
+      label: "1",
+      imageUrl: "https://upload.wikimedia.org/wikipedia/commons/1/10/Empire_State_Building.jpg",
+    });
+
+    // Left pane itinerary stop card renders the verified photo thumbnail and omits it cleanly on load error.
+    const itineraryPanel = screen.getByRole("complementary", { name: "Days" });
+    const stopThumb = within(itineraryPanel).getByRole("img", { name: "Empire State Building" });
+    expect(stopThumb).toHaveAttribute(
+      "src",
+      "https://upload.wikimedia.org/wikipedia/commons/1/10/Empire_State_Building.jpg",
+    );
+    fireEvent.error(stopThumb);
+    expect(within(itineraryPanel).queryByRole("img", { name: "Empire State Building" })).not.toBeInTheDocument();
+  });
+
+  it("shows a loading skeleton while place details are fetching on demand", async () => {
+    const user = userEvent.setup();
+    let resolveDetail!: (value: PinnedLocation) => void;
+    const pendingDetail = new Promise<PinnedLocation>((resolve) => {
+      resolveDetail = resolve;
+    });
+    const getMapPlaceDetail = vi.fn().mockReturnValue(pendingDetail);
+    renderWorkspace({ placeDetails: true, getMapPlaceDetail });
+
+    await user.click(screen.getByRole("button", { name: "Trigger POI click" }));
+    const dock = screen.getByRole("region", { name: "Selected place details" });
+    expect(within(dock).getByRole("status", { name: "Loading place information" })).toBeVisible();
+
+    resolveDetail({
+      name: "Warszawa Zachodnia WKD",
+      latitude: 52.21946,
+      longitude: 20.96557,
+      metadata: {
+        enrichment: {
+          summary: "Commuter rail station in Warsaw.",
+          imageUrl: "https://upload.wikimedia.org/wikipedia/commons/wkd.jpg",
+        },
+      },
+    });
+
+    expect(await within(dock).findByText("Commuter rail station in Warsaw.")).toBeVisible();
+    expect(within(dock).queryByRole("status", { name: "Loading place information" })).not.toBeInTheDocument();
+  });
+
+  it("renders verified photo thumbnails in Saved places rows and automatically pre-enriches unenriched saved places", async () => {
+    const getMapPlaceDetail = vi.fn().mockResolvedValue({
+      name: "The Met",
+      address: "1000 5th Ave, New York, NY",
+      latitude: 40.7794,
+      longitude: -73.9632,
+      metadata: {
+        category: "Museum",
+        enrichment: {
+          summary: "The Metropolitan Museum of Art in New York City.",
+          imageUrl: "https://upload.wikimedia.org/wikipedia/commons/met.jpg",
+        },
+      },
+    });
+
+    const { writeSavedPlace } = renderWorkspace({
+      panelMode: "saved",
+      placeDetails: true,
+      getMapPlaceDetail,
+      initialSavedPlaces: [
+        {
+          id: "sp-photo",
+          tripId: "trip-1",
+          location: {
+            name: "Empire State Building",
+            address: "20 W 34th St, New York, NY",
+            latitude: 40.7484,
+            longitude: -73.9857,
+            metadata: {
+              category: "Landmark",
+              enrichment: {
+                imageUrl: "https://upload.wikimedia.org/wikipedia/commons/esb.jpg",
+              },
+            },
+          },
+          createdAt: "2027-01-01T10:02:00Z",
+          updatedAt: "2027-01-01T10:02:00Z",
+        },
+        {
+          id: "sp-plain",
+          tripId: "trip-1",
+          location: {
+            name: "The Met",
+            address: "1000 5th Ave, New York, NY",
+            latitude: 40.7794,
+            longitude: -73.9632,
+            metadata: { category: "Museum" },
+          },
+          createdAt: "2027-01-01T10:01:00Z",
+          updatedAt: "2027-01-01T10:01:00Z",
+        },
+      ],
+    });
+
+    const panel = screen.getByRole("complementary", { name: "Saved places" });
+    expect(within(panel).getByRole("img", { name: "Empire State Building" })).toHaveAttribute(
+      "src",
+      "https://upload.wikimedia.org/wikipedia/commons/esb.jpg",
+    );
+    expect(capturedPins.find((pin) => pin.id === "saved:sp-photo")?.imageUrl).toBe(
+      "https://upload.wikimedia.org/wikipedia/commons/esb.jpg",
+    );
+
+    // Unenriched saved places automatically pre-enrich in the background and persist.
+    await waitFor(() => expect(getMapPlaceDetail).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(writeSavedPlace).toHaveBeenCalledTimes(1));
+    expect(await within(panel).findByRole("img", { name: "The Met" })).toHaveAttribute(
+      "src",
+      "https://upload.wikimedia.org/wikipedia/commons/met.jpg",
+    );
+  });
+
+  it("renders multi-visit switcher pills in the stop inspector when the same place is scheduled across multiple days", async () => {
+    const user = userEvent.setup();
+    const day1Stop: ItineraryStop = {
+      id: "stop-hotel-d1",
+      tripId: "trip-1",
+      dayDate: "2027-05-14",
+      position: 0,
+      category: "lodging",
+      title: "Hotel Riu Plaza",
+      start: { date: "2027-05-14", time: "15:00" },
+      location: { name: "Hotel Riu Plaza", latitude: 40.7602, longitude: -73.9889 },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+    const day2Stop: ItineraryStop = {
+      id: "stop-hotel-d2",
+      tripId: "trip-1",
+      dayDate: "2027-05-15",
+      position: 0,
+      category: "lodging",
+      title: "Hotel Riu Plaza",
+      start: { date: "2027-05-15", time: "09:00" },
+      location: { name: "Hotel Riu Plaza", latitude: 40.7602, longitude: -73.9889 },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+
+    const onMapSelect = vi.fn();
+    function MultiDayHarness() {
+      const [selection, setSelection] = useState<{ stopId: string; point: [number, number] }>({
+        stopId: "stop-hotel-d1",
+        point: [-73.9889, 40.7602],
+      });
+      const days: TripDaySlot[] = [
+        { date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [day1Stop] },
+        { date: "2027-05-15", dayNumber: 2, isOutsideTripRange: false, stops: [day2Stop] },
+      ];
+      return (
+        <ThemeProvider>
+          <TripPlanWorkspace
+            api={{} as IllucApiClient}
+            onHideMap={vi.fn()}
+            config={{
+              style: { mode: "openfreemap", url: "https://tiles.openfreemap.org/styles/liberty", attribution: [] },
+              capabilities: {
+                geocoding: false,
+                autocomplete: false,
+                reverseGeocoding: false,
+                places: false,
+                placeDetails: false,
+                placeEnrichment: false,
+                routing: false,
+                optimizationPreview: false,
+                savedPlaces: true,
+                savedRoutes: false,
+                manualPins: true,
+              },
+            }}
+            retryConfig={vi.fn()}
+            snapshot={{
+              ...baseSnapshot,
+              days: [
+                { date: "2027-05-14", stops: [day1Stop] },
+                { date: "2027-05-15", stops: [day2Stop] },
+              ],
+            }}
+            days={days}
+            selectedDay="all"
+            defaultDay="2027-05-14"
+            selection={selection}
+            online
+            busy={false}
+            canEdit
+            wide
+            basemap
+            write={vi.fn().mockResolvedValue(true)}
+            onConflict={vi.fn()}
+            onSelectDay={vi.fn()}
+            onMapSelect={(stop, point) => {
+              onMapSelect(stop, point);
+              setSelection({ stopId: stop.id, point });
+            }}
+            onClearSelection={vi.fn()}
+            onViewStopInItinerary={vi.fn()}
+            onAddStop={vi.fn()}
+            onEditStop={vi.fn()}
+            onMoveUpStop={vi.fn()}
+            onMoveDownStop={vi.fn()}
+            onReorderStop={vi.fn()}
+            onMoveDayStop={vi.fn()}
+            onDeleteStop={vi.fn()}
+            onLocate={vi.fn()}
+            onEditLocation={vi.fn()}
+            onAddLocation={vi.fn()}
+            onAddedSavedPlace={vi.fn()}
+          />
+        </ThemeProvider>
+      );
+    }
+
+    render(<MultiDayHarness />);
+    const dock = screen.getByRole("region", { name: "Selected place details" });
+    const visitsGroup = within(dock).getByRole("group", { name: "Scheduled visits at this place" });
+    expect(within(visitsGroup).getByText("2 visits")).toBeVisible();
+    const day1Pill = within(visitsGroup).getByRole("button", { name: /Day 1 · #1 · 15:00/i });
+    const day2Pill = within(visitsGroup).getByRole("button", { name: /Day 2 · #1 · 09:00/i });
+    expect(day1Pill).toHaveAttribute("aria-pressed", "true");
+    expect(day2Pill).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(day2Pill);
+    expect(onMapSelect).toHaveBeenCalledWith(day2Stop, [-73.9889, 40.7602]);
+    expect(day2Pill).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("pre-loads visible landmark photo pins without aborting when sibling stops resolve", async () => {
+    const resolvers = new Map<string, (value: PinnedLocation) => void>();
+    let abortedCount = 0;
+
+    const getMapPlaceDetail = vi.fn(
+      (query: { name?: string; latitude?: number; longitude?: number }, signal?: AbortSignal) =>
+        new Promise<PinnedLocation>((resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            abortedCount += 1;
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          resolvers.set(query.name ?? "", resolve);
+        }),
+    );
+
+    const stopDay1: ItineraryStop = {
+      id: "stop-moma",
+      tripId: "trip-1",
+      dayDate: "2027-05-14",
+      position: 0,
+      category: "activity",
+      title: "MoMA",
+      location: { name: "Museum of Modern Art", latitude: 40.7614, longitude: -73.9776 },
+      bookings: [],
+      createdAt: "2027-01-01T10:00:00Z",
+      updatedAt: "2027-01-01T10:00:00Z",
+    };
+
+    renderWorkspace({
+      placeDetails: true,
+      getMapPlaceDetail,
+      days: [{ date: "2027-05-14", dayNumber: 1, isOutsideTripRange: false, stops: [stopDay1] }],
+    });
+
+    await waitFor(() => expect(resolvers.has("Museum of Modern Art")).toBe(true));
+
+    act(() => {
+      capturedOnVisibleLandmarksChange?.([
+        {
+          name: "Empire State Building",
+          latitude: 40.74844,
+          longitude: -73.98569,
+          metadata: { category: "Tower", source: "openfreemap" },
+        },
+        {
+          name: "Chrysler Building",
+          latitude: 40.75165,
+          longitude: -73.97551,
+          metadata: { category: "Tower", source: "openfreemap" },
+        },
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(resolvers.has("Empire State Building")).toBe(true);
+      expect(resolvers.has("Chrysler Building")).toBe(true);
+    });
+
+    // Resolve the trip stop first (updating stopEnrichmentCache & basePins) while landmarks are in flight.
+    act(() => {
+      resolvers.get("Museum of Modern Art")?.({
+        name: "Museum of Modern Art",
+        latitude: 40.7614,
+        longitude: -73.9776,
+        metadata: {
+          enrichment: { imageUrl: "https://upload.wikimedia.org/wikipedia/commons/moma.jpg" },
+        },
+      });
+    });
+
+    // Neither in-flight landmark fetch should have been aborted by the state update.
+    expect(abortedCount).toBe(0);
+
+    act(() => {
+      resolvers.get("Empire State Building")?.({
+        name: "Empire State Building",
+        latitude: 40.74844,
+        longitude: -73.98569,
+        metadata: {
+          enrichment: { imageUrl: "https://upload.wikimedia.org/wikipedia/commons/esb.jpg" },
+        },
+      });
+      resolvers.get("Chrysler Building")?.({
+        name: "Chrysler Building",
+        latitude: 40.75165,
+        longitude: -73.97551,
+        metadata: {
+          enrichment: { imageUrl: "https://upload.wikimedia.org/wikipedia/commons/chrysler.jpg" },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      const landmarkPins = capturedPins.filter((pin) => pin.variant === "landmark");
+      expect(landmarkPins.map((pin) => pin.title)).toEqual([
+        "Empire State Building",
+        "Chrysler Building",
+      ]);
+      expect(landmarkPins.map((pin) => pin.imageUrl)).toEqual([
+        "https://upload.wikimedia.org/wikipedia/commons/esb.jpg",
+        "https://upload.wikimedia.org/wikipedia/commons/chrysler.jpg",
+      ]);
+    });
+  });
+
+  it("discovers globally ranked viewport landmarks at city overview zoom and opens them on click", async () => {
+    const discoverMapLandmarks = vi.fn().mockResolvedValue({
+      results: [
+        {
+          name: "Times Square",
+          latitude: 40.758,
+          longitude: -73.9855,
+          metadata: {
+            category: "Attraction",
+            source: "osm",
+            sourceId: "osm:way:702540318",
+            attribution: ["© OpenStreetMap contributors", "Wikipedia", "Wikimedia Commons"],
+            enrichment: {
+              summary: "Major commercial intersection and tourist destination in Midtown Manhattan",
+              imageUrl: "https://upload.wikimedia.org/wikipedia/commons/times-square.jpg",
+              imageAttribution: "Alice / Wikimedia Commons",
+              wikipediaUrl: "https://en.wikipedia.org/wiki/Times_Square",
+              wikidataId: "Q11259",
+            },
+          },
+        },
+        {
+          name: "One World Trade Center",
+          latitude: 40.7127,
+          longitude: -74.0134,
+          metadata: {
+            category: "Attraction",
+            source: "osm",
+            sourceId: "osm:way:713565776",
+            attribution: ["© OpenStreetMap contributors", "Wikipedia", "Wikimedia Commons"],
+            enrichment: {
+              summary: "Main building of the rebuilt World Trade Center complex in Lower Manhattan",
+              imageUrl: "https://upload.wikimedia.org/wikipedia/commons/owtc.jpg",
+              imageAttribution: "Bob / Wikimedia Commons",
+              wikipediaUrl: "https://en.wikipedia.org/wiki/One_World_Trade_Center",
+              wikidataId: "Q11245",
+            },
+          },
+        },
+      ],
+    });
+    const getMapPlaceDetail = vi.fn().mockResolvedValue({
+      name: "Times Square",
+      address: "Broadway, New York",
+      latitude: 40.758,
+      longitude: -73.9855,
+      metadata: {
+        enrichment: {
+          summary:
+            "Times Square is a major commercial intersection, tourist destination, entertainment hub, and neighborhood in Midtown Manhattan, New York City.",
+          imageUrl: "https://upload.wikimedia.org/wikipedia/commons/times-square.jpg",
+          wikipediaUrl: "https://en.wikipedia.org/wiki/Times_Square",
+          wikidataId: "Q11259",
+        },
+      },
+    });
+
+    renderWorkspace({
+      placeDetails: true,
+      discoverMapLandmarks,
+      getMapPlaceDetail,
+    });
+
+    act(() => {
+      capturedOnViewportChange?.({
+        bounds: { west: -74.02, south: 40.7, east: -73.95, north: 40.79 },
+        zoom: 12.6,
+      });
+    });
+
+    await waitFor(() => {
+      expect(discoverMapLandmarks).toHaveBeenCalledTimes(1);
+      const landmarkPins = capturedPins.filter((pin) => pin.variant === "landmark");
+      expect(landmarkPins.map((pin) => pin.title)).toEqual([
+        "Times Square",
+        "One World Trade Center",
+      ]);
+      expect(landmarkPins.map((pin) => pin.imageUrl)).toEqual([
+        "https://upload.wikimedia.org/wikipedia/commons/times-square.jpg",
+        "https://upload.wikimedia.org/wikipedia/commons/owtc.jpg",
+      ]);
+    });
+
+    // Clicking a discovered landmark opens its details panel immediately and hydrates full summary.
+    const timesSquarePin = capturedPins.find((pin) => pin.title === "Times Square")!;
+    act(() => {
+      capturedOnSelect?.(timesSquarePin.id);
+    });
+
+    const dock = await screen.findByRole("region", { name: "Selected place details" });
+    expect(within(dock).getByText("Times Square")).toBeVisible();
+    await waitFor(() => {
+      expect(getMapPlaceDetail).toHaveBeenCalledWith(
+        { sourceId: "osm:way:702540318" },
+        expect.any(AbortSignal),
+      );
+    });
   });
 });

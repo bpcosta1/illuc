@@ -7,6 +7,7 @@ import type {
   Location,
   MapsConfig,
   RouteMode,
+  TransitRoute,
   TravelLegMode,
   TravelLegPreference,
   TripSnapshot,
@@ -57,12 +58,42 @@ export interface Connection {
   mode: TravelLegMode;
   manualDurationMinutes: number | null;
   key: string | null; // route cache key when routable
+  transitKey: string | null; // transit preview cache key when mode === "transit" without manual override
+  departureDate: string;
+  departureTime: string | null;
+  departureTimeZone: string | null;
   availableMs: number | null;
 }
 
 const pairKey = (from: string, to: string) => JSON.stringify([from, to]);
 const routeKey = (mode: string, start: Coordinates, end: Coordinates) =>
   JSON.stringify([mode, start, end]);
+
+function quantizeTime30(time: string | null): string {
+  if (!time || !/^\d{2}:\d{2}$/.test(time)) return "default";
+  const [hh, mm] = time.split(":");
+  const bucket = Math.floor(Number(mm) / 30) * 30;
+  return `${hh}:${String(bucket).padStart(2, "0")}`;
+}
+
+function transitRouteKey(
+  start: Coordinates,
+  end: Coordinates,
+  departureDate: string,
+  departureTime: string | null,
+  timeZone: string | null,
+): string {
+  return JSON.stringify([
+    "transit",
+    start[0].toFixed(4),
+    start[1].toFixed(4),
+    end[0].toFixed(4),
+    end[1].toFixed(4),
+    departureDate,
+    quantizeTime30(departureTime),
+    timeZone ?? "",
+  ]);
+}
 
 // An overnight journey belongs to its departure day, but its exit belongs to the arrival day.
 // If several journeys arrive that day, there is no unambiguous starting point.
@@ -91,11 +122,14 @@ export function buildDayConnections(
   allDays: readonly ItineraryDay[],
   preferences: ReadonlyMap<string, TravelChoiceInput>,
   stays: readonly StayOriginSource[] = extractBaselineStayOrigins(allDays),
-  snapshot?: Pick<TripSnapshot, "days" | "stays" | "transports">,
+  snapshot?: Pick<TripSnapshot, "days" | "stays" | "transports"> & {
+    trip?: Pick<TripSnapshot["trip"], "homeTimeZone">;
+  },
 ): { connections: Connection[]; originsByDate: Map<string, DayOrigin> } {
   const edges: Connection[] = [];
   const originsByDate = new Map<string, DayOrigin>();
   const arrivals = resolveArrivalOrigins(allDays);
+  const homeTimeZone = snapshot?.trip?.homeTimeZone ?? null;
 
   for (const { date, stops: visits } of days) {
     const first = visits[0];
@@ -117,6 +151,12 @@ export function buildDayConnections(
           origin.readyMoment && origin.readyMoment.date === date && first.start
             ? compareLocalMoments(origin.readyMoment, first.start)
             : null;
+        const departureTime = origin.readyMoment?.date === date ? origin.readyMoment.time : null;
+        const departureTimeZone =
+          origin.readyMoment?.timeZone ??
+          origin.location?.metadata?.timeZone ??
+          first.start?.timeZone ??
+          homeTimeZone;
         edges.push({
           date,
           from: origin.sourceId,
@@ -132,6 +172,13 @@ export function buildDayConnections(
           mode,
           manualDurationMinutes,
           key: exit && entrance && isRoutableMode(mode) ? routeKey(mode, exit, entrance) : null,
+          transitKey:
+            exit && entrance && mode === "transit" && manualDurationMinutes == null
+              ? transitRouteKey(exit, entrance, date, departureTime, departureTimeZone)
+              : null,
+          departureDate: date,
+          departureTime,
+          departureTimeZone,
           availableMs,
         });
       }
@@ -162,6 +209,12 @@ export function buildDayConnections(
         effectiveEnd && effectiveEnd.date === date && next.start
           ? compareLocalMoments(effectiveEnd, next.start)
           : null;
+      const departureTime = effectiveEnd?.date === date ? effectiveEnd.time : null;
+      const departureTimeZone =
+        effectiveEnd?.timeZone ??
+        exitLoc?.metadata?.timeZone ??
+        next.start?.timeZone ??
+        homeTimeZone;
       edges.push({
         date,
         from: stop.id,
@@ -177,6 +230,13 @@ export function buildDayConnections(
         mode,
         manualDurationMinutes,
         key: exit && entrance && isRoutableMode(mode) ? routeKey(mode, exit, entrance) : null,
+        transitKey:
+          exit && entrance && mode === "transit" && manualDurationMinutes == null
+            ? transitRouteKey(exit, entrance, date, departureTime, departureTimeZone)
+            : null,
+        departureDate: date,
+        departureTime,
+        departureTimeZone,
         availableMs,
       });
     }
@@ -357,10 +417,14 @@ export async function calculateBatch<
 function describeLeg(
   edge: Connection,
   route: CalculatedRoute | undefined,
-  { loading, failed, routingSupported, enabled, online }: {
+  transitRoute: TransitRoute | undefined,
+  { loading, failed, transitLoading, transitFailed, routingSupported, transitSupported, enabled, online }: {
     loading: boolean;
     failed: boolean;
+    transitLoading: boolean;
+    transitFailed: boolean;
     routingSupported: boolean;
+    transitSupported: boolean;
     enabled: boolean;
     online: boolean;
   },
@@ -376,9 +440,25 @@ function describeLeg(
     if (edge.manualDurationMinutes != null && edge.manualDurationMinutes > 0) {
       status = "manual";
       durationSeconds = edge.manualDurationMinutes * 60;
-    } else {
+    } else if (!edge.exit || !edge.entrance) {
+      status = "missing_location";
+      missingReason = "missing_location";
+    } else if (transitRoute) {
+      status = "estimated";
+      durationSeconds = transitRoute.durationSeconds;
+    } else if (transitLoading) {
+      status = "loading";
+    } else if (transitFailed) {
+      status = "failed";
+      missingReason = "route_failed";
+    } else if (!transitSupported) {
       status = "disabled";
       missingReason = "routing_disabled";
+    } else if (!online) {
+      status = "disabled";
+      missingReason = "offline";
+    } else {
+      status = "loading";
     }
   } else if (!edge.exit || !edge.entrance) {
     status = "missing_location";
@@ -417,6 +497,7 @@ function describeLeg(
     mode: edge.mode,
     manualDurationMinutes: edge.manualDurationMinutes,
     route,
+    transitRoute,
     durationSeconds,
     distanceMeters,
     status,
@@ -462,6 +543,10 @@ export function useDayTravel(
   const [failedKeys, setFailedKeys] = useState<Set<string>>(new Set());
   const [loadingKeys, setLoadingKeys] = useState<Set<string>>(new Set());
   const cache = useRef(new Map<string, CalculatedRoute>());
+  const [transitResults, setTransitResults] = useState<Map<string, TransitRoute>>(new Map());
+  const [transitFailedKeys, setTransitFailedKeys] = useState<Set<string>>(new Set());
+  const [transitLoadingKeys, setTransitLoadingKeys] = useState<Set<string>>(new Set());
+  const transitCache = useRef(new Map<string, TransitRoute>());
   const latestSnapshotRef = useRef(snapshot);
   useEffect(() => {
     latestSnapshotRef.current = snapshot;
@@ -469,6 +554,7 @@ export function useDayTravel(
 
   const tripId = snapshot?.trip.id;
   const routingSupported = Boolean(config?.capabilities.routing);
+  const transitSupported = Boolean(config?.capabilities.transitRouting);
 
   const preferenceMap = useMemo(() => {
     const map = new Map<string, TravelChoiceInput>();
@@ -603,6 +689,90 @@ export function useDayTravel(
     };
   }, [api, tripId, active, online, edges, saved]);
 
+  // Fetch public transit previews on demand only for legs explicitly set to "transit" without a manual override.
+  useEffect(() => {
+    if (!tripId || !transitSupported || !online) {
+      return;
+    }
+    const transitEdges = edges.filter(
+      (edge): edge is Connection & { exit: Coordinates; entrance: Coordinates; transitKey: string } =>
+        edge.mode === "transit" &&
+        edge.manualDurationMinutes == null &&
+        Boolean(edge.transitKey) &&
+        Boolean(edge.exit) &&
+        Boolean(edge.entrance),
+    );
+    if (transitEdges.length === 0) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function runTransit() {
+      const store = transitCache.current;
+      const pendingEdges = transitEdges.filter((edge) => !store.has(edge.transitKey));
+      if (pendingEdges.length === 0) {
+        setTransitLoadingKeys(new Set());
+        return;
+      }
+      setTransitLoadingKeys(new Set(pendingEdges.map((edge) => edge.transitKey)));
+
+      for (const edge of pendingEdges) {
+        if (signal.aborted) break;
+        if (store.has(edge.transitKey)) continue;
+        try {
+          const { route } = await api.previewTransitRoute(
+            {
+              from: { latitude: edge.exit[1], longitude: edge.exit[0] },
+              to: { latitude: edge.entrance[1], longitude: edge.entrance[0] },
+              departureDate: edge.departureDate,
+              ...(edge.departureTime ? { departureTime: edge.departureTime } : {}),
+              ...(edge.departureTimeZone ? { timeZone: edge.departureTimeZone } : {}),
+            },
+            signal,
+          );
+          if (signal.aborted) return;
+          store.set(edge.transitKey, route);
+          if (store.size > 128) store.delete(store.keys().next().value!);
+          setTransitResults(new Map(store));
+          setTransitFailedKeys((prev) => {
+            if (!prev.has(edge.transitKey)) return prev;
+            const next = new Set(prev);
+            next.delete(edge.transitKey);
+            return next;
+          });
+        } catch (error) {
+          if (signal.aborted) return;
+          setTransitFailedKeys((prev) => {
+            const next = new Set(prev);
+            next.add(edge.transitKey);
+            return next;
+          });
+          if (isApiError(error) && (error.status === 429 || error.status === 503)) {
+            break;
+          }
+        } finally {
+          if (!signal.aborted) {
+            setTransitLoadingKeys((prev) => {
+              if (!prev.has(edge.transitKey)) return prev;
+              const next = new Set(prev);
+              next.delete(edge.transitKey);
+              return next;
+            });
+          }
+        }
+      }
+      if (!signal.aborted) {
+        setTransitLoadingKeys(new Set());
+      }
+    }
+
+    const timer = window.setTimeout(() => void runTransit(), 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, tripId, transitSupported, online, edges]);
+
   const { legs, legsByPairKey, legsByDate } = useMemo(() => {
     const byFrom: Record<string, TravelLeg> = {};
     const byPair = new Map<string, TravelLeg>();
@@ -614,11 +784,20 @@ export function useDayTravel(
         isRoutableMode(edge.mode) && edge.key && cacheId
           ? results.get(cacheId) ?? saved.get(edge.key)
           : undefined;
+      const transitRoute =
+        edge.mode === "transit" && edge.transitKey
+          ? transitResults.get(edge.transitKey)
+          : undefined;
 
-      const leg = describeLeg(edge, route, {
+      const leg = describeLeg(edge, route, transitRoute, {
         loading: Boolean(active && online && cacheId && loadingKeys.has(cacheId)),
         failed: Boolean(cacheId && failedKeys.has(cacheId)),
+        transitLoading: Boolean(
+          transitSupported && online && edge.transitKey && transitLoadingKeys.has(edge.transitKey),
+        ),
+        transitFailed: Boolean(edge.transitKey && transitFailedKeys.has(edge.transitKey)),
         routingSupported,
+        transitSupported,
         enabled,
         online,
       });
@@ -631,7 +810,22 @@ export function useDayTravel(
     }
 
     return { legs: byFrom, legsByPairKey: byPair, legsByDate: byDate };
-  }, [edges, results, saved, tripId, active, loadingKeys, failedKeys, routingSupported, enabled, online]);
+  }, [
+    edges,
+    results,
+    saved,
+    transitResults,
+    tripId,
+    active,
+    loadingKeys,
+    failedKeys,
+    transitLoadingKeys,
+    transitFailedKeys,
+    routingSupported,
+    transitSupported,
+    enabled,
+    online,
+  ]);
 
   const estimatePreviewLegs = useCallback<EstimatePreviewLegs>(async (previewEdges, signal) => {
     const legs = new Map<string, TravelLeg>();
@@ -645,16 +839,38 @@ export function useDayTravel(
           // A failed preview still offers manual time and other travel modes.
         }
       }
-      legs.set(travelPairKey(edge.fromEndpoint, edge.toEndpoint), describeLeg(edge, route, {
+      let transitRoute = edge.transitKey ? transitCache.current.get(edge.transitKey) : undefined;
+      if (!transitRoute && edge.transitKey && edge.exit && edge.entrance && transitSupported && online) {
+        try {
+          const response = await api.previewTransitRoute(
+            {
+              from: { latitude: edge.exit[1], longitude: edge.exit[0] },
+              to: { latitude: edge.entrance[1], longitude: edge.entrance[0] },
+              departureDate: edge.departureDate,
+              ...(edge.departureTime ? { departureTime: edge.departureTime } : {}),
+              ...(edge.departureTimeZone ? { timeZone: edge.departureTimeZone } : {}),
+            },
+            signal,
+          );
+          transitRoute = response.route;
+          transitCache.current.set(edge.transitKey, transitRoute);
+        } catch {
+          // A failed transit preview still offers manual duration and Directions handoff.
+        }
+      }
+      legs.set(travelPairKey(edge.fromEndpoint, edge.toEndpoint), describeLeg(edge, route, transitRoute, {
         loading: false,
         failed: Boolean(key && active && online && !route),
+        transitLoading: false,
+        transitFailed: Boolean(edge.transitKey && transitSupported && online && !transitRoute),
         routingSupported,
+        transitSupported,
         enabled,
         online,
       }));
     }));
     return legs;
-  }, [active, api, enabled, online, routingSupported, saved, tripId]);
+  }, [active, api, enabled, online, routingSupported, transitSupported, saved, tripId]);
 
   const setTravelPreference = useCallback(
     async (
@@ -669,7 +885,14 @@ export function useDayTravel(
       const key = travelPairKey(fromEndpoint, toEndpoint);
       const nextChoice: TravelChoiceInput = {
         mode,
-        manualDurationMinutes: mode === "transit" ? (manualDurationMinutes ?? 20) : null,
+        manualDurationMinutes:
+          mode === "transit"
+            ? manualDurationMinutes !== undefined
+              ? manualDurationMinutes
+              : transitSupported
+                ? null
+                : 20
+            : null,
       };
       setLocalOverridesByTrip((prev) => ({
         ...prev,
@@ -714,7 +937,7 @@ export function useDayTravel(
         }
       }
     },
-    [api, canEdit, online, onSnapshotUpdated, onPreferenceError],
+    [api, canEdit, online, transitSupported, onSnapshotUpdated, onPreferenceError],
   );
 
   // Backwards-compatible convenience wrapper used by existing callers

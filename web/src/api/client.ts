@@ -22,6 +22,8 @@ import type {
   PinnedLocation,
   RouteRequest,
   RouteResponse,
+  TransitRouteRequest,
+  TransitRouteResponse,
   SaveRouteRequest,
   SavedPlaceMutation,
   SavedRouteMutation,
@@ -317,12 +319,27 @@ export function createApiClient(config: ApiClientConfig) {
       return mapQuery("places", params, signal);
     },
 
-    getMapPlaceDetail(sourceId: string, signal: AbortSignal): Promise<PinnedLocation> {
-      return mapQuery("places/detail", { sourceId }, signal);
+    getMapPlaceDetail(
+      query: string | NonNullable<paths["/api/v1/maps/places/detail"]["get"]["parameters"]["query"]>,
+      signal: AbortSignal,
+    ): Promise<PinnedLocation> {
+      const params = typeof query === "string" ? { sourceId: query } : query;
+      return mapQuery("places/detail", params, signal);
+    },
+
+    discoverMapLandmarks(
+      params: NonNullable<paths["/api/v1/maps/landmarks"]["get"]["parameters"]["query"]>,
+      signal: AbortSignal,
+    ): Promise<MapSearchResponse> {
+      return mapQuery("landmarks", params, signal);
     },
 
     calculateRoute(body: RouteRequest, signal: AbortSignal): Promise<RouteResponse> {
       return requestJson("/api/v1/routes", { method: "POST", body, signal, provider: true });
+    },
+
+    previewTransitRoute(body: TransitRouteRequest, signal: AbortSignal): Promise<TransitRouteResponse> {
+      return requestJson("/api/v1/maps/transit", { method: "POST", body, signal, provider: true });
     },
 
     writeSavedPlace(

@@ -8,6 +8,7 @@ import {
 } from "../api/types";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { Attribution } from "./maps/Attribution";
+import { PlaceThumbnail } from "./maps/PlaceThumbnail";
 import {
   diffIsoDays,
   findBookingTimeDiscrepancy,
@@ -229,6 +230,12 @@ export function StopCard({
           </div>
 
           <div className="stop-card-header-tools">
+            <PlaceThumbnail
+              src={stop.location?.metadata?.enrichment?.imageUrl}
+              alt={stop.title}
+              size="sm"
+              className="mr-1"
+            />
             {directionsUrl && (
               <a
                 href={directionsUrl}

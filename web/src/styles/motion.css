@@ -231,7 +231,9 @@
  * ========================================================================== */
 
 .plan-stage--island {
-  transition: --plan-width var(--duration-base) var(--ease-out-quart);
+  transition:
+    --plan-width var(--duration-base) var(--ease-out-quart),
+    --plan-collapse var(--duration-base) var(--ease-out-quart);
 }
 
 .plan-stage--island :is(
@@ -242,15 +244,15 @@
 }
 
 .plan-stage--island .plan-panel--left {
-  animation: illuc-panel-in var(--duration-base) var(--ease-out-quart) both;
+  animation: illuc-panel-in var(--duration-base) var(--ease-out-quart) backwards;
 }
 
 .plan-edge-pill--left {
-  animation: illuc-slide-from-left var(--duration-fast) var(--ease-out-quart) both;
+  animation: illuc-slide-from-left var(--duration-fast) var(--ease-out-quart) backwards;
 }
 
 .plan-map-edge-toggle {
-  animation: illuc-slide-from-right-centered var(--duration-fast) var(--ease-out-quart) both;
+  animation: illuc-slide-from-right-centered var(--duration-fast) var(--ease-out-quart) backwards;
 }
 
 .plan-inspector-card,

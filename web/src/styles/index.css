@@ -1651,9 +1651,9 @@
 .saved-split-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 14px 8px;
-  margin-inline: -8px;
+  gap: 12px;
+  padding: 12px 10px;
+  margin-inline: -10px;
   border-bottom: 1px solid var(--color-divider);
   border-radius: 16px;
   transition: background-color var(--transition-fast);
@@ -1667,6 +1667,10 @@
   background: var(--color-surface-subtle);
 }
 
+.saved-split-row:hover .place-thumb-img {
+  transform: scale(1.04);
+}
+
 .saved-split-row--selected {
   background: var(--color-surface-subtle);
   border-bottom-color: transparent;
@@ -1677,7 +1681,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .saved-split-select {
@@ -1690,6 +1694,7 @@
   background: transparent;
   color: inherit;
   text-align: left;
+  cursor: pointer;
 }
 
 .saved-split-copy {
@@ -1697,8 +1702,8 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 2px;
+  gap: 3px;
+  padding-top: 1px;
 }
 
 .saved-split-title {
@@ -1731,6 +1736,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.saved-split-row--has-photo .saved-split-inline-action {
+  padding-left: 68px;
 }
 
 .saved-place-inline-add,
@@ -1917,13 +1926,13 @@
   opacity: 0.86;
 }
 
-/* Map bookmark pin glyph and selected POI label pill */
+/* Map bookmark pin glyph and circular medallion / POI labels */
 .map-poi-pin-bookmark {
   fill: #ffffff;
   stroke: none;
 }
 
-.map-canvas .map-marker.map-marker--poi:not([data-name=""])::after {
+.map-canvas .map-marker.map-marker--teardrop:not([data-name=""])::after {
   left: 50%;
   right: auto;
   top: -8px;
@@ -1933,11 +1942,51 @@
   border: 1px solid var(--color-divider);
 }
 
-.map-canvas .map-marker.map-marker--saved:not(.map-marker--selected) {
+.map-canvas .map-marker:not(.map-marker--teardrop):not([data-name=""])::after {
+  left: 50%;
+  right: auto;
+  top: calc(100% + 5px);
+  transform: translateX(-50%);
+  max-width: 148px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  background: rgba(255, 255, 255, 0.9);
+  color: #18262e;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  box-shadow: 0 2px 7px rgba(15, 15, 15, 0.14);
+}
+
+.map-viewport[data-map-base="Midnight"] .map-canvas .map-marker:not(.map-marker--teardrop):not([data-name=""])::after,
+.map-viewport[data-map-base="Graphite"] .map-canvas .map-marker:not(.map-marker--teardrop):not([data-name=""])::after {
+  background: rgba(20, 23, 30, 0.9);
+  color: #f5f7fa;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+}
+
+.map-canvas .map-marker:not(.map-marker--teardrop).map-marker--selected:not([data-name=""])::after {
+  background: #111111;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.18);
+  max-width: 196px;
+}
+
+.map-viewport[data-map-base="Midnight"] .map-canvas .map-marker:not(.map-marker--teardrop).map-marker--selected:not([data-name=""])::after,
+.map-viewport[data-map-base="Graphite"] .map-canvas .map-marker:not(.map-marker--teardrop).map-marker--selected:not([data-name=""])::after {
+  background: #fafafa;
+  color: #111111;
+  border-color: rgba(17, 17, 17, 0.12);
+}
+
+.map-canvas .map-marker.map-marker--teardrop.map-marker--saved:not(.map-marker--selected) {
   transform-origin: 50% 88%;
 }
 
-.map-canvas .map-marker.map-marker--saved:not(.map-marker--selected) .map-poi-pin-svg {
+.map-canvas .map-marker.map-marker--teardrop.map-marker--saved:not(.map-marker--selected) .map-poi-pin-svg {
   width: 32px;
   height: 39px;
 }
@@ -2580,8 +2629,8 @@
 .travel-leg-menu {
   position: fixed;
   z-index: 80;
-  width: min(260px, calc(100vw - 24px));
-  max-height: min(62dvh, 420px);
+  width: min(296px, calc(100vw - 24px));
+  max-height: min(68dvh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;

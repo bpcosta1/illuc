@@ -375,6 +375,7 @@ export function TripItineraryTab({
                     conflictKept={Boolean(originIssue && keptConflicts?.has(originIssue.id))}
                     canEdit={canEdit}
                     routingAvailable={routingAvailable}
+                    transitAvailable={Boolean(mapsConfig?.capabilities.transitRouting)}
                     autoEnabled={autoTravelEnabled}
                     onSetMode={onSetTravelMode}
                     onEditStop={onEdit}
@@ -495,6 +496,7 @@ export function TripItineraryTab({
                                 )}
                                 canEdit={canEdit}
                                 routingAvailable={routingAvailable}
+                                transitAvailable={Boolean(mapsConfig?.capabilities.transitRouting)}
                                 autoEnabled={autoTravelEnabled}
                                 onSetMode={onSetTravelMode}
                                 onEditStop={onEdit}

@@ -3,6 +3,10 @@ const credits: Record<string, string> = {
   "OpenFreeMap": "https://openfreemap.org/",
   "© OpenMapTiles": "https://openmaptiles.org/",
   "© OpenStreetMap contributors": "https://www.openstreetmap.org/copyright",
+  "Wikipedia": "https://www.wikipedia.org/",
+  "Wikimedia Commons": "https://commons.wikimedia.org/",
+  "Wikidata": "https://www.wikidata.org/",
+  "Transitous": "https://transitous.org/sources/",
 };
 
 export function Attribution({ labels }: { labels?: string[] }) {

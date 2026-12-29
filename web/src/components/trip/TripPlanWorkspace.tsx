@@ -22,6 +22,7 @@ import type {
   MapsConfig,
   PinnedLocation,
   PlaceCollection,
+  PlaceEnrichment,
   RouteMode,
   SavedPlace,
   StopCategory,
@@ -50,6 +51,7 @@ import {
   resolvePrecedingOriginForStop,
   useMapRequest,
   type Coordinates,
+  type MapBounds,
 } from "../../lib/maps";
 import {
   evaluateDaySchedule,
@@ -105,6 +107,7 @@ import {
   EditIcon,
   FitPinsIcon,
   GlobeIcon,
+  HeartIcon,
   ListIcon,
   MapIcon,
   FolderIcon,
@@ -133,12 +136,22 @@ import {
   type MapCanvasControls,
   type MapLines,
   type MapPin,
+  type MapViewportSnapshot,
 } from "../maps/MapCanvas";
+import {
+  buildPlanModePins,
+  buildSavedModePins,
+  findMatchingSavedPlaceForStop,
+  resolveSavedPlaceImageUrl,
+  resolveStopImageUrl,
+} from "../../lib/mapPinLayout";
 import {
   isUndatedEmptyTrip,
   type PhoneWorkspaceView,
 } from "../../lib/tripWorkspaceNav";
 import { PlaceEditor } from "../maps/PlaceEditor";
+import { PlaceEnrichmentCard } from "../maps/PlaceEnrichmentCard";
+import { PlaceThumbnail } from "../maps/PlaceThumbnail";
 import { resolveDayOrigin, type ResolvedDayOrigin } from "../../lib/dayOrigin";
 import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
@@ -268,6 +281,46 @@ type PlaceToast =
     };
 
 const noPlaces: SavedPlace[] = [];
+const MAX_BACKGROUND_TRIP_ENRICHMENTS = 16;
+
+function isGenericPlaceName(name?: string | null): boolean {
+  const normalized = (name ?? "").trim().toLowerCase();
+  return !normalized || normalized === "dropped pin" || normalized === "new pin";
+}
+
+function landmarkCacheKey(name: string, latitude: number, longitude: number): string {
+  return `${name.trim().toLowerCase()}|${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+}
+
+function quantizeLandmarkBounds(bounds: MapBounds): { bounds: MapBounds; key: string } {
+  const step = 0.02;
+  const south = Math.max(-90, Math.floor(bounds.south / step) * step);
+  const west = Math.max(-180, Math.floor(bounds.west / step) * step);
+  const north = Math.min(90, Math.ceil(bounds.north / step) * step);
+  const east = Math.min(180, Math.ceil(bounds.east / step) * step);
+  const quantized: MapBounds = {
+    west: Number(west.toFixed(4)),
+    south: Number(south.toFixed(4)),
+    east: Number(east.toFixed(4)),
+    north: Number(north.toFixed(4)),
+  };
+  return {
+    bounds: quantized,
+    key: `${quantized.south.toFixed(2)},${quantized.west.toFixed(2)},${quantized.north.toFixed(2)},${quantized.east.toFixed(2)}`,
+  };
+}
+
+function preloadPlaceImage(url?: string) {
+  if (!url || typeof Image === "undefined") return;
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.src = url;
+  } catch {
+    // Ignore preload failures in headless/test environments.
+  }
+}
 
 function visibleStops(days: TripDaySlot[], selectedDay: string) {
   return selectedDay === "all" ? days : days.filter((day) => day.date === selectedDay);
@@ -458,7 +511,7 @@ export function TripPlanWorkspace({
 
   const [mapPhase, setMapPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [mapCameraView, setMapCameraView] = useState<MapCameraView>({ pitch: 0, bearing: 0 });
-  const [styleFailed, setStyleFailed] = useState(false);
+  const [failedStyleKey, setFailedStyleKey] = useState<string | null>(null);
   const [pinMode, setPinMode] = useState(false);
   const [saveToast, setSaveToast] = useState<PlaceToast | null>(null);
 
@@ -570,6 +623,54 @@ export function TripPlanWorkspace({
 
   const [placeStatus, setPlaceStatus] = useState("");
   const [lookingUpAddress, setLookingUpAddress] = useState(false);
+  const [loadingPlaceDetail, setLoadingPlaceDetail] = useState(false);
+  const [settledDetailIds, setSettledDetailIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [stopEnrichmentCache, setStopEnrichmentCache] = useState<Record<string, PlaceEnrichment>>({});
+  const [savedEnrichmentCache, setSavedEnrichmentCache] = useState<Record<string, PlaceEnrichment>>({});
+  const [visibleLandmarkCandidates, setVisibleLandmarkCandidates] = useState<PinnedLocation[]>([]);
+  const [mapViewport, setMapViewport] = useState<MapViewportSnapshot | null>(null);
+  const [viewportLandmarksByKey, setViewportLandmarksByKey] = useState<
+    Record<string, PinnedLocation[]>
+  >({});
+  const [landmarkDetailCache, setLandmarkDetailCache] = useState<Record<string, PinnedLocation | null>>({});
+  const hydratedLandmarkKeysRef = useRef<Set<string>>(new Set());
+  const attemptedStopEnrichmentRef = useRef<Set<string>>(new Set());
+  const attemptedSavedEnrichmentRef = useRef<Set<string>>(new Set());
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const preloadQueueRef = useRef<
+    Array<
+      | {
+          key: string;
+          priority: number;
+          kind: "stop";
+          id: string;
+          location: NonNullable<ItineraryStop["location"]>;
+          query: Parameters<IllucApiClient["getMapPlaceDetail"]>[0];
+        }
+      | {
+          key: string;
+          priority: number;
+          kind: "saved";
+          id: string;
+          location: PinnedLocation;
+          query: Parameters<IllucApiClient["getMapPlaceDetail"]>[0];
+        }
+      | {
+          key: string;
+          priority: number;
+          kind: "landmark";
+          cacheKey: string;
+          location: PinnedLocation;
+          query: Parameters<IllucApiClient["getMapPlaceDetail"]>[0];
+        }
+    >
+  >([]);
+  const preloadQueuedKeysRef = useRef<Set<string>>(new Set());
+  const preloadInFlightKeysRef = useRef<Set<string>>(new Set());
+  const preloadDoneKeysRef = useRef<Set<string>>(new Set());
+  const preloadActiveCountRef = useRef(0);
+  const preloadControllerRef = useRef<AbortController | null>(null);
+  const tripPreloadCountRef = useRef(0);
   const [edit, setEdit] = useState<EditPlace>();
   const [addingSaved, setAddingSaved] = useState<SavedPlace>();
   const [targetDay, setTargetDay] = useState(defaultDay);
@@ -588,9 +689,12 @@ export function TripPlanWorkspace({
 
   const capabilities = config?.capabilities;
   const style = config?.style;
-  const useIndexStyle = style?.mode === "openfreemap" && !styleFailed;
+  const isOpenFreeMapStyle = style?.mode === "openfreemap";
+  const currentStyleKey = `${style?.mode ?? ""}:${style?.url ?? ""}`;
+  const styleFailed = failedStyleKey === currentStyleKey;
+  const useIndexStyle = isOpenFreeMapStyle && !styleFailed;
   const styleUrl = useIndexStyle ? indexStyleUrl : style?.url;
-  const darkMap = useIndexStyle ? isDarkMap(mapAppearance.base) : resolvedTheme === "dark";
+  const darkMap = isOpenFreeMapStyle ? isDarkMap(mapAppearance.base) : resolvedTheme === "dark";
   const usableStyle = style?.mode !== "disabled" && Boolean(style?.url);
   const mapVisible = mapOpen && usableStyle && basemap;
   const showMapControls = mapOpen && (wide || activePhoneView === "map");
@@ -839,91 +943,37 @@ export function TripPlanWorkspace({
   );
 
   const basePins = useMemo(() => {
+    const draftPoint = edit?.point && !edit.place ? edit.point : null;
     if (isSavedMode) {
-      const list: MapPin[] = filteredSavedEntries.map(({ place: saved, plannedMatches }) => ({
-        id: `saved:${saved.id}`,
-        title: saved.location.name,
-        position: [saved.location.longitude, saved.location.latitude],
-        label: "•",
-        color: "#111111",
-        variant: "poi",
-        poiSymbol: resolvePoiVisual(saved.location.metadata?.category).symbol,
-        saved: true,
-        cluster: !plannedMatches.length,
-      }));
-      if (place) {
-        const selectedPinId = selectedSavedPlace ? `saved:${selectedSavedPlace.id}` : "place";
-        if (!list.some((item) => item.id === selectedPinId)) {
-          list.push({
-            id: selectedPinId,
-            title: place.name,
-            position: [place.longitude, place.latitude],
-            label: "•",
-            color: "#111111",
-            variant: "poi",
-            poiSymbol: activePoiVisual?.symbol,
-            saved: Boolean(selectedSavedPlace),
-          });
-        }
-      }
-      if (edit?.point && !edit.place) {
-        list.push({ id: "draft", title: "New pin", position: edit.point, label: "+", color: "#333333" });
-      }
-      return list;
+      return buildSavedModePins({
+        filteredSavedEntries,
+        days,
+        online,
+        stopEnrichmentCache,
+        savedEnrichmentCache,
+        selectedPlace: place,
+        selectedSavedPlace,
+        activePoiSymbol: activePoiVisual?.symbol,
+        draftPoint,
+      });
     }
 
-    const list: MapPin[] = [];
-    for (const slot of mapDays) {
-      const dayIndex = days.indexOf(slot);
-      const color = dayColor(dayIndex);
-      const prefix = comparing ? `${dayIndex + 1}·` : "";
-      for (const { kind, stop } of continuationsByDate.get(slot.date) ?? []) {
-        const point = coordinates(stop.arrivalLocation);
-        if (kind === "arrival" && point) {
-          list.push({ id: `${stop.id}:arrival`, title: `${stop.title} arrival`, position: point,
-            label: `${prefix}A`, color });
-        }
-      }
-      for (const [index, stop] of slot.stops.entries()) {
-        const primary = coordinates(stop.location);
-        const arrival = coordinates(stop.arrivalLocation);
-        if (primary) list.push({ id: stop.id, title: stop.title, position: primary, label: `${prefix}${index + 1}`, color });
-        if (arrival && (!stop.end || stop.end.date === slot.date)) {
-          list.push({
-            id: `${stop.id}:arrival`,
-            title: `${stop.title} arrival`,
-            position: arrival,
-            label: `${prefix}${index + 1}${primary ? "b" : ""}`,
-            color,
-          });
-        }
-      }
-    }
-    if (selection && selectedStop && !list.some(pin => pin.id === selectedStop.id || pin.id === `${selectedStop.id}:arrival`)) {
-      const slot = days.find(day => day.date === selectedStop.dayDate);
-      const index = slot ? days.indexOf(slot) : 0;
-      const number = (slot?.stops.indexOf(selectedStop) ?? 0) + 1;
-      list.push({
-        id: selectedStop.id, title: selectedStop.title, position: selection.point,
-        label: comparing ? `${index + 1}·${number}` : String(number), color: dayColor(index),
-      });
-    }
-    if (place) {
-      list.push({
-        id: selectedSavedPlace ? `saved:${selectedSavedPlace.id}` : "place",
-        title: place.name,
-        position: [place.longitude, place.latitude],
-        label: "•",
-        color: "#111111",
-        variant: "poi",
-        poiSymbol: activePoiVisual?.symbol,
-        saved: Boolean(selectedSavedPlace),
-      });
-    }
-    if (edit?.point && !edit.place) {
-      list.push({ id: "draft", title: "New pin", position: edit.point, label: "+", color: "#333333" });
-    }
-    return list;
+    return buildPlanModePins({
+      days,
+      mapDays,
+      comparing,
+      continuationsByDate,
+      savedPlaces,
+      online,
+      stopEnrichmentCache,
+      savedEnrichmentCache,
+      selectedStop,
+      selection,
+      selectedPlace: place,
+      selectedSavedPlace,
+      activePoiSymbol: activePoiVisual?.symbol,
+      draftPoint,
+    });
   }, [
     isSavedMode,
     filteredSavedEntries,
@@ -931,7 +981,11 @@ export function TripPlanWorkspace({
     comparing,
     continuationsByDate,
     days,
+    savedPlaces,
     place,
+    online,
+    stopEnrichmentCache,
+    savedEnrichmentCache,
     selectedSavedPlace,
     activePoiVisual?.symbol,
     edit,
@@ -939,21 +993,113 @@ export function TripPlanWorkspace({
     selectedStop,
   ]);
 
+  const activeViewportLandmarkQuery = useMemo(() => {
+    if (!mapViewport) return null;
+    const { bounds, zoom } = mapViewport;
+    if (zoom < 10.2 || zoom > 17.8) return null;
+    const latSpan = bounds.north - bounds.south;
+    const lonSpan = bounds.east - bounds.west;
+    if (latSpan <= 0 || lonSpan <= 0 || latSpan > 4.5 || lonSpan > 4.5) return null;
+    return quantizeLandmarkBounds(bounds);
+  }, [mapViewport]);
+
+  const viewportLandmarks = useMemo(
+    () =>
+      activeViewportLandmarkQuery
+        ? (viewportLandmarksByKey[activeViewportLandmarkQuery.key] ?? [])
+        : [],
+    [activeViewportLandmarkQuery, viewportLandmarksByKey],
+  );
+
+  const landmarkPins = useMemo<MapPin[]>(() => {
+    if (!online || !capabilities?.placeEnrichment) return [];
+    const result: MapPin[] = [];
+    const seenWikidata = new Set<string>();
+    const seenNames = new Set<string>();
+
+    const tryPush = (detailed: PinnedLocation, cacheKey: string) => {
+      const imageUrl = detailed.metadata?.enrichment?.imageUrl;
+      if (!imageUrl) return;
+      const wikidataId = detailed.metadata?.enrichment?.wikidataId?.trim();
+      if (wikidataId && seenWikidata.has(wikidataId)) return;
+      const normName = detailed.name.trim().toLowerCase();
+      if (!normName || seenNames.has(normName)) return;
+      const point: Coordinates = [detailed.longitude, detailed.latitude];
+      const overlapsBase = basePins.some(
+        (pin) => nearbyDistanceMeters(pin.position, point) <= 75,
+      );
+      if (overlapsBase) return;
+      if (
+        place &&
+        nearbyDistanceMeters([place.longitude, place.latitude], point) <= 75
+      ) {
+        return;
+      }
+      const overlapsLandmark = result.some(
+        (pin) => nearbyDistanceMeters(pin.position, point) <= 80,
+      );
+      if (overlapsLandmark) return;
+
+      if (wikidataId) seenWikidata.add(wikidataId);
+      seenNames.add(normName);
+      result.push({
+        id: `landmark:${cacheKey}`,
+        title: detailed.name,
+        position: point,
+        label: "•",
+        color: "#111111",
+        variant: "landmark",
+        poiSymbol: resolvePoiVisual(detailed.metadata?.category).symbol,
+        imageUrl,
+      });
+    };
+
+    // Prioritize server-ranked notable landmarks first so global fame drives placement order.
+    for (const landmark of viewportLandmarks) {
+      const key = landmarkCacheKey(landmark.name, landmark.latitude, landmark.longitude);
+      const cached = landmarkDetailCache[key] ?? landmark;
+      tryPush(cached, key);
+    }
+
+    // Supplement with tile-discovered local landmarks at closer zoom levels.
+    for (const candidate of visibleLandmarkCandidates) {
+      const key = landmarkCacheKey(candidate.name, candidate.latitude, candidate.longitude);
+      const detailed = landmarkDetailCache[key];
+      if (!detailed) continue;
+      tryPush(detailed, key);
+    }
+
+    return result;
+  }, [
+    online,
+    capabilities?.placeEnrichment,
+    viewportLandmarks,
+    visibleLandmarkCandidates,
+    landmarkDetailCache,
+    basePins,
+    place,
+  ]);
+
   const pins = useMemo(() => [
+    ...landmarkPins,
     ...basePins,
     ...exploreResults.flatMap((location, index): MapPin[] =>
       place?.longitude === location.longitude && place.latitude === location.latitude ? [] : [{
         id: `explore:${index}`, title: location.name, position: [location.longitude, location.latitude],
         label: "•", color: "#375967", variant: "poi", poiSymbol: resolvePoiVisual(location.metadata?.category).symbol,
+        imageUrl: online ? location.metadata?.enrichment?.imageUrl : undefined,
       }]),
-  ], [basePins, exploreResults, place]);
+  ], [landmarkPins, basePins, exploreResults, place, online]);
 
   const { defaultFitPins, hasDistantEndpoints } = useMemo(
     () =>
       isSavedMode
-        ? { defaultFitPins: pins, hasDistantEndpoints: false }
-        : resolveCameraFitPins(pins, resolvedScope.distantPinIds),
-    [isSavedMode, pins, resolvedScope.distantPinIds],
+        ? { defaultFitPins: basePins, hasDistantEndpoints: false }
+        : resolveCameraFitPins(
+            pins.filter((pin) => pin.variant !== "landmark"),
+            resolvedScope.distantPinIds,
+          ),
+    [isSavedMode, basePins, pins, resolvedScope.distantPinIds],
   );
 
   const effectiveLegsByPairKey = useMemo(() => {
@@ -978,36 +1124,32 @@ export function TripPlanWorkspace({
     }
     return map;
   }, [effectiveLegsByPairKey, travelLegs]);
-  const travelCredits = Array.from(inbound.values()).flatMap((leg) => leg.route?.attribution ?? []);
+  const travelCredits = Array.from(inbound.values()).flatMap((leg) => [
+    ...(leg.route?.attribution ?? []),
+    ...(leg.transitRoute?.attribution ?? []),
+  ]);
 
   const lines = useMemo<MapLines>(() => {
     const features: MapLines["features"] = [];
     if (isSavedMode) {
       return { type: "FeatureCollection", features };
     }
+    const legCoordinates = (leg: TravelLeg | undefined) => {
+      if (!leg || leg.status !== "estimated" || leg.mode === "skip") return null;
+      if (leg.mode === "transit") return leg.transitRoute?.geometry.coordinates ?? null;
+      return leg.route?.geometry.coordinates ?? null;
+    };
     const routedDays = mapDays.filter((slot) =>
       slot.stops.some((stop) => {
-        const leg = inbound.get(stop.id);
-        return (
-          leg?.status === "estimated" &&
-          leg.mode !== "skip" &&
-          leg.mode !== "transit" &&
-          leg.route?.geometry.coordinates.some((points) => points.length >= 2)
-        );
+        const coords = legCoordinates(inbound.get(stop.id));
+        return Boolean(coords?.some((points) => points.length >= 2));
       }),
     );
     for (const [index, slot] of routedDays.entries()) {
       for (const stop of slot.stops) {
-        const leg = inbound.get(stop.id);
-        if (
-          !leg?.route ||
-          leg.status !== "estimated" ||
-          leg.mode === "skip" ||
-          leg.mode === "transit"
-        ) {
-          continue;
-        }
-        for (const points of leg.route.geometry.coordinates) {
+        const coords = legCoordinates(inbound.get(stop.id));
+        if (!coords) continue;
+        for (const points of coords) {
           if (points.length >= 2) {
             features.push(
               line(
@@ -1047,33 +1189,535 @@ export function TripPlanWorkspace({
 
   const handlePhaseChange = useCallback((next: "loading" | "ready" | "failed") => {
     if (next === "failed" && useIndexStyle) {
-      setStyleFailed(true);
+      setFailedStyleKey(currentStyleKey);
       return;
     }
     setMapPhase(next);
-  }, [useIndexStyle]);
+  }, [useIndexStyle, currentStyleKey]);
 
-  function silentlyEnrichSavedPlace(savedId: string, enrichedLocation: PinnedLocation) {
-    const latest = latestSnapshotRef.current;
-    const currentSaved = (latest.savedPlaces ?? noPlaces).find((item) => item.id === savedId);
-    if (!currentSaved || currentSaved.location.address) return;
-    void api
-      .writeSavedPlace(
-        latest.trip.id,
-        {
+  function mergeDetailedLocation(
+    base: PinnedLocation,
+    detail: PinnedLocation,
+  ): PinnedLocation {
+    const mergedAttribution = Array.from(
+      new Set([
+        ...(base.metadata?.attribution ?? []),
+        ...(detail.metadata?.attribution ?? []),
+      ]),
+    );
+    return {
+      ...base,
+      name: detail.name?.trim() || base.name,
+      address: detail.address?.trim() || base.address,
+      latitude: detail.latitude ?? base.latitude,
+      longitude: detail.longitude ?? base.longitude,
+      metadata: {
+        ...base.metadata,
+        ...detail.metadata,
+        category: detail.metadata?.category ?? base.metadata?.category,
+        timeZone: detail.metadata?.timeZone ?? base.metadata?.timeZone,
+        source: detail.metadata?.source ?? base.metadata?.source,
+        sourceId: detail.metadata?.sourceId ?? base.metadata?.sourceId,
+        attribution: mergedAttribution.length ? mergedAttribution : undefined,
+        enrichment: detail.metadata?.enrichment ?? base.metadata?.enrichment,
+      },
+    };
+  }
+
+  const enqueueSilentPersist = useCallback(
+    (task: () => Promise<TripSnapshot | null>) => {
+      persistQueueRef.current = persistQueueRef.current
+        .then(async () => {
+          const nextSnapshot = await task();
+          if (nextSnapshot) {
+            latestSnapshotRef.current = nextSnapshot;
+            onSilentSnapshot?.(nextSnapshot);
+          }
+        })
+        .catch(() => {
+          // Best-effort background persistence never surfaces errors to the user.
+        });
+    },
+    [onSilentSnapshot],
+  );
+
+  const persistStopEnrichment = useCallback(
+    (stopId: string, stopLoc: NonNullable<ItineraryStop["location"]>, detail: PinnedLocation) => {
+      const enrichment = detail.metadata?.enrichment;
+      if (!enrichment || !canEdit) return;
+      enqueueSilentPersist(async () => {
+        const latest = latestSnapshotRef.current;
+        const currentStop = latest.days
+          .flatMap((day) => day.stops)
+          .find((item) => item.id === stopId);
+        if (!currentStop?.location || currentStop.location.metadata?.enrichment) return null;
+        const mergedAttribution = Array.from(
+          new Set([
+            ...(stopLoc.metadata?.attribution ?? []),
+            ...(detail.metadata?.attribution ?? []),
+          ]),
+        );
+        const enrichedLocation = {
+          ...currentStop.location,
+          address: currentStop.location.address ?? detail.address,
+          metadata: {
+            ...currentStop.location.metadata,
+            ...detail.metadata,
+            category: currentStop.location.metadata?.category ?? detail.metadata?.category,
+            timeZone: currentStop.location.metadata?.timeZone ?? detail.metadata?.timeZone,
+            source: currentStop.location.metadata?.source ?? detail.metadata?.source,
+            sourceId: currentStop.location.metadata?.sourceId ?? detail.metadata?.sourceId,
+            attribution: mergedAttribution.length ? mergedAttribution : undefined,
+            enrichment,
+          },
+        };
+        const result = await api.updateStop(latest.trip.id, stopId, {
           expectedRevision: latest.trip.revision,
           location: enrichedLocation,
-          notes: currentSaved.notes ?? undefined,
-        },
-        savedId,
-      )
-      .then((result) => {
-        onSilentSnapshot?.(result.snapshot);
+        });
+        return result.snapshot;
+      });
+    },
+    [api, canEdit, enqueueSilentPersist],
+  );
+
+  const silentlyEnrichSavedPlace = useCallback(
+    (savedId: string, enrichedLocation: PinnedLocation) => {
+      enqueueSilentPersist(async () => {
+        const latest = latestSnapshotRef.current;
+        const currentSaved = (latest.savedPlaces ?? noPlaces).find((item) => item.id === savedId);
+        if (!currentSaved) return null;
+        const addsAddress = !currentSaved.location.address && Boolean(enrichedLocation.address);
+        const addsEnrichment =
+          !currentSaved.location.metadata?.enrichment &&
+          Boolean(enrichedLocation.metadata?.enrichment);
+        if (!addsAddress && !addsEnrichment) return null;
+        const result = await api.writeSavedPlace(
+          latest.trip.id,
+          {
+            expectedRevision: latest.trip.revision,
+            location: enrichedLocation,
+            notes: currentSaved.notes ?? undefined,
+          },
+          savedId,
+        );
+        return result.snapshot;
+      });
+    },
+    [api, enqueueSilentPersist],
+  );
+
+  const markDetailSettled = useCallback((key: string) => {
+    setSettledDetailIds((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!selectedStop || place || !online || !capabilities?.placeDetails) return;
+    const loc = selectedStop.location;
+    if (!loc || loc.latitude == null || loc.longitude == null) return;
+    const matchedSaved = findMatchingSavedPlaceForStop(selectedStop, savedPlaces);
+    if (
+      loc.metadata?.enrichment ||
+      stopEnrichmentCache[selectedStop.id] ||
+      matchedSaved?.location.metadata?.enrichment ||
+      (matchedSaved && savedEnrichmentCache[matchedSaved.id])
+    ) {
+      return;
+    }
+    if (attemptedStopEnrichmentRef.current.has(selectedStop.id)) return;
+
+    const query = loc.metadata?.sourceId
+      ? { sourceId: loc.metadata.sourceId }
+      : {
+          name: (loc.name || selectedStop.title).trim(),
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+        };
+    if (!("sourceId" in query) && isGenericPlaceName(query.name)) return;
+
+    attemptedStopEnrichmentRef.current.add(selectedStop.id);
+    const controller = new AbortController();
+    const stopId = selectedStop.id;
+    const stopLoc = loc;
+
+    void api
+      .getMapPlaceDetail(query, controller.signal)
+      .then((detail) => {
+        const enrichment = detail.metadata?.enrichment;
+        if (!enrichment) return;
+        preloadPlaceImage(enrichment.imageUrl);
+        setStopEnrichmentCache((prev) => ({ ...prev, [stopId]: enrichment }));
+        persistStopEnrichment(stopId, stopLoc, detail);
       })
       .catch(() => {
-        // Background enrichment is best-effort and never blocks or errors the user.
+        // Best-effort place detail lookup on stop inspection.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          markDetailSettled(`stop:${stopId}`);
+        }
       });
-  }
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    selectedStop,
+    place,
+    online,
+    capabilities?.placeDetails,
+    stopEnrichmentCache,
+    savedEnrichmentCache,
+    savedPlaces,
+    api,
+    persistStopEnrichment,
+    markDetailSettled,
+  ]);
+
+  useEffect(() => {
+    if (!selectedSavedPlace || !online || !capabilities?.placeDetails) return;
+    if (
+      selectedSavedPlace.location.metadata?.enrichment ||
+      savedEnrichmentCache[selectedSavedPlace.id]
+    ) {
+      return;
+    }
+    if (attemptedSavedEnrichmentRef.current.has(selectedSavedPlace.id)) return;
+    const savedLoc = selectedSavedPlace.location;
+    const query = savedLoc.metadata?.sourceId
+      ? { sourceId: savedLoc.metadata.sourceId }
+      : !isGenericPlaceName(savedLoc.name)
+        ? {
+            name: savedLoc.name.trim(),
+            latitude: savedLoc.latitude,
+            longitude: savedLoc.longitude,
+          }
+        : null;
+    if (!query) return;
+
+    attemptedSavedEnrichmentRef.current.add(selectedSavedPlace.id);
+    const controller = new AbortController();
+    const savedId = selectedSavedPlace.id;
+
+    void api
+      .getMapPlaceDetail(query, controller.signal)
+      .then((detail) => {
+        if (!detail.metadata?.enrichment && !detail.address) return;
+        preloadPlaceImage(detail.metadata?.enrichment?.imageUrl);
+        if (detail.metadata?.enrichment) {
+          const enrichment = detail.metadata.enrichment;
+          setSavedEnrichmentCache((prev) => ({ ...prev, [savedId]: enrichment }));
+        }
+        const merged = mergeDetailedLocation(savedLoc, detail);
+        setSelectedPlace((prev) =>
+          prev && prev.savedPlaceId === savedId ? { ...prev, location: merged } : prev,
+        );
+        if (canEdit) {
+          silentlyEnrichSavedPlace(savedId, merged);
+        }
+      })
+      .catch(() => {
+        // Best-effort on-demand enrichment for saved place selection.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          markDetailSettled(`saved:${savedId}`);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    selectedSavedPlace,
+    online,
+    capabilities?.placeDetails,
+    savedEnrichmentCache,
+    api,
+    canEdit,
+    setSelectedPlace,
+    silentlyEnrichSavedPlace,
+    markDetailSettled,
+  ]);
+
+  // Abort background preload queue only when unmounting or switching trips.
+  useEffect(() => {
+    const controller = new AbortController();
+    const queuedKeys = preloadQueuedKeysRef.current;
+    const inFlightKeys = preloadInFlightKeysRef.current;
+    preloadControllerRef.current = controller;
+    tripPreloadCountRef.current = 0;
+    return () => {
+      controller.abort();
+      preloadControllerRef.current = null;
+      preloadQueueRef.current = [];
+      queuedKeys.clear();
+      inFlightKeys.clear();
+      preloadActiveCountRef.current = 0;
+    };
+  }, [snapshot.trip.id]);
+
+  const drainPreloadQueue = useCallback(() => {
+    const controller = preloadControllerRef.current;
+    if (!controller || controller.signal.aborted) return;
+
+    while (preloadActiveCountRef.current < 3 && preloadQueueRef.current.length > 0) {
+      let bestIndex = 0;
+      for (let i = 1; i < preloadQueueRef.current.length; i += 1) {
+        if (preloadQueueRef.current[i]!.priority < preloadQueueRef.current[bestIndex]!.priority) {
+          bestIndex = i;
+        }
+      }
+      const task = preloadQueueRef.current.splice(bestIndex, 1)[0]!;
+      preloadQueuedKeysRef.current.delete(task.key);
+      if (preloadDoneKeysRef.current.has(task.key) || preloadInFlightKeysRef.current.has(task.key)) {
+        continue;
+      }
+      preloadInFlightKeysRef.current.add(task.key);
+      preloadActiveCountRef.current += 1;
+
+      void api
+        .getMapPlaceDetail(task.query, controller.signal)
+        .then((detail) => {
+          if (controller.signal.aborted) return;
+          if (task.kind === "landmark") {
+            const merged = mergeDetailedLocation(task.location, detail);
+            if (merged.metadata?.enrichment?.imageUrl) {
+              preloadPlaceImage(merged.metadata.enrichment.imageUrl);
+              setLandmarkDetailCache((prev) => ({ ...prev, [task.cacheKey]: merged }));
+            } else {
+              setLandmarkDetailCache((prev) => ({ ...prev, [task.cacheKey]: null }));
+            }
+            return;
+          }
+          const enrichment = detail.metadata?.enrichment;
+          if (!enrichment) return;
+          preloadPlaceImage(enrichment.imageUrl);
+          if (task.kind === "stop") {
+            setStopEnrichmentCache((prev) =>
+              prev[task.id] ? prev : { ...prev, [task.id]: enrichment },
+            );
+            persistStopEnrichment(task.id, task.location, detail);
+          } else {
+            setSavedEnrichmentCache((prev) =>
+              prev[task.id] ? prev : { ...prev, [task.id]: enrichment },
+            );
+            if (canEdit) {
+              silentlyEnrichSavedPlace(task.id, mergeDetailedLocation(task.location, detail));
+            }
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && task.kind === "landmark") {
+            setLandmarkDetailCache((prev) => ({ ...prev, [task.cacheKey]: null }));
+          }
+        })
+        .finally(() => {
+          preloadInFlightKeysRef.current.delete(task.key);
+          preloadActiveCountRef.current = Math.max(0, preloadActiveCountRef.current - 1);
+          if (!controller.signal.aborted) {
+            preloadDoneKeysRef.current.add(task.key);
+            if (task.kind === "stop") {
+              attemptedStopEnrichmentRef.current.add(task.id);
+              markDetailSettled(`stop:${task.id}`);
+            } else if (task.kind === "saved") {
+              attemptedSavedEnrichmentRef.current.add(task.id);
+              markDetailSettled(`saved:${task.id}`);
+            }
+            drainPreloadQueue();
+          }
+        });
+    }
+  }, [api, canEdit, markDetailSettled, persistStopEnrichment, silentlyEnrichSavedPlace]);
+
+  // Background pre-enrichment for unenriched trip stops & saved places so thumbnails
+  // and circular photo map markers appear automatically without aborting sibling requests.
+  useEffect(() => {
+    if (!online || !capabilities?.placeDetails || !capabilities?.placeEnrichment) return;
+
+    const pushTask = (task: (typeof preloadQueueRef.current)[number]) => {
+      if (
+        preloadDoneKeysRef.current.has(task.key) ||
+        preloadInFlightKeysRef.current.has(task.key) ||
+        preloadQueuedKeysRef.current.has(task.key)
+      ) {
+        return;
+      }
+      if (tripPreloadCountRef.current >= MAX_BACKGROUND_TRIP_ENRICHMENTS) return;
+      tripPreloadCountRef.current += 1;
+      preloadQueuedKeysRef.current.add(task.key);
+      preloadQueueRef.current.push(task);
+    };
+
+    const enqueueStop = (stop: ItineraryStop, priority: number) => {
+      const loc = stop.location;
+      if (!loc || loc.latitude == null || loc.longitude == null) return;
+      if (loc.metadata?.enrichment) return;
+      if (attemptedStopEnrichmentRef.current.has(stop.id)) return;
+      const matchedSaved = findMatchingSavedPlaceForStop(stop, savedPlaces);
+      if (matchedSaved?.location.metadata?.enrichment) return;
+      const name = (loc.name || stop.title).trim();
+      if (!loc.metadata?.sourceId && isGenericPlaceName(name)) return;
+      pushTask({
+        key: `stop:${stop.id}`,
+        priority,
+        kind: "stop",
+        id: stop.id,
+        location: loc,
+        query: loc.metadata?.sourceId
+          ? { sourceId: loc.metadata.sourceId }
+          : { name, latitude: loc.latitude, longitude: loc.longitude },
+      });
+    };
+
+    for (const slot of mapDays) {
+      for (const stop of slot.stops) enqueueStop(stop, 0);
+    }
+    for (const saved of savedPlaces) {
+      if (saved.location.metadata?.enrichment) continue;
+      if (attemptedSavedEnrichmentRef.current.has(saved.id)) continue;
+      const name = saved.location.name.trim();
+      if (!saved.location.metadata?.sourceId && isGenericPlaceName(name)) continue;
+      pushTask({
+        key: `saved:${saved.id}`,
+        priority: 1,
+        kind: "saved",
+        id: saved.id,
+        location: saved.location,
+        query: saved.location.metadata?.sourceId
+          ? { sourceId: saved.location.metadata.sourceId }
+          : { name, latitude: saved.location.latitude, longitude: saved.location.longitude },
+      });
+    }
+    for (const slot of days) {
+      for (const stop of slot.stops) enqueueStop(stop, 2);
+    }
+
+    drainPreloadQueue();
+  }, [
+    online,
+    capabilities?.placeDetails,
+    capabilities?.placeEnrichment,
+    mapDays,
+    days,
+    savedPlaces,
+    drainPreloadQueue,
+  ]);
+
+  // Pre-load verified photos for the most prominent landmarks visible in the map viewport
+  // without aborting in-flight requests when sibling pins update or camera settles.
+  useEffect(() => {
+    if (
+      !online ||
+      !capabilities?.placeDetails ||
+      !capabilities?.placeEnrichment ||
+      !visibleLandmarkCandidates.length
+    ) {
+      return;
+    }
+
+    for (const candidate of visibleLandmarkCandidates) {
+      if (isGenericPlaceName(candidate.name)) continue;
+      const cacheKey = landmarkCacheKey(candidate.name, candidate.latitude, candidate.longitude);
+      const taskKey = `landmark:${cacheKey}`;
+      if (
+        preloadDoneKeysRef.current.has(taskKey) ||
+        preloadInFlightKeysRef.current.has(taskKey) ||
+        preloadQueuedKeysRef.current.has(taskKey)
+      ) {
+        continue;
+      }
+      preloadQueuedKeysRef.current.add(taskKey);
+      preloadQueueRef.current.push({
+        key: taskKey,
+        priority: 0,
+        kind: "landmark",
+        cacheKey,
+        location: candidate,
+        query: {
+          name: candidate.name.trim(),
+          latitude: candidate.latitude,
+          longitude: candidate.longitude,
+        },
+      });
+    }
+
+    drainPreloadQueue();
+  }, [
+    online,
+    capabilities?.placeDetails,
+    capabilities?.placeEnrichment,
+    visibleLandmarkCandidates,
+    drainPreloadQueue,
+  ]);
+
+  // Dynamically discover globally ranked landmarks for the current city/neighborhood viewport
+  // so major spots appear immediately from overview zoom with verified Wikimedia photos.
+  useEffect(() => {
+    if (
+      !online ||
+      !capabilities?.placeEnrichment ||
+      !activeViewportLandmarkQuery ||
+      typeof api.discoverMapLandmarks !== "function"
+    ) {
+      return;
+    }
+    const { bounds: quantized, key } = activeViewportLandmarkQuery;
+    if (Object.hasOwn(viewportLandmarksByKey, key)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void api
+      .discoverMapLandmarks(
+        {
+          west: quantized.west,
+          south: quantized.south,
+          east: quantized.east,
+          north: quantized.north,
+          limit: 24,
+        },
+        controller.signal,
+      )
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const results = response.results ?? [];
+        setViewportLandmarksByKey((prev) => {
+          const keys = Object.keys(prev);
+          const next = keys.length >= 40 ? Object.fromEntries(keys.slice(1).map((k) => [k, prev[k]!])) : { ...prev };
+          next[key] = results;
+          return next;
+        });
+        if (results.length > 0) {
+          setLandmarkDetailCache((prev) => {
+            const next = { ...prev };
+            let changed = false;
+            for (const item of results) {
+              preloadPlaceImage(item.metadata?.enrichment?.imageUrl);
+              const cacheKey = landmarkCacheKey(item.name, item.latitude, item.longitude);
+              preloadDoneKeysRef.current.add(`landmark:${cacheKey}`);
+              if (!next[cacheKey]) {
+                next[cacheKey] = item;
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
+      })
+      .catch(() => {
+        // Keep previously displayed landmarks or tile-discovered landmarks on transient errors.
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [api, online, capabilities?.placeEnrichment, activeViewportLandmarkQuery, viewportLandmarksByKey]);
 
   function startBackgroundReverseLookup(
     token: number,
@@ -1097,32 +1741,44 @@ export function TripPlanWorkspace({
         const active = selectedPlaceRef.current;
         if (!active || active.token !== token) return;
 
-        const baseLocation = active.location;
-        const resolvedName =
-          isDroppedPin && baseLocation.name === "Dropped pin"
-            ? match.name?.trim() || resolvedAddress || "Dropped pin"
-            : baseLocation.name;
-        const mergedAttribution = Array.from(
-          new Set([
-            ...(baseLocation.metadata?.attribution ?? []),
-            ...(match.metadata?.attribution ?? []),
-          ]),
-        );
-        const enriched: PinnedLocation = {
-          ...baseLocation,
-          name: resolvedName,
-          address: resolvedAddress || baseLocation.address,
-          metadata: {
-            ...match.metadata,
-            ...baseLocation.metadata,
-            timeZone: baseLocation.metadata?.timeZone ?? match.metadata?.timeZone,
-            attribution: mergedAttribution.length ? mergedAttribution : undefined,
-          },
+        const applyReverse = (current: PinnedLocation): PinnedLocation => {
+          const baseLocation: PinnedLocation = {
+            ...initialLocation,
+            ...current,
+            metadata: {
+              ...initialLocation.metadata,
+              ...current.metadata,
+              enrichment:
+                current.metadata?.enrichment ?? initialLocation.metadata?.enrichment,
+            },
+          };
+          const resolvedName =
+            isDroppedPin && baseLocation.name === "Dropped pin"
+              ? match.name?.trim() || resolvedAddress || "Dropped pin"
+              : baseLocation.name;
+          const mergedAttribution = Array.from(
+            new Set([
+              ...(baseLocation.metadata?.attribution ?? []),
+              ...(match.metadata?.attribution ?? []),
+            ]),
+          );
+          return {
+            ...baseLocation,
+            name: resolvedName,
+            address: resolvedAddress || baseLocation.address,
+            metadata: {
+              ...match.metadata,
+              ...baseLocation.metadata,
+              timeZone: baseLocation.metadata?.timeZone ?? match.metadata?.timeZone,
+              attribution: mergedAttribution.length ? mergedAttribution : undefined,
+            },
+          };
         };
 
+        const enriched = applyReverse(active.location);
         if (active.savedPlaceId) {
           setSelectedPlace((prev) =>
-            prev && prev.token === token ? { ...prev, location: enriched } : prev,
+            prev && prev.token === token ? { ...prev, location: applyReverse(prev.location) } : prev,
           );
           silentlyEnrichSavedPlace(active.savedPlaceId, enriched);
         } else {
@@ -1134,7 +1790,7 @@ export function TripPlanWorkspace({
             prev && prev.token === token
               ? {
                   ...prev,
-                  location: duplicate ? duplicate.location : enriched,
+                  location: duplicate ? duplicate.location : applyReverse(prev.location),
                   savedPlaceId: duplicate?.id,
                   visual: prev.visual ?? visual,
                 }
@@ -1156,6 +1812,7 @@ export function TripPlanWorkspace({
     request.cancel();
     setPlaceStatus("");
     setLookingUpAddress(false);
+    setLoadingPlaceDetail(false);
     setDayMenuPlace(null);
     setSaveToast(null);
     if (!wide) setPhoneView("map");
@@ -1169,16 +1826,73 @@ export function TripPlanWorkspace({
 
     onClearSelection();
 
-    const existing = findExistingSavedPlace(location, savedPlaces);
+    // Check if this landmark was already pre-loaded in our viewport landmark cache (0ms hit!).
+    const preloadedKey = landmarkCacheKey(location.name, location.latitude, location.longitude);
+    const preloadedLandmark = landmarkDetailCache[preloadedKey];
+    const resolvedLocation =
+      preloadedLandmark && !location.metadata?.enrichment
+        ? mergeDetailedLocation(location, preloadedLandmark)
+        : location;
+
+    const existing = findExistingSavedPlace(resolvedLocation, savedPlaces);
     if (existing) {
       placeTokenCounter.current += 1;
+      const token = placeTokenCounter.current;
+      const cachedSavedEnrichment = savedEnrichmentCache[existing.id];
+      const existingLoc =
+        cachedSavedEnrichment && !existing.location.metadata?.enrichment
+          ? {
+              ...existing.location,
+              metadata: { ...existing.location.metadata, enrichment: cachedSavedEnrichment },
+            }
+          : existing.location;
       setSelectedPlace({
-        token: placeTokenCounter.current,
-        location: existing.location,
+        token,
+        location: existingLoc,
         savedPlaceId: existing.id,
         visual,
         selection: undefined,
       });
+      const existingSourceId = existingLoc.metadata?.sourceId;
+      const existingQuery = existingSourceId
+        ? { sourceId: existingSourceId }
+        : !isGenericPlaceName(existingLoc.name)
+          ? {
+              name: existingLoc.name.trim(),
+              latitude: existingLoc.latitude,
+              longitude: existingLoc.longitude,
+            }
+          : null;
+      if (
+        !existingLoc.metadata?.enrichment &&
+        options?.fetchDetails &&
+        capabilities?.placeDetails &&
+        existingQuery &&
+        online
+      ) {
+        setLoadingPlaceDetail(true);
+        void request.run(
+          (signal) => api.getMapPlaceDetail(existingQuery, signal),
+          (result) => {
+            setLoadingPlaceDetail(false);
+            const active = selectedPlaceRef.current;
+            if (!active || active.token !== token) return;
+            preloadPlaceImage(result.metadata?.enrichment?.imageUrl);
+            if (result.metadata?.enrichment) {
+              const enrichment = result.metadata.enrichment;
+              setSavedEnrichmentCache((prev) => ({ ...prev, [existing.id]: enrichment }));
+            }
+            const merged = mergeDetailedLocation(active.location, result);
+            setSelectedPlace((prev) =>
+              prev && prev.token === token ? { ...prev, location: merged } : prev,
+            );
+            silentlyEnrichSavedPlace(existing.id, merged);
+          },
+          () => {
+            setLoadingPlaceDetail(false);
+          },
+        );
+      }
       return;
     }
 
@@ -1187,52 +1901,79 @@ export function TripPlanWorkspace({
     const isDroppedPin = Boolean(options?.isDroppedPin);
     setSelectedPlace({
       token,
-      location,
+      location: resolvedLocation,
       savedPlaceId: undefined,
       visual,
       isDroppedPin,
       selection: undefined,
     });
 
-    const sourceId = location.metadata?.sourceId;
-    if (options?.fetchDetails && capabilities?.placeDetails && sourceId && online) {
-      setLookingUpAddress(true);
+    if (resolvedLocation.metadata?.enrichment && resolvedLocation.address) {
+      return;
+    }
+
+    const sourceId = resolvedLocation.metadata?.sourceId;
+    const detailQuery = sourceId
+      ? { sourceId }
+      : !isDroppedPin && !isGenericPlaceName(resolvedLocation.name)
+        ? {
+            name: resolvedLocation.name.trim(),
+            latitude: resolvedLocation.latitude,
+            longitude: resolvedLocation.longitude,
+          }
+        : null;
+    if (
+      !resolvedLocation.metadata?.enrichment &&
+      options?.fetchDetails &&
+      capabilities?.placeDetails &&
+      detailQuery &&
+      online
+    ) {
+      setLookingUpAddress(!resolvedLocation.address);
+      setLoadingPlaceDetail(true);
       void request.run(
-        (signal) => api.getMapPlaceDetail(sourceId, signal),
+        (signal) => api.getMapPlaceDetail(detailQuery, signal),
         (result) => {
           setLookingUpAddress(false);
+          setLoadingPlaceDetail(false);
           const active = selectedPlaceRef.current;
           if (!active || active.token !== token) return;
+          preloadPlaceImage(result.metadata?.enrichment?.imageUrl);
+          const merged = mergeDetailedLocation(active.location, result);
           if (active.savedPlaceId) {
             setSelectedPlace((prev) =>
-              prev && prev.token === token ? { ...prev, location: result } : prev,
+              prev && prev.token === token ? { ...prev, location: merged } : prev,
             );
-            silentlyEnrichSavedPlace(active.savedPlaceId, result);
+            silentlyEnrichSavedPlace(active.savedPlaceId, merged);
           } else {
             const duplicate = findExistingSavedPlace(
-              result,
+              merged,
               latestSnapshotRef.current.savedPlaces ?? noPlaces,
             );
             setSelectedPlace((prev) =>
               prev && prev.token === token
                 ? {
                     ...prev,
-                    location: duplicate ? duplicate.location : result,
+                    location: duplicate ? duplicate.location : merged,
                     savedPlaceId: duplicate?.id,
                   }
                 : prev,
             );
           }
+          if (!merged.address) {
+            startBackgroundReverseLookup(token, merged, visual, isDroppedPin);
+          }
         },
         () => {
           setLookingUpAddress(false);
-          startBackgroundReverseLookup(token, location, visual, isDroppedPin);
+          setLoadingPlaceDetail(false);
+          startBackgroundReverseLookup(token, resolvedLocation, visual, isDroppedPin);
         },
       );
       return;
     }
 
-    startBackgroundReverseLookup(token, location, visual, isDroppedPin);
+    startBackgroundReverseLookup(token, resolvedLocation, visual, isDroppedPin);
   }
 
   function choosePlace(location: PinnedLocation) {
@@ -1241,7 +1982,7 @@ export function TripPlanWorkspace({
 
   function selectMapPoi(location: PinnedLocation, visual?: PoiVisual) {
     setPinMode(false);
-    selectCandidatePlace(location, visual);
+    selectCandidatePlace(location, visual, { fetchDetails: true });
   }
 
   function handleMapBackgroundClick() {
@@ -1250,6 +1991,7 @@ export function TripPlanWorkspace({
       request.cancel();
       setPlaceStatus("");
       setLookingUpAddress(false);
+      setLoadingPlaceDetail(false);
       setDayMenuPlace(null);
       setPlace(undefined);
     }
@@ -1278,6 +2020,47 @@ export function TripPlanWorkspace({
   }
 
   function selectPin(id: string) {
+    if (id.startsWith("landmark:")) {
+      const key = id.slice("landmark:".length);
+      const cached =
+        landmarkDetailCache[key] ??
+        viewportLandmarks.find(
+          (item) => landmarkCacheKey(item.name, item.latitude, item.longitude) === key,
+        );
+      if (cached) {
+        selectCandidatePlace(cached, resolvePoiVisual(cached.metadata?.category), {
+          fetchDetails: false,
+        });
+        const needsHydration =
+          online &&
+          capabilities?.placeDetails &&
+          !hydratedLandmarkKeysRef.current.has(key) &&
+          ((cached.metadata?.enrichment?.summary?.length ?? 0) < 110 || !cached.address);
+        if (needsHydration) {
+          hydratedLandmarkKeysRef.current.add(key);
+          const token = placeTokenCounter.current;
+          const detailQuery = cached.metadata?.sourceId
+            ? { sourceId: cached.metadata.sourceId }
+            : { name: cached.name.trim(), latitude: cached.latitude, longitude: cached.longitude };
+          void request.run(
+            (signal) => api.getMapPlaceDetail(detailQuery, signal),
+            (result) => {
+              const merged = mergeDetailedLocation(cached, result);
+              setLandmarkDetailCache((prev) => ({ ...prev, [key]: merged }));
+              const active = selectedPlaceRef.current;
+              if (!active || active.token !== token) return;
+              setSelectedPlace((prev) =>
+                prev && prev.token === token ? { ...prev, location: merged } : prev,
+              );
+            },
+            () => {
+              // Keep initial landmark preview intact on hydration failure.
+            },
+          );
+        }
+      }
+      return;
+    }
     if (id.startsWith("explore:")) {
       const result = exploreResults[Number(id.slice("explore:".length))];
       if (result) {
@@ -1306,12 +2089,20 @@ export function TripPlanWorkspace({
     const stop = days
       .flatMap((item) => item.stops)
       .find((item) => item.id === id || `${item.id}:arrival` === id);
-    const pin = pins.find((item) => item.id === id);
-    if (!stop || !pin) return;
+    const pin = pins.find(
+      (item) =>
+        item.id === id ||
+        item.occurrences?.some((occ) => occ.id === id || occ.stopId === id),
+    );
+    const targetPoint =
+      (id.endsWith(":arrival")
+        ? coordinates(stop?.arrivalLocation)
+        : coordinates(stop?.location)) ?? pin?.position;
+    if (!stop || !targetPoint) return;
     request.cancel();
     setPlace(undefined);
     setLookingUpAddress(false);
-    onMapSelect(stop, pin.position);
+    onMapSelect(stop, targetPoint);
   }
 
   function handleSavePlaceNow() {
@@ -1795,6 +2586,7 @@ export function TripPlanWorkspace({
                         conflictKept={Boolean(originIssue && keptConflicts?.has(originIssue.id))}
                         canEdit={canEdit}
                         routingAvailable={Boolean(capabilities?.routing)}
+                        transitAvailable={Boolean(capabilities?.transitRouting)}
                         autoEnabled={autoTravelEnabled}
                         onSetMode={onSetTravelMode}
                         onEditStop={onEditStop}
@@ -1887,6 +2679,44 @@ export function TripPlanWorkspace({
                             stopConflict ||
                               unrenderedStopIssues.some((issue) => !keptConflicts?.has(issue.id)),
                           );
+                          const stopImageUrl = resolveStopImageUrl(stop, {
+                            online,
+                            stopEnrichmentCache,
+                            savedEnrichmentCache,
+                            savedPlaces,
+                          });
+                          const isSavedStop = Boolean(
+                            findMatchingSavedPlaceForStop(stop, savedPlaces),
+                          );
+                          const timeRangeText = [schedule.startText, schedule.endText]
+                            .filter(Boolean)
+                            .join(" - ");
+                          const showDuration = Boolean(
+                            durationLabel && !(stayNights !== null && stayNights > 0),
+                          );
+                          const showStayNights = Boolean(
+                            stayNights !== null && stayNights > 0 && stop.end?.date,
+                          );
+                          const showDayOffset = Boolean(
+                            schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0),
+                          );
+                          const hasEyebrow = Boolean(
+                            timeRangeText ||
+                              showDuration ||
+                              showStayNights ||
+                              showDayOffset ||
+                              primaryBookingId ||
+                              isSavedStop,
+                          );
+                          const locationLabel =
+                            stop.location?.name &&
+                            (stop.arrivalLocation?.name ||
+                              stop.location.name !== stop.title ||
+                              stop.location.address)
+                              ? stop.arrivalLocation?.name
+                                ? `${stop.location.name} -> ${stop.arrivalLocation.name}`
+                                : stop.location.address || stop.location.name
+                              : null;
 
                           return (
                             <Fragment key={stop.id}>
@@ -1897,9 +2727,10 @@ export function TripPlanWorkspace({
                                 data-stop-row
                                 data-moving={drag?.id === stop.id || undefined}
                                 data-drop-before={gap === fullIndex || undefined}
+                                style={{ "--day-color": dayTint } as CSSProperties}
                                 className={`plan-stop-row ${isSelected ? "plan-stop-row--selected" : ""}${
                                   hasRowConflict ? " plan-stop-row--conflict" : ""
-                                }`}
+                                }${stopImageUrl ? " plan-stop-row--has-photo" : ""}`}
                               >
                                 <button
                                   type="button"
@@ -1934,73 +2765,96 @@ export function TripPlanWorkspace({
                                       <CategoryIcon category={stop.category} size={13} />
                                     )}
                                   </span>
-                                  <span className="plan-stop-info">
-                                    <span className="plan-stop-top-line">
-                                      {(schedule.startText || schedule.endText) && (
-                                        <span className="plan-stop-time tabular">
-                                          {[schedule.startText, schedule.endText].filter(Boolean).join(" - ")}
+                                  <span className="plan-stop-card">
+                                    <span className="plan-stop-info">
+                                      {hasEyebrow && (
+                                        <span className="plan-stop-top-line">
+                                          {timeRangeText && (
+                                            <span className="plan-stop-time tabular">
+                                              {timeRangeText}
+                                            </span>
+                                          )}
+                                          {showDuration && (
+                                            <span className="plan-stop-duration tabular">
+                                              {timeRangeText && (
+                                                <span className="plan-stop-sep" aria-hidden="true">
+                                                  ·
+                                                </span>
+                                              )}
+                                              <span>{durationLabel}</span>
+                                            </span>
+                                          )}
+                                          {showStayNights && stop.end?.date && (
+                                            <span className="plan-mini-pill plan-mini-pill--category tabular">
+                                              {stayNights}n · Out {formatLocalDatePill(stop.end.date).monthDay}
+                                            </span>
+                                          )}
+                                          {showDayOffset && (
+                                            <span className="plan-mini-pill plan-mini-pill--sunset tabular">
+                                              {schedule.dayOffsetBadge}
+                                            </span>
+                                          )}
+                                          {primaryBookingId && (
+                                            <span className="plan-booked">
+                                              <TicketIcon size={11} />
+                                              Booked
+                                            </span>
+                                          )}
+                                          {isSavedStop && (
+                                            <span
+                                              className="plan-stop-saved-dot"
+                                              title="Saved place"
+                                              aria-label="Saved place"
+                                            >
+                                              <HeartIcon size={11} filled />
+                                            </span>
+                                          )}
                                         </span>
                                       )}
-                                      {durationLabel && !(stayNights !== null && stayNights > 0) && (
-                                        <span className="plan-mini-pill tabular">{durationLabel}</span>
-                                      )}
-                                      {stayNights !== null && stayNights > 0 && stop.end?.date && (
-                                        <span className="plan-mini-pill plan-mini-pill--category tabular">
-                                          {stayNights}n · Out {formatLocalDatePill(stop.end.date).monthDay}
-                                        </span>
-                                      )}
-                                      {schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0) && (
-                                        <span className="plan-mini-pill plan-mini-pill--sunset tabular">
-                                          {schedule.dayOffsetBadge}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="plan-stop-title-row">
-                                      <strong className="plan-stop-title">{stop.title}</strong>
-                                      {primaryBookingId && (
-                                        <span className="plan-booked"><TicketIcon size={12} />Booked</span>
-                                      )}
-                                    </span>
-                                    {stop.location?.name &&
-                                      (stop.arrivalLocation?.name ||
-                                        stop.location.name !== stop.title ||
-                                        stop.location.address) && (
+                                      <span className="plan-stop-title-row">
+                                        <strong className="plan-stop-title">{stop.title}</strong>
+                                      </span>
+                                      {locationLabel && (
                                         <span className="plan-stop-meta">
+                                          <span>{locationLabel}</span>
+                                        </span>
+                                      )}
+                                      {stop.notes && (
+                                        <span className="plan-stop-note">
+                                          <NoteIcon size={12} />
+                                          <span>{stop.notes}</span>
+                                        </span>
+                                      )}
+                                      {stopConflict && (
+                                        <span className="plan-stop-conflict-inline">
+                                          <AlertIcon size={12} />
+                                          <span>{stopConflict.message}</span>
+                                        </span>
+                                      )}
+                                      {unrenderedStopIssues.map((issue) => (
+                                        <span key={issue.id} className="plan-stop-conflict-inline">
+                                          <AlertIcon size={12} />
                                           <span>
-                                            {stop.arrivalLocation?.name
-                                              ? `${stop.location.name} -> ${stop.arrivalLocation.name}`
-                                              : stop.location.address || stop.location.name}
+                                            {keptConflicts?.has(issue.id)
+                                              ? "Conflict kept"
+                                              : issue.message}
                                           </span>
                                         </span>
-                                      )}
-                                    {stop.notes && (
-                                      <span className="plan-stop-note">
-                                        <NoteIcon size={12} />
-                                        <span>{stop.notes}</span>
-                                      </span>
-                                    )}
-                                    {stopConflict && (
-                                      <span className="plan-stop-conflict-inline">
-                                        <AlertIcon size={12} />
-                                        <span>{stopConflict.message}</span>
-                                      </span>
-                                    )}
-                                    {unrenderedStopIssues.map((issue) => (
-                                      <span key={issue.id} className="plan-stop-conflict-inline">
-                                        <AlertIcon size={12} />
-                                        <span>
-                                          {keptConflicts?.has(issue.id)
-                                            ? "Conflict kept"
-                                            : issue.message}
+                                      ))}
+                                      {bookingDiscrepancy && (
+                                        <span className="plan-stop-conflict-inline">
+                                          <AlertIcon size={12} />
+                                          <span>{bookingDiscrepancy}</span>
                                         </span>
-                                      </span>
-                                    ))}
-                                    {bookingDiscrepancy && (
-                                      <span className="plan-stop-conflict-inline">
-                                        <AlertIcon size={12} />
-                                        <span>{bookingDiscrepancy}</span>
-                                      </span>
-                                    )}
+                                      )}
+                                    </span>
+                                    <PlaceThumbnail
+                                      src={stopImageUrl}
+                                      alt={stop.title}
+                                      online={online}
+                                      size="md"
+                                      className="plan-stop-thumb"
+                                    />
                                   </span>
                                 </button>
 
@@ -2088,6 +2942,7 @@ export function TripPlanWorkspace({
                                     )}
                                     canEdit={canEdit}
                                     routingAvailable={Boolean(capabilities?.routing)}
+                                    transitAvailable={Boolean(capabilities?.transitRouting)}
                                     autoEnabled={autoTravelEnabled}
                                     onSetMode={onSetTravelMode}
                                     onEditStop={onEditStop}
@@ -2286,13 +3141,21 @@ export function TripPlanWorkspace({
               const isSelected = selectedSavedPlace?.id === item.id;
               const subtitle = formatPlaceSubtitle(item.location);
               const visual = resolvePoiVisual(item.location.metadata?.category);
+              const savedImageUrl = resolveSavedPlaceImageUrl(item, {
+                online,
+                days,
+                stopEnrichmentCache,
+                savedEnrichmentCache,
+              });
               const directionsUrl =
                 buildDirectionsHandoff(item.location, undefined, "walking", directionsProvider)
                   ?.url ?? null;
               return (
                 <li
                   key={item.id}
-                  className={`saved-split-row ${isSelected ? "saved-split-row--selected" : ""}`}
+                  className={`saved-split-row ${isSelected ? "saved-split-row--selected" : ""}${
+                    savedImageUrl ? " saved-split-row--has-photo" : ""
+                  }`}
                 >
                   <div className="saved-split-row-body">
                     <button
@@ -2301,12 +3164,21 @@ export function TripPlanWorkspace({
                       aria-pressed={isSelected}
                       onClick={() => selectPin(`saved:${item.id}`)}
                     >
-                      <span
-                        className="saved-place-icon-badge saved-place-icon-badge--compact"
-                        aria-hidden="true"
-                      >
-                        <PoiSymbolIcon symbol={visual.symbol} size={18} />
-                      </span>
+                      <PlaceThumbnail
+                        src={savedImageUrl}
+                        alt={item.location.name}
+                        online={online}
+                        size="sm"
+                        showHeartBadge
+                        fallback={
+                          <span
+                            className="saved-place-icon-badge saved-place-icon-badge--compact"
+                            aria-hidden="true"
+                          >
+                            <PoiSymbolIcon symbol={visual.symbol} size={18} />
+                          </span>
+                        }
+                      />
                       <span className="saved-split-copy">
                         <strong className="saved-split-title">{item.location.name}</strong>
                         <span className="saved-split-meta">{subtitle}</span>
@@ -2433,6 +3305,28 @@ export function TripPlanWorkspace({
     </div>
   );
 
+  const selectedStopPin = useMemo(
+    () =>
+      selectedStop
+        ? pins.find(
+            (pin) =>
+              pin.id === selectedStop.id ||
+              pin.id === `${selectedStop.id}:arrival` ||
+              pin.occurrences?.some((occ) => occ.stopId === selectedStop.id),
+          )
+        : undefined,
+    [selectedStop, pins],
+  );
+  const selectedStopSavedMatch = useMemo(
+    () => (selectedStop ? findMatchingSavedPlaceForStop(selectedStop, savedPlaces) : undefined),
+    [selectedStop, savedPlaces],
+  );
+  const selectedStopEnrichment = selectedStop
+    ? (selectedStop.location?.metadata?.enrichment ??
+      stopEnrichmentCache[selectedStop.id] ??
+      selectedStopSavedMatch?.location.metadata?.enrichment ??
+      (selectedStopSavedMatch ? savedEnrichmentCache[selectedStopSavedMatch.id] : undefined))
+    : undefined;
   const selectedStopSchedule = selectedStop
     ? formatStopSchedule(selectedStop.dayDate, selectedStop.start, selectedStop.end)
     : null;
@@ -2585,7 +3479,7 @@ export function TripPlanWorkspace({
       data-panel-open={leftOpen}
       data-map-view={showMapControls}
       data-map-credits={showMapControls && Boolean(mapCredits)}
-      data-wide-map-controls={wide && leftOpen && stageWidth - panelWidth <= 560 || undefined}
+      data-wide-map-controls={wide && leftOpen && resizeDrag?.edgeCollapse !== "panel" && stageWidth - panelWidth <= 560 || undefined}
       aria-label={isSavedMode ? "Saved places map" : "Trip map planner"}
       data-resizing={resizeDrag ? "true" : undefined}
       data-edge-collapse={resizeDrag?.edgeCollapse ?? undefined}
@@ -2597,7 +3491,7 @@ export function TripPlanWorkspace({
           <MapCanvas
             key={retryMap}
             styleUrl={styleUrl!}
-            appearance={useIndexStyle ? mapAppearance : undefined}
+            appearance={isOpenFreeMapStyle ? mapAppearance : undefined}
             pins={pins}
             fitPins={defaultFitPins}
             lines={lines}
@@ -2610,6 +3504,12 @@ export function TripPlanWorkspace({
             controlsRef={mapControlsRef}
             onPhaseChange={handlePhaseChange}
             onCameraViewChange={setMapCameraView}
+            onVisibleLandmarksChange={
+              capabilities?.placeEnrichment ? setVisibleLandmarkCandidates : undefined
+            }
+            onViewportChange={
+              capabilities?.placeEnrichment ? setMapViewport : undefined
+            }
             fitKey={
               isSavedMode
                 ? `saved:${activeSavedFilter}:${activeSavedSearch}:${filteredSavedEntries.map((e) => e.place.id).join(",")}`
@@ -2618,14 +3518,21 @@ export function TripPlanWorkspace({
             selected={
               place
                 ? selectedSavedPlace
-                  ? `saved:${selectedSavedPlace.id}`
+                  ? pins.find(
+                      (pin) =>
+                        pin.id === `saved:${selectedSavedPlace.id}` ||
+                        pin.savedPlaceId === selectedSavedPlace.id,
+                    )?.id
                   : "place"
                 : selection
                   ? pins.find(
                       (pin) =>
-                        (pin.id === selection.stopId || pin.id === `${selection.stopId}:arrival`) &&
-                        pin.position[0] === selection.point[0] &&
-                        pin.position[1] === selection.point[1],
+                        pin.id === selection.stopId ||
+                        pin.id === `${selection.stopId}:arrival` ||
+                        pin.occurrences?.some(
+                          (occ) =>
+                            occ.stopId === selection.stopId || occ.id === selection.stopId,
+                        ),
                     )?.id
                   : undefined
             }
@@ -2638,7 +3545,7 @@ export function TripPlanWorkspace({
             onSelectMapPoi={selectMapPoi}
             onBackgroundClick={handleMapBackgroundClick}
             onRetry={() => {
-              setStyleFailed(false);
+              setFailedStyleKey(null);
               setRetryMap((value) => value + 1);
             }}
           />
@@ -2933,9 +3840,13 @@ export function TripPlanWorkspace({
           aria-orientation="vertical"
           aria-label="Resize side panel and map"
           aria-controls={sidePanelId}
-          aria-valuemin={panelDetents[0].width}
+          aria-valuemin={0}
           aria-valuemax={stageWidth || panelDetents.at(-1)!.width}
-          aria-valuenow={(resizeDrag?.edgeCollapse === "map" && stageWidth) || (resizeDrag?.detent ?? committedDetent).width}
+          aria-valuenow={
+            resizeDrag?.edgeCollapse === "panel"
+              ? 0
+              : (resizeDrag?.edgeCollapse === "map" && stageWidth) || (resizeDrag?.detent ?? committedDetent).width
+          }
           aria-valuetext={
             resizeDrag?.edgeCollapse === "map"
               ? "Full width"
@@ -3068,9 +3979,55 @@ export function TripPlanWorkspace({
             aria-label="Selected place details"
           >
             {selectedStop && !place ? (
+              <>
+              {selectedStopPin?.occurrences && selectedStopPin.occurrences.length > 1 && (
+                <div
+                  className="mb-2 pb-2 border-b border-divider flex items-center gap-1.5 flex-wrap"
+                  role="group"
+                  aria-label="Scheduled visits at this place"
+                >
+                  <span className="text-[11px] font-semibold text-text-secondary mr-0.5 tabular">
+                    {selectedStopPin.occurrences.length} visits
+                  </span>
+                  {selectedStopPin.occurrences.map((occ) => {
+                    const isCurrent = occ.stopId === selectedStop.id;
+                    return (
+                      <button
+                        key={occ.id}
+                        type="button"
+                        aria-pressed={isCurrent}
+                        onClick={() => selectPin(occ.id)}
+                        className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[11.5px] font-semibold tabular cursor-pointer transition-colors ${
+                          isCurrent
+                            ? "bg-action text-on-action border-action"
+                            : "bg-surface-subtle text-text-primary border-divider hover:bg-selected"
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: occ.color,
+                            boxShadow: isCurrent ? "0 0 0 1.5px rgba(255,255,255,0.85)" : undefined,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Day {occ.dayNumber} · #{occ.stopNumber}
+                          {occ.timeText ? ` · ${occ.timeText}` : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="plan-dock-row">
-                <span className="plan-dock-badge" data-category="default" aria-hidden="true">
+                <span className="plan-dock-badge relative" data-category="default" aria-hidden="true">
                   <CategoryIcon category={selectedStop.category} size={19} />
+                  {selectedStopSavedMatch && (
+                    <span className="absolute -bottom-1 -right-1 grid place-items-center w-4 h-4 rounded-full bg-[#be123c] text-white border-[1.5px] border-surface">
+                      <HeartIcon size={8} filled />
+                    </span>
+                  )}
                 </span>
                 <div className="plan-dock-copy">
                   <strong className="plan-inspector-title" title={selectedStop.title}>
@@ -3168,7 +4125,24 @@ export function TripPlanWorkspace({
                   <CloseIcon size={16} />
                 </button>
               </div>
+              <PlaceEnrichmentCard
+                enrichment={selectedStopEnrichment}
+                placeName={selectedStop.location?.name ?? selectedStop.title}
+                online={online}
+                loading={Boolean(
+                  online &&
+                    capabilities?.placeDetails &&
+                    !selectedStopEnrichment &&
+                    selectedStop.location?.latitude != null &&
+                    selectedStop.location?.longitude != null &&
+                    (selectedStop.location.metadata?.sourceId ||
+                      !isGenericPlaceName(selectedStop.location.name || selectedStop.title)) &&
+                    !settledDetailIds.has(`stop:${selectedStop.id}`),
+                )}
+              />
+              </>
             ) : place ? (
+              <>
               <div className="plan-dock-row">
                 <span
                   className="plan-dock-badge"
@@ -3398,6 +4372,7 @@ export function TripPlanWorkspace({
                   onClick={() => {
                     request.cancel();
                     setLookingUpAddress(false);
+                    setLoadingPlaceDetail(false);
                     setDayMenuPlace(null);
                     setPlace(undefined);
                   }}
@@ -3405,6 +4380,28 @@ export function TripPlanWorkspace({
                   <CloseIcon size={16} />
                 </button>
               </div>
+              <PlaceEnrichmentCard
+                enrichment={
+                  place.metadata?.enrichment ??
+                  (selectedSavedPlace ? savedEnrichmentCache[selectedSavedPlace.id] : undefined)
+                }
+                placeName={place.name}
+                online={online}
+                loading={
+                  loadingPlaceDetail ||
+                  Boolean(
+                    selectedSavedPlace &&
+                      online &&
+                      capabilities?.placeDetails &&
+                      !selectedSavedPlace.location.metadata?.enrichment &&
+                      !savedEnrichmentCache[selectedSavedPlace.id] &&
+                      (selectedSavedPlace.location.metadata?.sourceId ||
+                        !isGenericPlaceName(selectedSavedPlace.location.name)) &&
+                      !settledDetailIds.has(`saved:${selectedSavedPlace.id}`),
+                  )
+                }
+              />
+              </>
             ) : null}
           </div>
         )}

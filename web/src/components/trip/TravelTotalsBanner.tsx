@@ -28,6 +28,8 @@ export function TravelTotalsBanner({ legs, compact = false }: TravelTotalsBanner
         <CarIcon size={14} />
       ) : totals.singleMode === "walking" ? (
         <WalkIcon size={14} />
+      ) : totals.singleMode === "transit" ? (
+        <TrainIcon size={14} />
       ) : (
         <ClockIcon size={14} />
       )}

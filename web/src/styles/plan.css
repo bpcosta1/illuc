@@ -147,15 +147,22 @@
   border-radius: 50%;
 }
 
-/* Animate one width so the pane, grip and map controls stay aligned. */
+/* Animate width and collapse progress so the pane, grip and map controls stay aligned. */
 @property --plan-width {
   syntax: "<length-percentage>";
   inherits: true;
   initial-value: 524px;
 }
 
+@property --plan-collapse {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 .plan-stage--island {
   --plan-width: var(--plan-width-target, 524px);
+  --plan-collapse: 0;
   --plan-panel-bottom: 16px;
   --plan-control-size: 50px;
   min-height: 0;
@@ -173,6 +180,7 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(120%);
   box-shadow: var(--shadow-card);
   overflow: visible;
+  transform: translateX(calc(var(--plan-collapse) * -1 * (var(--plan-width) + var(--plan-gutter))));
 }
 
 .plan-stage--island:is([data-map-open="false"], [data-edge-collapse="map"]) {
@@ -465,16 +473,26 @@
 }
 
 .plan-reading .plan-day-card-body { gap: 12px; }
-.plan-reading .plan-stop-list { --stop-pin: 34px; --stop-gap: 14px; gap: 0; }
+.plan-reading .plan-stop-list { --stop-pin: 32px; --stop-gap: 12px; gap: 0; }
 .plan-reading .plan-stop-row {
-  min-height: 48px;
-  padding: 2px 0;
-  align-items: flex-start;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-height: 56px;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  border-radius: 10px;
+  box-shadow: none;
 }
 
-.plan-reading .plan-stop-row--conflict { background: var(--color-error-surface); }
+.plan-panel-scroll.plan-reading:not([data-dragging]) .plan-stop-row:hover,
+.plan-reading .plan-stop-row:has(.stop-actions-menu[open]),
+.plan-reading .plan-stop-row--selected {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
 
 .plan-reading .plan-stop-row:not(:last-child)::before,
 .plan-reading .plan-stop-row:not(:first-child) .plan-stop-main::before { content: none; }
@@ -483,9 +501,9 @@
   content: "";
   position: absolute;
   left: calc(var(--stop-pin) / 2 - 1px);
-  top: calc(var(--stop-pin) / 2 + 5px);
+  top: calc(5px + 12px + var(--stop-pin) / 2);
   bottom: 0;
-  z-index: -1;
+  z-index: 0;
   border-left: 2px dashed var(--color-divider);
   pointer-events: none;
 }
@@ -496,52 +514,194 @@
   top: 0;
   left: calc(var(--stop-pin) / 2 - 1px);
   width: 0;
-  height: calc(var(--stop-pin) / 2 + 5px);
+  height: calc(5px + 12px + var(--stop-pin) / 2);
+  z-index: 0;
   border-left: 2px dashed var(--color-divider);
   pointer-events: none;
 }
 
 .plan-reading .plan-stop-main {
-  min-height: 46px;
-  align-items: start;
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: flex-start;
   gap: var(--stop-gap);
-  padding: 2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
 }
 
 .plan-reading .plan-stop-pin {
+  position: relative;
+  z-index: 1;
   width: var(--stop-pin);
   height: var(--stop-pin);
-  margin: 0;
+  margin: 12px 0 0;
   isolation: isolate;
-  font-size: .875rem;
+  font-size: 0.8125rem;
+  font-weight: 750;
+  box-shadow: 0 0 0 3px var(--plan-dense-bg, var(--color-surface));
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.plan-reading .plan-stop-row--selected .plan-stop-pin {
+  outline: none;
+  box-shadow:
+    0 0 0 2.5px var(--color-surface),
+    0 0 0 4.5px var(--day-color, var(--color-action));
+}
+
+.plan-reading .plan-stop-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 38px 11px 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--color-divider) 80%, transparent);
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(16, 16, 16, 0.03);
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.plan-panel-scroll.plan-reading:not([data-dragging]) .plan-stop-row:hover .plan-stop-card,
+.plan-reading .plan-stop-row:has(.stop-actions-menu[open]) .plan-stop-card {
+  border-color: var(--color-field-border-hover);
+  box-shadow: var(--shadow-soft);
+}
+
+.plan-panel-scroll.plan-reading:not([data-dragging]) .plan-stop-row:hover .place-thumb-img {
+  transform: scale(1.04);
+}
+
+.plan-reading .plan-stop-row--selected .plan-stop-card {
+  border-color: color-mix(in srgb, var(--day-color, var(--color-action)) 58%, var(--color-divider));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--day-color, var(--color-action)) 42%, transparent),
+    var(--shadow-soft);
+}
+
+.plan-reading .plan-stop-row--conflict .plan-stop-card {
+  background: var(--color-error-surface);
+  border-color: color-mix(in srgb, var(--color-error-border) 55%, var(--color-divider));
+}
+
+.plan-reading .plan-stop-main:focus-visible .plan-stop-card {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
 }
 
 .plan-reading .plan-stop-info {
-  display: grid;
-  grid-template-columns: minmax(50px, max-content) minmax(0, 1fr);
-  align-items: start;
-  gap: 4px var(--stop-gap);
-  padding-top: 5px;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 0;
 }
 
-.plan-reading .plan-stop-top-line { grid-row: span 2; gap: 4px; max-width: 100px; }
-.plan-reading .plan-stop-time { font-size: .875rem; line-height: 1.45; }
-.plan-reading .plan-stop-title-row { flex-wrap: wrap; gap: 4px 6px; }
+.plan-reading .plan-stop-top-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-width: none;
+  margin-bottom: 1px;
+}
+
+.plan-reading .plan-stop-time {
+  font-size: 0.78125rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+}
+
+.plan-reading .plan-stop-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+}
+
+.plan-reading .plan-stop-sep {
+  opacity: 0.55;
+}
+
+.plan-reading .plan-stop-saved-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #be123c;
+  margin-left: 1px;
+}
+
+.plan-reading .plan-stop-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
 .plan-reading .plan-stop-title {
   overflow-wrap: anywhere;
-  font-size: 1.0625rem;
-  line-height: 1.2;
+  font-size: 0.96875rem;
+  font-weight: 660;
+  letter-spacing: -0.022em;
+  line-height: 1.28;
+  color: var(--color-text-primary);
 }
 
 .plan-reading .plan-stop-meta {
   display: block;
-  grid-column: 2;
   overflow-wrap: anywhere;
-  font-size: .84375rem;
+  font-size: 0.8125rem;
+  line-height: 1.38;
+  color: var(--color-text-secondary);
 }
 
-.plan-reading :is(.plan-stop-note, .plan-stop-conflict-inline) { grid-column: 2; }
-.plan-reading .plan-stop-actions summary { width: 36px; height: 40px; }
+.plan-reading .plan-stop-note {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.plan-reading .plan-stop-note > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.plan-reading .plan-stop-thumb {
+  align-self: center;
+  margin-top: 1px;
+}
+
+.plan-reading .plan-stop-trailing {
+  position: absolute;
+  top: 9px;
+  right: 5px;
+  z-index: 2;
+}
+
+.plan-reading .plan-stop-actions summary {
+  width: 32px;
+  height: 34px;
+  border-radius: 10px;
+}
 .plan-reading .plan-stop-actions summary svg { transform: none; }
 
 .plan-reading .stop-actions-popover {
@@ -560,11 +720,11 @@
   align-items: center;
   gap: 4px;
   width: fit-content;
-  padding: 3px 6px;
+  padding: 2.5px 6px;
   border-radius: 6px;
   background: var(--color-selected);
   color: var(--color-text-primary);
-  font-size: .6875rem;
+  font-size: 0.6875rem;
   font-weight: 650;
   line-height: 1;
 }
@@ -573,8 +733,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 0 8px calc(var(--stop-pin) + var(--stop-gap));
-  min-height: 60px;
+  padding: 6px 0 6px calc(var(--stop-pin) + var(--stop-gap));
+  min-height: 50px;
 }
 
 .plan-reading .plan-travel-row::before {
@@ -618,8 +778,14 @@
 
 .plan-stage--island .plan-top-bar-slot {
   top: var(--plan-content-top);
-  left: var(--map-inset-left);
-  right: max(calc(var(--plan-gutter) + var(--plan-control-size) + 12px), var(--map-inset-left) * 0.1);
+  left: calc(
+    var(--map-inset-left) * (1 - var(--plan-collapse))
+    + (var(--plan-gutter) + var(--plan-control-size) + 12px) * var(--plan-collapse)
+  );
+  right: max(
+    calc(var(--plan-gutter) + var(--plan-control-size) + 12px),
+    var(--map-inset-left) * (1 - var(--plan-collapse)) * 0.1
+  );
   padding: 0;
 }
 
@@ -812,8 +978,13 @@
   -webkit-user-select: none;
 }
 
-.plan-stage--island[data-edge-collapse="panel"] .plan-panel--left {
-  opacity: 0.45;
+.plan-stage--island[data-edge-collapse="panel"] {
+  --plan-collapse: 1;
+}
+
+.plan-stage--island[data-edge-collapse="panel"] :is(.plan-panel--left, .plan-collapse-btn) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .plan-stage--island[data-edge-collapse="map"] :is(
@@ -825,7 +996,7 @@
 }
 
 .plan-stage--island .plan-resize-handle {
-  inset: var(--plan-content-top) auto var(--plan-panel-bottom) calc(var(--plan-width) + var(--plan-gutter));
+  inset: var(--plan-content-top) auto var(--plan-panel-bottom) calc((1 - var(--plan-collapse)) * (var(--plan-width) + var(--plan-gutter)));
 }
 
 .plan-skeleton {
@@ -871,17 +1042,15 @@
   .plan-day-add .timeline-add-stop-btn { width: 42px; min-height: 42px; justify-content: center; padding: 0; }
   .plan-day-add .timeline-add-stop-btn > span:last-child { display: none; }
   .plan-pane-shell .plan-edit-day { width: 40px; height: 40px; }
-  .plan-reading .plan-stop-list { --stop-pin: 30px; --stop-gap: 10px; }
-  .plan-reading .plan-stop-info { grid-template-columns: minmax(0, 1fr); padding-top: 2px; }
-  .plan-reading .plan-stop-top-line { grid-row: auto; max-width: none; }
-  .plan-reading :is(.plan-stop-meta, .plan-stop-note, .plan-stop-conflict-inline) { grid-column: auto; }
+  .plan-reading .plan-stop-list { --stop-pin: 28px; --stop-gap: 10px; }
+  .plan-reading .plan-stop-card { padding: 10px 34px 10px 11px; gap: 10px; }
+  .plan-reading .plan-stop-thumb { width: 54px; height: 54px; border-radius: 11px; }
 }
 
 @container (min-width: 660px) {
-  .plan-reading .plan-stop-info { grid-template-columns: minmax(56px, max-content) minmax(160px, 1fr) minmax(130px, 1.4fr); }
-  .plan-reading .plan-stop-top-line { grid-row: auto; }
-  .plan-reading .plan-stop-meta { grid-column: 3; }
-  .plan-reading .plan-travel-row { min-height: 64px; }
+  .plan-reading .plan-stop-card { padding: 13px 42px 13px 16px; gap: 16px; }
+  .plan-reading .plan-stop-thumb { width: 72px; height: 72px; border-radius: 14px; }
+  .plan-reading .plan-travel-row { min-height: 54px; }
 }
 
 @media (min-width: 960px) {
@@ -1068,9 +1237,7 @@
 
 @media (max-width: 959px) {
   @container (min-width: 340px) and (max-width: 380px) {
-    .plan-reading .plan-stop-info { grid-template-columns: minmax(42px, max-content) minmax(0, 1fr); }
-    .plan-reading .plan-stop-top-line { grid-row: span 2; max-width: 94px; }
-    .plan-reading :is(.plan-stop-meta, .plan-stop-note, .plan-stop-conflict-inline) { grid-column: 2; }
+    .plan-reading .plan-stop-card { padding: 10px 36px 10px 12px; }
   }
 }
 

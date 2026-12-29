@@ -3,6 +3,7 @@ import type {
   ItineraryDay,
   ItineraryStop,
   LocalMoment,
+  TransitRoute,
   Trip,
   TripBooking,
   TripSnapshot,
@@ -70,6 +71,7 @@ export interface TravelLegSummary {
   mode: TravelLegMode;
   manualDurationMinutes?: number | null;
   route?: CalculatedRoute;
+  transitRoute?: TransitRoute;
   durationSeconds: number | null;
   distanceMeters: number | null;
   status: TravelLegEstimateStatus;

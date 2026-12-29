@@ -143,22 +143,25 @@ export function formatTravelLegLabel(
   return `${formatTravelMinutes(route.durationSeconds)} ${routeModeVerbs[mode]} · ${formatDistanceMeters(route.distanceMeters)}`;
 }
 
-const osmEngineByMode: Record<RouteMode, string> = {
+const osmEngineByMode: Record<RouteMode | "transit", string> = {
   walking: "fossgis_osrm_foot",
   cycling: "fossgis_osrm_bike",
   driving: "fossgis_osrm_car",
+  transit: "fossgis_osrm_foot",
 };
 
-const googleModeByRoute: Record<RouteMode, string> = {
+const googleModeByRoute: Record<RouteMode | "transit", string> = {
   walking: "walking",
   cycling: "bicycling",
   driving: "driving",
+  transit: "transit",
 };
 
-const appleModeByRoute: Record<RouteMode, string> = {
+const appleModeByRoute: Record<RouteMode | "transit", string> = {
   walking: "walking",
   cycling: "cycling",
   driving: "driving",
+  transit: "transit",
 };
 
 function locationQuery(location?: Location | null): string | null {
@@ -188,7 +191,7 @@ export interface DirectionsHandoff {
 export function buildDirectionsHandoff(
   destination?: Location | null,
   origin?: Location | null,
-  mode: RouteMode = "walking",
+  mode: RouteMode | "transit" = "walking",
   provider: DirectionsProvider = readDirectionsProvider(),
 ): DirectionsHandoff | null {
   if (!destination) return null;

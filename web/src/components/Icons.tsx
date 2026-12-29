@@ -448,6 +448,14 @@ export function BookmarkIcon({ filled = false, ...props }: IconProps & { filled?
   );
 }
 
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <BaseIcon {...props} fill={filled ? "currentColor" : "none"}>
+      <path d="M12 20.4c-.3 0-.6-.1-.8-.3C7.2 16.7 4 13.8 4 9.9 4 7.1 6.1 5 8.8 5c1.4 0 2.6.7 3.2 1.7.6-1 1.8-1.7 3.2-1.7C17.9 5 20 7.1 20 9.9c0 3.9-3.2 6.8-7.2 10.2-.2.2-.5.3-.8.3Z" />
+    </BaseIcon>
+  );
+}
+
 export function MoreIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>

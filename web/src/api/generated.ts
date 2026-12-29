@@ -708,8 +708,48 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Look up a provider place ID */
+        /**
+         * Look up rich details for a provider place ID or named map point
+         * @description Supply a provider sourceId, or supply name together with latitude and longitude to look up place tags and optional Wikimedia enrichment.
+         */
         get: operations["getMapPlaceDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/transit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a public transport connection between two coordinates */
+        post: operations["previewTransitRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maps/landmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Discover prominent landmarks within map bounds ranked by global notability
+         * @description Supply all four viewport bounds (positive spans up to five degrees per axis). Returns prominent landmarks dynamically ranked by Wikidata notability with verified Wikimedia Commons thumbnails and attribution when available.
+         */
+        get: operations["discoverMapLandmarks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1379,7 +1419,9 @@ export interface components {
             reverseGeocoding: boolean;
             places: boolean;
             placeDetails: boolean;
+            placeEnrichment?: boolean;
             routing: boolean;
+            transitRouting?: boolean;
             optimizationPreview: boolean;
             manualPins: boolean;
             savedPlaces: boolean;
@@ -1389,12 +1431,32 @@ export interface components {
             style: components["schemas"]["MapStyle"];
             capabilities: components["schemas"]["MapCapabilities"];
         };
+        PlaceEnrichment: {
+            summary?: string;
+            /** Format: uri */
+            imageUrl?: string;
+            imageAttribution?: string;
+            imageLicense?: string;
+            /** Format: uri */
+            imageSourceUrl?: string;
+            /** Format: uri */
+            wikipediaUrl?: string;
+            wikidataId?: string;
+            /** Format: uri */
+            website?: string;
+            phone?: string;
+            openingHours?: string;
+            cuisine?: string;
+            fee?: string;
+            wheelchair?: string;
+        };
         LocationMetadata: {
             category?: string;
             timeZone?: string;
             source?: string;
             sourceId?: string;
             attribution?: string[];
+            enrichment?: components["schemas"]["PlaceEnrichment"];
         };
         PinnedLocation: {
             name: string;
@@ -1463,6 +1525,50 @@ export interface components {
             optimizationPreview?: components["schemas"]["CalculatedRoute"];
             /** Format: int64 */
             tripRevision?: number;
+        };
+        TransitCoordinate: {
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+        };
+        TransitRouteRequest: {
+            from: components["schemas"]["TransitCoordinate"];
+            to: components["schemas"]["TransitCoordinate"];
+            /** Format: date */
+            departureDate?: string;
+            departureTime?: string;
+            timeZone?: string;
+        };
+        /** @enum {string} */
+        TransitLegMode: "walk" | "subway" | "bus" | "tram" | "rail" | "ferry" | "other";
+        /** @enum {string} */
+        TransitScheduleType: "scheduled" | "typical";
+        TransitLeg: {
+            mode: components["schemas"]["TransitLegMode"];
+            durationSeconds: number;
+            distanceMeters?: number;
+            line?: string;
+            lineColor?: string;
+            lineTextColor?: string;
+            headsign?: string;
+            agency?: string;
+            fromName?: string;
+            toName?: string;
+            stopCount?: number;
+        };
+        TransitRoute: {
+            durationSeconds: number;
+            walkingDurationSeconds: number;
+            walkingDistanceMeters: number;
+            transfers: number;
+            scheduleType: components["schemas"]["TransitScheduleType"];
+            legs: components["schemas"]["TransitLeg"][];
+            geometry: components["schemas"]["MultiLineGeometry"];
+            attribution: string[];
+        };
+        TransitRouteResponse: {
+            route: components["schemas"]["TransitRoute"];
         };
         WriteSavedPlaceRequest: {
             /** Format: int64 */
@@ -3618,8 +3724,11 @@ export interface operations {
     };
     getMapPlaceDetail: {
         parameters: {
-            query: {
-                sourceId: string;
+            query?: {
+                sourceId?: string;
+                name?: string;
+                latitude?: number;
+                longitude?: number;
             };
             header?: never;
             path?: never;
@@ -3639,6 +3748,71 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    previewTransitRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitRouteRequest"];
+            };
+        };
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransitRouteResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["MapBodyTooLarge"];
+            415: components["responses"]["MapUnsupportedContentType"];
+            422: components["responses"]["MapNoRoute"];
+            429: components["responses"]["MapRateLimited"];
+            502: components["responses"]["MapUpstreamError"];
+            503: components["responses"]["MapUnavailable"];
+            504: components["responses"]["MapTimeout"];
+        };
+    };
+    discoverMapLandmarks: {
+        parameters: {
+            query: {
+                west: number;
+                south: number;
+                east: number;
+                north: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             429: components["responses"]["MapRateLimited"];
             502: components["responses"]["MapUpstreamError"];
             503: components["responses"]["MapUnavailable"];
