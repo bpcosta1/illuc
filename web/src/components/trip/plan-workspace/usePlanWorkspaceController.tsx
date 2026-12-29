@@ -103,6 +103,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     autoTravelEnabled = true,
     onSetTravelMode,
     onEditDay,
+    onShareDay,
     onSortDayByTime,
     onOpenBooking,
     feedback,
@@ -622,6 +623,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       busy={busy}
       onToggleDayCollapsed={nav.toggleDayCollapsed}
       onEditDay={onEditDay}
+      onShareDay={onShareDay}
       onAddChoice={onAddChoice}
       onAddStop={onAddStop}
     />

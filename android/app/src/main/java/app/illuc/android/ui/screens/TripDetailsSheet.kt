@@ -37,6 +37,7 @@ internal fun TripDetailsSheet(
     onToggleAutoRouting: (Boolean) -> Unit,
     onEditTrip: () -> Unit,
     onOpenMembers: () -> Unit,
+    onShareItinerary: () -> Unit = {},
     onOpenOfflineMaps: () -> Unit,
     onRetrySync: () -> Unit,
     onRetryPasses: () -> Unit,
@@ -85,6 +86,10 @@ internal fun TripDetailsSheet(
                 onOpenMembers = {
                     onDismiss()
                     onOpenMembers()
+                },
+                onShareItinerary = {
+                    onDismiss()
+                    onShareItinerary()
                 },
                 onOpenOfflineMaps = {
                     onDismiss()

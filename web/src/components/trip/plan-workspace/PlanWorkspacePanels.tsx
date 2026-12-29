@@ -3,7 +3,7 @@ import type { AddTripChoice, StopCategory } from "../../../api/types";
 import { formatLocalDateLong, type TripDaySlot } from "../../../lib/dates";
 import type { TravelLeg } from "../../../lib/useDayTravel";
 import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
-import { ChevronLeftIcon, EditIcon } from "../../Icons";
+import { ChevronLeftIcon, EditIcon, ShareIcon } from "../../Icons";
 import { AddStopCategoryButton } from "../AddStopCategoryButton";
 import { DayTravelSummary } from "../TravelTotalsBanner";
 import {
@@ -51,6 +51,7 @@ export function PlanDayHeaderContent({
   busy,
   onToggleDayCollapsed,
   onEditDay,
+  onShareDay,
   onAddChoice,
   onAddStop,
 }: {
@@ -63,6 +64,7 @@ export function PlanDayHeaderContent({
   busy: boolean;
   onToggleDayCollapsed: (date: string) => void;
   onEditDay?: (slot: TripDaySlot) => void;
+  onShareDay?: (slot: TripDaySlot) => void;
   onAddChoice?: (dayDate: string, choice: AddTripChoice) => void;
   onAddStop: (dayDate: string, defaultCategory?: StopCategory) => void;
 }) {
@@ -95,6 +97,17 @@ export function PlanDayHeaderContent({
           />
         </div>
         <div className="inline-flex items-center gap-2 [@container_(max-width:380px)]:gap-1">
+          {onShareDay && (
+            <button
+              type="button"
+              className={editDayClass}
+              aria-label={`Share itinerary for ${longDate}`}
+              title="Share or export day"
+              onClick={() => onShareDay(slot)}
+            >
+              <ShareIcon size={17} />
+            </button>
+          )}
           {canEdit && onEditDay && (
             <button
               type="button"

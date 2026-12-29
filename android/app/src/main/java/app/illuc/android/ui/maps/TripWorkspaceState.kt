@@ -198,6 +198,7 @@ internal class TripWorkspaceSheetState(
     pendingStopDelete: MutableState<ItineraryStop?>,
     pendingUnsavePlace: MutableState<SavedPlace?>,
     ticketChoiceTarget: MutableState<Pair<String, String>?>,
+    shareItineraryDate: MutableState<String?>,
 ) {
     var showTripDetails by showTripDetails
     var chooseTripEvent by chooseTripEvent
@@ -214,6 +215,7 @@ internal class TripWorkspaceSheetState(
     var pendingStopDelete by pendingStopDelete
     var pendingUnsavePlace by pendingUnsavePlace
     var ticketChoiceTarget by ticketChoiceTarget
+    var shareItineraryDate by shareItineraryDate
 }
 
 @Composable
@@ -235,6 +237,7 @@ internal fun rememberTripWorkspaceSheetState(tripId: String): TripWorkspaceSheet
     val pendingStopDelete = remember { mutableStateOf<ItineraryStop?>(null) }
     val pendingUnsavePlace = remember { mutableStateOf<SavedPlace?>(null) }
     val ticketChoiceTarget = remember(tripId) { mutableStateOf<Pair<String, String>?>(null) }
+    val shareItineraryDate = rememberSaveable(tripId) { mutableStateOf<String?>(null) }
 
     return TripWorkspaceSheetState(
         showTripDetails = showTripDetails,
@@ -252,5 +255,6 @@ internal fun rememberTripWorkspaceSheetState(tripId: String): TripWorkspaceSheet
         pendingStopDelete = pendingStopDelete,
         pendingUnsavePlace = pendingUnsavePlace,
         ticketChoiceTarget = ticketChoiceTarget,
+        shareItineraryDate = shareItineraryDate,
     )
 }

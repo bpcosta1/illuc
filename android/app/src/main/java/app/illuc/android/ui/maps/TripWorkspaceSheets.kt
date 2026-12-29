@@ -16,6 +16,7 @@ import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
 import app.illuc.android.ui.screens.AddTripEventDialog
 import app.illuc.android.ui.screens.BookingDetailSheet
 import app.illuc.android.ui.screens.PlaceCollectionsSheet
+import app.illuc.android.ui.screens.ShareItinerarySheet
 import app.illuc.android.ui.screens.TripDetailsSheet
 import app.illuc.android.ui.screens.TripEventEditorSheet
 import app.illuc.android.ui.state.IllucUiState
@@ -157,6 +158,7 @@ internal fun TripWorkspaceSheets(
             onToggleAutoRouting = viewModel::setAutoRoutingEnabled,
             onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
             onOpenMembers = viewModel::openTripMembersSheet,
+            onShareItinerary = { sheets.shareItineraryDate = workspace.selectedDayDate ?: "" },
             onOpenOfflineMaps = { sheets.showOfflineMaps = true },
             onRetrySync = {
                 viewModel.refreshSelectedTrip()
@@ -275,5 +277,15 @@ internal fun TripWorkspaceSheets(
                 onDismiss = { sheets.selectedBookingDetailId = null },
             )
         }
+    }
+
+    sheets.shareItineraryDate?.let { targetDate ->
+        ShareItinerarySheet(
+            snapshot = snapshot,
+            days = days,
+            initialDayDate = targetDate.takeIf { it.isNotBlank() },
+            onFeedback = viewModel::showNotice,
+            onDismiss = { sheets.shareItineraryDate = null },
+        )
     }
 }

@@ -597,6 +597,23 @@ export function ShareIcon(props: IconProps) {
   );
 }
 
+export function MailIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="m4 7 8 6 8-6" />
+    </BaseIcon>
+  );
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16" />
+    </BaseIcon>
+  );
+}
+
 export function WhatsAppIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>

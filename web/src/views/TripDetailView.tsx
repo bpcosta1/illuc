@@ -142,6 +142,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const [savedSearch, setSavedSearch] = useState("");
 
   const [editingDay, setEditingDay] = useState<TripDaySlot | null>(null);
+  const [sharingDay, setSharingDay] = useState<TripDaySlot | null>(null);
   const [showDeleteTrip, setShowDeleteTrip] = useState(false);
   const [deleteTripError, setDeleteTripError] = useState<string | null>(null);
   const [stopEditor, setStopEditor] = useState<StopEditorState | null>(null);
@@ -529,6 +530,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 onSetTravelMode={travel.setMode}
                 onToggleAutoTravel={travel.toggle}
                 onEditDay={(slot) => setEditingDay(slot)}
+                onShareDay={(slot) => setSharingDay(slot)}
                 onSortDayByTime={(slot) => void handleSortDayByTime(slot)}
                 onOpenBooking={openBooking}
                 feedback={mapWriteError}
@@ -637,6 +639,10 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         setShowDeleteTrip={setShowDeleteTrip}
         showTripSettings={showTripSettings}
         setShowTripSettings={setShowTripSettings}
+        daySlots={daySlots}
+        selectedDay={activeSelectedDay}
+        sharingDay={sharingDay}
+        setSharingDay={setSharingDay}
         editingDay={editingDay}
         api={api}
         setEditingDay={setEditingDay}

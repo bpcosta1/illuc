@@ -4,6 +4,7 @@ import type { TripSnapshot } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { DayDetailsModal } from "../../components/trip/DayDetailsEditor";
+import { ShareItineraryModal } from "../../components/trip/ShareItineraryModal";
 import { TripDetailsTab } from "../../components/trip/TripDetailsTab";
 import { TripSettingsModal } from "../../components/trip/TripSettingsModal";
 import type { TripDaySlot } from "../../lib/dates";
@@ -29,6 +30,10 @@ interface TripDetailsDialogsProps {
   setShowDeleteTrip: Dispatch<SetStateAction<boolean>>;
   showTripSettings: boolean;
   setShowTripSettings: Dispatch<SetStateAction<boolean>>;
+  daySlots: TripDaySlot[];
+  selectedDay: string;
+  sharingDay: TripDaySlot | null;
+  setSharingDay: Dispatch<SetStateAction<TripDaySlot | null>>;
   editingDay: TripDaySlot | null;
   api: ApiClient;
   setEditingDay: Dispatch<SetStateAction<TripDaySlot | null>>;
@@ -54,6 +59,10 @@ export function TripDetailsDialogs({
   setShowDeleteTrip,
   showTripSettings,
   setShowTripSettings,
+  daySlots,
+  selectedDay,
+  sharingDay,
+  setSharingDay,
   editingDay,
   api,
   setEditingDay,
@@ -99,8 +108,19 @@ export function TripDetailsDialogs({
 
       {showTripSettings && snapshot && (
         <TripSettingsModal
-          tripTitle={snapshot.trip.title}
+          snapshot={snapshot}
+          daySlots={daySlots}
+          selectedDay={selectedDay}
           onClose={() => setShowTripSettings(false)}
+        />
+      )}
+
+      {sharingDay && snapshot && (
+        <ShareItineraryModal
+          snapshot={snapshot}
+          daySlots={daySlots}
+          initialDayDate={sharingDay.date}
+          onClose={() => setSharingDay(null)}
         />
       )}
 

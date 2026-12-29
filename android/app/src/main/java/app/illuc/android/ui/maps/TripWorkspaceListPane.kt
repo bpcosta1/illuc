@@ -129,6 +129,7 @@ internal fun TripWorkspaceListPane(
                     onTransport = { viewModel.openTransportEditor(transport = it) },
                     onChangeOrigin = viewModel::openDayOriginEditor,
                     onEditDay = { day -> viewModel.openDayEditor(day) },
+                    onShareDay = { day -> sheets.shareItineraryDate = day.date },
                     onSelectStop = { stop ->
                         workspace.selectedStopId = if (workspace.selectedStopId == stop.id && !isSplitPane) null else stop.id
                         if (isSplitPane) {

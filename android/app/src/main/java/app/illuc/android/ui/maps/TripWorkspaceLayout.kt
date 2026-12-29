@@ -190,6 +190,7 @@ internal fun TripMapWorkspaceHeader(
         onOpenTripInfo = { sheets.showTripDetails = true },
         onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
         onOpenMembers = viewModel::openTripMembersSheet,
+        onShareItinerary = { sheets.shareItineraryDate = "" },
         onRefresh = {
             viewModel.refreshSelectedTrip()
             if (isOnline) {

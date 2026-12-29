@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -130,6 +131,7 @@ internal fun TripItineraryTab(
     onTransport: (TripTransport) -> Unit,
     onChangeOrigin: (String) -> Unit,
     onEditDay: (ItineraryDay) -> Unit,
+    onShareDay: (ItineraryDay) -> Unit = {},
     onSelectStop: (ItineraryStop) -> Unit,
     onEditStop: (ItineraryStop) -> Unit,
     onMoveStopUp: (String, String) -> Unit,
@@ -377,6 +379,7 @@ internal fun TripItineraryTab(
                     } else null,
                     canEdit = canEdit,
                     onEditDay = { onEditDay(day) },
+                    onShareDay = { onShareDay(day) },
                 )
             }
             if (collapsed) return@forEachIndexed
@@ -521,6 +524,7 @@ private fun DayMetadataHeader(
     onToggle: (() -> Unit)?,
     canEdit: Boolean,
     onEditDay: () -> Unit,
+    onShareDay: () -> Unit,
 ) {
     val colors = LocalIllucColors.current
     val totals = remember(legs) { SchedulePlanningEngine.summarizeTravelTotals(legs) }
@@ -594,6 +598,14 @@ private fun DayMetadataHeader(
                         Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = colors.secondaryText)
                     }
                 }
+            }
+            IconButton(onClick = onShareDay) {
+                Icon(
+                    Icons.Rounded.Share,
+                    "Share itinerary for ${DateTimeFormatting.formatDayHeader(day.date)}",
+                    Modifier.size(20.dp),
+                    tint = colors.primaryText,
+                )
             }
             if (onToggle != null) {
                 IconButton(onClick = onToggle) {

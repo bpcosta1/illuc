@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ internal fun TripDetailsTab(
     onToggleAutoRouting: (Boolean) -> Unit,
     onEditTrip: () -> Unit,
     onOpenMembers: () -> Unit,
+    onShareItinerary: () -> Unit = {},
     onOpenOfflineMaps: () -> Unit,
     onRetrySync: () -> Unit,
     onRetryPasses: () -> Unit,
@@ -73,6 +75,13 @@ internal fun TripDetailsTab(
             SettingsDivider()
             SettingsRow(if (trip.role.isOwner) "Share & members" else "Members",
                 "${trip.memberCount} · ${trip.role.label}", Icons.Rounded.Group, onOpenMembers)
+            SettingsDivider()
+            SettingsRow(
+                label = "Share & export itinerary",
+                value = "WhatsApp, email, files",
+                icon = Icons.Rounded.Share,
+                onClick = onShareItinerary,
+            )
             SettingsDivider()
             SettingsRow(
                 label = "Offline map",

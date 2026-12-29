@@ -93,6 +93,7 @@ export interface TripPlanWorkspaceProps {
   ) => void;
   onToggleAutoTravel?: () => void;
   onEditDay?: (slot: TripDaySlot) => void;
+  onShareDay?: (slot: TripDaySlot) => void;
   onSortDayByTime?: (slot: TripDaySlot) => void;
   onOpenBooking?: (bookingId: string, stopId?: string) => void;
   feedback?: string;
