@@ -8,14 +8,14 @@ Keep `main` untouched; land verified commits only on `refactor/overnight`.
 - Preserve existing comments and docstrings unrelated to moved/split code.
 - Aim for cohesive modules (<350 lines per file where practical) with shallow nesting and zero duplicated logic.
 - Web Tailwind migration: use `web/src/styles/tailwind.css` (`@theme inline` tokens from `tokens.css`). Preflight is intentionally disabled; do not break base resets, MapLibre styles, or complex keyframes. When moving rules from `bookings.css`, `index.css`, `app.css`, or `maps.css` to Tailwind utilities, remove unused legacy selectors once verified.
-- Run full verification for your subsystem before committing. Only commit if all checks pass.
+- Iterate and fix any compile, lint, or test errors during the refactor. Once your final verification run passes completely (and `git diff --check` is clean), commit all changes before replying.
 
 ---
 
-## Web Track (verify: `(cd web && bun run check && bun run test && bun run build)`)
-- [ ] `W1` Split `web/src/components/trip/TripBookingsTab.tsx` (1,595 lines) into focused subcomponents and hooks, and migrate its styles from `web/src/components/trip/bookings.css` / `app.css` to Tailwind v4 utilities. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
-- [ ] `W2` Split `web/src/components/StopFormModal.tsx` (1,993 lines) into focused form sections/hooks and migrate modal/form styles to Tailwind v4 utilities. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
-- [ ] `W3` Split `web/src/views/TripDetailView.tsx` (1,621 lines) into header/tab/action subcomponents and migrate layout styles to Tailwind v4 utilities. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
+## Web Track (verify: `(cd web && bun install --frozen-lockfile && bun run check && bun run test && bun run build)`)
+- [ ] `W1` Split `web/src/components/trip/TripBookingsTab.tsx` (1,595 lines) into focused subcomponents and hooks, and migrate its styles from `web/src/components/trip/bookings.css` / `app.css` to Tailwind v4 utilities. Complete the full split and Tailwind migration of this target in one run. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
+- [ ] `W2` Split `web/src/components/StopFormModal.tsx` (1,993 lines) into focused form sections/hooks and migrate modal/form styles to Tailwind v4 utilities. Complete the full split and Tailwind migration of this target in one run. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
+- [ ] `W3` Split `web/src/views/TripDetailView.tsx` (1,621 lines) into header/tab/action subcomponents and migrate layout styles to Tailwind v4 utilities. Complete the full split and Tailwind migration of this target in one run. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
 - [ ] `W4` Split `web/src/components/trip/TripPlanWorkspace.tsx` (3,700 lines) into focused state hooks and presentational subcomponents, and migrate panel/itinerary styles from `app.css` / `index.css` / `maps.css` to Tailwind v4 utilities. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
 - [ ] `W5` Split `web/src/App.test.tsx` (2,355 lines) into feature-focused test suites and prune any remaining dead selectors from legacy CSS stylesheets. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
 
@@ -27,6 +27,6 @@ Keep `main` untouched; land verified commits only on `refactor/overnight`.
 - [ ] `A5` Split `android/app/src/main/java/app/illuc/android/data/api/IllucApiClient.kt` (1,450 lines) into endpoint-grouped HTTP helpers while preserving DTO compatibility. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
 
 ## Backend Track (verify: `(cd backend && ./gradlew check installDist)`)
-- [ ] `B1` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt` (1,600 lines) into cohesive domain services/helpers preserving route contracts and revision conflict behavior. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
+- [x] `B1` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt` (1,600 lines) into cohesive domain services/helpers preserving route contracts and revision conflict behavior. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
 - [ ] `B2` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt` (2,421 lines) into cohesive repository/DAO collaborators per aggregate while keeping transactional boundaries intact. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
 - [ ] `B3` Split `backend/src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt` (3,312 lines) into focused integration test classes with shared fixture helpers. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
