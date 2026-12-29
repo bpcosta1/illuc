@@ -26,6 +26,7 @@ import {
   TicketIcon,
   TrashIcon,
 } from "../Icons";
+import { bookingBadgeClass, bookingPillActionClass, ticketListClass } from "./bookingControlStyles";
 import {
   formatBookingDetailSchedule,
   formatFileSize,
@@ -308,7 +309,7 @@ export function BookingDetailDrawer({
                 {effectiveCanEditStops && (
                   <button
                     type="button"
-                    className="booking-pill-action"
+                    className={bookingPillActionClass}
                     onClick={() => onEditStop(singleLinkedStop.stop)}
                   >
                     <EditIcon size={14} />
@@ -318,7 +319,7 @@ export function BookingDetailDrawer({
                 {singleLinkedHasCoords && (
                   <button
                     type="button"
-                    className="booking-pill-action"
+                    className={bookingPillActionClass}
                     onClick={() => onShowOnMap(singleLinkedStop.stop)}
                   >
                     <MapPinIcon size={14} />
@@ -369,7 +370,7 @@ export function BookingDetailDrawer({
                   >
                     <div className="booking-linked-stop-info">
                       <span className="booking-linked-stop-title">
-                        <span className="booking-row-badge">{legLabel}</span>{" "}
+                        <span className={bookingBadgeClass}>{legLabel}</span>{" "}
                         {stop.title}
                       </span>
                       <span className="booking-linked-stop-meta tabular">
@@ -385,7 +386,7 @@ export function BookingDetailDrawer({
                     <div className="booking-linked-stop-actions">
                       <button
                         type="button"
-                        className="booking-pill-action"
+                        className={bookingPillActionClass}
                         onClick={() => onViewLinkedStop(stop)}
                       >
                         <ListIcon size={14} />
@@ -394,7 +395,7 @@ export function BookingDetailDrawer({
                       {hasCoords && (
                         <button
                           type="button"
-                          className="booking-pill-action"
+                          className={bookingPillActionClass}
                           onClick={() => onShowOnMap(stop)}
                           aria-label={`Show ${stop.title} on map`}
                         >
@@ -415,7 +416,7 @@ export function BookingDetailDrawer({
             <p className="tabular">{staySchedule(stay)}</p>
             <p>{stay.location?.address ?? stay.location?.name}</p>
             {canManageBookings && onEditStay && (
-              <button type="button" className="booking-pill-action" disabled={!online}
+              <button type="button" className={bookingPillActionClass} disabled={!online}
                 onClick={() => onEditStay(stay)}>Edit stay</button>
             )}
           </section>
@@ -431,7 +432,7 @@ export function BookingDetailDrawer({
               </div>
             ))}
             {canManageBookings && onEditTransport && (
-              <button type="button" className="booking-pill-action" disabled={!online}
+              <button type="button" className={bookingPillActionClass} disabled={!online}
                 onClick={() => onEditTransport(transport)}>Edit transportation</button>
             )}
           </section>
@@ -442,7 +443,7 @@ export function BookingDetailDrawer({
             {canManageBookings && activeBooking.sourceBooking && (
               <button
                 type="button"
-                className="booking-pill-action"
+                className={bookingPillActionClass}
                 disabled={!online}
                 onClick={() => onEditBooking(activeBooking.sourceBooking!)}
               >
@@ -479,7 +480,7 @@ export function BookingDetailDrawer({
                   {activeBooking.referenceCode && (
                     <button
                       type="button"
-                      className="booking-pill-action"
+                      className={bookingPillActionClass}
                       onClick={() =>
                         onCopyReference(activeBooking.id, activeBooking.referenceCode!)
                       }
@@ -503,7 +504,7 @@ export function BookingDetailDrawer({
                       href={activeSafeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="booking-pill-action"
+                      className={bookingPillActionClass}
                       aria-label={`Open booking link for ${activeBooking.provider || activeBooking.referenceCode || activeBooking.title}`}
                     >
                       <ExternalLinkIcon size={15} />
@@ -534,7 +535,7 @@ export function BookingDetailDrawer({
                 {showShortcutTickets && totalBookingTickets > activeVisibleTickets.length && (
                   <button
                     type="button"
-                    className="booking-pill-action"
+                    className={bookingPillActionClass}
                     onClick={onExpandAllBookingTickets}
                   >
                     Show all booking passes
@@ -543,7 +544,7 @@ export function BookingDetailDrawer({
                 {tripRole === "owner" && ticketsSupported && activeBooking.sourceBooking && (
                   <button
                     type="button"
-                    className="booking-pill-action"
+                    className={bookingPillActionClass}
                     disabled={!online}
                     onClick={() => onArchiveUnavailable(activeBooking.id)}
                   >
@@ -553,7 +554,7 @@ export function BookingDetailDrawer({
                 {canManageBookings && ticketsSupported && (
                   <button
                     type="button"
-                    className="booking-pill-action"
+                    className={bookingPillActionClass}
                     disabled={!online}
                     onClick={() => onAddTicket(activeBooking.id)}
                   >
@@ -579,7 +580,7 @@ export function BookingDetailDrawer({
                   issuer link.
                 </p>
               ) : (
-                <ul className="ticket-list">
+                <ul className={ticketListClass}>
                   {activeVisibleTickets.map((ticket) => {
                     const holderInfo = describeHolders(ticket);
                     const sharingLabel = describeSharing(ticket);
@@ -600,7 +601,7 @@ export function BookingDetailDrawer({
                               <span className="ticket-holder-name">
                                 {holderInfo.primaryName}
                               </span>
-                              {forMe && <span className="booking-row-badge">Mine</span>}
+                              {forMe && <span className={bookingBadgeClass}>Mine</span>}
                             </span>
                             <span className="ticket-meta-line tabular">
                               {ticket.holderIds.length > 0 ? `${ticket.label} · ` : ""}
@@ -624,7 +625,7 @@ export function BookingDetailDrawer({
                           {isFileTicket ? (
                             <button
                               type="button"
-                              className="booking-pill-action"
+                              className={bookingPillActionClass}
                               disabled={!online}
                               onClick={() =>
                                 onOpenTicketFile(
@@ -643,7 +644,7 @@ export function BookingDetailDrawer({
                               href={safeTicketUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="booking-pill-action"
+                              className={bookingPillActionClass}
                               aria-label={`Open ${ticket.label} in issuer app`}
                             >
                               <ExternalLinkIcon size={15} />

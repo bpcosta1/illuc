@@ -1,3 +1,4 @@
+import { noticeClass, noticeErrorClass, noticeLeadClass } from "./bookingControlStyles";
 import { useState } from "react";
 import type { Ticket } from "../../api/types";
 import { AlertIcon, ExternalLinkIcon, RefreshIcon } from "../Icons";
@@ -126,14 +127,14 @@ export function TicketViewerModal({
       }
     >
       {loading && (
-        <div className="bookings-notice" role="status">
+        <div className={noticeClass} role="status">
           <span>Loading ticket file...</span>
         </div>
       )}
 
       {error && (
-        <div className="bookings-notice bookings-notice--error" role="alert">
-          <span className="bookings-notice-lead">
+        <div className={noticeErrorClass} role="alert">
+          <span className={noticeLeadClass}>
             <AlertIcon size={18} />
             <span>{error}</span>
           </span>

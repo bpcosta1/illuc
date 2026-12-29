@@ -1407,8 +1407,7 @@
   flex-wrap: wrap;
 }
 
-.transports-list,
-.bookings-grid {
+.transports-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1416,7 +1415,6 @@
   gap: 16px;
 }
 
-.bookings-grid,
 .details-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1424,14 +1422,12 @@
 }
 
 @media (min-width: 768px) {
-  .bookings-grid,
   .details-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .transport-card,
-.booking-card,
 .details-card {
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
@@ -1452,16 +1448,14 @@
   gap: 8px;
 }
 
-.transport-card-badges,
-.booking-card-badges {
+.transport-card-badges {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.transport-card-actions,
-.booking-card-footer {
+.transport-card-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1469,7 +1463,6 @@
 }
 
 .transport-card-title,
-.booking-card-stop,
 .details-card-title {
   margin: 0;
   font-size: 1.125rem;
@@ -1527,42 +1520,6 @@
 
 .transport-route-grid--complete .transport-endpoint:last-child {
   grid-column: 3;
-}
-
-.booking-card-top {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.booking-card-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-  color: var(--color-text-secondary);
-}
-
-.booking-card-ref {
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--color-surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.booking-card-code-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.booking-code--large {
-  font-size: 1rem;
-  font-weight: 700;
 }
 
 .details-card-head {
