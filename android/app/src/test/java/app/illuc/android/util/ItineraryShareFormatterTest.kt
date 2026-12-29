@@ -19,7 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
+import java.nio.charset.StandardCharsets
 
 class ItineraryShareFormatterTest {
 
@@ -73,7 +73,7 @@ class ItineraryShareFormatterTest {
                         title = "Coffee at Majestic",
                         start = LocalMoment("2026-05-15", "09:30", "Europe/Lisbon"),
                         end = LocalMoment("2026-05-15", "10:30", "Europe/Lisbon"),
-                        location = PlaceLocation("Cafe Majestic", "Rua de Santa Catarina 112, Porto", 41.1472, -8.6066),
+                        location = PlaceLocation("Café Majestic", "Rua de Santa Catarina 112, Porto", 41.1472, -8.6066),
                         notes = "Private window seat note",
                         bookings = listOf(
                             BookingReference("ref-1", "TheFork", "TF-SECRET-99", "https://private.example/secret", "Private booking note"),
@@ -107,7 +107,7 @@ class ItineraryShareFormatterTest {
                 checkOutDate = "2026-05-16",
                 checkOutTime = "11:00",
                 timeZone = "Europe/Lisbon",
-                location = PlaceLocation("Hotel Ribeira", "Praca da Ribeira 1, Porto", 41.1406, -8.6130),
+                location = PlaceLocation("Hotel Ribeira", "Praça da Ribeira 1, Porto", 41.1406, -8.6130),
                 notes = "Private PIN 4482",
                 createdAt = "2026-05-01T10:00:00Z",
                 updatedAt = "2026-05-01T10:00:00Z",
@@ -131,11 +131,11 @@ class ItineraryShareFormatterTest {
                         departureDate = "2026-05-15",
                         departureTime = "14:15",
                         departureTimeZone = "Europe/Lisbon",
-                        departureLocation = PlaceLocation("Sao Bento", "Praca Almeida Garrett", 41.1456, -8.6107),
+                        departureLocation = PlaceLocation("São Bento", "Praça Almeida Garrett", 41.1456, -8.6107),
                         arrivalDate = "2026-05-15",
                         arrivalTime = "15:45",
                         arrivalTimeZone = "Europe/Lisbon",
-                        arrivalLocation = PlaceLocation("Regua", "Peso da Regua", 41.1614, -7.7873),
+                        arrivalLocation = PlaceLocation("Régua", "Peso da Régua", 41.1614, -7.7873),
                     ),
                 ),
                 createdAt = "2026-05-01T10:00:00Z",
@@ -169,101 +169,69 @@ class ItineraryShareFormatterTest {
     )
 
     @Test
-    fun `formats single day for WhatsApp with directions and redacts notes and booking refs by default`() {
+    fun `generates redacted single-day PDF with clickable Google Maps links and excludes private notes and booking refs`() {
         val snapshot = sampleSnapshot()
         val days = DateTimeFormatting.buildDisplayDays(snapshot)
 
-        val result = ItineraryShareFormatter.format(
+        val doc = ItineraryShareFormatter.buildDocument(
             snapshot = snapshot,
             days = days,
             scope = ItineraryShareScope.DAY,
             dayDate = "2026-05-15",
-            format = ItineraryShareFormat.WHATSAPP,
         )
 
-        assertEquals(1, result.dayCount)
-        assertTrue(result.text.contains("*Porto Weekend*"))
-        assertTrue(result.text.contains("*Day 2 - Fri, May 15, 2026: Old Town*"))
-        assertTrue(result.text.contains("Starting from Hotel Ribeira"))
-        assertTrue(result.text.contains("1. 09:30 - 10:30 - *Coffee at Majestic*"))
-        assertTrue(result.text.contains("Cafe Majestic, Rua de Santa Catarina 112, Porto"))
-        assertTrue(result.text.contains("2. 11:00 (1h 15m) - *Livraria Lello*"))
-        assertTrue(result.text.contains("14:15 - 15:45 - *Douro Train*"))
-        assertTrue(result.text.contains("https://www.google.com/maps/dir/?api=1&destination=41.1472%2C-8.6066&travelmode=walking"))
+        assertEquals("porto-weekend-day-2-2026-05-15.pdf", doc.filename)
+        assertEquals(1, doc.days.size)
+        assertEquals(2, doc.totalStops)
 
-        assertFalse(result.text.contains("Hidden Car"))
-        assertFalse(result.text.contains("Private trip budget"))
-        assertFalse(result.text.contains("Private day 2 note"))
-        assertFalse(result.text.contains("Private window seat note"))
-        assertFalse(result.text.contains("Private PIN"))
-        assertFalse(result.text.contains("LELLO-7788"))
-        assertFalse(result.text.contains("TF-SECRET-99"))
-        assertFalse(result.text.contains("private.example"))
-        assertFalse(result.text.contains("Dinner at Cantinho"))
+        val pdfText = String(ItineraryShareFormatter.generatePdfBytes(doc), StandardCharsets.ISO_8859_1)
+        assertTrue(pdfText.startsWith("%PDF-1.4\n"))
+        assertTrue(pdfText.trimEnd().endsWith("%%EOF"))
+        assertTrue(pdfText.contains("Porto Weekend"))
+        assertTrue(pdfText.contains("Coffee at Majestic"))
+        assertTrue(pdfText.contains("Livraria Lello"))
+        assertTrue(pdfText.contains("Douro Train"))
+        assertTrue(pdfText.contains("Starting from Hotel Ribeira"))
+        assertTrue(pdfText.contains("09:30 - 10:30"))
+        assertTrue(pdfText.contains("/URI (https://www.google.com/maps/dir/?api=1&destination=41.1472%2C-8.6066&travelmode=walking)"))
+
+        assertFalse(pdfText.contains("Hidden Car"))
+        assertFalse(pdfText.contains("Private trip budget"))
+        assertFalse(pdfText.contains("Private day 2 note"))
+        assertFalse(pdfText.contains("Private window seat note"))
+        assertFalse(pdfText.contains("Private PIN"))
+        assertFalse(pdfText.contains("LELLO-7788"))
+        assertFalse(pdfText.contains("TF-SECRET-99"))
+        assertFalse(pdfText.contains("private.example"))
+        assertFalse(pdfText.contains("Dinner at Cantinho"))
     }
 
     @Test
-    fun `includes notes and booking references only when opted in and never leaks private URLs`() {
-        val snapshot = sampleSnapshot()
+    fun `paginates cleanly for multi-day itineraries with many stops`() {
+        val base = sampleSnapshot()
+        val extraStops = (0 until 16).map { idx ->
+            ItineraryStop(
+                id = "extra-$idx",
+                tripId = "trip-1",
+                dayDate = "2026-05-15",
+                position = idx,
+                category = StopCategory.ACTIVITY,
+                title = "Viewpoint Stop ${idx + 1}",
+                start = LocalMoment("2026-05-15", "%02d:00".format(8 + idx / 2), "Europe/Lisbon"),
+                location = PlaceLocation("Viewpoint ${idx + 1}", "Rua das Flores ${10 + idx}, Porto", 41.14 + idx * 0.001, -8.61),
+                createdAt = "2026-05-01T10:00:00Z",
+                updatedAt = "2026-05-01T10:00:00Z",
+            )
+        }
+        val snapshot = base.copy(
+            days = base.days.map { if (it.date == "2026-05-15") it.copy(stops = extraStops) else it },
+        )
         val days = DateTimeFormatting.buildDisplayDays(snapshot)
+        val doc = ItineraryShareFormatter.buildDocument(snapshot, days, ItineraryShareScope.TRIP, null)
+        val pdfText = String(ItineraryShareFormatter.generatePdfBytes(doc), StandardCharsets.ISO_8859_1)
 
-        val result = ItineraryShareFormatter.format(
-            snapshot = snapshot,
-            days = days,
-            scope = ItineraryShareScope.DAY,
-            dayDate = "2026-05-15",
-            format = ItineraryShareFormat.PLAIN,
-            options = ItineraryShareOptions(
-                includeDirections = false,
-                includeNotes = true,
-                includeBookingReferences = true,
-            ),
-        )
-
-        assertTrue(result.text.contains("Private trip budget note"))
-        assertTrue(result.text.contains("Private day 2 note"))
-        assertTrue(result.text.contains("Note: Private window seat note"))
-        assertTrue(result.text.contains("Ref: TheFork TF-SECRET-99"))
-        assertTrue(result.text.contains("Ref: Lello LELLO-7788"))
-        assertFalse(result.text.contains("https://www.google.com/maps/dir/"))
-        assertFalse(result.text.contains("private.example"))
-    }
-
-    @Test
-    fun `formats whole trip in Markdown and generates valid ICS calendar output`() {
-        val snapshot = sampleSnapshot()
-        val days = DateTimeFormatting.buildDisplayDays(snapshot)
-
-        val md = ItineraryShareFormatter.format(
-            snapshot = snapshot,
-            days = days,
-            scope = ItineraryShareScope.TRIP,
-            dayDate = null,
-            format = ItineraryShareFormat.MARKDOWN,
-        )
-
-        assertEquals(3, md.dayCount)
-        assertTrue(md.text.contains("# Porto Weekend"))
-        assertTrue(md.text.contains("## Day 1 - Thu, May 14, 2026: Arrival"))
-        assertTrue(md.text.contains("## Day 3 - Sat, May 16, 2026"))
-        assertTrue(md.text.contains("[Directions](https://www.google.com/maps/dir/"))
-
-        val ics = ItineraryShareFormatter.buildIcs(
-            snapshot = snapshot,
-            days = days,
-            scope = ItineraryShareScope.DAY,
-            dayDate = "2026-05-15",
-            now = Instant.parse("2026-05-01T12:00:00Z"),
-        )
-
-        assertTrue(ics.contains("BEGIN:VCALENDAR\r\n"))
-        assertTrue(ics.contains("SUMMARY:Coffee at Majestic\r\n"))
-        assertTrue(ics.contains("DTSTART;TZID=Europe/Lisbon:20260515T093000\r\n"))
-        assertTrue(ics.contains("DTEND;TZID=Europe/Lisbon:20260515T103000\r\n"))
-        assertTrue(ics.contains("DTEND;TZID=Europe/Lisbon:20260515T121500\r\n"))
-        assertFalse(ics.contains("Hidden Car"))
-        assertFalse(ics.contains("LELLO-7788"))
-        assertFalse(ics.contains("Private window seat note"))
-        assertTrue(ics.contains("END:VCALENDAR\r\n"))
+        assertEquals("porto-weekend-itinerary.pdf", doc.filename)
+        assertTrue(Regex("Page 1 of [2-9]").containsMatchIn(pdfText))
+        assertTrue(Regex("Page 2 of [2-9]").containsMatchIn(pdfText))
     }
 }

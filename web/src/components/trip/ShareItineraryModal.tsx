@@ -16,22 +16,25 @@ export function ShareItineraryModal({
   initialDayDate,
   onClose,
 }: ShareItineraryModalProps) {
+  const slot = initialDayDate
+    ? daySlots.find((item) => item.date === initialDayDate)
+    : null;
+  const dayIndex = slot ? daySlots.indexOf(slot) : -1;
+  const dayNum = slot ? (slot.dayNumber ?? dayIndex + 1) : null;
+
+  const title = dayNum ? `Share Day ${dayNum}` : "Share itinerary";
   const subtitle = initialDayDate
-    ? `${snapshot.trip.title} · ${formatLocalDateLong(initialDayDate)}`
+    ? `${formatLocalDateLong(initialDayDate)} · ${snapshot.trip.title}`
     : snapshot.trip.title;
 
   return (
-    <Modal
-      title={initialDayDate ? "Share day itinerary" : "Share & export itinerary"}
-      subtitle={subtitle}
-      size="medium"
-      onClose={onClose}
-    >
+    <Modal title={title} subtitle={subtitle} size="compact" onClose={onClose}>
       <ItinerarySharePanel
         snapshot={snapshot}
         daySlots={daySlots}
         initialScope={initialDayDate ? "day" : "trip"}
         initialDayDate={initialDayDate}
+        allowDaySwitch={false}
       />
     </Modal>
   );

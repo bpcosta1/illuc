@@ -3,12 +3,11 @@ import type { TripSnapshot } from "../api/types";
 import { buildTripDaySlots } from "./dates";
 import {
   buildGmailShareUrl,
-  buildItineraryIcs,
   buildMailtoShareUrl,
+  buildRedactedItinerary,
   buildTelegramShareUrl,
   buildWhatsAppShareUrl,
-  DEFAULT_ITINERARY_SHARE_OPTIONS,
-  formatItineraryShare,
+  generateItineraryPdfBytes,
 } from "./itineraryShare";
 
 function makeSnapshot(): TripSnapshot {
@@ -71,7 +70,7 @@ function makeSnapshot(): TripSnapshot {
             start: { date: "2026-05-15", time: "09:30", timeZone: "Europe/Lisbon" },
             end: { date: "2026-05-15", time: "10:30", timeZone: "Europe/Lisbon" },
             location: {
-              name: "Cafe Majestic",
+              name: "Café Majestic",
               address: "Rua de Santa Catarina 112, Porto",
               latitude: 41.1472,
               longitude: -8.6066,
@@ -124,7 +123,7 @@ function makeSnapshot(): TripSnapshot {
         timeZone: "Europe/Lisbon",
         location: {
           name: "Hotel Ribeira",
-          address: "Praca da Ribeira 1, Porto",
+          address: "Praça da Ribeira 1, Porto",
           latitude: 41.1406,
           longitude: -8.613,
         },
@@ -154,8 +153,8 @@ function makeSnapshot(): TripSnapshot {
             departureTime: "14:15",
             departureTimeZone: "Europe/Lisbon",
             departureLocation: {
-              name: "Sao Bento Station",
-              address: "Praca de Almeida Garrett, Porto",
+              name: "São Bento Station",
+              address: "Praça de Almeida Garrett, Porto",
               latitude: 41.1456,
               longitude: -8.6107,
             },
@@ -163,8 +162,8 @@ function makeSnapshot(): TripSnapshot {
             arrivalTime: "15:45",
             arrivalTimeZone: "Europe/Lisbon",
             arrivalLocation: {
-              name: "Regua Station",
-              address: "Peso da Regua",
+              name: "Régua Station",
+              address: "Peso da Régua",
               latitude: 41.1614,
               longitude: -7.7873,
             },
@@ -205,16 +204,6 @@ function makeSnapshot(): TripSnapshot {
         stayIds: [],
         transportIds: [],
       },
-      {
-        id: "bk-2",
-        title: "CP Train Ticket",
-        category: "transport",
-        provider: "CP",
-        referenceCode: "CP-9911",
-        stopIds: [],
-        stayIds: [],
-        transportIds: ["tr-1"],
-      },
     ],
     savedPlaces: [],
     collections: [],
@@ -222,8 +211,8 @@ function makeSnapshot(): TripSnapshot {
   };
 }
 
-describe("itineraryShare", () => {
-  it("formats a single day for WhatsApp with times, addresses, and directions while excluding notes and booking references by default", () => {
+describe("itineraryShare PDF generator", () => {
+  it("builds a redacted single-day PDF containing times, addresses, and clickable Google Maps links while excluding notes, booking refs, and hidden transports", () => {
     const snapshot = makeSnapshot();
     const daySlots = buildTripDaySlots(
       snapshot.trip,
@@ -232,153 +221,87 @@ describe("itineraryShare", () => {
       snapshot.transports,
     );
 
-    const result = formatItineraryShare(
-      snapshot,
-      daySlots,
-      "day",
-      "2026-05-15",
-      "whatsapp",
-      DEFAULT_ITINERARY_SHARE_OPTIONS,
+    const doc = buildRedactedItinerary(snapshot, daySlots, "day", "2026-05-15");
+    expect(doc.filename).toBe("porto-weekend-day-2-2026-05-15.pdf");
+    expect(doc.days).toHaveLength(1);
+    expect(doc.totalStops).toBe(2);
+
+    const pdfBytes = generateItineraryPdfBytes(doc);
+    const pdfText = new TextDecoder("latin1").decode(pdfBytes);
+
+    expect(pdfText.startsWith("%PDF-1.4\n")).toBe(true);
+    expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);
+    expect(pdfText).toContain("xref\n");
+    expect(pdfText).toContain("Porto Weekend");
+    expect(pdfText).toContain("Coffee at Majestic");
+    expect(pdfText).toContain("Livraria Lello");
+    expect(pdfText).toContain("Douro River Train");
+    expect(pdfText).toContain("Starting from Hotel Ribeira");
+    expect(pdfText).toContain("09:30 - 10:30");
+    expect(pdfText).toContain("Rua de Santa Catarina 112, Porto");
+    expect(pdfText).toContain(
+      "/URI (https://www.google.com/maps/dir/?api=1&destination=41.1472%2C-8.6066&travelmode=walking)",
     );
 
-    expect(result.dayCount).toBe(1);
-    expect(result.subject).toContain("Porto Weekend");
-    expect(result.subject).toContain("Day 2");
-    expect(result.text).toContain("*Porto Weekend*");
-    expect(result.text).toContain("*Day 2 - Fri, May 15, 2026: Old Town & River*");
-    expect(result.text).toContain("Starting from Hotel Ribeira");
-    expect(result.text).toContain("Praca da Ribeira 1, Porto");
-    expect(result.text).toContain("14:15 - 15:45 - *Douro River Train*");
-    expect(result.text).toContain("1. 09:30 - 10:30 - *Coffee at Majestic*");
-    expect(result.text).toContain("Cafe Majestic, Rua de Santa Catarina 112, Porto");
-    expect(result.text).toContain("2. 11:00 (1h 15m) - *Livraria Lello*");
-    expect(result.text).toContain("https://www.google.com/maps/dir/?api=1&destination=41.1472%2C-8.6066&travelmode=walking");
-
-    // Excluded by default: hidden transports, private notes, booking references, private URLs
-    expect(result.text).not.toContain("Hidden Rental Car");
-    expect(result.text).not.toContain("Private trip note");
-    expect(result.text).not.toContain("Private day 2 note");
-    expect(result.text).not.toContain("Private stop note");
-    expect(result.text).not.toContain("Private door PIN");
-    expect(result.text).not.toContain("Private seat preference");
-    expect(result.text).not.toContain("LELLO-7788");
-    expect(result.text).not.toContain("TF-SECRET-99");
-    expect(result.text).not.toContain("CP-9911");
-    expect(result.text).not.toContain("private.example");
-    // Does not include day 1 stops
-    expect(result.text).not.toContain("Dinner at Cantinho");
+    // Strictly excluded private data
+    expect(pdfText).not.toContain("Hidden Rental Car");
+    expect(pdfText).not.toContain("Private trip note");
+    expect(pdfText).not.toContain("Private day 2 note");
+    expect(pdfText).not.toContain("Private stop note");
+    expect(pdfText).not.toContain("Private door PIN");
+    expect(pdfText).not.toContain("Private seat preference");
+    expect(pdfText).not.toContain("LELLO-7788");
+    expect(pdfText).not.toContain("TF-SECRET-99");
+    expect(pdfText).not.toContain("private.example");
+    expect(pdfText).not.toContain("Dinner at Cantinho");
   });
 
-  it("includes notes and booking references only when explicitly opted in, and never leaks booking URLs", () => {
+  it("paginates cleanly for full-trip exports with many stops", () => {
     const snapshot = makeSnapshot();
-    const daySlots = buildTripDaySlots(
-      snapshot.trip,
-      snapshot.days,
-      snapshot.stays,
-      snapshot.transports,
-    );
-
-    const result = formatItineraryShare(
-      snapshot,
-      daySlots,
-      "day",
-      "2026-05-15",
-      "plain",
-      {
-        includeDirections: false,
-        includeNotes: true,
-        includeBookingReferences: true,
-        directionsProvider: "google",
+    const manyStops = Array.from({ length: 16 }, (_, idx) => ({
+      id: `extra-${idx}`,
+      tripId: "trip-1",
+      dayDate: "2026-05-15",
+      position: idx,
+      category: "activity" as const,
+      title: `Viewpoint Stop ${idx + 1}`,
+      start: { date: "2026-05-15", time: `${String(8 + Math.floor(idx / 2)).padStart(2, "0")}:00`, timeZone: "Europe/Lisbon" },
+      location: {
+        name: `Viewpoint ${idx + 1}`,
+        address: `Rua das Flores ${10 + idx}, Porto, Portugal`,
+        latitude: 41.14 + idx * 0.001,
+        longitude: -8.61,
       },
-    );
+      bookings: [],
+      createdAt: "2026-05-01T10:00:00Z",
+      updatedAt: "2026-05-01T10:00:00Z",
+    }));
+    snapshot.days[1]!.stops = manyStops;
 
-    expect(result.text).toContain("Private trip note");
-    expect(result.text).toContain("Private day 2 note: bring cash for boat");
-    expect(result.text).toContain("Note: Private stop note: table near the window");
-    expect(result.text).toContain("Ref: TheFork TF-SECRET-99");
-    expect(result.text).toContain("Ref: Lello LELLO-7788");
-    expect(result.text).toContain("Ref: CP CP-9911");
-    expect(result.text).not.toContain("https://www.google.com/maps/dir/");
-    expect(result.text).not.toContain("private.example");
-    expect(result.text).not.toContain("*Porto Weekend*");
-  });
-
-  it("supports whole-trip Markdown export and respects the chosen directions provider", () => {
-    const snapshot = makeSnapshot();
     const daySlots = buildTripDaySlots(
       snapshot.trip,
       snapshot.days,
       snapshot.stays,
       snapshot.transports,
     );
+    const doc = buildRedactedItinerary(snapshot, daySlots, "trip", null);
+    const pdfText = new TextDecoder("latin1").decode(generateItineraryPdfBytes(doc));
 
-    const result = formatItineraryShare(
-      snapshot,
-      daySlots,
-      "trip",
-      null,
-      "markdown",
-      {
-        ...DEFAULT_ITINERARY_SHARE_OPTIONS,
-        directionsProvider: "osm",
-      },
-    );
-
-    expect(result.dayCount).toBe(3);
-    expect(result.text).toContain("# Porto Weekend");
-    expect(result.text).toContain("## Day 1 - Thu, May 14, 2026: Arrival");
-    expect(result.text).toContain("## Day 2 - Fri, May 15, 2026: Old Town & River");
-    expect(result.text).toContain("## Day 3 - Sat, May 16, 2026");
-    expect(result.text).toContain("Check-in 15:00 - **Hotel Ribeira**");
-    expect(result.text).toContain("Check-out 11:00 - **Hotel Ribeira**");
-    expect(result.text).toContain("[Directions](https://www.openstreetmap.org/directions?to=41.1472,-8.6066)");
+    expect(doc.filename).toBe("porto-weekend-itinerary.pdf");
+    expect(pdfText).toMatch(/Page 1 of [2-9]/);
+    expect(pdfText).toMatch(/Page 2 of [2-9]/);
   });
 
-  it("builds valid share URLs for WhatsApp, Gmail, mailto, and Telegram", () => {
-    const wa = buildWhatsAppShareUrl("Hello *Porto*");
-    expect(wa).toBe("https://wa.me/?text=Hello%20*Porto*");
-
-    const gmail = buildGmailShareUrl("Porto Day 2", "09:30 Coffee");
+  it("builds valid share handoff URLs for WhatsApp, Gmail, mailto, and Telegram", () => {
+    expect(buildWhatsAppShareUrl("Porto Day 2")).toBe("https://wa.me/?text=Porto%20Day%202");
+    const gmail = buildGmailShareUrl("Porto Day 2", "Itinerary attached");
     expect(gmail).toContain("https://mail.google.com/mail/?");
-    expect(gmail).toContain("view=cm");
     expect(gmail).toContain("su=Porto+Day+2");
-    expect(gmail).toContain("body=09%3A30+Coffee");
-
-    const mailto = buildMailtoShareUrl("Porto Day 2", "09:30 Coffee");
-    expect(mailto).toBe("mailto:?subject=Porto%20Day%202&body=09%3A30%20Coffee");
-
-    const tg = buildTelegramShareUrl("09:30 Coffee");
-    expect(tg).toBe("https://t.me/share/url?url=&text=09%3A30%20Coffee");
-  });
-
-  it("generates RFC 5545 iCalendar (.ics) output with privacy defaults", () => {
-    const snapshot = makeSnapshot();
-    const daySlots = buildTripDaySlots(
-      snapshot.trip,
-      snapshot.days,
-      snapshot.stays,
-      snapshot.transports,
+    expect(buildMailtoShareUrl("Porto Day 2", "Itinerary attached")).toBe(
+      "mailto:?subject=Porto%20Day%202&body=Itinerary%20attached",
     );
-
-    const ics = buildItineraryIcs(
-      snapshot,
-      daySlots,
-      "day",
-      "2026-05-15",
-      DEFAULT_ITINERARY_SHARE_OPTIONS,
-      new Date("2026-05-01T12:00:00Z"),
+    expect(buildTelegramShareUrl("Porto Day 2")).toBe(
+      "https://t.me/share/url?url=&text=Porto%20Day%202",
     );
-
-    expect(ics).toContain("BEGIN:VCALENDAR\r\n");
-    expect(ics).toContain("SUMMARY:Coffee at Majestic\r\n");
-    expect(ics).toContain("DTSTART;TZID=Europe/Lisbon:20260515T093000\r\n");
-    expect(ics).toContain("DTEND;TZID=Europe/Lisbon:20260515T103000\r\n");
-    expect(ics).toContain("SUMMARY:Livraria Lello\r\n");
-    expect(ics).toContain("DTEND;TZID=Europe/Lisbon:20260515T121500\r\n");
-    expect(ics).toContain("SUMMARY:Douro River Train\r\n");
-    expect(ics).not.toContain("Hidden Rental Car");
-    expect(ics).not.toContain("LELLO-7788");
-    expect(ics).not.toContain("Private stop note");
-    expect(ics).toContain("END:VCALENDAR\r\n");
   });
 });

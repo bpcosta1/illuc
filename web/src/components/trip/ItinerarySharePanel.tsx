@@ -1,61 +1,52 @@
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { TripSnapshot } from "../../api/types";
-import { copyTextToClipboard } from "../../lib/clipboard";
-import { formatLocalDateLong, type TripDaySlot } from "../../lib/dates";
-import {
-  DIRECTIONS_PROVIDERS,
-  type DirectionsProvider,
-} from "../../lib/directions";
+import { formatLocalDatePill, type TripDaySlot } from "../../lib/dates";
 import {
   buildGmailShareUrl,
-  buildItineraryIcs,
   buildMailtoShareUrl,
+  buildRedactedItinerary,
   buildTelegramShareUrl,
   buildWhatsAppShareUrl,
-  DEFAULT_ITINERARY_SHARE_OPTIONS,
-  downloadTextFile,
-  formatItineraryShare,
-  type ItineraryShareFormat,
-  type ItineraryShareOptions,
+  createItineraryPdfFile,
+  downloadItineraryPdf,
+  openItineraryPdfPreview,
   type ItineraryShareScope,
 } from "../../lib/itineraryShare";
 import {
-  CalendarIcon,
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-  MailIcon,
-  ShareIcon,
-  TelegramIcon,
-  WhatsAppIcon,
-} from "../Icons";
-import {
-  btnClass,
-  checkboxRowClass,
-  fieldHintClass,
-  fieldLabelClass,
-  inlineBannerClass,
-  inputClass,
-} from "../uiClasses";
+  GmailBrandLogo,
+  MailBrandLogo,
+  PdfDocumentBadge,
+  TelegramBrandLogo,
+  WhatsAppBrandLogo,
+} from "../BrandAppIcons";
+import { CheckIcon, DownloadIcon, ShareIcon } from "../Icons";
 
-const shareTileClass =
-  "inline-flex flex-col items-center justify-center gap-1.5 min-h-14 px-2 py-2 border border-solid border-divider " +
-  "rounded-xl bg-surface text-text-primary text-[0.75rem] font-semibold no-underline cursor-pointer " +
-  "[transition:background-color_var(--transition-fast),border-color_var(--transition-fast)] " +
-  "[&:hover]:bg-surface-subtle [&:hover]:border-text-secondary/50";
+const appButtonClass =
+  "group flex flex-col items-center gap-2 border-0 bg-transparent p-1 text-center cursor-pointer " +
+  "focus-visible:outline-none focus-visible:[&_span:first-child]:ring-2 focus-visible:[&_span:first-child]:ring-action focus-visible:[&_span:first-child]:ring-offset-2";
 
-const formatSegClass =
-  "inline-flex p-0.5 rounded-full border border-solid border-divider bg-surface-subtle " +
-  "[&_button]:min-h-7 [&_button]:px-3 [&_button]:py-0 [&_button]:border-0 [&_button]:rounded-full " +
-  "[&_button]:bg-transparent [&_button]:text-text-secondary [&_button]:text-[0.75rem] [&_button]:font-semibold " +
-  "[&_button]:cursor-pointer [&_button[aria-pressed=true]]:bg-surface [&_button[aria-pressed=true]]:text-text-primary " +
-  "[&_button[aria-pressed=true]]:[box-shadow:0_1px_3px_rgba(0,0,0,0.12)]";
+const appCircleWrapClass =
+  "inline-flex size-[54px] items-center justify-center rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.08)] " +
+  "[transition:transform_160ms_cubic-bezier(0.22,1,0.36,1),box-shadow_160ms_ease] " +
+  "group-hover:-translate-y-0.5 group-hover:shadow-[0_6px_14px_rgba(0,0,0,0.12)] group-active:scale-[0.96]";
+
+const appLabelClass =
+  "text-[0.75rem] font-medium leading-[1.2] text-text-secondary group-hover:text-text-primary " +
+  "[transition:color_150ms_ease]";
+
+const dayChipClass = (active: boolean) =>
+  "flex-none inline-flex items-center min-h-8 px-3 rounded-pill border border-solid text-[0.8125rem] " +
+  "cursor-pointer whitespace-nowrap [transition:background-color_150ms_ease,border-color_150ms_ease,color_150ms_ease] " +
+  (active
+    ? "border-action bg-action text-on-action font-semibold"
+    : "border-divider bg-surface text-text-secondary font-medium hover:bg-surface-subtle hover:text-text-primary");
 
 export interface ItinerarySharePanelProps {
   snapshot: TripSnapshot;
   daySlots: readonly TripDaySlot[];
   initialScope?: ItineraryShareScope;
   initialDayDate?: string | null;
+  allowDaySwitch?: boolean;
 }
 
 export function ItinerarySharePanel({
@@ -63,10 +54,8 @@ export function ItinerarySharePanel({
   daySlots,
   initialScope,
   initialDayDate,
+  allowDaySwitch = false,
 }: ItinerarySharePanelProps) {
-  const daySelectId = useId();
-  const providerSelectId = useId();
-
   const resolvedDefaultDay = useMemo(() => {
     if (initialDayDate && daySlots.some((slot) => slot.date === initialDayDate)) {
       return initialDayDate;
@@ -81,13 +70,8 @@ export function ItinerarySharePanel({
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(
     resolvedDefaultDay,
   );
-  const [previewFormat, setPreviewFormat] =
-    useState<ItineraryShareFormat>("whatsapp");
-  const [options, setOptions] = useState<ItineraryShareOptions>(
-    DEFAULT_ITINERARY_SHARE_OPTIONS,
-  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
 
   const effectiveScope: ItineraryShareScope =
     daySlots.length === 0 ? "trip" : scope;
@@ -98,100 +82,78 @@ export function ItinerarySharePanel({
         : (daySlots[0]?.date ?? null)
       : null;
 
-  const whatsappOutput = useMemo(
+  const doc = useMemo(
     () =>
-      formatItineraryShare(
+      buildRedactedItinerary(
         snapshot,
         daySlots,
         effectiveScope,
         effectiveDayDate,
-        "whatsapp",
-        options,
       ),
-    [snapshot, daySlots, effectiveScope, effectiveDayDate, options],
+    [snapshot, daySlots, effectiveScope, effectiveDayDate],
   );
 
-  const plainOutput = useMemo(
-    () =>
-      formatItineraryShare(
-        snapshot,
-        daySlots,
-        effectiveScope,
-        effectiveDayDate,
-        "plain",
-        options,
-      ),
-    [snapshot, daySlots, effectiveScope, effectiveDayDate, options],
-  );
-
-  const markdownOutput = useMemo(
-    () =>
-      formatItineraryShare(
-        snapshot,
-        daySlots,
-        effectiveScope,
-        effectiveDayDate,
-        "markdown",
-        options,
-      ),
-    [snapshot, daySlots, effectiveScope, effectiveDayDate, options],
-  );
-
-  const activeOutput =
-    previewFormat === "whatsapp"
-      ? whatsappOutput
-      : previewFormat === "markdown"
-        ? markdownOutput
-        : plainOutput;
-
-  const whatsAppUrl = useMemo(
-    () => buildWhatsAppShareUrl(whatsappOutput.text),
-    [whatsappOutput.text],
-  );
-  const gmailUrl = useMemo(
-    () => buildGmailShareUrl(plainOutput.subject, plainOutput.text),
-    [plainOutput.subject, plainOutput.text],
-  );
-  const mailtoUrl = useMemo(
-    () => buildMailtoShareUrl(plainOutput.subject, plainOutput.text),
-    [plainOutput.subject, plainOutput.text],
-  );
-  const telegramUrl = useMemo(
-    () => buildTelegramShareUrl(whatsappOutput.text),
-    [whatsappOutput.text],
-  );
-
-  const canWebShare =
-    typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-  function flash(message: string, key?: string) {
+  function flash(message: string) {
     setStatusMessage(message);
-    if (key) {
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
-      }, 2000);
-    }
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev === message ? null : prev));
-    }, 3200);
+    }, 3600);
   }
 
-  async function handleCopy(text: string, key: string, message: string) {
-    const ok = await copyTextToClipboard(text);
-    if (ok) {
-      flash(message, key);
-    } else {
-      flash("Could not copy to clipboard. Select the preview text instead.");
+  function handleDownload() {
+    downloadItineraryPdf(doc);
+    setDownloaded(true);
+    flash(`Downloaded ${doc.filename}.`);
+    window.setTimeout(() => setDownloaded(false), 2000);
+  }
+
+  function handlePreviewPdf() {
+    openItineraryPdfPreview(doc);
+  }
+
+  function handleShareViaApp(app: "whatsapp" | "gmail" | "telegram" | "email") {
+    downloadItineraryPdf(doc);
+    if (app === "whatsapp") {
+      window.open(buildWhatsAppShareUrl(doc.shareMessage), "_blank", "noopener,noreferrer");
+      flash(`PDF downloaded - attach ${doc.filename} in WhatsApp.`);
+      return;
     }
+    if (app === "gmail") {
+      window.open(buildGmailShareUrl(doc.subject, doc.shareMessage), "_blank", "noopener,noreferrer");
+      flash(`PDF downloaded - attach ${doc.filename} in Gmail.`);
+      return;
+    }
+    if (app === "telegram") {
+      window.open(buildTelegramShareUrl(doc.shareMessage), "_blank", "noopener,noreferrer");
+      flash(`PDF downloaded - attach ${doc.filename} in Telegram.`);
+      return;
+    }
+    window.location.href = buildMailtoShareUrl(doc.subject, doc.shareMessage);
+    flash(`PDF downloaded - attach ${doc.filename} to your email.`);
   }
 
   async function handleNativeShare() {
-    if (canWebShare) {
+    const file = createItineraryPdfFile(doc);
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function"
+    ) {
+      const canShareFile =
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] });
       try {
+        if (canShareFile) {
+          await navigator.share({
+            title: doc.subject,
+            text: doc.shareMessage,
+            files: [file],
+          });
+          return;
+        }
+        downloadItineraryPdf(doc);
         await navigator.share({
-          title: activeOutput.subject,
-          text: activeOutput.text,
+          title: doc.subject,
+          text: doc.shareMessage,
         });
         return;
       } catch (err) {
@@ -200,345 +162,161 @@ export function ItinerarySharePanel({
         }
       }
     }
-    await handleCopy(activeOutput.text, "more", "Itinerary copied to clipboard.");
+    handleDownload();
   }
 
-  function handleDownload(kind: "txt" | "md" | "ics") {
-    if (kind === "txt") {
-      downloadTextFile(
-        `${plainOutput.filenameBase}.txt`,
-        `${plainOutput.text}\n`,
-        "text/plain;charset=utf-8",
-      );
-      flash(`Downloaded ${plainOutput.filenameBase}.txt.`);
-      return;
-    }
-    if (kind === "md") {
-      downloadTextFile(
-        `${markdownOutput.filenameBase}.md`,
-        `${markdownOutput.text}\n`,
-        "text/markdown;charset=utf-8",
-      );
-      flash(`Downloaded ${markdownOutput.filenameBase}.md.`);
-      return;
-    }
-    const ics = buildItineraryIcs(
-      snapshot,
-      daySlots,
-      effectiveScope,
-      effectiveDayDate,
-      options,
-    );
-    downloadTextFile(
-      `${plainOutput.filenameBase}.ics`,
-      ics,
-      "text/calendar;charset=utf-8",
-    );
-    flash(`Downloaded ${plainOutput.filenameBase}.ics.`);
-  }
+  const metaSummary = [
+    doc.dateBadge,
+    doc.totalStops === 1 ? "1 stop" : `${doc.totalStops} stops`,
+  ].join(" · ");
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="m-0 text-[0.875rem] leading-[1.45] text-text-secondary">
-        Share a clean, read-only itinerary through messaging or email. Recipients
-        do not need an Illuc account.
-      </p>
+    <div className="flex flex-col gap-5">
+      {allowDaySwitch && daySlots.length > 0 && (
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="group"
+          aria-label="Choose itinerary scope"
+        >
+          <button
+            type="button"
+            className={dayChipClass(effectiveScope === "trip")}
+            aria-pressed={effectiveScope === "trip"}
+            onClick={() => setScope("trip")}
+          >
+            Full trip
+          </button>
+          {daySlots.map((slot, index) => {
+            const pill = formatLocalDatePill(slot.date);
+            const active =
+              effectiveScope === "day" && effectiveDayDate === slot.date;
+            return (
+              <button
+                key={slot.date}
+                type="button"
+                className={dayChipClass(active)}
+                aria-pressed={active}
+                onClick={() => {
+                  setScope("day");
+                  setSelectedDayDate(slot.date);
+                }}
+              >
+                Day {slot.dayNumber ?? index + 1} · {pill.monthDay}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* PDF Document Bar */}
+      <div className="flex items-center gap-3 rounded-2xl border border-solid border-divider bg-canvas p-2 pl-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-3 border-0 bg-transparent p-0 text-left cursor-pointer group"
+          title="Preview PDF in a new tab"
+          onClick={handlePreviewPdf}
+        >
+          <span className="flex-none [transition:transform_160ms_ease] group-hover:scale-[1.04]">
+            <PdfDocumentBadge size={38} />
+          </span>
+          <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+            <span className="truncate text-[0.875rem] font-semibold leading-[1.3] text-text-primary group-hover:underline">
+              {doc.filename}
+            </span>
+            <span className="truncate text-[0.75rem] leading-[1.3] text-text-secondary tabular-nums">
+              {metaSummary}
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="inline-flex flex-none items-center justify-center gap-1.5 min-h-10 px-4 rounded-xl border-0 bg-action text-on-action text-[0.84375rem] font-semibold cursor-pointer [transition:background-color_150ms_ease,transform_120ms_ease] hover:bg-action-hover active:scale-[0.98]"
+          onClick={handleDownload}
+        >
+          {downloaded ? <CheckIcon size={15} /> : <DownloadIcon size={15} />}
+          <span>{downloaded ? "Saved" : "Download"}</span>
+        </button>
+      </div>
+
+      {/* Brand App Share Row */}
+      <div className="flex flex-col gap-3">
+        <span className="text-[0.9375rem] font-semibold tracking-[-0.015em] text-text-primary">
+          Share to
+        </span>
+        <div className="grid grid-cols-5 gap-1.5">
+          <button
+            type="button"
+            className={appButtonClass}
+            onClick={() => handleShareViaApp("whatsapp")}
+          >
+            <span className={appCircleWrapClass}>
+              <WhatsAppBrandLogo size={54} />
+            </span>
+            <span className={appLabelClass}>WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
+            className={appButtonClass}
+            onClick={() => handleShareViaApp("gmail")}
+          >
+            <span className={appCircleWrapClass}>
+              <GmailBrandLogo size={54} />
+            </span>
+            <span className={appLabelClass}>Gmail</span>
+          </button>
+
+          <button
+            type="button"
+            className={appButtonClass}
+            onClick={() => handleShareViaApp("telegram")}
+          >
+            <span className={appCircleWrapClass}>
+              <TelegramBrandLogo size={54} />
+            </span>
+            <span className={appLabelClass}>Telegram</span>
+          </button>
+
+          <button
+            type="button"
+            className={appButtonClass}
+            onClick={() => handleShareViaApp("email")}
+          >
+            <span className={appCircleWrapClass}>
+              <MailBrandLogo size={54} />
+            </span>
+            <span className={appLabelClass}>Email</span>
+          </button>
+
+          <button
+            type="button"
+            className={appButtonClass}
+            onClick={() => void handleNativeShare()}
+          >
+            <span
+              className={`${appCircleWrapClass} bg-surface-subtle border border-solid border-divider text-text-primary`}
+            >
+              <ShareIcon size={22} />
+            </span>
+            <span className={appLabelClass}>More</span>
+          </button>
+        </div>
+      </div>
 
       {statusMessage && (
-        <div className={inlineBannerClass("info", "py-2.5 px-3.5 text-[0.84375rem]")} role="status">
-          <CheckIcon size={16} />
-          <span>{statusMessage}</span>
-        </div>
-      )}
-
-      {/* Scope & day selector */}
-      {daySlots.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className={fieldLabelClass}>What to share</span>
-            <div className={formatSegClass} role="group" aria-label="Share scope">
-              <button
-                type="button"
-                aria-pressed={effectiveScope === "day"}
-                onClick={() => setScope("day")}
-              >
-                Single day
-              </button>
-              <button
-                type="button"
-                aria-pressed={effectiveScope === "trip"}
-                onClick={() => setScope("trip")}
-              >
-                Whole trip ({daySlots.length} {daySlots.length === 1 ? "day" : "days"})
-              </button>
-            </div>
-          </div>
-
-          {effectiveScope === "day" && (
-            <div className="flex flex-col gap-1">
-              <label htmlFor={daySelectId} className="sr-only">
-                Choose day to share
-              </label>
-              <select
-                id={daySelectId}
-                className={inputClass({ size: "compact", width: "w-full" })}
-                value={effectiveDayDate ?? ""}
-                onChange={(event) => setSelectedDayDate(event.target.value)}
-              >
-                {daySlots.map((slot, index) => {
-                  const dayPrefix =
-                    slot.dayNumber != null
-                      ? `Day ${slot.dayNumber}`
-                      : `Day ${index + 1}`;
-                  const label = [
-                    `${dayPrefix} - ${formatLocalDateLong(slot.date)}`,
-                    slot.title?.trim() ? slot.title.trim() : null,
-                  ]
-                    .filter(Boolean)
-                    .join(": ");
-                  return (
-                    <option key={slot.date} value={slot.date}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Privacy & included details */}
-      <fieldset className="m-0 flex flex-col gap-2 rounded-button border border-solid border-divider bg-surface-subtle px-3.5 py-3">
-        <legend className="sr-only">Included itinerary details</legend>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className={`${checkboxRowClass} min-h-8 text-[0.875rem] font-medium`}>
-            <input
-              type="checkbox"
-              checked={options.includeDirections}
-              onChange={(event) =>
-                setOptions((prev) => ({
-                  ...prev,
-                  includeDirections: event.target.checked,
-                }))
-              }
-            />
-            <span>Include directions links</span>
-          </label>
-          {options.includeDirections && (
-            <div className="inline-flex items-center gap-1.5">
-              <label
-                htmlFor={providerSelectId}
-                className="text-[0.75rem] font-medium text-text-secondary"
-              >
-                Maps app
-              </label>
-              <select
-                id={providerSelectId}
-                className={inputClass({ size: "xs", width: "w-auto" })}
-                value={options.directionsProvider}
-                onChange={(event) =>
-                  setOptions((prev) => ({
-                    ...prev,
-                    directionsProvider: event.target.value as DirectionsProvider,
-                  }))
-                }
-              >
-                {DIRECTIONS_PROVIDERS.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        <label className={`${checkboxRowClass} min-h-8 text-[0.875rem] font-medium`}>
-          <input
-            type="checkbox"
-            checked={options.includeNotes}
-            onChange={(event) =>
-              setOptions((prev) => ({
-                ...prev,
-                includeNotes: event.target.checked,
-              }))
-            }
-          />
-          <span>Include notes</span>
-        </label>
-
-        <label className={`${checkboxRowClass} min-h-8 text-[0.875rem] font-medium`}>
-          <input
-            type="checkbox"
-            checked={options.includeBookingReferences}
-            onChange={(event) =>
-              setOptions((prev) => ({
-                ...prev,
-                includeBookingReferences: event.target.checked,
-              }))
-            }
-          />
-          <span>Include booking references</span>
-        </label>
-
-        <p className={fieldHintClass}>
-          Booking references, private notes, and tickets are excluded by default.
-          Tickets and private files are never exported.
-        </p>
-      </fieldset>
-
-      {/* Share targets */}
-      <div className="flex flex-col gap-2">
-        <span className={fieldLabelClass}>Share via</span>
-        <div className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-5">
-          <a
-            className={shareTileClass}
-            href={whatsAppUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <WhatsAppIcon size={18} />
-            <span>WhatsApp</span>
-          </a>
-          <a
-            className={shareTileClass}
-            href={gmailUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <MailIcon size={18} />
-            <span>Gmail</span>
-          </a>
-          <a className={shareTileClass} href={mailtoUrl}>
-            <MailIcon size={18} />
-            <span>Email</span>
-          </a>
-          <a
-            className={shareTileClass}
-            href={telegramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <TelegramIcon size={18} />
-            <span>Telegram</span>
-          </a>
-          {canWebShare ? (
-            <button
-              type="button"
-              className={shareTileClass}
-              onClick={() => void handleNativeShare()}
-            >
-              <ShareIcon size={18} />
-              <span>More</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={shareTileClass}
-              onClick={() =>
-                void handleCopy(
-                  activeOutput.text,
-                  "tile-copy",
-                  "Itinerary copied to clipboard.",
-                )
-              }
-            >
-              {copiedKey === "tile-copy" ? (
-                <CheckIcon size={18} />
-              ) : (
-                <CopyIcon size={18} />
-              )}
-              <span>{copiedKey === "tile-copy" ? "Copied" : "Copy"}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Live preview */}
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className={formatSegClass} role="group" aria-label="Preview format">
-            <button
-              type="button"
-              aria-pressed={previewFormat === "whatsapp"}
-              onClick={() => setPreviewFormat("whatsapp")}
-            >
-              WhatsApp
-            </button>
-            <button
-              type="button"
-              aria-pressed={previewFormat === "plain"}
-              onClick={() => setPreviewFormat("plain")}
-            >
-              Plain text
-            </button>
-            <button
-              type="button"
-              aria-pressed={previewFormat === "markdown"}
-              onClick={() => setPreviewFormat("markdown")}
-            >
-              Markdown
-            </button>
-          </div>
-          <button
-            type="button"
-            className={btnClass("secondary", { compact: true, minHeight: "min-h-8" })}
-            onClick={() =>
-              void handleCopy(
-                activeOutput.text,
-                "preview",
-                "Itinerary copied to clipboard.",
-              )
-            }
-          >
-            {copiedKey === "preview" ? (
-              <CheckIcon size={14} />
-            ) : (
-              <CopyIcon size={14} />
-            )}
-            <span>{copiedKey === "preview" ? "Copied" : "Copy text"}</span>
-          </button>
-        </div>
-
-        <pre
-          className="m-0 max-h-56 overflow-auto rounded-field border border-solid border-divider bg-canvas p-3 text-[0.8125rem] leading-[1.5] text-text-primary whitespace-pre-wrap break-words font-sans tabular-nums"
-          aria-label="Itinerary preview"
+        <p
+          className="m-0 rounded-xl bg-surface-subtle px-3 py-2 text-[0.8125rem] font-medium text-text-primary"
+          role="status"
         >
-          {activeOutput.text}
-        </pre>
-      </div>
+          {statusMessage}
+        </p>
+      )}
 
-      {/* Export files */}
-      <div className="flex flex-col gap-2 pt-3 border-t border-solid border-t-divider">
-        <span className={fieldLabelClass}>Export file</span>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={btnClass("secondary", { compact: true })}
-            onClick={() => handleDownload("txt")}
-          >
-            <DownloadIcon size={15} />
-            <span>Text (.txt)</span>
-          </button>
-          <button
-            type="button"
-            className={btnClass("secondary", { compact: true })}
-            onClick={() => handleDownload("md")}
-          >
-            <DownloadIcon size={15} />
-            <span>Markdown (.md)</span>
-          </button>
-          <button
-            type="button"
-            className={btnClass("secondary", { compact: true })}
-            onClick={() => handleDownload("ics")}
-          >
-            <CalendarIcon size={15} />
-            <span>Calendar (.ics)</span>
-          </button>
-        </div>
-      </div>
+      <p className="m-0 text-[0.75rem] leading-[1.45] text-text-secondary">
+        Includes times, addresses and directions links. Private notes, booking
+        references and tickets are excluded.
+      </p>
     </div>
   );
 }

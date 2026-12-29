@@ -25,13 +25,13 @@ export function TripSettingsModal({
     <Modal
       title="Trip settings"
       subtitle={snapshot.trip.title}
-      size="medium"
+      size="compact"
       onClose={onClose}
     >
-      <section aria-labelledby="trip-export-share-heading" className="flex flex-col gap-3">
+      <section aria-labelledby="trip-export-share-heading" className="flex flex-col gap-3.5">
         <h3
           id="trip-export-share-heading"
-          className="m-0 text-[1rem] font-semibold text-text-primary"
+          className="m-0 text-[0.9375rem] font-semibold tracking-[-0.015em] text-text-primary"
         >
           Export &amp; share
         </h3>
@@ -40,6 +40,7 @@ export function TripSettingsModal({
           daySlots={daySlots}
           initialScope={initialScope}
           initialDayDate={initialDayDate}
+          allowDaySwitch
         />
       </section>
     </Modal>

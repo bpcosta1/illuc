@@ -78,7 +78,7 @@ internal fun TripDetailsTab(
             SettingsDivider()
             SettingsRow(
                 label = "Share & export itinerary",
-                value = "WhatsApp, email, files",
+                value = "PDF for WhatsApp, email",
                 icon = Icons.Rounded.Share,
                 onClick = onShareItinerary,
             )

@@ -4,66 +4,119 @@ import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.TransportMode
-import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
+import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import java.text.Normalizer
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 enum class ItineraryShareScope {
     DAY,
     TRIP,
 }
 
-enum class ItineraryShareFormat(val label: String) {
-    WHATSAPP("WhatsApp"),
-    PLAIN("Plain text"),
-    MARKDOWN("Markdown"),
+enum class RedactedEntryKind {
+    ORIGIN,
+    EVENT,
+    STOP,
 }
 
-data class ItineraryShareOptions(
-    val includeDirections: Boolean = true,
-    val includeNotes: Boolean = false,
-    val includeBookingReferences: Boolean = false,
+data class RedactedDayEntry(
+    val kind: RedactedEntryKind,
+    val badge: String,
+    val number: Int? = null,
+    val time: String? = null,
+    val title: String,
+    val subtitle: String? = null,
+    val address: String? = null,
+    val directionsUrl: String? = null,
 )
 
-data class FormattedItineraryShare(
+data class RedactedShareDay(
+    val date: String,
+    val dayNumber: Int,
+    val longDate: String,
+    val title: String?,
+    val stopCount: Int,
+    val entries: List<RedactedDayEntry>,
+)
+
+data class RedactedItineraryDocument(
+    val tripTitle: String,
+    val destination: String?,
+    val scope: ItineraryShareScope,
+    val dateBadge: String,
     val subject: String,
-    val text: String,
-    val filenameBase: String,
-    val dayCount: Int,
-    val itemCount: Int,
+    val shareMessage: String,
+    val filename: String,
+    val totalStops: Int,
+    val days: List<RedactedShareDay>,
 )
 
 object ItineraryShareFormatter {
 
-    private val icsStampFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
+    private const val PAGE_W = 595.28
+    private const val PAGE_H = 841.89
+    private const val MARGIN_X = 46.0
+    private const val MARGIN_TOP = 46.0
+    private const val MARGIN_BOTTOM = 54.0
+    private const val CONTENT_W = PAGE_W - MARGIN_X * 2
 
-    private data class ShareEntry(
-        val isStop: Boolean,
-        val number: Int? = null,
-        val time: String? = null,
-        val title: String,
-        val subtitle: String? = null,
-        val address: String? = null,
-        val directionsUrl: String? = null,
-        val bookingRef: String? = null,
-        val note: String? = null,
+    private val winAnsiExtras = mapOf(
+        0x20AC to 0x80,
+        0x201A to 0x82,
+        0x0192 to 0x83,
+        0x201E to 0x84,
+        0x2026 to 0x85,
+        0x2020 to 0x86,
+        0x2021 to 0x87,
+        0x02C6 to 0x88,
+        0x2030 to 0x89,
+        0x0160 to 0x8A,
+        0x2039 to 0x8B,
+        0x0152 to 0x8C,
+        0x017D to 0x8E,
+        0x2018 to 0x91,
+        0x2019 to 0x92,
+        0x201C to 0x93,
+        0x201D to 0x94,
+        0x2022 to 0x95,
+        0x2013 to 0x96,
+        0x2014 to 0x97,
+        0x02DC to 0x98,
+        0x2122 to 0x99,
+        0x0161 to 0x9A,
+        0x203A to 0x9B,
+        0x0153 to 0x9C,
+        0x017E to 0x9E,
+        0x0178 to 0x9F,
     )
 
-    fun format(
+    private data class PdfLinkAnnot(
+        val x1: Double,
+        val y1: Double,
+        val x2: Double,
+        val y2: Double,
+        val uri: String,
+    )
+
+    private class PdfPageBuilder {
+        val ops = mutableListOf<String>()
+        val links = mutableListOf<PdfLinkAnnot>()
+    }
+
+    /**
+     * Builds a privacy-redacted itinerary document ready for PDF generation and sharing.
+     * Always excludes booking references, private notes, hidden transports, and tickets.
+     */
+    fun buildDocument(
         snapshot: TripSnapshot,
         days: List<ItineraryDay>,
         scope: ItineraryShareScope,
         dayDate: String?,
-        format: ItineraryShareFormat,
-        options: ItineraryShareOptions = ItineraryShareOptions(),
-    ): FormattedItineraryShare {
+    ): RedactedItineraryDocument {
         val targetDays = if (scope == ItineraryShareScope.DAY && !dayDate.isNullOrBlank()) {
             days.filter { it.date == dayDate }
         } else {
@@ -71,303 +124,364 @@ object ItineraryShareFormatter {
         }
 
         val tripTitle = snapshot.trip.title.trim().ifEmpty { "Trip itinerary" }
-        val destinationName = snapshot.trip.destination?.name?.trim()?.takeIf {
+        val destination = snapshot.trip.destination?.name?.trim()?.takeIf {
             it.isNotEmpty() && !it.equals(tripTitle, ignoreCase = true)
         }
 
-        val subject = if (scope == ItineraryShareScope.DAY && targetDays.size == 1) {
-            val slot = targetDays.first()
-            "$tripTitle - ${formatDayHeading(snapshot, slot, days.indexOf(slot).coerceAtLeast(0))}"
+        val tripStart = DateTimeFormatting.parseLocalDate(snapshot.trip.startDate)
+        val tripEnd = DateTimeFormatting.parseLocalDate(snapshot.trip.endDate)
+
+        val redactedDays = targetDays.map { day ->
+            val idx = days.indexOf(day).coerceAtLeast(0)
+            val current = DateTimeFormatting.parseLocalDate(day.date)
+            val dayNumber = if (tripStart != null && current != null && !current.isBefore(tripStart) && (tripEnd == null || !current.isAfter(tripEnd))) {
+                ChronoUnit.DAYS.between(tripStart, current).toInt() + 1
+            } else {
+                idx + 1
+            }
+            RedactedShareDay(
+                date = day.date,
+                dayNumber = dayNumber,
+                longDate = DateTimeFormatting.formatFullDayHeader(day.date) ?: day.date,
+                title = day.title?.trim()?.takeIf { it.isNotEmpty() },
+                stopCount = day.stops.size,
+                entries = collectRedactedEntries(snapshot, day),
+            )
+        }
+
+        val totalStops = redactedDays.sumOf { it.stopCount }
+        val dateBadge = when {
+            redactedDays.size == 1 -> redactedDays.first().longDate
+            redactedDays.size > 1 -> "${redactedDays.first().longDate} - ${redactedDays.last().longDate}"
+            else -> "Itinerary"
+        }
+
+        val singleDay = if (scope == ItineraryShareScope.DAY && redactedDays.size == 1) redactedDays.first() else null
+        val subject = if (singleDay != null) {
+            "$tripTitle - Day ${singleDay.dayNumber} (${singleDay.longDate})"
         } else {
             "$tripTitle - Itinerary"
         }
-
-        val filenameBase = if (scope == ItineraryShareScope.DAY && targetDays.size == 1) {
-            sanitizeFilename("$tripTitle-${targetDays.first().date}")
+        val shareMessage = if (singleDay != null) {
+            "Here is the itinerary PDF for Day ${singleDay.dayNumber} (${singleDay.longDate}) of $tripTitle."
         } else {
-            sanitizeFilename("$tripTitle-itinerary")
+            "Here is the itinerary PDF for $tripTitle."
         }
-
-        val blocks = mutableListOf<String>()
-
-        val headerLines = mutableListOf<String>()
-        headerLines += when (format) {
-            ItineraryShareFormat.WHATSAPP -> "*$tripTitle*"
-            ItineraryShareFormat.MARKDOWN -> "# $tripTitle"
-            ItineraryShareFormat.PLAIN -> tripTitle
-        }
-        if (destinationName != null) {
-            headerLines += destinationName
-        }
-        if (options.includeNotes) {
-            snapshot.trip.description?.trim()?.takeIf { it.isNotEmpty() }?.let { headerLines += it }
-        }
-        blocks += headerLines.joinToString("\n")
-
-        var totalItems = 0
-        if (targetDays.isEmpty()) {
-            blocks += "No planned days yet."
+        val filename = if (singleDay != null) {
+            "${sanitizeFilename("$tripTitle-day-${singleDay.dayNumber}-${singleDay.date}")}.pdf"
         } else {
-            for (day in targetDays) {
-                val index = days.indexOf(day).coerceAtLeast(0)
-                val heading = formatDayHeading(snapshot, day, index)
-                val dayLines = mutableListOf<String>()
-                dayLines += when (format) {
-                    ItineraryShareFormat.WHATSAPP -> "*$heading*"
-                    ItineraryShareFormat.MARKDOWN -> "## $heading"
-                    ItineraryShareFormat.PLAIN -> heading
-                }
-                if (options.includeNotes) {
-                    day.notes?.trim()?.takeIf { it.isNotEmpty() }?.let { dayLines += it }
-                }
-                val entries = collectDayEntries(snapshot, day, options)
-                totalItems += entries.size
-                if (entries.isEmpty()) {
-                    dayLines += "No stops planned for this day."
-                } else {
-                    dayLines += entries.joinToString("\n\n") { renderEntry(it, format) }
-                }
-                blocks += dayLines.joinToString("\n\n")
-            }
+            "${sanitizeFilename("$tripTitle-itinerary")}.pdf"
         }
 
-        return FormattedItineraryShare(
+        return RedactedItineraryDocument(
+            tripTitle = tripTitle,
+            destination = destination,
+            scope = if (singleDay != null) ItineraryShareScope.DAY else ItineraryShareScope.TRIP,
+            dateBadge = dateBadge,
             subject = subject,
-            text = blocks.joinToString("\n\n"),
-            filenameBase = filenameBase,
-            dayCount = targetDays.size,
-            itemCount = totalItems,
+            shareMessage = shareMessage,
+            filename = filename,
+            totalStops = totalStops,
+            days = redactedDays,
         )
     }
 
-    fun buildWhatsAppUrl(text: String): String =
-        "https://wa.me/?text=${encodeUrlParam(text)}"
+    fun generatePdfBytes(doc: RedactedItineraryDocument): ByteArray {
+        val pages = mutableListOf<PdfPageBuilder>()
+        var page = PdfPageBuilder()
+        pages += page
+        var y = MARGIN_TOP
 
-    fun buildMailtoUri(subject: String, body: String): String =
-        "mailto:?subject=${encodeUrlParam(subject)}&body=${encodeUrlParam(body)}"
-
-    fun buildIcs(
-        snapshot: TripSnapshot,
-        days: List<ItineraryDay>,
-        scope: ItineraryShareScope,
-        dayDate: String?,
-        options: ItineraryShareOptions = ItineraryShareOptions(),
-        now: Instant = Instant.now(),
-    ): String {
-        val targetDays = if (scope == ItineraryShareScope.DAY && !dayDate.isNullOrBlank()) {
-            days.filter { it.date == dayDate }
-        } else {
-            days
+        fun startNewPage(continuationTitle: String) {
+            page = PdfPageBuilder()
+            pages += page
+            y = MARGIN_TOP
+            drawIllucLogoMark(page.ops, MARGIN_X, y - 2.0, 14.0)
+            drawText(page.ops, doc.tripTitle, MARGIN_X + 20.0, y + 8.5, 9.5, 17, 17, 17, bold = true)
+            val rightW = estimateTextWidth(continuationTitle, 8.5, bold = false)
+            drawText(page.ops, continuationTitle, PAGE_W - MARGIN_X - rightW, y + 8.5, 8.5, 113, 113, 122, bold = false)
+            y += 20.0
+            drawLine(page.ops, MARGIN_X, y, PAGE_W - MARGIN_X, y, 228, 228, 231, 0.75)
+            y += 18.0
         }
-        val targetDates = targetDays.mapTo(mutableSetOf()) { it.date }
-        val tripZone = snapshot.trip.homeTimeZone
-        val bookings = TripPlanningLogic.effectiveBookingsForTrip(snapshot)
-        val dtStamp = icsStampFormatter.format(now)
 
-        val lines = mutableListOf(
-            "BEGIN:VCALENDAR",
-            "VERSION:2.0",
-            "PRODID:-//Illuc//Itinerary//EN",
-            "CALSCALE:GREGORIAN",
+        fun ensureSpace(neededHeight: Double, continuationTitle: String) {
+            if (y + neededHeight > PAGE_H - MARGIN_BOTTOM) {
+                startNewPage(continuationTitle)
+            }
+        }
+
+        // Masthead
+        drawIllucLogoMark(page.ops, MARGIN_X, y, 24.0)
+        drawText(page.ops, "Illuc", MARGIN_X + 32.0, y + 11.5, 11.5, 17, 17, 17, bold = true)
+        drawText(page.ops, "SHARED ITINERARY", MARGIN_X + 32.0, y + 21.5, 7.0, 113, 113, 122, bold = true)
+
+        val badgeTextW = estimateTextWidth(doc.dateBadge, 8.5, bold = true)
+        val badgeW = badgeTextW + 20.0
+        drawRoundedRect(
+            page.ops,
+            PAGE_W - MARGIN_X - badgeW,
+            y + 2.0,
+            badgeW,
+            20.0,
+            10.0,
+            fill = intArrayOf(244, 244, 245),
+            stroke = intArrayOf(228, 228, 231),
+            strokeWidth = 0.6,
         )
-        pushIcsProp(lines, "X-WR-CALNAME", escapeIcsText(snapshot.trip.title.trim().ifEmpty { "Illuc Itinerary" }))
+        drawText(page.ops, doc.dateBadge, PAGE_W - MARGIN_X - badgeW + 10.0, y + 15.0, 8.5, 24, 24, 27, bold = true)
 
-        fun bookingsForStop(stopId: String) = bookings.filter { stopId in it.stopIds }
-        fun bookingsForStay(stayId: String) = bookings.filter { stayId in it.stayIds }
-        fun bookingsForTransport(transportId: String) = bookings.filter { transportId in it.transportIds }
+        y += 46.0
 
-        for (transport in snapshot.transports) {
-            if (!transport.showOnItinerary) continue
-            for (seg in transport.segments.sortedBy { it.position }) {
-                val startDate = seg.departureDate ?: seg.arrivalDate ?: continue
-                if (startDate !in targetDates && seg.arrivalDate !in targetDates) continue
-                val targetLoc = seg.departureLocation ?: seg.arrivalLocation
-                val dirUrl = buildShareDirectionsUrl(targetLoc, options)
-                val ref = if (options.includeBookingReferences) formatBookingRefs(bookingsForTransport(transport.id)) else null
-                appendIcsEvent(
-                    lines = lines,
-                    uid = "transport-${seg.id}",
-                    summary = transport.title,
-                    startDate = startDate,
-                    startTime = seg.departureTime ?: seg.arrivalTime,
-                    startZone = seg.departureTimeZone ?: seg.arrivalTimeZone ?: tripZone,
-                    endDate = seg.arrivalDate ?: startDate,
-                    endTime = seg.arrivalTime,
-                    endZone = seg.arrivalTimeZone ?: seg.departureTimeZone ?: tripZone,
-                    durationMinutes = null,
-                    location = formatLocationLine(transport.title, targetLoc),
-                    url = dirUrl,
-                    description = buildDescription(
-                        dirUrl?.let { "Directions: $it" },
-                        ref,
-                        if (options.includeNotes) transport.notes else null,
-                    ),
-                    dtStamp = dtStamp,
-                )
-            }
+        val titleLines = wrapText(doc.tripTitle, CONTENT_W, 22.0, bold = true)
+        for (line in titleLines) {
+            drawText(page.ops, line, MARGIN_X, y + 18.0, 22.0, 17, 17, 17, bold = true)
+            y += 26.0
         }
 
-        for (stay in snapshot.stays) {
-            val dirUrl = buildShareDirectionsUrl(stay.location, options)
-            val ref = if (options.includeBookingReferences) formatBookingRefs(bookingsForStay(stay.id)) else null
-            if (stay.checkInDate != null && stay.checkInDate in targetDates) {
-                appendIcsEvent(
-                    lines = lines,
-                    uid = "stay-checkin-${stay.id}",
-                    summary = "Check-in: ${stay.title}",
-                    startDate = stay.checkInDate,
-                    startTime = stay.checkInTime,
-                    startZone = stay.timeZone ?: tripZone,
-                    endDate = stay.checkInDate,
-                    endTime = null,
-                    endZone = stay.timeZone ?: tripZone,
-                    durationMinutes = 30,
-                    location = formatLocationLine(stay.title, stay.location),
-                    url = dirUrl,
-                    description = buildDescription(
-                        dirUrl?.let { "Directions: $it" },
-                        ref,
-                        if (options.includeNotes) stay.notes else null,
-                    ),
-                    dtStamp = dtStamp,
-                )
-            }
-            if (stay.checkOutDate != null && stay.checkOutDate in targetDates && stay.checkOutDate != stay.checkInDate) {
-                appendIcsEvent(
-                    lines = lines,
-                    uid = "stay-checkout-${stay.id}",
-                    summary = "Check-out: ${stay.title}",
-                    startDate = stay.checkOutDate,
-                    startTime = stay.checkOutTime,
-                    startZone = stay.timeZone ?: tripZone,
-                    endDate = stay.checkOutDate,
-                    endTime = null,
-                    endZone = stay.timeZone ?: tripZone,
-                    durationMinutes = 30,
-                    location = formatLocationLine(stay.title, stay.location),
-                    url = dirUrl,
-                    description = buildDescription(
-                        dirUrl?.let { "Directions: $it" },
-                        ref,
-                        if (options.includeNotes) stay.notes else null,
-                    ),
-                    dtStamp = dtStamp,
-                )
-            }
+        if (doc.destination != null) {
+            drawText(page.ops, doc.destination, MARGIN_X, y + 11.0, 10.5, 82, 82, 91, bold = false)
+            y += 18.0
         }
 
-        for (day in targetDays) {
-            for (stop in day.stops.sortedBy { it.position }) {
-                val targetLoc = stop.location ?: stop.arrivalLocation
-                val dirUrl = buildShareDirectionsUrl(targetLoc, options)
-                val ref = if (options.includeBookingReferences) {
-                    formatBookingRefs(bookingsForStop(stop.id), stop.bookings.map { it.provider to it.referenceCode })
-                } else {
-                    null
+        y += 8.0
+        drawLine(page.ops, MARGIN_X, y, PAGE_W - MARGIN_X, y, 228, 228, 231, 0.75)
+        drawLine(page.ops, MARGIN_X, y, MARGIN_X + 42.0, y, 17, 17, 17, 2.0)
+        y += 22.0
+
+        if (doc.days.isEmpty()) {
+            drawText(page.ops, "No planned days yet.", MARGIN_X, y + 12.0, 10.5, 113, 113, 122, bold = false)
+        }
+
+        doc.days.forEachIndexed { dayIdx, day ->
+            val dayContLabel = "Day ${day.dayNumber} · ${day.longDate}"
+            if (dayIdx > 0) {
+                y += 10.0
+                ensureSpace(76.0, dayContLabel)
+                drawLine(page.ops, MARGIN_X, y, PAGE_W - MARGIN_X, y, 228, 228, 231, 0.75)
+                y += 18.0
+            } else {
+                ensureSpace(64.0, dayContLabel)
+            }
+
+            val dayPillText = "DAY ${day.dayNumber}"
+            val dayPillW = estimateTextWidth(dayPillText, 7.5, bold = true) + 16.0
+            drawRoundedRect(page.ops, MARGIN_X, y, dayPillW, 18.0, 9.0, fill = intArrayOf(17, 17, 17))
+            drawText(page.ops, dayPillText, MARGIN_X + 8.0, y + 12.0, 7.5, 255, 255, 255, bold = true)
+
+            val headingText = if (day.title != null) "${day.longDate}  ·  ${day.title}" else day.longDate
+            val stopLabel = if (day.stopCount == 1) "1 stop" else "${day.stopCount} stops"
+            val stopLabelW = estimateTextWidth(stopLabel, 8.5, bold = false)
+            val maxHeadingW = CONTENT_W - dayPillW - stopLabelW - 22.0
+            val headingLines = wrapText(headingText, maxHeadingW, 12.5, bold = true)
+            drawText(page.ops, headingLines.firstOrNull() ?: headingText, MARGIN_X + dayPillW + 10.0, y + 13.0, 12.5, 17, 17, 17, bold = true)
+            drawText(page.ops, stopLabel, PAGE_W - MARGIN_X - stopLabelW, y + 12.5, 8.5, 113, 113, 122, bold = false)
+
+            y += 22.0
+            for (h in 1 until headingLines.size) {
+                drawText(page.ops, headingLines[h], MARGIN_X + dayPillW + 10.0, y + 10.0, 12.5, 17, 17, 17, bold = true)
+                y += 16.0
+            }
+            y += 8.0
+
+            if (day.entries.isEmpty()) {
+                drawRoundedRect(page.ops, MARGIN_X, y, CONTENT_W, 38.0, 8.0, fill = intArrayOf(250, 250, 250), stroke = intArrayOf(228, 228, 231), strokeWidth = 0.6)
+                drawText(page.ops, "No stops planned for this day.", MARGIN_X + 14.0, y + 22.0, 9.5, 113, 113, 122, bold = false)
+                y += 48.0
+                return@forEachIndexed
+            }
+
+            val eventEntries = day.entries.filter { it.kind != RedactedEntryKind.STOP }
+            val stopEntries = day.entries.filter { it.kind == RedactedEntryKind.STOP }
+
+            for (entry in eventEntries) {
+                val innerW = CONTENT_W - 28.0
+                val titleLinesEvent = wrapText(entry.title, innerW, 10.5, bold = true)
+                val subLines = entry.subtitle?.let { wrapText(it, innerW, 8.8, bold = false) }.orEmpty()
+                val addrLines = entry.address?.let { wrapText(it, innerW, 8.8, bold = false) }.orEmpty()
+
+                var cardH = 10.0 + 13.0
+                cardH += titleLinesEvent.size * 14.0
+                if (subLines.isNotEmpty()) cardH += 2.0 + subLines.size * 12.0
+                if (addrLines.isNotEmpty()) cardH += 2.0 + addrLines.size * 12.0
+                if (entry.directionsUrl != null) cardH += 16.0
+                cardH += 10.0
+
+                ensureSpace(cardH + 10.0, dayContLabel)
+
+                drawRoundedRect(page.ops, MARGIN_X, y, CONTENT_W, cardH, 8.0, fill = intArrayOf(248, 248, 250), stroke = intArrayOf(228, 228, 231), strokeWidth = 0.65)
+
+                var cy = y + 10.0
+                drawText(page.ops, entry.badge, MARGIN_X + 14.0, cy + 8.0, 7.5, 82, 82, 91, bold = true)
+                if (entry.time != null) {
+                    val timeW = estimateTextWidth(entry.time, 8.5, bold = true)
+                    drawText(page.ops, entry.time, MARGIN_X + CONTENT_W - 14.0 - timeW, cy + 8.5, 8.5, 17, 17, 17, bold = true)
                 }
-                appendIcsEvent(
-                    lines = lines,
-                    uid = "stop-${stop.id}",
-                    summary = stop.title,
-                    startDate = stop.start?.date ?: day.date,
-                    startTime = stop.start?.time,
-                    startZone = stop.start?.timeZone ?: tripZone,
-                    endDate = stop.end?.date ?: stop.start?.date ?: day.date,
-                    endTime = stop.end?.time,
-                    endZone = stop.end?.timeZone ?: stop.start?.timeZone ?: tripZone,
-                    durationMinutes = stop.durationMinutes,
-                    location = formatLocationLine(stop.title, stop.location, stop.arrivalLocation),
-                    url = dirUrl,
-                    description = buildDescription(
-                        dirUrl?.let { "Directions: $it" },
-                        ref,
-                        if (options.includeNotes) stop.notes else null,
-                    ),
-                    dtStamp = dtStamp,
-                )
+                cy += 14.0
+
+                for (line in titleLinesEvent) {
+                    drawText(page.ops, line, MARGIN_X + 14.0, cy + 10.0, 10.5, 17, 17, 17, bold = true)
+                    cy += 14.0
+                }
+                if (subLines.isNotEmpty()) {
+                    cy += 2.0
+                    for (line in subLines) {
+                        drawText(page.ops, line, MARGIN_X + 14.0, cy + 8.5, 8.8, 82, 82, 91, bold = false)
+                        cy += 12.0
+                    }
+                }
+                if (addrLines.isNotEmpty()) {
+                    cy += 2.0
+                    for (line in addrLines) {
+                        drawText(page.ops, line, MARGIN_X + 14.0, cy + 8.5, 8.8, 113, 113, 122, bold = false)
+                        cy += 12.0
+                    }
+                }
+                if (entry.directionsUrl != null) {
+                    cy += 4.0
+                    addClickableLink(page, "Open in Google Maps ->", entry.directionsUrl, MARGIN_X + 14.0, cy + 9.0, 8.5)
+                }
+
+                y += cardH + 9.0
+            }
+
+            if (eventEntries.isNotEmpty() && stopEntries.isNotEmpty()) {
+                y += 4.0
+            }
+
+            stopEntries.forEachIndexed { idx, stop ->
+                val pinColW = 32.0
+                val bodyX = MARGIN_X + pinColW
+                val bodyW = CONTENT_W - pinColW
+
+                val titleLinesStop = wrapText(stop.title, bodyW, 11.5, bold = true)
+                val addrLines = stop.address?.let { wrapText(it, bodyW, 9.2, bold = false) }.orEmpty()
+
+                var blockH = 0.0
+                if (stop.time != null) blockH += 14.0
+                blockH += titleLinesStop.size * 15.0
+                if (addrLines.isNotEmpty()) blockH += 3.0 + addrLines.size * 13.0
+                if (stop.directionsUrl != null) blockH += 17.0
+                blockH = maxOf(blockH, 24.0)
+
+                val isLast = idx == stopEntries.lastIndex
+                val spacingAfter = if (isLast) 8.0 else 16.0
+
+                ensureSpace(blockH + spacingAfter, dayContLabel)
+
+                val pinCenterX = MARGIN_X + 10.0
+                val pinCenterY = y + 10.0
+
+                if (!isLast) {
+                    drawLine(page.ops, pinCenterX, pinCenterY + 12.0, pinCenterX, y + blockH + spacingAfter - 2.0, 228, 228, 231, 1.1)
+                }
+
+                drawCircle(page.ops, pinCenterX, pinCenterY, 10.0, 17, 17, 17)
+                val numStr = (stop.number ?: (idx + 1)).toString()
+                val numW = estimateTextWidth(numStr, 8.8, bold = true)
+                drawText(page.ops, numStr, pinCenterX - numW / 2.0, pinCenterY + 3.2, 8.8, 255, 255, 255, bold = true)
+
+                var sy = y
+                if (stop.time != null) {
+                    drawText(page.ops, stop.time, bodyX, sy + 9.5, 9.0, 82, 82, 91, bold = true)
+                    sy += 14.0
+                }
+                for (line in titleLinesStop) {
+                    drawText(page.ops, line, bodyX, sy + 11.5, 11.5, 17, 17, 17, bold = true)
+                    sy += 15.0
+                }
+                if (addrLines.isNotEmpty()) {
+                    sy += 3.0
+                    for (line in addrLines) {
+                        drawText(page.ops, line, bodyX, sy + 9.0, 9.2, 82, 82, 91, bold = false)
+                        sy += 13.0
+                    }
+                }
+                if (stop.directionsUrl != null) {
+                    sy += 4.0
+                    addClickableLink(page, "Open in Google Maps ->", stop.directionsUrl, bodyX, sy + 9.5, 8.8)
+                }
+
+                y += blockH + spacingAfter
             }
         }
 
-        lines += "END:VCALENDAR"
-        return lines.joinToString("\r\n") + "\r\n"
+        val totalPages = pages.size
+        pages.forEachIndexed { idx, p ->
+            drawLine(p.ops, MARGIN_X, PAGE_H - 36.0, PAGE_W - MARGIN_X, PAGE_H - 36.0, 228, 228, 231, 0.6)
+            drawText(
+                p.ops,
+                "Generated with Illuc  ·  Private notes, booking references and tickets excluded",
+                MARGIN_X,
+                PAGE_H - 22.0,
+                7.5,
+                140,
+                140,
+                148,
+                bold = false,
+            )
+            val pageStr = "Page ${idx + 1} of $totalPages"
+            val pageW = estimateTextWidth(pageStr, 7.5, bold = false)
+            drawText(p.ops, pageStr, PAGE_W - MARGIN_X - pageW, PAGE_H - 22.0, 7.5, 140, 140, 148, bold = false)
+        }
+
+        return assemblePdfBytes(pages, doc.subject)
     }
 
-    private fun collectDayEntries(
-        snapshot: TripSnapshot,
-        day: ItineraryDay,
-        options: ItineraryShareOptions,
-    ): List<ShareEntry> {
-        val entries = mutableListOf<ShareEntry>()
+    private fun collectRedactedEntries(snapshot: TripSnapshot, day: ItineraryDay): List<RedactedDayEntry> {
+        val entries = mutableListOf<RedactedDayEntry>()
         val tripZone = snapshot.trip.homeTimeZone
-        val bookings = TripPlanningLogic.effectiveBookingsForTrip(snapshot)
-
-        fun bookingsForStop(stopId: String) = bookings.filter { stopId in it.stopIds }
-        fun bookingsForStay(stayId: String) = bookings.filter { stayId in it.stayIds }
-        fun bookingsForTransport(transportId: String) = bookings.filter { transportId in it.transportIds }
 
         val origin = TripEventPlanning.resolveDayOrigin(snapshot, day.date)
         val isArrivalOrigin = origin.key?.startsWith("arrival:") == true
         if (!origin.label.isNullOrBlank() && !isArrivalOrigin) {
-            entries += ShareEntry(
-                isStop = false,
+            entries += RedactedDayEntry(
+                kind = RedactedEntryKind.ORIGIN,
+                badge = "MORNING START",
                 title = "Starting from ${origin.label}",
                 address = formatLocationLine(origin.label, origin.location),
-                directionsUrl = buildShareDirectionsUrl(origin.location, options),
+                directionsUrl = buildDirectionsLink(origin.location),
             )
         }
 
-        val arrivals = TripEventPlanning.arrivals(snapshot, day.date)
-        for ((journey, segment) in arrivals) {
+        TripEventPlanning.arrivals(snapshot, day.date).forEach { (journey, segment) ->
             val modeLabel = formatTransportMode(segment.mode ?: journey.mode, segment.customModeLabel ?: journey.customModeLabel)
             val carrier = listOfNotNull(segment.carrier?.takeIf { it.isNotBlank() }, segment.serviceNumber?.takeIf { it.isNotBlank() }).joinToString(" ")
             val depName = segment.departureLocation?.name?.takeIf { it.isNotBlank() }
             val arrName = segment.arrivalLocation?.name?.takeIf { it.isNotBlank() }
             val route = if (depName != null && arrName != null) "$depName -> $arrName" else null
             val arrTime = formatTimeWithZone(segment.arrivalTime, segment.arrivalTimeZone, tripZone)
-            entries += ShareEntry(
-                isStop = false,
+            entries += RedactedDayEntry(
+                kind = RedactedEntryKind.EVENT,
+                badge = "ARRIVAL",
                 time = arrTime?.let { "Arrives $it" } ?: "Arrival",
                 title = journey.title,
                 subtitle = listOfNotNull(modeLabel, carrier.ifBlank { null }, route).joinToString(" · ").ifBlank { null },
                 address = formatLocationLine(journey.title, segment.arrivalLocation),
-                directionsUrl = buildShareDirectionsUrl(segment.arrivalLocation, options),
-                bookingRef = if (options.includeBookingReferences) formatBookingRefs(bookingsForTransport(journey.id)) else null,
-                note = if (options.includeNotes) journey.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                directionsUrl = buildDirectionsLink(segment.arrivalLocation),
             )
         }
 
         val extras = TripPlanningLogic.buildDayExtras(snapshot, day.date)
         for (arrival in extras.arrivals) {
             val arrTime = formatTimeWithZone(arrival.end?.time, arrival.end?.timeZone, tripZone)
-            entries += ShareEntry(
-                isStop = false,
+            entries += RedactedDayEntry(
+                kind = RedactedEntryKind.EVENT,
+                badge = "ARRIVAL",
                 time = arrTime?.let { "Arrives $it" } ?: "Arrival",
                 title = arrival.title,
                 address = formatLocationLine(arrival.title, arrival.arrivalLocation),
-                directionsUrl = buildShareDirectionsUrl(arrival.arrivalLocation, options),
-                bookingRef = if (options.includeBookingReferences) {
-                    formatBookingRefs(bookingsForStop(arrival.id), arrival.bookings.map { it.provider to it.referenceCode })
-                } else {
-                    null
-                },
-                note = if (options.includeNotes) arrival.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                directionsUrl = buildDirectionsLink(arrival.arrivalLocation),
             )
         }
-
         for (checkout in extras.checkouts) {
-            val outTime = formatTimeWithZone(checkout.end?.time, checkout.end?.timeZone, tripZone)
-            entries += ShareEntry(
-                isStop = false,
-                time = outTime?.let { "Check-out $it" } ?: "Check-out",
+            entries += RedactedDayEntry(
+                kind = RedactedEntryKind.EVENT,
+                badge = "CHECK-OUT",
+                time = formatTimeWithZone(checkout.end?.time, checkout.end?.timeZone, tripZone),
                 title = checkout.title,
                 address = formatLocationLine(checkout.title, checkout.location),
-                directionsUrl = buildShareDirectionsUrl(checkout.location, options),
-                bookingRef = if (options.includeBookingReferences) {
-                    formatBookingRefs(bookingsForStop(checkout.id), checkout.bookings.map { it.provider to it.referenceCode })
-                } else {
-                    null
-                },
-                note = if (options.includeNotes) checkout.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                directionsUrl = buildDirectionsLink(checkout.location),
             )
         }
 
@@ -379,15 +493,13 @@ object ItineraryShareFormatter {
             }
             .sortedWith(compareBy({ it.checkOutTime ?: "99:99" }, { it.title }))
             .forEach { stay ->
-                val time = formatTimeWithZone(stay.checkOutTime, stay.timeZone, tripZone)
-                entries += ShareEntry(
-                    isStop = false,
-                    time = time?.let { "Check-out $it" } ?: "Check-out",
+                entries += RedactedDayEntry(
+                    kind = RedactedEntryKind.EVENT,
+                    badge = "CHECK-OUT",
+                    time = formatTimeWithZone(stay.checkOutTime, stay.timeZone, tripZone),
                     title = stay.title,
                     address = formatLocationLine(stay.title, stay.location),
-                    directionsUrl = buildShareDirectionsUrl(stay.location, options),
-                    bookingRef = if (options.includeBookingReferences) formatBookingRefs(bookingsForStay(stay.id)) else null,
-                    note = if (options.includeNotes) stay.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                    directionsUrl = buildDirectionsLink(stay.location),
                 )
             }
 
@@ -423,15 +535,14 @@ object ItineraryShareFormatter {
                     else -> null
                 }
                 val targetLoc = segment.departureLocation ?: segment.arrivalLocation
-                entries += ShareEntry(
-                    isStop = false,
+                entries += RedactedDayEntry(
+                    kind = RedactedEntryKind.EVENT,
+                    badge = modeLabel.uppercase(Locale.US),
                     time = timeText,
                     title = journey.title,
-                    subtitle = listOfNotNull(modeLabel, carrier.ifBlank { null }, route, legLabel).joinToString(" · ").ifBlank { null },
+                    subtitle = listOfNotNull(carrier.ifBlank { null }, route, legLabel).joinToString(" · ").ifBlank { null },
                     address = formatLocationLine(journey.title, targetLoc),
-                    directionsUrl = buildShareDirectionsUrl(targetLoc, options),
-                    bookingRef = if (options.includeBookingReferences) formatBookingRefs(bookingsForTransport(journey.id)) else null,
-                    note = if (options.includeNotes) journey.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                    directionsUrl = buildDirectionsLink(targetLoc),
                 )
             }
 
@@ -439,80 +550,34 @@ object ItineraryShareFormatter {
             .filter { it.checkInDate == day.date }
             .sortedWith(compareBy({ it.checkInTime ?: "99:99" }, { it.title }))
             .forEach { stay ->
-                val time = formatTimeWithZone(stay.checkInTime, stay.timeZone, tripZone)
-                val nights = formatStayNights(stay.checkInDate, stay.checkOutDate)
-                entries += ShareEntry(
-                    isStop = false,
-                    time = time?.let { "Check-in $it" } ?: "Check-in",
+                entries += RedactedDayEntry(
+                    kind = RedactedEntryKind.EVENT,
+                    badge = "CHECK-IN",
+                    time = formatTimeWithZone(stay.checkInTime, stay.timeZone, tripZone),
                     title = stay.title,
-                    subtitle = nights,
+                    subtitle = formatStayNights(stay.checkInDate, stay.checkOutDate),
                     address = formatLocationLine(stay.title, stay.location),
-                    directionsUrl = buildShareDirectionsUrl(stay.location, options),
-                    bookingRef = if (options.includeBookingReferences) formatBookingRefs(bookingsForStay(stay.id)) else null,
-                    note = if (options.includeNotes) stay.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                    directionsUrl = buildDirectionsLink(stay.location),
                 )
             }
 
         day.stops.sortedBy { it.position }.forEachIndexed { index, stop ->
             val targetLoc = stop.location ?: stop.arrivalLocation
-            entries += ShareEntry(
-                isStop = true,
+            entries += RedactedDayEntry(
+                kind = RedactedEntryKind.STOP,
+                badge = "STOP",
                 number = index + 1,
-                time = formatStopTime(day.date, stop, tripZone),
+                time = formatStopTime(stop, tripZone),
                 title = stop.title,
                 address = formatLocationLine(stop.title, stop.location, stop.arrivalLocation),
-                directionsUrl = buildShareDirectionsUrl(targetLoc, options),
-                bookingRef = if (options.includeBookingReferences) {
-                    formatBookingRefs(bookingsForStop(stop.id), stop.bookings.map { it.provider to it.referenceCode })
-                } else {
-                    null
-                },
-                note = if (options.includeNotes) stop.notes?.trim()?.takeIf { it.isNotEmpty() } else null,
+                directionsUrl = buildDirectionsLink(targetLoc),
             )
         }
 
         return entries
     }
 
-    private fun renderEntry(entry: ShareEntry, format: ItineraryShareFormat): String {
-        val lines = mutableListOf<String>()
-        val prefix = if (entry.isStop && entry.number != null) "${entry.number}. " else "- "
-        val titleText = when (format) {
-            ItineraryShareFormat.WHATSAPP -> "*${entry.title}*"
-            ItineraryShareFormat.MARKDOWN -> "**${entry.title}**"
-            ItineraryShareFormat.PLAIN -> entry.title
-        }
-        lines += if (!entry.time.isNullOrBlank()) "$prefix${entry.time} - $titleText" else "$prefix$titleText"
-        val indent = "   "
-        entry.subtitle?.takeIf { it.isNotBlank() }?.let { lines += "$indent$it" }
-        entry.address?.takeIf { it.isNotBlank() }?.let { lines += "$indent$it" }
-        entry.directionsUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            lines += if (format == ItineraryShareFormat.MARKDOWN) {
-                "${indent}[Directions]($url)"
-            } else {
-                "${indent}Directions: $url"
-            }
-        }
-        entry.bookingRef?.takeIf { it.isNotBlank() }?.let { lines += "$indent$it" }
-        entry.note?.takeIf { it.isNotBlank() }?.let { lines += "${indent}Note: $it" }
-        return lines.joinToString("\n")
-    }
-
-    private fun formatDayHeading(snapshot: TripSnapshot, day: ItineraryDay, fallbackIndex: Int): String {
-        val longDate = DateTimeFormatting.formatFullDayHeader(day.date) ?: day.date
-        val tripStart = DateTimeFormatting.parseLocalDate(snapshot.trip.startDate)
-        val tripEnd = DateTimeFormatting.parseLocalDate(snapshot.trip.endDate)
-        val current = DateTimeFormatting.parseLocalDate(day.date)
-        val dayNumber = if (tripStart != null && current != null && !current.isBefore(tripStart) && (tripEnd == null || !current.isAfter(tripEnd))) {
-            ChronoUnit.DAYS.between(tripStart, current).toInt() + 1
-        } else {
-            fallbackIndex + 1
-        }
-        val title = day.title?.trim()?.takeIf { it.isNotEmpty() }
-        return if (title != null) "Day $dayNumber - $longDate: $title" else "Day $dayNumber - $longDate"
-    }
-
-    private fun formatStopTime(dayDate: String, stop: ItineraryStop, tripZone: String?): String? {
+    private fun formatStopTime(stop: ItineraryStop, tripZone: String?): String? {
         val start = stop.start
         val end = stop.end
         val startText = formatTimeWithZone(start?.time, start?.timeZone, tripZone)
@@ -530,28 +595,25 @@ object ItineraryShareFormatter {
         }
         if (startText != null) {
             val dur = stop.durationMinutes?.takeIf { it > 0 }?.let { formatMinutes(it) }
-            return if (dur != null) "$startText ($dur)" else startText
+            return if (dur != null) "$startText · $dur" else startText
         }
-        if (endText != null) {
-            return "Until $endText"
-        }
+        if (endText != null) return "Until $endText"
         return null
     }
 
     private fun formatTimeWithZone(time: String?, zone: String?, tripZone: String?): String? {
         val clean = time?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val zoneDiff = !zone.isNullOrBlank() && zone != tripZone
-        val zoneLabel = if (zoneDiff) DateTimeFormatting.shortZoneLabel(zone) else null
+        val zoneLabel = if (!zone.isNullOrBlank() && zone != tripZone) DateTimeFormatting.shortZoneLabel(zone) else null
         return if (zoneLabel != null) "$clean $zoneLabel" else clean
     }
 
     private fun formatMinutes(minutes: Int): String {
-        val hours = minutes / 60
-        val rem = minutes % 60
+        val h = minutes / 60
+        val m = minutes % 60
         return when {
-            hours == 0 -> "${rem}m"
-            rem == 0 -> "${hours}h"
-            else -> "${hours}h ${rem}m"
+            h == 0 -> "${m}m"
+            m == 0 -> "${h}h"
+            else -> "${h}h ${m}m"
         }
     }
 
@@ -581,159 +643,257 @@ object ItineraryShareFormatter {
         val name = target.name.trim().takeIf { it.isNotEmpty() }
         val titleTrim = title.trim()
         if (address != null) {
-            if (name != null && !name.equals(titleTrim, ignoreCase = true) && !address.contains(name, ignoreCase = true)) {
+            if (name != null && !titleTrim.contains(name, ignoreCase = true) && !address.contains(name, ignoreCase = true)) {
                 return "$name, $address"
             }
             return address
         }
-        if (name != null && !name.equals(titleTrim, ignoreCase = true)) {
-            return name
-        }
+        if (name != null && !name.equals(titleTrim, ignoreCase = true)) return name
         return null
     }
 
-    private fun buildShareDirectionsUrl(
-        location: PlaceLocation?,
-        options: ItineraryShareOptions,
-    ): String? {
-        if (!options.includeDirections || location == null) return null
-        val destQuery = locationQuery(location) ?: return null
+    private fun buildDirectionsLink(location: PlaceLocation?): String? {
+        if (location == null) return null
+        val lat = location.latitude
+        val lng = location.longitude
+        val destQuery = if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
+            "$lat,$lng"
+        } else {
+            val address = location.address?.trim().orEmpty()
+            val name = location.name.trim()
+            if (name.isNotEmpty() && address.isNotEmpty() && !address.contains(name, ignoreCase = true)) {
+                "$name, $address"
+            } else {
+                address.ifEmpty { name }.ifEmpty { null }
+            }
+        } ?: return null
         return "https://www.google.com/maps/dir/?api=1&destination=${encodeUrlParam(destQuery)}&travelmode=walking"
     }
 
-    private fun locationQuery(location: PlaceLocation): String? {
-        val lat = location.latitude
-        val lng = location.longitude
-        if (lat != null && lng != null && lat in -90.0..90.0 && lng in -180.0..180.0) {
-            return "$lat,$lng"
-        }
-        val address = location.address?.trim().orEmpty()
-        val name = location.name.trim()
-        if (name.isNotEmpty() && address.isNotEmpty() && !address.contains(name, ignoreCase = true)) {
-            return "$name, $address"
-        }
-        return address.ifEmpty { name }.ifEmpty { null }
-    }
-
-    private fun formatBookingRefs(
-        bookings: List<TripBooking>,
-        legacyRefs: List<Pair<String?, String?>> = emptyList(),
-    ): String? {
-        val parts = mutableListOf<String>()
-        val seen = mutableSetOf<String>()
-        fun addRef(provider: String?, code: String?) {
-            val cleanCode = code?.trim()?.takeIf { it.isNotEmpty() } ?: return
-            if (!seen.add(cleanCode.lowercase())) return
-            val cleanProvider = provider?.trim()?.takeIf { it.isNotEmpty() }
-            parts += if (cleanProvider != null) "$cleanProvider $cleanCode" else cleanCode
-        }
-        bookings.forEach { addRef(it.provider, it.referenceCode) }
-        legacyRefs.forEach { (provider, code) -> addRef(provider, code) }
-        return if (parts.isEmpty()) null else "Ref: ${parts.joinToString(", ")}"
-    }
-
-    private fun sanitizeFilename(raw: String): String =
-        raw.lowercase()
+    private fun sanitizeFilename(raw: String): String {
+        val folded = Normalizer.normalize(raw, Normalizer.Form.NFKD)
+            .replace(Regex("[\\u0300-\\u036f]"), "")
+        return folded.lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
-            .take(64)
+            .take(60)
             .ifEmpty { "illuc-itinerary" }
+    }
 
     private fun encodeUrlParam(raw: String): String =
         URLEncoder.encode(raw, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-    private fun escapeIcsText(value: String): String =
-        value
-            .replace("\\", "\\\\")
-            .replace("\r\n", "\\n")
-            .replace("\r", "\\n")
-            .replace("\n", "\\n")
-            .replace(";", "\\;")
-            .replace(",", "\\,")
+    private fun n(value: Double): String = String.format(Locale.US, "%.2f", value)
 
-    private fun pushIcsProp(lines: MutableList<String>, key: String, value: String) {
-        val full = "$key:$value"
-        if (full.length <= 75) {
-            lines += full
-            return
-        }
-        var remaining = full
-        var first = true
-        while (remaining.isNotEmpty()) {
-            val limit = if (first) 75 else 74
-            val chunk = remaining.take(limit)
-            lines += if (first) chunk else " $chunk"
-            remaining = remaining.drop(chunk.length)
-            first = false
-        }
-    }
-
-    private fun formatIcsDate(date: LocalDate): String =
-        "%04d%02d%02d".format(date.year, date.monthValue, date.dayOfMonth)
-
-    private fun formatIcsDateTime(date: LocalDate, time: LocalTime): String =
-        "%04d%02d%02dT%02d%02d00".format(date.year, date.monthValue, date.dayOfMonth, time.hour, time.minute)
-
-    private fun buildDescription(vararg parts: String?): String? {
-        val cleaned = parts.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
-        return if (cleaned.isEmpty()) null else cleaned.joinToString("\n")
-    }
-
-    private fun appendIcsEvent(
-        lines: MutableList<String>,
-        uid: String,
-        summary: String,
-        startDate: String,
-        startTime: String?,
-        startZone: String?,
-        endDate: String?,
-        endTime: String?,
-        endZone: String?,
-        durationMinutes: Int?,
-        location: String?,
-        url: String?,
-        description: String?,
-        dtStamp: String,
-    ) {
-        val parsedStartDate = DateTimeFormatting.parseLocalDate(startDate) ?: return
-        val parsedStartTime = DateTimeFormatting.parseLocalTime(startTime)
-
-        lines += "BEGIN:VEVENT"
-        pushIcsProp(lines, "UID", "$uid@illuc")
-        pushIcsProp(lines, "DTSTAMP", dtStamp)
-
-        if (parsedStartTime != null) {
-            val validStartTz = startZone?.takeIf { DateTimeFormatting.isValidTimeZone(it) }
-            pushIcsProp(
-                lines,
-                if (validStartTz != null) "DTSTART;TZID=$validStartTz" else "DTSTART",
-                formatIcsDateTime(parsedStartDate, parsedStartTime),
-            )
-            val parsedEndDate = DateTimeFormatting.parseLocalDate(endDate) ?: parsedStartDate
-            val parsedEndTime = DateTimeFormatting.parseLocalTime(endTime)
-            val (resolvedEndDate, resolvedEndTime) = if (parsedEndTime != null) {
-                parsedEndDate to parsedEndTime
-            } else {
-                val mins = (durationMinutes?.takeIf { it > 0 } ?: 60).toLong()
-                val endDateTime = parsedStartDate.atTime(parsedStartTime).plusMinutes(mins)
-                endDateTime.toLocalDate() to endDateTime.toLocalTime()
+    private fun toWinAnsiLiteral(text: String): String {
+        val normalized = text.replace("\u2192", "->").replace("\u2190", "<-")
+        val sb = StringBuilder("(")
+        for (ch in normalized) {
+            val code = ch.code
+            val byteVal = when {
+                code in 0x20..0x7E -> code
+                code in 0xA0..0xFF -> code
+                code in winAnsiExtras -> winAnsiExtras.getValue(code)
+                else -> {
+                    val folded = Normalizer.normalize(ch.toString(), Normalizer.Form.NFKD)
+                        .replace(Regex("[\\u0300-\\u036f]"), "")
+                    if (folded.isNotEmpty() && folded[0].code in 0x20..0x7E) folded[0].code else 0x3F
+                }
             }
-            val validEndTz = endZone?.takeIf { DateTimeFormatting.isValidTimeZone(it) } ?: validStartTz
-            pushIcsProp(
-                lines,
-                if (validEndTz != null) "DTEND;TZID=$validEndTz" else "DTEND",
-                formatIcsDateTime(resolvedEndDate, resolvedEndTime),
-            )
-        } else {
-            pushIcsProp(lines, "DTSTART;VALUE=DATE", formatIcsDate(parsedStartDate))
-            val parsedEndDate = DateTimeFormatting.parseLocalDate(endDate) ?: parsedStartDate
-            pushIcsProp(lines, "DTEND;VALUE=DATE", formatIcsDate(parsedEndDate.plusDays(1)))
+            when {
+                byteVal == 0x28 || byteVal == 0x29 || byteVal == 0x5C -> sb.append('\\').append(byteVal.toChar())
+                byteVal >= 0x80 -> sb.append('\\').append(String.format(Locale.US, "%03o", byteVal))
+                else -> sb.append(byteVal.toChar())
+            }
+        }
+        sb.append(')')
+        return sb.toString()
+    }
+
+    private fun pdfUriString(uri: String): String =
+        "(" + uri.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ")"
+
+    private fun estimateTextWidth(text: String, fontSize: Double, bold: Boolean): Double {
+        var units = 0.0
+        for (ch in text) {
+            units += when {
+                ch in "ilIjft.,;:|!'` " -> 0.27
+                ch in "r()[]{}-/" -> 0.34
+                ch in "mwMW@%" -> 0.80
+                ch in 'A'..'Z' -> 0.64
+                else -> 0.50
+            }
+        }
+        return units * fontSize * if (bold) 1.03 else 1.0
+    }
+
+    private fun wrapText(text: String, maxWidth: Double, fontSize: Double, bold: Boolean): List<String> {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        val lines = mutableListOf<String>()
+        var current = words.first()
+        for (i in 1 until words.size) {
+            val candidate = "$current ${words[i]}"
+            if (estimateTextWidth(candidate, fontSize, bold) <= maxWidth) {
+                current = candidate
+            } else {
+                lines += current
+                current = words[i]
+            }
+        }
+        lines += current
+        return lines
+    }
+
+    private fun rgbFill(r: Int, g: Int, b: Int): String =
+        String.format(Locale.US, "%.3f %.3f %.3f rg", r / 255.0, g / 255.0, b / 255.0)
+
+    private fun rgbStroke(r: Int, g: Int, b: Int): String =
+        String.format(Locale.US, "%.3f %.3f %.3f RG", r / 255.0, g / 255.0, b / 255.0)
+
+    private fun drawRoundedRect(
+        ops: MutableList<String>,
+        x: Double,
+        topY: Double,
+        w: Double,
+        h: Double,
+        radius: Double,
+        fill: IntArray? = null,
+        stroke: IntArray? = null,
+        strokeWidth: Double = 0.75,
+    ) {
+        val r = minOf(radius, w / 2.0, h / 2.0)
+        val y = PAGE_H - topY - h
+        val k = 0.5522847498 * r
+
+        ops += "q"
+        fill?.let { ops += rgbFill(it[0], it[1], it[2]) }
+        stroke?.let {
+            ops += rgbStroke(it[0], it[1], it[2])
+            ops += "${n(strokeWidth)} w"
+        }
+        ops += "${n(x + r)} ${n(y)} m"
+        ops += "${n(x + w - r)} ${n(y)} l"
+        ops += "${n(x + w - r + k)} ${n(y)} ${n(x + w)} ${n(y + r - k)} ${n(x + w)} ${n(y + r)} c"
+        ops += "${n(x + w)} ${n(y + h - r)} l"
+        ops += "${n(x + w)} ${n(y + h - r + k)} ${n(x + w - r + k)} ${n(y + h)} ${n(x + w - r)} ${n(y + h)} c"
+        ops += "${n(x + r)} ${n(y + h)} l"
+        ops += "${n(x + r - k)} ${n(y + h)} ${n(x)} ${n(y + h - r + k)} ${n(x)} ${n(y + h - r)} c"
+        ops += "${n(x)} ${n(y + r)} l"
+        ops += "${n(x)} ${n(y + r - k)} ${n(x + r - k)} ${n(y)} ${n(x + r)} ${n(y)} c"
+        ops += "h"
+        ops += when {
+            fill != null && stroke != null -> "B"
+            fill != null -> "f"
+            else -> "S"
+        }
+        ops += "Q"
+    }
+
+    private fun drawCircle(ops: MutableList<String>, cx: Double, topCy: Double, radius: Double, r: Int, g: Int, b: Int) {
+        drawRoundedRect(ops, cx - radius, topCy - radius, radius * 2.0, radius * 2.0, radius, fill = intArrayOf(r, g, b))
+    }
+
+    private fun drawLine(ops: MutableList<String>, x1: Double, topY1: Double, x2: Double, topY2: Double, r: Int, g: Int, b: Int, width: Double) {
+        ops += "q"
+        ops += rgbStroke(r, g, b)
+        ops += "${n(width)} w"
+        ops += "${n(x1)} ${n(PAGE_H - topY1)} m ${n(x2)} ${n(PAGE_H - topY2)} l S"
+        ops += "Q"
+    }
+
+    private fun drawText(ops: MutableList<String>, text: String, x: Double, topBaselineY: Double, fontSize: Double, r: Int, g: Int, b: Int, bold: Boolean) {
+        ops += "BT"
+        ops += "/${if (bold) "F2" else "F1"} ${n(fontSize)} Tf"
+        ops += rgbFill(r, g, b)
+        ops += "1 0 0 1 ${n(x)} ${n(PAGE_H - topBaselineY)} Tm"
+        ops += "${toWinAnsiLiteral(text)} Tj"
+        ops += "ET"
+    }
+
+    private fun drawIllucLogoMark(ops: MutableList<String>, x: Double, topY: Double, size: Double) {
+        val s = size / 64.0
+        drawRoundedRect(ops, x, topY, size, size, 17.0 * s, fill = intArrayOf(17, 17, 17))
+        fun poly(pts: List<Pair<Double, Double>>, r: Int, g: Int, b: Int) {
+            ops += "q"
+            ops += rgbFill(r, g, b)
+            pts.forEachIndexed { idx, (px, py) ->
+                val gx = x + px * s
+                val gy = PAGE_H - (topY + py * s)
+                ops += "${n(gx)} ${n(gy)} ${if (idx == 0) "m" else "l"}"
+            }
+            ops += "h f Q"
+        }
+        poly(listOf(25.0 to 36.0, 51.0 to 13.0, 30.0 to 49.0), 250, 250, 250)
+        poly(listOf(10.0 to 28.0, 51.0 to 13.0, 25.0 to 36.0), 255, 255, 255)
+        poly(listOf(30.0 to 39.0, 51.0 to 13.0, 44.0 to 51.0), 236, 236, 236)
+        poly(listOf(30.0 to 39.0, 36.0 to 44.0, 30.0 to 49.0), 208, 208, 208)
+    }
+
+    private fun addClickableLink(page: PdfPageBuilder, label: String, uri: String, x: Double, topBaselineY: Double, fontSize: Double) {
+        drawText(page.ops, label, x, topBaselineY, fontSize, 29, 78, 216, bold = true)
+        val w = estimateTextWidth(label, fontSize, bold = true)
+        drawLine(page.ops, x, topBaselineY + 2.0, x + w, topBaselineY + 2.0, 191, 219, 254, 0.85)
+        page.links += PdfLinkAnnot(
+            x1 = x,
+            y1 = PAGE_H - topBaselineY - 3.0,
+            x2 = x + w + 2.0,
+            y2 = PAGE_H - topBaselineY + fontSize + 1.0,
+            uri = uri,
+        )
+    }
+
+    private fun assemblePdfBytes(pages: List<PdfPageBuilder>, title: String): ByteArray {
+        val objects = MutableList(5) { "" }
+        val pageIds = mutableListOf<Int>()
+
+        for (page in pages) {
+            val pageObjId = objects.size + 1
+            objects += ""
+            val contentObjId = objects.size + 1
+            val streamData = page.ops.joinToString("\n")
+            objects += "<< /Length ${streamData.length} >>\nstream\n$streamData\nendstream"
+
+            val annotIds = mutableListOf<Int>()
+            for (link in page.links) {
+                val annotId = objects.size + 1
+                objects += "<< /Type /Annot /Subtype /Link /Rect [${n(link.x1)} ${n(link.y1)} ${n(link.x2)} ${n(link.y2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfUriString(link.uri)} >> >>"
+                annotIds += annotId
+            }
+
+            val annotsEntry = if (annotIds.isNotEmpty()) {
+                " /Annots [${annotIds.joinToString(" ") { "$it 0 R" }}]"
+            } else {
+                ""
+            }
+            objects[pageObjId - 1] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(PAGE_W)} ${n(PAGE_H)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents $contentObjId 0 R$annotsEntry >>"
+            pageIds += pageObjId
         }
 
-        pushIcsProp(lines, "SUMMARY", escapeIcsText(summary))
-        location?.takeIf { it.isNotBlank() }?.let { pushIcsProp(lines, "LOCATION", escapeIcsText(it)) }
-        url?.takeIf { it.isNotBlank() }?.let { pushIcsProp(lines, "URL", it) }
-        description?.takeIf { it.isNotBlank() }?.let { pushIcsProp(lines, "DESCRIPTION", escapeIcsText(it)) }
-        lines += "END:VEVENT"
+        objects[0] = "<< /Type /Catalog /Pages 2 0 R >>"
+        objects[1] = "<< /Type /Pages /Kids [${pageIds.joinToString(" ") { "$it 0 R" }}] /Count ${pageIds.size} >>"
+        objects[2] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+        objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+        objects[4] = "<< /Title ${toWinAnsiLiteral(title)} /Creator (Illuc) /Producer (Illuc) >>"
+
+        val out = ByteArrayOutputStream()
+        val header = byteArrayOf(
+            0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A,
+            0x25, 0xE2.toByte(), 0xE3.toByte(), 0xCF.toByte(), 0xD3.toByte(), 0x0A,
+        )
+        out.write(header)
+        val offsets = mutableListOf(0)
+        objects.forEachIndexed { idx, body ->
+            offsets += out.size()
+            out.write("${idx + 1} 0 obj\n$body\nendobj\n".toByteArray(StandardCharsets.US_ASCII))
+        }
+        val xrefOffset = out.size()
+        val xref = StringBuilder("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+        for (i in 1..objects.size) {
+            xref.append(String.format(Locale.US, "%010d 00000 n \n", offsets[i]))
+        }
+        xref.append("trailer\n<< /Size ${objects.size + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n$xrefOffset\n%%EOF\n")
+        out.write(xref.toString().toByteArray(StandardCharsets.US_ASCII))
+        return out.toByteArray()
     }
 }

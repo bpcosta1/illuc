@@ -284,6 +284,7 @@ internal fun TripWorkspaceSheets(
             snapshot = snapshot,
             days = days,
             initialDayDate = targetDate.takeIf { it.isNotBlank() },
+            allowDaySwitch = targetDate.isBlank(),
             onFeedback = viewModel::showNotice,
             onDismiss = { sheets.shareItineraryDate = null },
         )

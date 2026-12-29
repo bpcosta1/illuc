@@ -98,61 +98,12 @@ function makeTestSnapshot(): TripSnapshot {
 }
 
 describe("ItinerarySharePanel", () => {
-  it("excludes notes and booking references by default and builds WhatsApp, Gmail, Email, and Telegram links", async () => {
-    const user = userEvent.setup();
-    const snapshot = makeTestSnapshot();
-    const daySlots = buildTripDaySlots(snapshot.trip, snapshot.days);
-
-    render(
-      <ItinerarySharePanel
-        snapshot={snapshot}
-        daySlots={daySlots}
-        initialScope="day"
-        initialDayDate="2026-06-10"
-      />,
-    );
-
-    const preview = screen.getByLabelText("Itinerary preview");
-    expect(preview.textContent).toContain("10:00 - 12:00 - *Sao Jorge Castle*");
-    expect(preview.textContent).toContain("R. de Santa Cruz do Castelo, Lisbon");
-    expect(preview.textContent).toContain("https://www.google.com/maps/dir/");
-    expect(preview.textContent).not.toContain("Private castle note");
-    expect(preview.textContent).not.toContain("CASTLE-XYZ");
-    expect(preview.textContent).not.toContain("Pasteis de Belem");
-
-    const whatsappLink = screen.getByRole("link", { name: "WhatsApp" });
-    expect(whatsappLink.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\?text=/);
-
-    const gmailLink = screen.getByRole("link", { name: "Gmail" });
-    expect(gmailLink.getAttribute("href")).toMatch(/^https:\/\/mail\.google\.com\/mail\/\?/);
-
-    const emailLink = screen.getByRole("link", { name: "Email" });
-    expect(emailLink.getAttribute("href")).toMatch(/^mailto:\?subject=/);
-
-    const telegramLink = screen.getByRole("link", { name: "Telegram" });
-    expect(telegramLink.getAttribute("href")).toMatch(/^https:\/\/t\.me\/share\/url\?/);
-
-    // Opt in to notes and booking references
-    await user.click(screen.getByLabelText("Include notes"));
-    await user.click(screen.getByLabelText("Include booking references"));
-
-    expect(preview.textContent).toContain("Private castle note");
-    expect(preview.textContent).toContain("Ref: TicketOffice CASTLE-XYZ");
-
-    // Switch to Whole trip and Markdown preview
-    await user.click(screen.getByRole("button", { name: /Whole trip/ }));
-    await user.click(screen.getByRole("button", { name: "Markdown" }));
-
-    expect(preview.textContent).toContain("# Lisbon Escape");
-    expect(preview.textContent).toContain("Pasteis de Belem");
-    expect(preview.textContent).toContain("[Directions](https://www.google.com/maps/dir/");
-  });
-
-  it("triggers file downloads for .txt, .md, and .ics exports", async () => {
+  it("keeps the UI minimal with PDF download and brand app share buttons and zero privacy/format toggles", async () => {
     const user = userEvent.setup();
     const downloadSpy = vi
-      .spyOn(itineraryShare, "downloadTextFile")
+      .spyOn(itineraryShare, "downloadItineraryPdf")
       .mockImplementation(() => {});
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
 
     const snapshot = makeTestSnapshot();
     const daySlots = buildTripDaySlots(snapshot.trip, snapshot.days);
@@ -166,14 +117,59 @@ describe("ItinerarySharePanel", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Text (.txt)" }));
-    await user.click(screen.getByRole("button", { name: "Markdown (.md)" }));
-    await user.click(screen.getByRole("button", { name: "Calendar (.ics)" }));
+    // No checkboxes, no text/markdown/ical export clutter
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.queryByText(/Markdown/i)).toBeNull();
+    expect(screen.queryByText(/\.ics/i)).toBeNull();
 
-    expect(downloadSpy).toHaveBeenCalledTimes(3);
-    expect(downloadSpy.mock.calls[0]?.[0]).toBe("lisbon-escape-2026-06-10.txt");
-    expect(downloadSpy.mock.calls[1]?.[0]).toBe("lisbon-escape-2026-06-10.md");
-    expect(downloadSpy.mock.calls[2]?.[0]).toBe("lisbon-escape-2026-06-10.ics");
+    // PDF filename + Download button
+    expect(screen.getByText("lisbon-escape-day-1-2026-06-10.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+
+    // Direct app share triggers PDF download + opens app
+    await user.click(screen.getByRole("button", { name: "WhatsApp" }));
+    expect(downloadSpy).toHaveBeenCalledTimes(2);
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/wa\.me\/\?text=/),
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Gmail" }));
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/mail\.google\.com\/mail\/\?/),
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Telegram" }));
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/t\.me\/share\/url\?/),
+      "_blank",
+      "noopener,noreferrer",
+    );
+
     downloadSpy.mockRestore();
+    openSpy.mockRestore();
+  });
+
+  it("allows switching between full trip and specific days when allowDaySwitch is enabled", async () => {
+    const user = userEvent.setup();
+    const snapshot = makeTestSnapshot();
+    const daySlots = buildTripDaySlots(snapshot.trip, snapshot.days);
+
+    render(
+      <ItinerarySharePanel
+        snapshot={snapshot}
+        daySlots={daySlots}
+        initialScope="trip"
+        allowDaySwitch
+      />,
+    );
+
+    expect(screen.getByText("lisbon-escape-itinerary.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Day 2/ }));
+    expect(screen.getByText("lisbon-escape-day-2-2026-06-11.pdf")).toBeInTheDocument();
   });
 });
