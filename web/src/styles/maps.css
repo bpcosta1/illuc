@@ -1,31 +1,6 @@
 /* Trip Workspace & Map-First Plan Stylesheet */
 
-.trip-workspace-shell {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-canvas);
-  color: var(--color-text-primary);
-}
-
-@media (min-width: 960px) {
-  .trip-workspace-shell--plan {
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-  }
-}
-
 /* Compact Two-Tier Trip Workspace Header */
-.trip-header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-divider);
-  z-index: 20;
-}
 
 .trip-header-top {
   display: flex;
@@ -39,7 +14,6 @@
 @media (min-width: 1240px) {
   .trip-header-top { display: contents; }
   .trip-header-left { order: 0; flex: 0 0 420px; padding-left: 14px; }
-  .trip-header-identity { flex: 1 1 auto; min-width: 220px; }
   .trip-header-tabs-bar {
     order: 1;
     flex: 1 1 auto;
@@ -48,13 +22,9 @@
     border: 0;
     padding: 4px 8px;
   }
-  .trip-header-right { order: 2; padding-right: 14px; }
-  .trip-header { min-height: 64px; }
-  .trip-header-title { max-width: 260px; }
 }
 
 @media (min-width: 1240px) and (max-width: 1499px) {
-  .trip-header-right .hide-on-phone,
   .trip-header-left > .trip-header-btn--subtle .hide-on-phone { display: none; }
 }
 
@@ -69,24 +39,6 @@
 .trip-header-brand-icon {
   border-radius: 8px;
   flex: none;
-}
-
-.trip-header-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.trip-header-title {
-  margin: 0;
-  font-size: 1.0625rem;
-  line-height: 1.25;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-primary);
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .trip-header-meta {
@@ -110,16 +62,8 @@
 
 .trip-meta-chip--home-zone { opacity: 0.78; }
 
-.trip-header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
 @media (min-width: 1240px) {
   .trip-header-left { flex: 0 0 420px; }
-  .trip-header-identity { flex: 1 1 auto; min-width: 220px; }
 }
 
 .trip-header-btn {
@@ -160,26 +104,6 @@
   border-color: var(--color-divider);
 }
 
-.trip-header-right .btn {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 11px;
-  border-radius: 12px;
-}
-
-.trip-offline-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  background: var(--color-sunset-surface);
-  color: var(--color-sunset-text);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
 /* Second Tier: Centered Workspace Tabs */
 .trip-header-tabs-bar {
   order: 1;
@@ -195,44 +119,7 @@
   display: none;
 }
 
-.trip-workspace-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: max-content;
-}
-
-.trip-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.trip-tab-btn:hover {
-  color: var(--color-text-primary);
-  background: var(--color-surface-subtle);
-}
-
-.trip-tab-btn--active {
-  background: var(--color-selected);
-  color: var(--color-action);
-  border-color: transparent;
-}
-
 @media (max-width: 1239px) {
-  .trip-header { display: block; }
   .trip-header-tabs-bar { border-top: 1px solid var(--color-divider); }
 }
 
@@ -250,50 +137,7 @@
   font-weight: 700;
 }
 
-.trip-tab-btn--active .trip-tab-count {
-  background: var(--color-action);
-  color: var(--color-on-action);
-}
-
 /* Main Workspace Container & Feedback */
-.trip-workspace-main {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.trip-workspace-main--plan {
-  overflow: hidden;
-}
-
-.trip-feedback-host {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
-}
-
-.trip-feedback-host:empty {
-  display: none;
-}
-
-.trip-feedback-host--floating {
-  position: absolute;
-  top: 66px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 15;
-  width: min(520px, calc(100% - 24px));
-  padding-top: 0;
-  pointer-events: none;
-}
-
-.trip-feedback-host--floating > * {
-  pointer-events: auto;
-  box-shadow: var(--shadow-dialog);
-}
 
 /* Map-First Plan Stage */
 .plan-stage {
@@ -2393,29 +2237,14 @@
     min-width: 0;
   }
 
-  .trip-header-identity {
-    flex: 1;
-  }
-
-  .trip-header-right {
-    flex: 0 0 auto;
-    justify-content: flex-end;
-    gap: 2px;
-  }
-
   .trip-header-left > .trip-header-btn--subtle { display: none; }
-  .trip-header-right .trip-header-btn { width: 36px; min-width: 36px; padding: 0; }
-  .trip-header-right .hide-on-phone { display: none; }
-  .trip-header-right button[aria-label="Devices and sessions"],
-  .trip-header-right button[aria-label="Sign out"] { display: none; }
   .trip-header-meta .trip-meta-chip { display: none; }
 
   .trip-meta-chip--secondary {
     display: none;
   }
 
-  .trip-header-btn,
-  .trip-header-right .btn {
+  .trip-header-btn {
     min-height: 36px;
     min-width: 36px;
     padding: 0 9px;
@@ -2423,7 +2252,6 @@
   }
 
   .trip-header-tabs-bar { justify-content: flex-start; padding: 2px 6px; }
-  .trip-tab-btn { min-height: 38px; padding-inline: 10px; }
 
   .plan-stage {
     min-height: max(440px, calc(100dvh - 156px));
@@ -2435,27 +2263,8 @@
     display: none;
   }
 
-  .trip-header-title {
-    font-size: 1rem;
-  }
-
   .trip-header-tabs-bar {
     justify-content: safe center;
-  }
-
-  .trip-workspace-tabs {
-    gap: 2px;
-  }
-
-  .trip-tab-btn {
-    min-height: 44px;
-    padding-inline: 5px;
-    font-size: 0.75rem;
-  }
-
-  .trip-tab-btn svg,
-  .trip-tab-btn .trip-tab-count {
-    display: none;
   }
 
   .place-search-input .btn {
@@ -2469,7 +2278,6 @@
   .map-segments button,
   .plan-top-pill-btn,
   .plan-edge-pill,
-  .trip-tab-btn,
   .map-viewport .maplibregl-ctrl-group button {
     min-height: 48px;
   }
