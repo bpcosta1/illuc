@@ -396,8 +396,8 @@ class ScheduleAndTravelPreferencesTest {
         }
         assertEquals(HttpStatusCode.NotFound, outsiderWrite.status)
 
-        // Validation: transit without duration fails; walking with manual duration fails
-        val missingManual = client.put("/api/v1/trips/$tripId/travel-legs") {
+        // Validation: out-of-range transit manual duration fails; walking with manual duration fails
+        val invalidManual = client.put("/api/v1/trips/$tripId/travel-legs") {
             header(HttpHeaders.Authorization, "Bearer $ownerToken")
             contentType(ContentType.Application.Json)
             setBody(
@@ -406,10 +406,11 @@ class ScheduleAndTravelPreferencesTest {
                     fromEndpoint = stayOriginKey,
                     toEndpoint = stop1Key,
                     mode = TravelLegMode.TRANSIT,
+                    manualDurationMinutes = 0,
                 ),
             )
         }
-        assertEquals(HttpStatusCode.BadRequest, missingManual.status)
+        assertEquals(HttpStatusCode.BadRequest, invalidManual.status)
 
         val extraManual = client.put("/api/v1/trips/$tripId/travel-legs") {
             header(HttpHeaders.Authorization, "Bearer $ownerToken")
@@ -426,13 +427,32 @@ class ScheduleAndTravelPreferencesTest {
         }
         assertEquals(HttpStatusCode.BadRequest, extraManual.status)
 
-        // Save manual transit preference from derived stay origin -> stop 1
-        val savedTransit = client.put("/api/v1/trips/$tripId/travel-legs") {
+        // Auto public transport preference (no manual override) is allowed for live transit previews
+        val savedAutoTransit = client.put("/api/v1/trips/$tripId/travel-legs") {
             header(HttpHeaders.Authorization, "Bearer $ownerToken")
             contentType(ContentType.Application.Json)
             setBody(
                 WriteTravelLegPreferenceRequest(
                     expectedRevision = stop2.snapshot.trip.revision,
+                    fromEndpoint = stayOriginKey,
+                    toEndpoint = stop1Key,
+                    mode = TravelLegMode.TRANSIT,
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.OK, savedAutoTransit.status)
+        val snapAfterAutoTransit = savedAutoTransit.body<TripSnapshot>()
+        assertEquals(1, snapAfterAutoTransit.travelLegPreferences.size)
+        assertEquals(TravelLegMode.TRANSIT, snapAfterAutoTransit.travelLegPreferences.single().mode)
+        assertNull(snapAfterAutoTransit.travelLegPreferences.single().manualDurationMinutes)
+
+        // Save manual transit preference override from derived stay origin -> stop 1
+        val savedTransit = client.put("/api/v1/trips/$tripId/travel-legs") {
+            header(HttpHeaders.Authorization, "Bearer $ownerToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                WriteTravelLegPreferenceRequest(
+                    expectedRevision = snapAfterAutoTransit.trip.revision,
                     fromEndpoint = stayOriginKey,
                     toEndpoint = stop1Key,
                     mode = TravelLegMode.TRANSIT,

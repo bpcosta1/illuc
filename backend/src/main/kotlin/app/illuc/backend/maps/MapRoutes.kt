@@ -55,10 +55,24 @@ internal fun Route.mapRoutes(maps: MapService, saved: SavedMapsService, trips: T
         }
         get("/places/detail") {
             call.privateMapsResponse()
-            val id = call.text("sourceId", 1, 2048) ?: invalidMapField("sourceId", "Provide a place ID.")
-            val places = maps.places ?: throw mapsUnavailable()
-            maps.checkBudget(call.currentSession().id)
-            call.respond(places.detail(id))
+            val id = call.text("sourceId", 1, 2048)
+            val name = call.text("name", 1, 200)
+            val point = call.coordinates("latitude", "longitude")
+            if (id == null && (name == null || point == null)) {
+                invalidMapField("sourceId", "Provide a place sourceId, or provide name with latitude and longitude.")
+            }
+            call.respond(maps.placeDetail(id, name, point, call.currentSession().id))
+        }
+        get("/landmarks") {
+            call.privateMapsResponse()
+            val bounds = call.optionalBounds() ?: invalidMapField("bounds", "Provide west, south, east, and north bounds.")
+            val limit = call.integer("limit", 16, 24)
+            call.respond(MapSearchResponse(maps.discoverLandmarks(bounds, limit, call.currentSession().id)))
+        }
+        post("/transit") {
+            call.privateMapsResponse()
+            val session = call.currentSession()
+            call.respond(maps.previewTransit(call.receiveMapBody(), session.id))
         }
     }
 

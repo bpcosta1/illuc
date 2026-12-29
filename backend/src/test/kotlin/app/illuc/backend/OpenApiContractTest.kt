@@ -82,6 +82,8 @@ class OpenApiContractTest {
             "/api/v1/maps/reverse" to setOf("GET"),
             "/api/v1/maps/places" to setOf("GET"),
             "/api/v1/maps/places/detail" to setOf("GET"),
+            "/api/v1/maps/landmarks" to setOf("GET"),
+            "/api/v1/maps/transit" to setOf("POST"),
             "/api/v1/routes" to setOf("POST"),
             "/api/v1/trips/{tripId}/saved-places" to setOf("GET", "POST"),
             "/api/v1/trips/{tripId}/saved-places/{placeId}" to setOf("GET", "PUT", "DELETE"),

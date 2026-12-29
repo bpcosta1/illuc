@@ -7,6 +7,8 @@ class MapConfig private constructor(
     internal val geocoder: ProviderEndpoint?,
     internal val places: ProviderEndpoint?,
     internal val router: ProviderEndpoint?,
+    internal val transit: ProviderEndpoint?,
+    internal val enrichment: WikimediaEndpoints?,
 ) {
     fun publicConfig() = MapsConfig(
         style,
@@ -15,9 +17,11 @@ class MapConfig private constructor(
             autocomplete = geocoder != null,
             reverseGeocoding = geocoder != null,
             places = places != null,
-            placeDetails = places != null,
+            placeDetails = places != null || enrichment != null,
             routing = router != null,
             optimizationPreview = router != null,
+            placeEnrichment = enrichment != null,
+            transitRouting = transit != null,
         ),
     )
 
@@ -25,13 +29,26 @@ class MapConfig private constructor(
         const val OPENFREEMAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
         const val OSM_PHOTON_BASE_URL = "https://photon.komoot.io"
         const val OSM_OVERPASS_BASE_URL = "https://overpass-api.de"
+        const val TRANSITOUS_BASE_URL = "https://api.transitous.org"
+        const val WIKIPEDIA_BASE_URL = "https://en.wikipedia.org"
+        const val WIKIDATA_BASE_URL = "https://www.wikidata.org"
+        const val WIKIMEDIA_COMMONS_BASE_URL = "https://commons.wikimedia.org"
 
-        fun fromEnv(env: Map<String, String> = System.getenv()): MapConfig = fromEnv(env, OSM_PHOTON_BASE_URL, OSM_OVERPASS_BASE_URL)
+        fun fromEnv(env: Map<String, String> = System.getenv()): MapConfig = fromEnv(
+            env = env,
+            photonBaseUrl = OSM_PHOTON_BASE_URL,
+            overpassBaseUrl = OSM_OVERPASS_BASE_URL,
+            transitousBaseUrl = TRANSITOUS_BASE_URL,
+        )
 
         internal fun fromEnv(
             env: Map<String, String>,
             photonBaseUrl: String,
             overpassBaseUrl: String,
+            wikipediaBaseUrl: String = WIKIPEDIA_BASE_URL,
+            wikidataBaseUrl: String = WIKIDATA_BASE_URL,
+            commonsBaseUrl: String = WIKIMEDIA_COMMONS_BASE_URL,
+            transitousBaseUrl: String = TRANSITOUS_BASE_URL,
         ): MapConfig {
             val key = env["ILLUC_GEOAPIFY_API_KEY"]?.trim()?.ifEmpty { null }
             val photonUrl = photonBaseUrl.trimEnd('/')
@@ -91,11 +108,46 @@ class MapConfig private constructor(
 
                 else -> error("ILLUC_MAP_STYLE_MODE must be openfreemap, custom, or disabled.")
             }
+            val places = endpoint("PLACES", ProviderKind.OSM_OVERPASS, overpassUrl)
+            val defaultEnrichment = when (places?.kind) {
+                ProviderKind.OSM_OVERPASS, ProviderKind.GEOAPIFY -> "wikimedia"
+                else -> "disabled"
+            }
+            val enrichment = when (env["ILLUC_MAP_ENRICHMENT"]?.trim() ?: defaultEnrichment) {
+                "disabled" -> null
+
+                "wikimedia" -> WikimediaEndpoints(
+                    wikipediaBaseUrl = wikipediaBaseUrl.trimEnd('/'),
+                    wikidataBaseUrl = wikidataBaseUrl.trimEnd('/'),
+                    commonsBaseUrl = commonsBaseUrl.trimEnd('/'),
+                )
+
+                else -> error("ILLUC_MAP_ENRICHMENT must be wikimedia or disabled.")
+            }
+            val defaultTransit = when (places?.kind) {
+                ProviderKind.OSM_OVERPASS, ProviderKind.GEOAPIFY -> "transitous"
+                else -> "disabled"
+            }
+            val transit = when (env["ILLUC_MAP_TRANSIT"]?.trim() ?: defaultTransit) {
+                "disabled" -> null
+
+                "transitous" -> ProviderEndpoint(transitousBaseUrl.trimEnd('/'), ProviderKind.TRANSITOUS)
+
+                "local" -> {
+                    val name = "ILLUC_MAP_LOCAL_TRANSIT_URL"
+                    val uri = parseUrl(env[name], name, relativeAllowed = false)
+                    ProviderEndpoint(uri.toASCIIString().trimEnd('/'), ProviderKind.LOCAL)
+                }
+
+                else -> error("ILLUC_MAP_TRANSIT must be transitous, local, or disabled.")
+            }
             return MapConfig(
                 style = style,
                 geocoder = endpoint("GEOCODER", ProviderKind.OSM_PHOTON, photonUrl),
-                places = endpoint("PLACES", ProviderKind.OSM_OVERPASS, overpassUrl),
+                places = places,
                 router = endpoint("ROUTER", osmKind = null, osmBaseUrl = null),
+                transit = transit,
+                enrichment = enrichment,
             )
         }
 
@@ -123,6 +175,25 @@ internal enum class ProviderKind(val source: String) {
     OSM_PHOTON("osm"),
     OSM_OVERPASS("osm"),
     LOCAL("local"),
+    WIKIMEDIA("wikimedia"),
+    TRANSITOUS("transitous"),
+}
+
+internal data class WikimediaEndpoints(
+    val wikipediaBaseUrl: String,
+    val wikidataBaseUrl: String,
+    val commonsBaseUrl: String,
+) {
+    val wikipediaEndpoint = ProviderEndpoint(wikipediaBaseUrl, ProviderKind.WIKIMEDIA)
+    val wikidataEndpoint = ProviderEndpoint(wikidataBaseUrl, ProviderKind.WIKIMEDIA)
+    val commonsEndpoint = ProviderEndpoint(commonsBaseUrl, ProviderKind.WIKIMEDIA)
+
+    fun wikipediaEndpointForLanguage(lang: String): ProviderEndpoint {
+        if (lang == "en" || wikipediaBaseUrl != MapConfig.WIKIPEDIA_BASE_URL) {
+            return wikipediaEndpoint
+        }
+        return ProviderEndpoint("https://$lang.wikipedia.org", ProviderKind.WIKIMEDIA)
+    }
 }
 
 internal class ProviderEndpoint(

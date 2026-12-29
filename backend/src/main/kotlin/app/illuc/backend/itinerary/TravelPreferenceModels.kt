@@ -109,11 +109,11 @@ object TravelPreferenceValidator {
         val manualMinutes = request.manualDurationMinutes
         when (request.mode) {
             TravelLegMode.TRANSIT -> {
-                if (manualMinutes == null || manualMinutes !in MIN_MANUAL_TRANSIT_MINUTES..MAX_MANUAL_TRANSIT_MINUTES) {
+                if (manualMinutes != null && manualMinutes !in MIN_MANUAL_TRANSIT_MINUTES..MAX_MANUAL_TRANSIT_MINUTES) {
                     errors.add(
                         FieldError(
                             "manualDurationMinutes",
-                            "Public transport mode requires a duration between $MIN_MANUAL_TRANSIT_MINUTES and $MAX_MANUAL_TRANSIT_MINUTES minutes.",
+                            "Public transport duration must be between $MIN_MANUAL_TRANSIT_MINUTES and $MAX_MANUAL_TRANSIT_MINUTES minutes.",
                         ),
                     )
                 }

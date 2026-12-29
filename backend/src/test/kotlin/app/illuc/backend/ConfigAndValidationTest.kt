@@ -13,6 +13,7 @@ import app.illuc.backend.itinerary.MoveStopRequest
 import app.illuc.backend.itinerary.UpdateStopRequest
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.maps.LocationMetadata
+import app.illuc.backend.maps.PlaceEnrichment
 import app.illuc.backend.trips.UpdateTripRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -324,5 +325,76 @@ class ConfigAndValidationTest {
             """{"expectedRevision": 3, "savedPlaceId": null}""",
         )
         assertEquals(PatchValue.Null, stopPatchWithLink.savedPlaceId)
+    }
+
+    @Test
+    fun `ItineraryValidator validates place enrichment fields and normalizes blank objects`() {
+        val validErrors = mutableListOf<FieldError>()
+        val valid = ItineraryValidator.validateLocation(
+            Location(
+                name = "Eiffel Tower",
+                latitude = 48.85837,
+                longitude = 2.29448,
+                metadata = LocationMetadata(
+                    source = "osm",
+                    sourceId = "osm:way:5013364",
+                    enrichment = PlaceEnrichment(
+                        summary = "  Wrought-iron lattice tower in Paris. ",
+                        imageUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour_Eiffel.jpg/640px-Tour_Eiffel.jpg",
+                        imageAttribution = "Benh / Wikimedia Commons",
+                        imageLicense = "CC BY-SA 3.0",
+                        imageSourceUrl = "https://commons.wikimedia.org/wiki/File:Tour_Eiffel.jpg",
+                        wikipediaUrl = "https://en.wikipedia.org/wiki/Eiffel_Tower",
+                        wikidataId = "Q243",
+                        website = "https://www.toureiffel.paris",
+                        openingHours = "Mo-Su 09:00-23:45",
+                        wheelchair = "limited",
+                    ),
+                ),
+            ),
+            "location",
+            validErrors,
+        )
+        assertTrue(validErrors.isEmpty(), "Expected no validation errors: $validErrors")
+        assertEquals("Wrought-iron lattice tower in Paris.", valid?.metadata?.enrichment?.summary)
+        assertEquals("Q243", valid?.metadata?.enrichment?.wikidataId)
+
+        val emptyErrors = mutableListOf<FieldError>()
+        val normalizedEmpty = ItineraryValidator.validateLocation(
+            Location(
+                name = "Simple Pin",
+                latitude = 40.0,
+                longitude = -8.0,
+                metadata = LocationMetadata(enrichment = PlaceEnrichment(summary = "   ")),
+            ),
+            "location",
+            emptyErrors,
+        )
+        assertTrue(emptyErrors.isEmpty())
+        assertEquals(null, normalizedEmpty?.metadata?.enrichment)
+
+        val badErrors = mutableListOf<FieldError>()
+        ItineraryValidator.validateLocation(
+            Location(
+                name = "Bad Enrichment",
+                latitude = 40.0,
+                longitude = -8.0,
+                metadata = LocationMetadata(
+                    enrichment = PlaceEnrichment(
+                        imageUrl = "javascript:alert(1)",
+                        wikipediaUrl = "ftp://en.wikipedia.org/wiki/Test",
+                        wikidataId = "not-a-qid",
+                        website = "not a url",
+                    ),
+                ),
+            ),
+            "location",
+            badErrors,
+        )
+        val badFields = badErrors.map { it.field }.toSet()
+        assertTrue("location.metadata.enrichment.imageUrl" in badFields)
+        assertTrue("location.metadata.enrichment.wikipediaUrl" in badFields)
+        assertTrue("location.metadata.enrichment.wikidataId" in badFields)
+        assertTrue("location.metadata.enrichment.website" in badFields)
     }
 }

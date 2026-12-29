@@ -1317,23 +1317,123 @@ class IllucApiIntegrationTest {
 
     @Test
     fun `default osm providers wire Photon and Overpass endpoints and explicit disabled selectors return 503`() {
-        MapProviderFixture { exchange, _ ->
+        lateinit var fixtureBaseUrl: String
+        MapProviderFixture { exchange, query ->
             when (exchange.requestURI.path) {
                 "/api" -> exchange.reply(200, photonSearchFixture())
+
                 "/reverse" -> exchange.reply(200, photonReverseFixture())
+
                 "/api/interpreter" -> exchange.reply(200, overpassElementsFixture())
+
+                "/w/api.php" -> when {
+                    query["action"] == "wbgetentities" -> exchange.reply(
+                        200,
+                        """{"entities":{"Q300338":{"labels":{"en":{"value":"Cafe A Brasileira"}},"descriptions":{"en":{"value":"historic cafe in Chiado, Lisbon"}},"sitelinks":{"enwiki":{"title":"A Brasileira"},"ptwiki":{"title":"Café A Brasileira"},"frwiki":{"title":"A Brasileira"}}}}}""",
+                    )
+
+                    query["prop"]?.contains("imageinfo") == true -> exchange.reply(
+                        200,
+                        """
+                        {"query":{"pages":{"1":{"title":"File:Cafe A Brasileira.jpg","imageinfo":[{
+                            "mime":"image/jpeg",
+                            "thumburl":"$fixtureBaseUrl/img/cafe.jpg",
+                            "descriptionurl":"https://commons.wikimedia.org/wiki/File:Cafe_A_Brasileira.jpg",
+                            "extmetadata":{
+                                "Artist":{"value":"Test Photographer"},
+                                "LicenseShortName":{"value":"CC BY-SA 4.0"}
+                            }
+                        }]}}}}
+                        """.trimIndent(),
+                    )
+
+                    query["generator"] == "geosearch" || query["titles"]?.contains("Brasileira") == true -> exchange.reply(
+                        200,
+                        """
+                        {"query":{"pages":{"1":{"title":"Cafe A Brasileira","extract":"Historic cafe in Chiado, Lisbon founded in 1905.","fullurl":"https://en.wikipedia.org/wiki/A_Brasileira","pageimage":"Cafe_A_Brasileira.jpg","thumbnail":{"source":"$fixtureBaseUrl/img/cafe.jpg"},"pageprops":{"wikibase_item":"Q300338"},"coordinates":[{"lat":38.7106,"lon":-9.1421}]}}}}
+                        """.trimIndent(),
+                    )
+
+                    else -> exchange.reply(200, """{"query":{"pages":{}}}""")
+                }
+
+                "/api/v1/plan" -> exchange.reply(
+                    200,
+                    """
+                    {"itineraries":[{"duration":1080,"transfers":0,"legs":[
+                        {"mode":"WALK","duration":240,"distance":220.0,"from":{"name":"START","lat":38.7106,"lon":-9.1421},"to":{"name":"Baixa-Chiado","lat":38.7107,"lon":-9.1401}},
+                        {"mode":"SUBWAY","duration":480,"routeShortName":"Verde","routeColor":"00a859","routeTextColor":"ffffff","headsign":"Telheiras","from":{"name":"Baixa-Chiado","lat":38.7107,"lon":-9.1401},"to":{"name":"Alameda","lat":38.7371,"lon":-9.1338},"intermediateStops":[{"name":"Rossio"},{"name":"Martim Moniz"},{"name":"Intendente"},{"name":"Anjos"},{"name":"Arroios"}]},
+                        {"mode":"WALK","duration":360,"distance":310.0,"from":{"name":"Alameda","lat":38.7371,"lon":-9.1338},"to":{"name":"END","lat":38.7390,"lon":-9.1320}}
+                    ]}]}
+                    """.trimIndent(),
+                )
+
                 else -> exchange.reply(404)
             }
         }.use { osmFixture ->
+            fixtureBaseUrl = osmFixture.url
             val osmConfig = config.copy(
                 maps = MapConfig.fromEnv(
                     env = emptyMap(),
                     photonBaseUrl = osmFixture.url,
                     overpassBaseUrl = osmFixture.url,
+                    wikipediaBaseUrl = osmFixture.url,
+                    wikidataBaseUrl = osmFixture.url,
+                    commonsBaseUrl = osmFixture.url,
+                    transitousBaseUrl = osmFixture.url,
                 ),
             )
             withIllucApp(osmConfig) { client ->
                 val bearer = "Bearer ${login(client).token}"
+                val cfg = client.get("/api/v1/maps/config") { header(HttpHeaders.Authorization, bearer) }.body<MapsConfig>()
+                assertTrue(cfg.capabilities.placeEnrichment)
+                assertTrue(cfg.capabilities.transitRouting)
+
+                val transitResp = client.post("/api/v1/maps/transit") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        app.illuc.backend.maps.TransitRouteRequest(
+                            from = app.illuc.backend.maps.TransitCoordinate(38.7106, -9.1421),
+                            to = app.illuc.backend.maps.TransitCoordinate(38.7390, -9.1320),
+                            departureDate = "2027-05-15",
+                            departureTime = "10:00",
+                            timeZone = "Europe/Lisbon",
+                        ),
+                    )
+                }
+                assertEquals(HttpStatusCode.OK, transitResp.status)
+                val transitBody = transitResp.body<app.illuc.backend.maps.TransitRouteResponse>()
+                assertEquals(1080.0, transitBody.route.durationSeconds)
+                assertEquals(app.illuc.backend.maps.TransitScheduleType.TYPICAL, transitBody.route.scheduleType)
+                assertEquals("Verde", transitBody.route.legs[1].line)
+                assertEquals(6, transitBody.route.legs[1].stopCount)
+
+                val samePointTransit = client.post("/api/v1/maps/transit") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        app.illuc.backend.maps.TransitRouteRequest(
+                            from = app.illuc.backend.maps.TransitCoordinate(38.7106, -9.1421),
+                            to = app.illuc.backend.maps.TransitCoordinate(38.7106, -9.1421),
+                        ),
+                    )
+                }
+                assertEquals(HttpStatusCode.UnprocessableEntity, samePointTransit.status)
+
+                val badTimeTransit = client.post("/api/v1/maps/transit") {
+                    header(HttpHeaders.Authorization, bearer)
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        app.illuc.backend.maps.TransitRouteRequest(
+                            from = app.illuc.backend.maps.TransitCoordinate(38.7106, -9.1421),
+                            to = app.illuc.backend.maps.TransitCoordinate(38.7390, -9.1320),
+                            departureTime = "25:99",
+                        ),
+                    )
+                }
+                assertEquals(HttpStatusCode.BadRequest, badTimeTransit.status)
+
                 val search = client.get("/api/v1/maps/geocode?q=Belem&latitude=38.70&longitude=-9.20") {
                     header(HttpHeaders.Authorization, bearer)
                 }
@@ -1356,12 +1456,49 @@ class IllucApiIntegrationTest {
                     header(HttpHeaders.Authorization, bearer)
                 }
                 assertEquals(HttpStatusCode.OK, detail.status)
-                assertEquals("Cafe A Brasileira", detail.body<Location>().name)
+                val detailBody = detail.body<Location>()
+                assertEquals("Cafe A Brasileira", detailBody.name)
+                assertEquals("Historic cafe in Chiado, Lisbon founded in 1905.", detailBody.metadata?.enrichment?.summary)
+                assertEquals("$fixtureBaseUrl/img/cafe.jpg", detailBody.metadata?.enrichment?.imageUrl)
+                assertEquals("CC BY-SA 4.0", detailBody.metadata?.enrichment?.imageLicense)
+
+                val missingParams = client.get("/api/v1/maps/places/detail") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.BadRequest, missingParams.status)
 
                 val badDetail = client.get("/api/v1/maps/places/detail?sourceId=not-an-osm-id") {
                     header(HttpHeaders.Authorization, bearer)
                 }
                 assertEquals(HttpStatusCode.NotFound, badDetail.status)
+
+                val landmarks = client.get("/api/v1/maps/landmarks?west=-9.16&south=38.70&east=-9.12&north=38.73") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, landmarks.status)
+                val landmarkBody = landmarks.body<MapSearchResponse>()
+                assertEquals("Cafe A Brasileira", landmarkBody.results.first().name)
+                assertEquals("$fixtureBaseUrl/img/cafe.jpg", landmarkBody.results.first().metadata?.enrichment?.imageUrl)
+
+                val missingLandmarkBounds = client.get("/api/v1/maps/landmarks") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.BadRequest, missingLandmarkBounds.status)
+
+                val unauthLandmarks = client.get("/api/v1/maps/landmarks?west=-9.16&south=38.70&east=-9.12&north=38.73")
+                assertEquals(HttpStatusCode.Unauthorized, unauthLandmarks.status)
+            }
+
+            withIllucApp(osmConfig) { client ->
+                val bearer = "Bearer ${login(client).token}"
+                val nearbyDetail = client.get("/api/v1/maps/places/detail?name=Cafe%20A%20Brasileira&latitude=38.7106&longitude=-9.1421") {
+                    header(HttpHeaders.Authorization, bearer)
+                }
+                assertEquals(HttpStatusCode.OK, nearbyDetail.status)
+                val nearbyBody = nearbyDetail.body<Location>()
+                assertEquals("osm:node:101", nearbyBody.metadata?.sourceId)
+                assertEquals("Historic cafe in Chiado, Lisbon founded in 1905.", nearbyBody.metadata?.enrichment?.summary)
+                assertEquals("$fixtureBaseUrl/img/cafe.jpg", nearbyBody.metadata?.enrichment?.imageUrl)
             }
         }
 
@@ -1391,6 +1528,12 @@ class IllucApiIntegrationTest {
             }
             assertEquals(HttpStatusCode.ServiceUnavailable, disabledPlaces.status)
             assertEquals("maps_unavailable", disabledPlaces.body<ApiErrorResponse>().code)
+
+            val disabledLandmarks = client.get("/api/v1/maps/landmarks?west=-9.16&south=38.70&east=-9.12&north=38.73") {
+                header(HttpHeaders.Authorization, bearer)
+            }
+            assertEquals(HttpStatusCode.ServiceUnavailable, disabledLandmarks.status)
+            assertEquals("maps_unavailable", disabledLandmarks.body<ApiErrorResponse>().code)
         }
     }
 

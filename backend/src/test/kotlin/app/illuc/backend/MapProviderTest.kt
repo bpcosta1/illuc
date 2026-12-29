@@ -6,14 +6,21 @@ import app.illuc.backend.maps.Coordinates
 import app.illuc.backend.maps.GeoapifyProvider
 import app.illuc.backend.maps.MapConfig
 import app.illuc.backend.maps.MapProviderHttp
+import app.illuc.backend.maps.MotisTransitProvider
 import app.illuc.backend.maps.OsmOverpassProvider
 import app.illuc.backend.maps.OsmPhotonProvider
 import app.illuc.backend.maps.PlaceArea
 import app.illuc.backend.maps.PlaceCategory
+import app.illuc.backend.maps.PlaceEnrichmentHints
 import app.illuc.backend.maps.ProviderEndpoint
 import app.illuc.backend.maps.ProviderKind
 import app.illuc.backend.maps.RouteMode
 import app.illuc.backend.maps.RouteWaypoint
+import app.illuc.backend.maps.TransitLegMode
+import app.illuc.backend.maps.TransitRouteQuery
+import app.illuc.backend.maps.TransitScheduleType
+import app.illuc.backend.maps.WikimediaEndpoints
+import app.illuc.backend.maps.WikimediaPlaceEnricher
 import app.illuc.backend.maps.nearestNeighborOrder
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -47,12 +54,15 @@ class MapProviderTest {
         assertTrue(defaults.capabilities.reverseGeocoding)
         assertTrue(defaults.capabilities.places)
         assertTrue(defaults.capabilities.placeDetails)
+        assertTrue(defaults.capabilities.placeEnrichment)
+        assertTrue(defaults.capabilities.transitRouting)
         assertFalse(defaults.capabilities.routing)
         assertFalse(defaults.capabilities.optimizationPreview)
         assertEquals(ProviderKind.OSM_PHOTON, zeroConfig.geocoder?.kind)
         assertEquals("osm", zeroConfig.geocoder.toString())
         assertEquals(ProviderKind.OSM_OVERPASS, zeroConfig.places?.kind)
         assertEquals("osm", zeroConfig.places.toString())
+        assertEquals(ProviderKind.TRANSITOUS, zeroConfig.transit?.kind)
         assertNull(zeroConfig.router)
 
         val disabled = MapConfig.fromEnv(
@@ -63,7 +73,32 @@ class MapProviderTest {
         )
         assertFalse(disabled.publicConfig().capabilities.geocoding)
         assertFalse(disabled.publicConfig().capabilities.places)
+        assertFalse(disabled.publicConfig().capabilities.placeDetails)
+        assertFalse(disabled.publicConfig().capabilities.placeEnrichment)
+        assertFalse(disabled.publicConfig().capabilities.transitRouting)
         assertFalse(disabled.publicConfig().capabilities.routing)
+
+        val transitDisabled = MapConfig.fromEnv(mapOf("ILLUC_MAP_TRANSIT" to "disabled"))
+        assertFalse(transitDisabled.publicConfig().capabilities.transitRouting)
+        val localTransit = MapConfig.fromEnv(
+            mapOf(
+                "ILLUC_MAP_TRANSIT" to "local",
+                "ILLUC_MAP_LOCAL_TRANSIT_URL" to "http://motis.internal:8080/",
+            ),
+        )
+        assertTrue(localTransit.publicConfig().capabilities.transitRouting)
+        assertEquals(ProviderKind.LOCAL, localTransit.transit?.kind)
+        assertFalse(AppJson.encodeToString(localTransit.publicConfig()).contains("motis.internal"))
+        assertFailsWith<IllegalStateException> {
+            MapConfig.fromEnv(mapOf("ILLUC_MAP_TRANSIT" to "invalid"))
+        }
+
+        val enrichmentDisabled = MapConfig.fromEnv(mapOf("ILLUC_MAP_ENRICHMENT" to "disabled"))
+        assertTrue(enrichmentDisabled.publicConfig().capabilities.placeDetails)
+        assertFalse(enrichmentDisabled.publicConfig().capabilities.placeEnrichment)
+        assertFailsWith<IllegalStateException> {
+            MapConfig.fromEnv(mapOf("ILLUC_MAP_ENRICHMENT" to "invalid"))
+        }
 
         assertFailsWith<IllegalStateException> {
             MapConfig.fromEnv(mapOf("ILLUC_MAP_ROUTER" to "osm"))
@@ -193,6 +228,39 @@ class MapProviderTest {
     }
 
     @Test
+    fun `geoapify ignores attribute tags like wheelchair when selecting display category`() = runBlocking {
+        val clock = MapTestClock()
+        val grandCentralJson = """
+            {"type":"FeatureCollection","features":[{
+                "type":"Feature",
+                "geometry":{"type":"Point","coordinates":[-73.9772,40.7527]},
+                "properties":{
+                    "lon":-73.9772,
+                    "lat":40.7527,
+                    "name":"Grand Central Terminal",
+                    "formatted":"89 E 42nd St, New York, NY",
+                    "place_id":"gct-id",
+                    "categories":["public_transport","public_transport.train","building","named","wheelchair","wheelchair.yes"],
+                    "datasource":{"attribution":"© OpenStreetMap contributors"}
+                }
+            }]}
+        """.trimIndent()
+
+        MapProviderFixture { exchange, _ ->
+            when (exchange.requestURI.path) {
+                "/v2/place-details" -> exchange.reply(200, grandCentralJson)
+                else -> exchange.reply(404)
+            }
+        }.use { fixture ->
+            MapProviderHttp(clock).use { http ->
+                val provider = GeoapifyProvider(ProviderEndpoint(fixture.url, ProviderKind.GEOAPIFY, "key"), http)
+                val detailed = provider.detail("gct-id")
+                assertEquals("Train", detailed.metadata?.category)
+            }
+        }
+    }
+
+    @Test
     fun `upstream throttles failures malformed responses and deadlines are safe`() = runBlocking {
         val clock = MapTestClock()
         MapProviderFixture { exchange, query ->
@@ -234,6 +302,302 @@ class MapProviderTest {
                 }
                 assertEquals(HttpStatusCode.GatewayTimeout, assertFailsWith<MapsException> { search("timeout") }.status)
                 assertEquals(HttpStatusCode.TooManyRequests, assertFailsWith<MapsException> { search("over budget") }.status)
+            }
+        }
+    }
+
+    @Test
+    fun `overpass and geoapify extract rich place tags and wikimedia enriches landmarks with verified attribution and caching`() = runBlocking {
+        val clock = MapTestClock()
+        lateinit var baseUrl: String
+        MapProviderFixture { exchange, query ->
+            when (exchange.requestURI.path) {
+                "/api/interpreter" -> exchange.reply(
+                    200,
+                    """
+                    {"elements":[{
+                        "type":"way",
+                        "id":5013364,
+                        "center":{"lat":48.85837,"lon":2.29448},
+                        "tags":{
+                            "name":"Tour Eiffel",
+                            "name:en":"Eiffel Tower",
+                            "tourism":"attraction",
+                            "addr:street":"Avenue Anatole France",
+                            "addr:housenumber":"5",
+                            "addr:city":"Paris",
+                            "opening_hours":"Mo-Su 09:00-23:45",
+                            "website":"www.toureiffel.paris",
+                            "phone":"+33 892 70 12 39",
+                            "fee":"yes",
+                            "wheelchair":"limited",
+                            "wikidata":"Q243",
+                            "wikipedia":"fr:Tour Eiffel",
+                            "description:en":"Wrought-iron lattice tower on the Champ de Mars."
+                        }
+                    }]}
+                    """.trimIndent(),
+                )
+
+                "/v2/place-details" -> exchange.reply(
+                    200,
+                    """
+                    {"type":"FeatureCollection","features":[{
+                        "type":"Feature",
+                        "geometry":{"type":"Point","coordinates":[-9.1421,38.7106]},
+                        "properties":{
+                            "lon":-9.1421,"lat":38.7106,"name":"A Brasileira",
+                            "formatted":"Rua Garrett 120, Lisbon",
+                            "place_id":"geo-123",
+                            "opening_hours":"Mo-Su 08:00-24:00",
+                            "website":"https://abrasileira.pt",
+                            "contact":{"phone":"+351 21 346 9541"},
+                            "catering":{"cuisine":"portuguese;coffee_shop"},
+                            "facilities":{"wheelchair":true},
+                            "wiki_and_media":{"wikidata":"Q300338","wikipedia":"en:A Brasileira"},
+                            "datasource":{"attribution":"© OpenStreetMap contributors","raw":{"fee":"no"}}
+                        }
+                    }]}
+                    """.trimIndent(),
+                )
+
+                "/w/api.php" -> when (query["action"]) {
+                    "wbgetentities" -> exchange.reply(
+                        200,
+                        """
+                        {"entities":{"Q243":{
+                            "sitelinks":{"enwiki":{"title":"Eiffel Tower"}},
+                            "descriptions":{"en":{"value":"wrought-iron lattice tower in Paris, France"}},
+                            "claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Tour_Eiffel_Wikimedia_Commons.jpg"}}}]}
+                        }}}
+                        """.trimIndent(),
+                    )
+
+                    "query" -> when {
+                        query["prop"]?.contains("imageinfo") == true -> {
+                            val title = query["titles"].orEmpty()
+                            if (title.contains("Svg_Map")) {
+                                exchange.reply(
+                                    200,
+                                    """
+                                    {"query":{"pages":{"1":{"imageinfo":[{
+                                        "mime":"image/svg+xml",
+                                        "thumburl":"$baseUrl/img/map.svg",
+                                        "descriptionurl":"https://commons.wikimedia.org/wiki/File:Svg_Map.svg"
+                                    }]}}}}
+                                    """.trimIndent(),
+                                )
+                            } else {
+                                exchange.reply(
+                                    200,
+                                    """
+                                    {"query":{"pages":{"1":{"imageinfo":[{
+                                        "mime":"image/jpeg",
+                                        "thumburl":"$baseUrl/img/eiffel-640.jpg",
+                                        "descriptionurl":"https://commons.wikimedia.org/wiki/File:Tour_Eiffel_Wikimedia_Commons.jpg",
+                                        "extmetadata":{
+                                            "Artist":{"value":"<a href=\"https://commons.wikimedia.org/wiki/User:Benh\">Benh LIEU SONG</a>"},
+                                            "LicenseShortName":{"value":"CC BY-SA 3.0"}
+                                        }
+                                    }]}}}}
+                                    """.trimIndent(),
+                                )
+                            }
+                        }
+
+                        query["generator"] == "geosearch" -> exchange.reply(
+                            200,
+                            """
+                            {"query":{"pages":{
+                                "10":{
+                                    "title":"7th arrondissement of Paris",
+                                    "extract":"The 7th arrondissement of Paris is one of the 20 arrondissements of the capital city of France.",
+                                    "fullurl":"https://en.wikipedia.org/wiki/7th_arrondissement_of_Paris"
+                                },
+                                "11":{
+                                    "title":"Eiffel Tower",
+                                    "extract":"The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France.",
+                                    "fullurl":"https://en.wikipedia.org/wiki/Eiffel_Tower",
+                                    "pageimage":"Tour_Eiffel_Wikimedia_Commons.jpg",
+                                    "pageprops":{"wikibase_item":"Q243"}
+                                }
+                            }}}
+                            """.trimIndent(),
+                        )
+
+                        else -> exchange.reply(
+                            200,
+                            """
+                            {"query":{"pages":{"99":{
+                                "title":"Eiffel Tower",
+                                "extract":"The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France.",
+                                "fullurl":"https://en.wikipedia.org/wiki/Eiffel_Tower",
+                                "pageimage":"Tour_Eiffel_Wikimedia_Commons.jpg",
+                                "pageprops":{"wikibase_item":"Q243"}
+                            }}}}
+                            """.trimIndent(),
+                        )
+                    }
+
+                    else -> exchange.reply(404)
+                }
+
+                else -> exchange.reply(404)
+            }
+        }.use { fixture ->
+            baseUrl = fixture.url
+            MapProviderHttp(clock).use { http ->
+                val overpass = OsmOverpassProvider(ProviderEndpoint(fixture.url, ProviderKind.OSM_OVERPASS), http)
+                val detailed = overpass.detailWithHints("osm:way:5013364")
+                assertEquals("Eiffel Tower", detailed.location.name)
+                assertEquals("Mo-Su 09:00-23:45", detailed.location.metadata?.enrichment?.openingHours)
+                assertEquals("https://www.toureiffel.paris", detailed.location.metadata?.enrichment?.website)
+                assertEquals("+33 892 70 12 39", detailed.location.metadata?.enrichment?.phone)
+                assertEquals("Admission fee", detailed.location.metadata?.enrichment?.fee)
+                assertEquals("limited", detailed.location.metadata?.enrichment?.wheelchair)
+                assertEquals("Q243", detailed.hints.wikidataId)
+                assertEquals("fr:Tour Eiffel", detailed.hints.wikipediaTag)
+
+                val endpoints = WikimediaEndpoints(fixture.url, fixture.url, fixture.url)
+                val enricher = WikimediaPlaceEnricher(endpoints, http, clock)
+                val enriched = enricher.enrich(detailed.location, detailed.hints)
+                val info = enriched.metadata?.enrichment
+                assertEquals("The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France.", info?.summary)
+                assertEquals("$baseUrl/img/eiffel-640.jpg", info?.imageUrl)
+                assertEquals("Benh LIEU SONG / Wikimedia Commons", info?.imageAttribution)
+                assertEquals("CC BY-SA 3.0", info?.imageLicense)
+                assertEquals("https://commons.wikimedia.org/wiki/File:Tour_Eiffel_Wikimedia_Commons.jpg", info?.imageSourceUrl)
+                assertEquals("https://en.wikipedia.org/wiki/Eiffel_Tower", info?.wikipediaUrl)
+                assertEquals("Q243", info?.wikidataId)
+                // OSM practical details stay intact alongside Wikimedia data.
+                assertEquals("Mo-Su 09:00-23:45", info?.openingHours)
+                assertEquals("https://www.toureiffel.paris", info?.website)
+                assertTrue("Wikipedia" in enriched.metadata?.attribution.orEmpty())
+                assertTrue("Wikimedia Commons" in enriched.metadata?.attribution.orEmpty())
+
+                // Second call hits the enricher cache with zero new upstream calls.
+                val requestCountAfterFirst = fixture.requests.size
+                val cached = enricher.enrich(detailed.location, detailed.hints)
+                assertEquals(enriched, cached)
+                assertEquals(requestCountAfterFirst, fixture.requests.size)
+
+                // GeoSearch fallback matches exact landmark and ignores administrative parent articles.
+                val nearbyMatch = enricher.enrich(
+                    app.illuc.backend.itinerary.Location(name = "Eiffel Tower", latitude = 48.85837, longitude = 2.29448),
+                    PlaceEnrichmentHints(),
+                )
+                assertEquals("https://en.wikipedia.org/wiki/Eiffel_Tower", nearbyMatch.metadata?.enrichment?.wikipediaUrl)
+
+                val unrelatedCafe = enricher.enrich(
+                    app.illuc.backend.itinerary.Location(name = "Boulangerie Champ", latitude = 48.85837, longitude = 2.29448),
+                    PlaceEnrichmentHints(),
+                )
+                assertNull(unrelatedCafe.metadata?.enrichment)
+
+                // Geoapify provider extracts structured fields and raw OSM tags cleanly.
+                val geoapify = GeoapifyProvider(ProviderEndpoint(fixture.url, ProviderKind.GEOAPIFY, "secret-key"), http)
+                val geoDetail = geoapify.detailWithHints("geo-123")
+                assertEquals("Portuguese, coffee shop", geoDetail.location.metadata?.enrichment?.cuisine)
+                assertEquals("yes", geoDetail.location.metadata?.enrichment?.wheelchair)
+                assertEquals("Free", geoDetail.location.metadata?.enrichment?.fee)
+                assertEquals("Q300338", geoDetail.hints.wikidataId)
+                assertEquals("en:A Brasileira", geoDetail.hints.wikipediaTag)
+            }
+        }
+    }
+
+    @Test
+    fun `landmark name matching accepts diacritic and parenthetical variants while rejecting unrelated places`() {
+        assertTrue(WikimediaPlaceEnricher.matchesLandmarkName("Clérigos Tower", "Clerigos Tower"))
+        assertTrue(WikimediaPlaceEnricher.matchesLandmarkName("Clérigos Church", "Clérigos Church (Porto)"))
+        assertTrue(WikimediaPlaceEnricher.matchesLandmarkName("Louvre", "Louvre Museum"))
+        assertTrue(WikimediaPlaceEnricher.matchesLandmarkName("Sagrada Família", "Sagrada Familia"))
+        assertFalse(WikimediaPlaceEnricher.matchesLandmarkName("Cafe Central", "Vienna"))
+        assertFalse(WikimediaPlaceEnricher.matchesLandmarkName("Pastéis de Belém", "Belém, Lisbon"))
+        assertFalse(WikimediaPlaceEnricher.matchesLandmarkName("Random Museum", "Louvre Museum"))
+        assertFalse(WikimediaPlaceEnricher.matchesLandmarkName("Boulangerie Champ", "7th arrondissement of Paris"))
+        assertTrue(WikimediaPlaceEnricher.isNonPlaceArticleTitle("WQXR-FM"))
+        assertTrue(WikimediaPlaceEnricher.isNonPlaceArticleTitle("1945 Empire State Building B-25 crash"))
+        assertTrue(WikimediaPlaceEnricher.isNonPlaceArticleTitle("2012 Empire State Building shooting"))
+        assertFalse(WikimediaPlaceEnricher.isNonPlaceArticleTitle("Empire State Building"))
+    }
+
+    @Test
+    fun `wikimedia search prefers exact co-located landmark over incident pages and supports nearby aliases and thumb host`() = runBlocking {
+        val clock = MapTestClock()
+        MapProviderFixture { exchange, query ->
+            when {
+                exchange.requestURI.path == "/w/api.php" && query["generator"] == "search" -> {
+                    val term = query["gsrsearch"].orEmpty()
+                    when {
+                        term.contains("Empire State") -> exchange.reply(
+                            200,
+                            """
+                            {"query":{"pages":{
+                                "1":{"title":"1945 Empire State Building B-25 crash","extract":"Crash event.","fullurl":"https://en.wikipedia.org/wiki/1945_crash","coordinates":[{"lat":40.7486,"lon":-73.9855}]},
+                                "2":{"title":"Empire State Building","extract":"The Empire State Building is a 102-story Art Deco skyscraper in Midtown Manhattan.","fullurl":"https://en.wikipedia.org/wiki/Empire_State_Building","thumbnail":{"source":"https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/ESB.jpg/640px-ESB.jpg"},"pageprops":{"wikibase_item":"Q9188"},"coordinates":[{"lat":40.7483,"lon":-73.9856}]}
+                            }}}
+                            """.trimIndent(),
+                        )
+
+                        term == "MoMA" -> exchange.reply(
+                            200,
+                            """
+                            {"query":{"pages":{
+                                "3":{"title":"Museum of Modern Art","extract":"The Museum of Modern Art is an art museum in Midtown Manhattan, New York City.","fullurl":"https://en.wikipedia.org/wiki/Museum_of_Modern_Art","thumbnail":{"source":"https://upload.wikimedia.org/wikipedia/commons/thumb/m/m1/MoMA.jpg/640px-MoMA.jpg"},"pageprops":{"wikibase_item":"Q188740"},"coordinates":[{"lat":40.7617,"lon":-73.9775}]}
+                            }}}
+                            """.trimIndent(),
+                        )
+
+                        else -> exchange.reply(200, """{"query":{"pages":{}}}""")
+                    }
+                }
+
+                exchange.requestURI.path == "/w/api.php" -> exchange.reply(200, """{"query":{"pages":{}}}""")
+
+                else -> exchange.reply(404)
+            }
+        }.use { fixture ->
+            MapProviderHttp(clock).use { http ->
+                val enricher = WikimediaPlaceEnricher(WikimediaEndpoints(fixture.url, fixture.url, fixture.url), http, clock)
+                val esb = enricher.enrich(
+                    app.illuc.backend.itinerary.Location(name = "Empire State Building", latitude = 40.7484, longitude = -73.9857),
+                )
+                assertEquals("Q9188", esb.metadata?.enrichment?.wikidataId)
+                assertEquals(
+                    "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/ESB.jpg/640px-ESB.jpg",
+                    esb.metadata?.enrichment?.imageUrl,
+                )
+
+                val moma = enricher.enrich(
+                    app.illuc.backend.itinerary.Location(name = "MoMA", latitude = 40.7614, longitude = -73.9776),
+                )
+                assertEquals("Q188740", moma.metadata?.enrichment?.wikidataId)
+                assertEquals("https://en.wikipedia.org/wiki/Museum_of_Modern_Art", moma.metadata?.enrichment?.wikipediaUrl)
+            }
+        }
+    }
+
+    @Test
+    fun `wikimedia enrichment degrades gracefully when upstream errors`() = runBlocking {
+        val clock = MapTestClock()
+        MapProviderFixture { exchange, _ ->
+            exchange.reply(503, "unavailable")
+        }.use { fixture ->
+            MapProviderHttp(clock).use { http ->
+                val enricher = WikimediaPlaceEnricher(WikimediaEndpoints(fixture.url, fixture.url, fixture.url), http, clock)
+                val base = app.illuc.backend.itinerary.Location(
+                    name = "Eiffel Tower",
+                    latitude = 48.85837,
+                    longitude = 2.29448,
+                    metadata = app.illuc.backend.maps.LocationMetadata(
+                        source = "osm",
+                        sourceId = "osm:way:5013364",
+                        enrichment = app.illuc.backend.maps.PlaceEnrichment(openingHours = "Mo-Su 09:00-23:45"),
+                    ),
+                )
+                val result = enricher.enrich(base, PlaceEnrichmentHints(wikidataId = "Q243"))
+                assertEquals(base, result)
             }
         }
     }
@@ -466,6 +830,291 @@ class MapProviderTest {
                     assertFailsWith<MapsException> { provider.detail("osm:relation:790") }.status,
                 )
                 assertEquals(countBefore429Cooldown, capturedBodies.size)
+            }
+        }
+    }
+
+    @Test
+    fun `motis transit provider ranks low-transfer itineraries, decodes polylines, shifts far dates, and caches`() = runBlocking {
+        val clock = MapTestClock()
+        var returnEmpty = false
+        val motisPayload = """
+            {
+                "itineraries": [
+                    {
+                        "duration": 960,
+                        "transfers": 2,
+                        "legs": [
+                            {
+                                "mode": "BUS",
+                                "duration": 10,
+                                "routeShortName": "M55",
+                                "routeColor": "6cbe45",
+                                "routeTextColor": "ffffff",
+                                "from": {"name": "Stop A", "lat": 40.7484, "lon": -73.9857},
+                                "to": {"name": "Stop B", "lat": 40.7490, "lon": -73.9850},
+                                "intermediateStops": []
+                            },
+                            {
+                                "mode": "SUBWAY",
+                                "duration": 240,
+                                "routeShortName": "D",
+                                "from": {"name": "34 St", "lat": 40.7497, "lon": -73.9878},
+                                "to": {"name": "47-50 Sts", "lat": 40.7586, "lon": -73.9813},
+                                "intermediateStops": [{}]
+                            },
+                            {
+                                "mode": "BUS",
+                                "duration": 20,
+                                "routeShortName": "M5",
+                                "from": {"name": "Stop C", "lat": 40.7590, "lon": -73.9810},
+                                "to": {"name": "Stop D", "lat": 40.7614, "lon": -73.9776},
+                                "intermediateStops": []
+                            }
+                        ]
+                    },
+                    {
+                        "duration": 1080,
+                        "transfers": 0,
+                        "legs": [
+                            {
+                                "mode": "WALK",
+                                "duration": 240,
+                                "distance": 260.0,
+                                "from": {"name": "START", "lat": 40.7484, "lon": -73.9857},
+                                "to": {"name": "34 St-Herald Sq", "lat": 40.7497, "lon": -73.9878},
+                                "legGeometry": {"points": "", "precision": 7, "length": 0}
+                            },
+                            {
+                                "mode": "SUBWAY",
+                                "duration": 360,
+                                "routeShortName": "D",
+                                "routeColor": "eb6800",
+                                "routeTextColor": "ffffff",
+                                "headsign": "Norwood-205 St",
+                                "agencyName": "MTA New York City Transit",
+                                "from": {"name": "34 St-Herald Sq", "lat": 40.7497, "lon": -73.9878},
+                                "to": {"name": "47-50 Sts-Rockefeller Ctr", "lat": 40.7586, "lon": -73.9813},
+                                "intermediateStops": [{"name": "42 St-Bryant Pk"}],
+                                "legGeometry": {"points": "_p~iF~ps|U_ulLnnqC", "precision": 5, "length": 2}
+                            },
+                            {
+                                "mode": "WALK",
+                                "duration": 480,
+                                "distance": 420.0,
+                                "from": {"name": "47-50 Sts-Rockefeller Ctr", "lat": 40.7586, "lon": -73.9813},
+                                "to": {"name": "END", "lat": 40.7614, "lon": -73.9776},
+                                "legGeometry": {"points": "", "precision": 7, "length": 0}
+                            }
+                        ]
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        MapProviderFixture { exchange, _ ->
+            when (exchange.requestURI.path) {
+                "/api/v1/plan" -> {
+                    if (returnEmpty) {
+                        exchange.reply(200, """{"itineraries":[]}""")
+                    } else {
+                        exchange.reply(200, motisPayload)
+                    }
+                }
+
+                else -> exchange.reply(404)
+            }
+        }.use { fixture ->
+            MapProviderHttp(clock).use { http ->
+                val provider = MotisTransitProvider(
+                    ProviderEndpoint(fixture.url, ProviderKind.TRANSITOUS),
+                    http,
+                    clock,
+                )
+
+                val farQuery = TransitRouteQuery(
+                    from = Coordinates(40.74841, -73.98572),
+                    to = Coordinates(40.76144, -73.97763),
+                    departureDate = java.time.LocalDate.of(2026, 7, 15),
+                    departureTime = java.time.LocalTime.of(10, 18),
+                    timeZone = ZoneId.of("America/New_York"),
+                )
+                val preview = provider.preview(farQuery)
+                assertEquals(TransitScheduleType.TYPICAL, preview.scheduleType)
+                assertEquals(1080.0, preview.durationSeconds)
+                assertEquals(720.0, preview.walkingDurationSeconds)
+                assertEquals(680.0, preview.walkingDistanceMeters)
+                assertEquals(0, preview.transfers)
+                assertEquals(3, preview.legs.size)
+                assertEquals(TransitLegMode.WALK, preview.legs[0].mode)
+                assertNull(preview.legs[0].fromName)
+                assertEquals("34 St-Herald Sq", preview.legs[0].toName)
+                val subway = preview.legs[1]
+                assertEquals(TransitLegMode.SUBWAY, subway.mode)
+                assertEquals("D", subway.line)
+                assertEquals("#EB6800", subway.lineColor)
+                assertEquals("#FFFFFF", subway.lineTextColor)
+                assertEquals(2, subway.stopCount)
+                assertEquals("Norwood-205 St", subway.headsign)
+                assertEquals(listOf("Transitous", "© OpenStreetMap contributors"), preview.attribution)
+                assertEquals(3, preview.geometry.coordinates.size)
+
+                // Repeat query in same 30-min bucket and 4-decimal coord hits memory cache.
+                val cached = provider.preview(
+                    farQuery.copy(
+                        from = Coordinates(40.74843, -73.98571),
+                        departureTime = java.time.LocalTime.of(10, 25),
+                    ),
+                )
+                assertEquals(preview, cached)
+                assertEquals(1, fixture.requests.size)
+
+                // Empty itineraries yields 422 route_not_found.
+                returnEmpty = true
+                val missing = assertFailsWith<MapsException> {
+                    provider.preview(
+                        TransitRouteQuery(
+                            from = Coordinates(38.71, -9.14),
+                            to = Coordinates(38.73, -9.13),
+                            departureDate = java.time.LocalDate.of(2026, 1, 2),
+                            departureTime = java.time.LocalTime.of(9, 0),
+                            timeZone = ZoneId.of("Europe/Lisbon"),
+                        ),
+                    )
+                }
+                assertEquals(HttpStatusCode.UnprocessableEntity, missing.status)
+                assertEquals("route_not_found", missing.code)
+            }
+        }
+    }
+
+    @Test
+    fun `overpass and wikimedia discover viewport landmarks ranked by sitelinks with p18 fallback, filtering, and caching`() = runBlocking {
+        val clock = MapTestClock()
+        var baseUrl = ""
+        var overpassHits = 0
+        var emptyOverpass = false
+
+        MapProviderFixture { exchange, query ->
+            when (exchange.requestURI.path) {
+                "/api/interpreter" -> {
+                    overpassHits += 1
+                    if (emptyOverpass) {
+                        exchange.reply(200, """{"elements":[]}""")
+                    } else {
+                        exchange.reply(
+                            200,
+                            """
+                            {"elements":[
+                                {"type":"way","id":101,"center":{"lat":40.7580,"lon":-73.9855},"tags":{"name":"Times Square","place":"square","tourism":"attraction","wikidata":"Q11259","wikipedia":"en:Times Square"}},
+                                {"type":"way","id":102,"center":{"lat":40.7127,"lon":-74.0134},"tags":{"name":"One World Trade Center","building":"commercial","height":"417","tourism":"attraction","wikidata":"Q11245","wikipedia":"en:One World Trade Center"}},
+                                {"type":"node","id":103,"lat":40.7538,"lon":-74.0009,"tags":{"name":"Edge","tourism":"viewpoint","wikidata":"Q118976798"}},
+                                {"type":"way","id":104,"center":{"lat":40.7336,"lon":-74.0027},"tags":{"name":"Greenwich Village","historic":"district","wikidata":"Q205380"}},
+                                {"type":"node","id":105,"lat":40.7610,"lon":-73.9750,"tags":{"name":"Mislinked Statue","historic":"monument","wikidata":"Q34836"}}
+                            ]}
+                            """.trimIndent(),
+                        )
+                    }
+                }
+
+                "/w/api.php" -> when {
+                    query["action"] == "wbgetentities" -> exchange.reply(
+                        200,
+                        """
+                        {"entities":{
+                            "Q11259":{"labels":{"en":{"value":"Times Square"}},"descriptions":{"en":{"value":"major commercial intersection and square in Midtown Manhattan"}},"sitelinks":{"enwiki":{"title":"Times Square"},"frwiki":{"title":"Times Square"},"dewiki":{"title":"Times Square"},"eswiki":{"title":"Times Square"},"ptwiki":{"title":"Times Square"}}},
+                            "Q11245":{"labels":{"en":{"value":"One World Trade Center"}},"descriptions":{"en":{"value":"supertall skyscraper in Lower Manhattan, New York City"}},"sitelinks":{"enwiki":{"title":"One World Trade Center"},"frwiki":{"title":"One World Trade Center"},"dewiki":{"title":"One World Trade Center"},"eswiki":{"title":"One World Trade Center"},"ptwiki":{"title":"One World Trade Center"},"itwiki":{"title":"One World Trade Center"}}},
+                            "Q118976798":{"labels":{"en":{"value":"Edge"}},"descriptions":{"en":{"value":"observation deck at 30 Hudson Yards in New York City"}},"sitelinks":{"enwiki":{"title":"Edge (observation deck)"},"frwiki":{"title":"Edge"}}},
+                            "Q205380":{"labels":{"en":{"value":"Greenwich Village"}},"descriptions":{"en":{"value":"neighborhood in Manhattan, New York City"}},"sitelinks":{"enwiki":{"title":"Greenwich Village"},"frwiki":{"title":"a"},"dewiki":{"title":"b"},"eswiki":{"title":"c"},"ptwiki":{"title":"d"},"itwiki":{"title":"e"},"ruwiki":{"title":"f"}}},
+                            "Q34836":{"labels":{"en":{"value":"Ulysses S. Grant"}},"descriptions":{"en":{"value":"18th president of the United States"}},"sitelinks":{"enwiki":{"title":"Ulysses S. Grant"},"frwiki":{"title":"a"},"dewiki":{"title":"b"},"eswiki":{"title":"c"},"ptwiki":{"title":"d"},"itwiki":{"title":"e"},"ruwiki":{"title":"f"},"jawiki":{"title":"g"}}}
+                        }}
+                        """.trimIndent(),
+                    )
+
+                    query["action"] == "wbgetclaims" && query["entity"] == "Q11245" -> exchange.reply(
+                        200,
+                        """{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"One_World_Trade_Center_Photo.jpg"}}}]}}""",
+                    )
+
+                    query["action"] == "wbgetclaims" && query["entity"] == "Q118976798" -> exchange.reply(
+                        200,
+                        """{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Edge_Hudson_Yards.jpg"}}}]}}""",
+                    )
+
+                    query["prop"]?.contains("imageinfo") == true -> exchange.reply(
+                        200,
+                        """
+                        {"query":{"pages":{
+                            "1":{"title":"File:Times Square Night.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"$baseUrl/img/times-square.jpg","descriptionurl":"https://commons.wikimedia.org/wiki/File:Times_Square_Night.jpg","extmetadata":{"Artist":{"value":"Alice"},"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]},
+                            "2":{"title":"File:One World Trade Center Photo.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"$baseUrl/img/owtc.jpg","descriptionurl":"https://commons.wikimedia.org/wiki/File:One_World_Trade_Center_Photo.jpg","extmetadata":{"Artist":{"value":"Bob"},"LicenseShortName":{"value":"CC BY 4.0"}}}]},
+                            "3":{"title":"File:Edge Hudson Yards.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"$baseUrl/img/edge.jpg","descriptionurl":"https://commons.wikimedia.org/wiki/File:Edge_Hudson_Yards.jpg","extmetadata":{"Artist":{"value":"Carol"},"LicenseShortName":{"value":"CC BY-SA 4.0"}}}]}
+                        }}}
+                        """.trimIndent(),
+                    )
+
+                    query["generator"] == "geosearch" -> exchange.reply(
+                        200,
+                        """
+                        {"query":{"pages":{
+                            "10":{"title":"Times Square","fullurl":"https://en.wikipedia.org/wiki/Times_Square","pageimage":"Times_Square_Night.jpg","thumbnail":{"source":"$baseUrl/img/times-square.jpg"},"pageprops":{"wikibase_item":"Q11259"},"coordinates":[{"lat":40.7580,"lon":-73.9855}]}
+                        }}}
+                        """.trimIndent(),
+                    )
+
+                    else -> exchange.reply(
+                        200,
+                        """
+                        {"query":{"pages":{
+                            "1":{"title":"Times Square","fullurl":"https://en.wikipedia.org/wiki/Times_Square","pageimage":"Times_Square_Night.jpg","thumbnail":{"source":"$baseUrl/img/times-square.jpg"},"pageprops":{"wikibase_item":"Q11259"},"coordinates":[{"lat":40.7580,"lon":-73.9855}]},
+                            "2":{"title":"One World Trade Center","fullurl":"https://en.wikipedia.org/wiki/One_World_Trade_Center","pageimage":"One_WTC_logo.svg","thumbnail":{"source":"$baseUrl/img/logo.svg"},"pageprops":{"wikibase_item":"Q11245"},"coordinates":[{"lat":40.7127,"lon":-74.0134}]},
+                            "3":{"title":"Edge (observation deck)","fullurl":"https://en.wikipedia.org/wiki/Edge_(observation_deck)","pageprops":{"wikibase_item":"Q118976798"},"coordinates":[{"lat":40.7538,"lon":-74.0009}]}
+                        }}}
+                        """.trimIndent(),
+                    )
+                }
+
+                else -> exchange.reply(404)
+            }
+        }.use { fixture ->
+            baseUrl = fixture.url
+            MapProviderHttp(clock).use { http ->
+                val overpass = OsmOverpassProvider(ProviderEndpoint(fixture.url, ProviderKind.OSM_OVERPASS), http)
+                val enricher = WikimediaPlaceEnricher(
+                    WikimediaEndpoints(fixture.url, fixture.url, fixture.url),
+                    http,
+                    clock,
+                )
+                val bounds = PlaceArea.Bounds(west = -74.02, south = 40.70, east = -73.95, north = 40.79)
+                val landmarks = enricher.discoverLandmarks(bounds, limit = 16) { overpass.discoverLandmarkCandidates(it) }
+
+                // Ordered by sitelink count + attraction bonus: One WTC (6+8=14), Times Square (5+8+4=17 -> #1!), Edge (2+8=10).
+                // Neighborhood (Greenwich Village) and person (Ulysses S. Grant) are excluded.
+                assertEquals(listOf("Times Square", "One World Trade Center", "Edge"), landmarks.map { it.name })
+                assertEquals("$baseUrl/img/times-square.jpg", landmarks[0].metadata?.enrichment?.imageUrl)
+                // One WTC rejected One_WTC_logo.svg and resolved its Wikidata P18 photo via Commons batch.
+                assertEquals("$baseUrl/img/owtc.jpg", landmarks[1].metadata?.enrichment?.imageUrl)
+                assertEquals("Bob / Wikimedia Commons", landmarks[1].metadata?.enrichment?.imageAttribution)
+                assertEquals("CC BY 4.0", landmarks[1].metadata?.enrichment?.imageLicense)
+                assertEquals("Q11245", landmarks[1].metadata?.enrichment?.wikidataId)
+                assertEquals("$baseUrl/img/edge.jpg", landmarks[2].metadata?.enrichment?.imageUrl)
+                assertEquals(1, overpassHits)
+
+                // Slightly panned bounds within the same quantized 0.02-deg cell hit the landmark cache.
+                val cached = enricher.discoverLandmarks(
+                    PlaceArea.Bounds(west = -74.019, south = 40.701, east = -73.951, north = 40.789),
+                    limit = 2,
+                ) { overpass.discoverLandmarkCandidates(it) }
+                assertEquals(listOf("Times Square", "One World Trade Center"), cached.map { it.name })
+                assertEquals(1, overpassHits)
+
+                // When Overpass returns no candidates on a new viewport, falls back to Wikipedia geosearch.
+                emptyOverpass = true
+                val fallback = enricher.discoverLandmarks(
+                    PlaceArea.Bounds(west = -74.05, south = 40.72, east = -73.96, north = 40.80),
+                    limit = 8,
+                ) { overpass.discoverLandmarkCandidates(it) }
+                assertEquals(listOf("Times Square"), fallback.map { it.name })
+                assertEquals("$baseUrl/img/times-square.jpg", fallback[0].metadata?.enrichment?.imageUrl)
             }
         }
     }

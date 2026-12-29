@@ -8,11 +8,18 @@ import app.illuc.backend.http.ValidationException
 import app.illuc.backend.itinerary.ItineraryStop
 import app.illuc.backend.itinerary.Location
 import app.illuc.backend.trips.TripService
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
+import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal class MapService(
     configuration: MapConfig,
@@ -25,17 +32,23 @@ internal class MapService(
         when (it.kind) {
             ProviderKind.OSM_PHOTON -> OsmPhotonProvider(it, http)
             ProviderKind.GEOAPIFY, ProviderKind.LOCAL -> GeoapifyProvider(it, http)
-            ProviderKind.OSM_OVERPASS -> error("Overpass is not a geocoding provider.")
+            ProviderKind.OSM_OVERPASS, ProviderKind.WIKIMEDIA, ProviderKind.TRANSITOUS -> error("Unsupported geocoding provider: ${it.kind}")
         }
     }
     val places: PlacesProvider? = configuration.places?.let {
         when (it.kind) {
             ProviderKind.OSM_OVERPASS -> OsmOverpassProvider(it, http)
             ProviderKind.GEOAPIFY, ProviderKind.LOCAL -> GeoapifyProvider(it, http)
-            ProviderKind.OSM_PHOTON -> error("Photon is not a places provider.")
+            ProviderKind.OSM_PHOTON, ProviderKind.WIKIMEDIA, ProviderKind.TRANSITOUS -> error("Unsupported places provider: ${it.kind}")
         }
     }
+    private val enricher: WikimediaPlaceEnricher? = configuration.enrichment?.let {
+        WikimediaPlaceEnricher(it, http, clock)
+    }
     private val router: RoutingProvider? = configuration.router?.let { GeoapifyProvider(it, http) }
+    private val transitProvider: TransitProvider? = configuration.transit?.let {
+        MotisTransitProvider(it, http, clock)
+    }
     private val sessions = LinkedHashMap<UUID, SessionBudget>(16, 0.75f, true)
     private data class SessionBudget(val bucket: MapTokenBucket, var lastUse: Long)
 
@@ -43,7 +56,7 @@ internal class MapService(
     fun checkBudget(sessionId: UUID) {
         val now = clock.millis()
         sessions.values.removeIf { now - it.lastUse >= 120_000 }
-        val session = sessions.getOrPut(sessionId) { SessionBudget(MapTokenBucket(8, 400, clock), now) }
+        val session = sessions.getOrPut(sessionId) { SessionBudget(MapTokenBucket(24, 250, clock), now) }
         if (sessions.size > 256) sessions.remove(sessions.keys.first())
         session.lastUse = now
         session.bucket.take()
@@ -138,6 +151,118 @@ internal class MapService(
         )
     }
 
+    suspend fun placeDetail(
+        sourceId: String?,
+        name: String?,
+        point: Coordinates?,
+        sessionId: UUID,
+    ): Location {
+        if (sourceId != null) {
+            val provider = places ?: throw mapsUnavailable()
+            checkBudget(sessionId)
+            val detailed = provider.detailWithHints(sourceId)
+            return enricher?.enrich(detailed.location, detailed.hints) ?: detailed.location
+        }
+        if (name == null || point == null) {
+            invalidMapField("sourceId", "Provide a place sourceId, or provide name with latitude and longitude.")
+        }
+        if (places == null && enricher == null) throw mapsUnavailable()
+        checkBudget(sessionId)
+        val fallbackLocation = Location(
+            name = name,
+            latitude = point.latitude,
+            longitude = point.longitude,
+        )
+        val (nearby, directEnriched) = coroutineScope {
+            val nearbyDeferred = async {
+                places?.let { provider ->
+                    try {
+                        provider.lookupNearby(name, point)
+                    } catch (_: MapsException) {
+                        null
+                    }
+                }
+            }
+            val directEnrichedDeferred = async {
+                enricher?.enrich(fallbackLocation)
+            }
+            nearbyDeferred.await() to directEnrichedDeferred.await()
+        }
+        val baseLocation = nearby?.location ?: fallbackLocation
+        val nearbyHints = nearby?.hints ?: PlaceEnrichmentHints()
+        val hasExplicitHint = nearbyHints.wikidataId != null ||
+            nearbyHints.wikipediaTag != null ||
+            nearbyHints.wikimediaCommons != null
+        val directInfo = directEnriched?.metadata?.enrichment
+        val needsHintedEnrichment = enricher != null && hasExplicitHint && (
+            directInfo?.imageUrl == null ||
+                (nearbyHints.wikidataId != null && directInfo.wikidataId != nearbyHints.wikidataId)
+            )
+        val enriched = when {
+            needsHintedEnrichment -> enricher.enrich(baseLocation, nearbyHints)
+            directInfo != null -> mergeDirectEnrichment(baseLocation, directEnriched)
+            else -> baseLocation
+        }
+        if (nearby == null && enriched.metadata?.enrichment == null) {
+            throw NotFoundException("Place details were not found.")
+        }
+        return enriched
+    }
+
+    suspend fun discoverLandmarks(
+        bounds: PlaceArea.Bounds,
+        limit: Int,
+        sessionId: UUID,
+    ): List<Location> {
+        val activeEnricher = enricher ?: throw mapsUnavailable()
+        checkBudget(sessionId)
+        return activeEnricher.discoverLandmarks(
+            bounds = bounds,
+            limit = limit,
+            fetchCandidates = { targetBounds ->
+                places?.let { provider ->
+                    try {
+                        provider.discoverLandmarkCandidates(targetBounds)
+                    } catch (_: MapsException) {
+                        emptyList()
+                    }
+                }.orEmpty()
+            },
+        )
+    }
+
+    private fun mergeDirectEnrichment(base: Location, enriched: Location): Location {
+        val incoming = enriched.metadata?.enrichment ?: return base
+        val existing = base.metadata?.enrichment
+        val mergedInfo = if (existing == null) {
+            incoming
+        } else {
+            PlaceEnrichment(
+                summary = incoming.summary ?: existing.summary,
+                imageUrl = incoming.imageUrl ?: existing.imageUrl,
+                imageAttribution = incoming.imageAttribution ?: existing.imageAttribution,
+                imageLicense = incoming.imageLicense ?: existing.imageLicense,
+                imageSourceUrl = incoming.imageSourceUrl ?: existing.imageSourceUrl,
+                wikipediaUrl = incoming.wikipediaUrl ?: existing.wikipediaUrl,
+                wikidataId = incoming.wikidataId ?: existing.wikidataId,
+                website = existing.website ?: incoming.website,
+                phone = existing.phone ?: incoming.phone,
+                openingHours = existing.openingHours ?: incoming.openingHours,
+                cuisine = existing.cuisine ?: incoming.cuisine,
+                fee = existing.fee ?: incoming.fee,
+                wheelchair = existing.wheelchair ?: incoming.wheelchair,
+            )
+        }
+        val currentMeta = base.metadata ?: LocationMetadata()
+        val mergedAttribution = (currentMeta.attribution + enriched.metadata.attribution).distinct().take(8)
+        return base.copy(
+            metadata = currentMeta.copy(
+                attribution = mergedAttribution,
+                enrichment = mergedInfo,
+            ),
+        )
+    }
+
     suspend fun calculate(request: RouteRequest, sessionId: UUID, userId: UUID): ResolvedRoute {
         if (request.waypoints.size !in 2..12) invalidMapField("waypoints", "Provide 2 to 12 waypoints.")
         if ((request.tripId == null) != (request.expectedRevision == null) ||
@@ -201,7 +326,57 @@ internal class MapService(
         return ResolvedRoute(resolved, RouteResponse(route, preview, tripRevision))
     }
 
+    suspend fun previewTransit(request: TransitRouteRequest, sessionId: UUID): TransitRouteResponse {
+        val from = requiredCoordinates(request.from.latitude, request.from.longitude, "from")
+        val to = requiredCoordinates(request.to.latitude, request.to.longitude, "to")
+        val departureDate = request.departureDate?.let { raw ->
+            runCatching { LocalDate.parse(raw.trim()) }.getOrNull()
+                ?: invalidMapField("departureDate", "Provide a valid YYYY-MM-DD date.")
+        }
+        val departureTime = request.departureTime?.let { raw ->
+            val trimmed = raw.trim()
+            if (!TRANSIT_TIME_REGEX.matches(trimmed)) {
+                invalidMapField("departureTime", "Provide a valid HH:mm time.")
+            }
+            runCatching { LocalTime.parse(trimmed) }.getOrNull()
+                ?: invalidMapField("departureTime", "Provide a valid HH:mm time.")
+        }
+        val timeZone = request.timeZone?.let { raw ->
+            val trimmed = raw.trim()
+            if (trimmed !in AVAILABLE_ZONE_IDS) {
+                invalidMapField("timeZone", "Provide a valid IANA time zone.")
+            }
+            ZoneId.of(trimmed)
+        }
+
+        val provider = transitProvider ?: throw mapsUnavailable()
+        val straightMeters = haversineMeters(from, to)
+        if (straightMeters < 50.0 || straightMeters > MAX_TRANSIT_STRAIGHT_METERS) {
+            throw routeNotFound()
+        }
+        checkBudget(sessionId)
+        val route = provider.preview(
+            TransitRouteQuery(
+                from = from,
+                to = to,
+                departureDate = departureDate,
+                departureTime = departureTime,
+                timeZone = timeZone,
+            ),
+        )
+        return TransitRouteResponse(route)
+    }
+
     override fun close() = http.close()
+}
+
+private const val MAX_TRANSIT_STRAIGHT_METERS = 1_500_000.0
+private val TRANSIT_TIME_REGEX = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$")
+private val AVAILABLE_ZONE_IDS = ZoneId.getAvailableZoneIds()
+
+private fun haversineMeters(from: Coordinates, to: Coordinates): Double {
+    val a = distanceScore(from, to).coerceIn(0.0, 1.0)
+    return 2.0 * 6_371_000.0 * asin(sqrt(a))
 }
 
 private fun ItineraryStop.isRouteAnchor(bookedStopIds: Set<String> = emptySet()) = start != null || end != null || bookings.isNotEmpty() || id in bookedStopIds

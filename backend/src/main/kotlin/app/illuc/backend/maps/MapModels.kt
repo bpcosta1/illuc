@@ -25,10 +25,43 @@ data class MapCapabilities(
     val manualPins: Boolean = true,
     val savedPlaces: Boolean = true,
     val savedRoutes: Boolean = true,
+    val placeEnrichment: Boolean = false,
+    val transitRouting: Boolean = false,
 )
 
 @Serializable
 data class MapsConfig(val style: MapStyle, val capabilities: MapCapabilities)
+
+@Serializable
+data class PlaceEnrichment(
+    val summary: String? = null,
+    val imageUrl: String? = null,
+    val imageAttribution: String? = null,
+    val imageLicense: String? = null,
+    val imageSourceUrl: String? = null,
+    val wikipediaUrl: String? = null,
+    val wikidataId: String? = null,
+    val website: String? = null,
+    val phone: String? = null,
+    val openingHours: String? = null,
+    val cuisine: String? = null,
+    val fee: String? = null,
+    val wheelchair: String? = null,
+) {
+    fun isEmpty(): Boolean = summary == null &&
+        imageUrl == null &&
+        imageAttribution == null &&
+        imageLicense == null &&
+        imageSourceUrl == null &&
+        wikipediaUrl == null &&
+        wikidataId == null &&
+        website == null &&
+        phone == null &&
+        openingHours == null &&
+        cuisine == null &&
+        fee == null &&
+        wheelchair == null
+}
 
 @Serializable
 data class LocationMetadata(
@@ -37,6 +70,7 @@ data class LocationMetadata(
     val source: String? = null,
     val sourceId: String? = null,
     val attribution: List<String> = emptyList(),
+    val enrichment: PlaceEnrichment? = null,
 )
 
 @Serializable
@@ -119,6 +153,86 @@ data class RouteResponse(
     val route: CalculatedRoute,
     val optimizationPreview: CalculatedRoute? = null,
     val tripRevision: Long? = null,
+)
+
+@Serializable
+data class TransitCoordinate(
+    val latitude: Double,
+    val longitude: Double,
+)
+
+@Serializable
+data class TransitRouteRequest(
+    val from: TransitCoordinate,
+    val to: TransitCoordinate,
+    val departureDate: String? = null,
+    val departureTime: String? = null,
+    val timeZone: String? = null,
+)
+
+@Serializable
+enum class TransitLegMode {
+    @SerialName("walk")
+    WALK,
+
+    @SerialName("subway")
+    SUBWAY,
+
+    @SerialName("bus")
+    BUS,
+
+    @SerialName("tram")
+    TRAM,
+
+    @SerialName("rail")
+    RAIL,
+
+    @SerialName("ferry")
+    FERRY,
+
+    @SerialName("other")
+    OTHER,
+}
+
+@Serializable
+enum class TransitScheduleType {
+    @SerialName("scheduled")
+    SCHEDULED,
+
+    @SerialName("typical")
+    TYPICAL,
+}
+
+@Serializable
+data class TransitLeg(
+    val mode: TransitLegMode,
+    val durationSeconds: Double,
+    val distanceMeters: Double? = null,
+    val line: String? = null,
+    val lineColor: String? = null,
+    val lineTextColor: String? = null,
+    val headsign: String? = null,
+    val agency: String? = null,
+    val fromName: String? = null,
+    val toName: String? = null,
+    val stopCount: Int? = null,
+)
+
+@Serializable
+data class TransitRoute(
+    val durationSeconds: Double,
+    val walkingDurationSeconds: Double,
+    val walkingDistanceMeters: Double,
+    val transfers: Int,
+    val scheduleType: TransitScheduleType,
+    val legs: List<TransitLeg>,
+    val geometry: MultiLineGeometry,
+    val attribution: List<String>,
+)
+
+@Serializable
+data class TransitRouteResponse(
+    val route: TransitRoute,
 )
 
 @Serializable

@@ -45,6 +45,8 @@ internal class MapProviderHttp(
     private val concurrency = Semaphore(4)
     private val requestBudget = MapTokenBucket(capacity = 4, refillMillis = 250, clock)
     private val overpassBudget = MapTokenBucket(capacity = 2, refillMillis = 2_000, clock)
+    private val wikimediaBudget = MapTokenBucket(capacity = 14, refillMillis = 250, clock)
+    private val transitBudget = MapTokenBucket(capacity = 3, refillMillis = 1_500, clock)
     private val cache = LinkedHashMap<String, CacheEntry>(32, 0.75f, true)
     private val cooldowns = mutableMapOf<String, Long>()
     private data class CacheEntry(val value: JsonObject, val expiresAt: Long)
@@ -123,10 +125,11 @@ internal class MapProviderHttp(
         }
         if (!concurrency.tryAcquire()) throw rateLimited(1)
         try {
-            if (endpoint.kind == ProviderKind.OSM_OVERPASS) {
-                overpassBudget.take()
-            } else {
-                requestBudget.take()
+            when (endpoint.kind) {
+                ProviderKind.OSM_OVERPASS -> overpassBudget.take()
+                ProviderKind.WIKIMEDIA -> wikimediaBudget.take()
+                ProviderKind.TRANSITOUS -> transitBudget.take()
+                else -> requestBudget.take()
             }
             val effectiveTimeout = timeoutMillisOverride ?: timeoutMillis
             val request = buildRequest()
@@ -139,7 +142,12 @@ internal class MapProviderHttp(
                 withTimeoutOrNull(effectiveTimeout) {
                     client.sendAsync(request) { info ->
                         if (info.statusCode() in 200..299) {
-                            BoundedBody(if (cacheable) 512 * 1024 else 2 * 1024 * 1024)
+                            val maxBody = when {
+                                endpoint.kind == ProviderKind.TRANSITOUS -> 2 * 1024 * 1024
+                                cacheable -> 1024 * 1024
+                                else -> 2 * 1024 * 1024
+                            }
+                            BoundedBody(maxBody)
                         } else {
                             HttpResponse.BodySubscribers.replacing(ByteArray(0))
                         }
@@ -190,6 +198,8 @@ internal class MapProviderHttp(
         ProviderKind.OSM_PHOTON -> 600L
         ProviderKind.OSM_OVERPASS -> 1_800L
         ProviderKind.GEOAPIFY -> 60L
+        ProviderKind.WIKIMEDIA -> 3_600L
+        ProviderKind.TRANSITOUS -> 21_600L
         ProviderKind.LOCAL -> 0L
     }
 

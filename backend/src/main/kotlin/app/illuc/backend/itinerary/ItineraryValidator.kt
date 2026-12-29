@@ -3,6 +3,7 @@ package app.illuc.backend.itinerary
 import app.illuc.backend.http.FieldError
 import app.illuc.backend.http.Validation
 import app.illuc.backend.maps.LocationMetadata
+import app.illuc.backend.maps.PlaceEnrichment
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -144,6 +145,8 @@ object ItineraryValidator {
         )
     }
 
+    private val WIKIDATA_ID_REGEX = Regex("^Q[1-9][0-9]{0,14}$")
+
     private fun validateMetadata(
         metadata: LocationMetadata,
         prefix: String,
@@ -161,7 +164,36 @@ object ItineraryValidator {
             source = Validation.normalizeOptionalText(metadata.source, "$prefix.source", 64, errors),
             sourceId = Validation.normalizeOptionalText(metadata.sourceId, "$prefix.sourceId", 2048, errors),
             attribution = attribution.distinct(),
+            enrichment = metadata.enrichment?.let { validateEnrichment(it, "$prefix.enrichment", errors) },
         )
+    }
+
+    private fun validateEnrichment(
+        enrichment: PlaceEnrichment,
+        prefix: String,
+        errors: MutableList<FieldError>,
+    ): PlaceEnrichment? {
+        val wikidataId = Validation.normalizeOptionalText(enrichment.wikidataId, "$prefix.wikidataId", 32, errors)?.also {
+            if (!WIKIDATA_ID_REGEX.matches(it)) {
+                errors.add(FieldError("$prefix.wikidataId", "Must be a valid Wikidata Q-identifier (for example: Q243)."))
+            }
+        }
+        val normalized = PlaceEnrichment(
+            summary = Validation.normalizeOptionalText(enrichment.summary, "$prefix.summary", 1000, errors),
+            imageUrl = Validation.validateHttpUrl(enrichment.imageUrl, "$prefix.imageUrl", 2048, errors),
+            imageAttribution = Validation.normalizeOptionalText(enrichment.imageAttribution, "$prefix.imageAttribution", 300, errors),
+            imageLicense = Validation.normalizeOptionalText(enrichment.imageLicense, "$prefix.imageLicense", 120, errors),
+            imageSourceUrl = Validation.validateHttpUrl(enrichment.imageSourceUrl, "$prefix.imageSourceUrl", 2048, errors),
+            wikipediaUrl = Validation.validateHttpUrl(enrichment.wikipediaUrl, "$prefix.wikipediaUrl", 2048, errors),
+            wikidataId = wikidataId,
+            website = Validation.validateHttpUrl(enrichment.website, "$prefix.website", 2048, errors),
+            phone = Validation.normalizeOptionalText(enrichment.phone, "$prefix.phone", 64, errors),
+            openingHours = Validation.normalizeOptionalText(enrichment.openingHours, "$prefix.openingHours", 300, errors),
+            cuisine = Validation.normalizeOptionalText(enrichment.cuisine, "$prefix.cuisine", 120, errors),
+            fee = Validation.normalizeOptionalText(enrichment.fee, "$prefix.fee", 120, errors),
+            wheelchair = Validation.normalizeOptionalText(enrichment.wheelchair, "$prefix.wheelchair", 64, errors),
+        )
+        return normalized.takeUnless { it.isEmpty() }
     }
 
     fun validateBookings(
