@@ -29,6 +29,9 @@ import { LocationSearch } from "../maps/LocationSearch";
 import { Modal } from "../Modal";
 import { MomentField } from "../Pickers";
 import { TimeZoneCombobox } from "../TimeZoneCombobox";
+import {
+  bookingCheckClass,
+} from "./bookingCheckClasses";
 
 export interface StayFormModalProps {
   mode: "create" | "edit";
@@ -522,18 +525,19 @@ export function StayFormModal({
           {tripBookings.length > 0 && (
             <fieldset className="form-section">
               <legend className="field-label">Linked confirmations (optional)</legend>
-              <div className="booking-stop-picker" role="group" aria-label="Linked confirmations">
+              <div className="flex flex-col gap-3 max-h-60 overflow-y-auto p-3 rounded-field border border-solid
+                     border-divider bg-surface-subtle" role="group" aria-label="Linked confirmations">
                 {tripBookings.map((booking) => (
-                  <label key={booking.id} className="booking-check-item">
+                  <label key={booking.id} className={bookingCheckClass}>
                     <input
                       type="checkbox"
                       checked={linkedBookingIds.has(booking.id)}
                       onChange={() => toggleBooking(booking.id)}
                     />
-                    <span className="booking-check-copy">
-                      <span className="booking-check-title">{booking.title}</span>
+                    <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                      <span className="text-[0.9375rem] font-semibold text-text-primary">{booking.title}</span>
                       {booking.referenceCode && (
-                        <span className="booking-check-sub tabular">{booking.referenceCode}</span>
+                        <span className="text-[0.8125rem] text-text-secondary tabular">{booking.referenceCode}</span>
                       )}
                     </span>
                   </label>

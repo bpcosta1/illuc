@@ -5,6 +5,15 @@ import { useAuth } from "../lib/auth";
 import { formatRelativeTimestamp } from "../lib/dates";
 import { isMobileDeviceName } from "../lib/settingsHelpers";
 import { AlertIcon, CheckIcon, MonitorIcon, SmartphoneIcon } from "./Icons";
+import {
+  settingsCardClass,
+  settingsChipClass,
+  settingsListCardClass,
+  settingsRowClass,
+  settingsRowDescriptionClass,
+  settingsRowTitleClass,
+  settingsSymbolClass,
+} from "./settingsClasses";
 
 interface SessionsSettingsProps {
   initialSessions?: SessionInfo[] | null;
@@ -91,9 +100,11 @@ export function SessionsSettings({
   })();
 
   return (
-    <div className="settings-content">
-      <section className="settings-card settings-summary-card" aria-label="Active sessions summary">
-        <span className="settings-art settings-art--devices" aria-hidden="true">
+    <div className="flex flex-col gap-5">
+      <section className={`${settingsCardClass} flex items-center gap-5 flex-wrap [@media_(max-width:_760px)]:gap-3.5`} aria-label="Active sessions summary">
+        <span className="flex items-end h-12 flex-none text-text-primary [&_svg:first-child]:w-12.5 [&_svg:first-child]:h-12.5
+                [&_svg:first-child]:stroke-[1.35] [&_svg+svg]:w-8 [&_svg+svg]:h-9.5 [&_svg+svg]:ml-[-13px]
+                [&_svg+svg]:bg-surface [&_svg+svg]:rounded-[6px] [&_svg+svg]:stroke-[1.45]" aria-hidden="true">
           {onlyMobile ? (
             <SmartphoneIcon />
           ) : (
@@ -103,9 +114,9 @@ export function SessionsSettings({
             </>
           )}
         </span>
-        <div className="settings-summary-copy">
-          <h3>{summaryTitle}</h3>
-          <p>{summaryCopy}</p>
+        <div className="flex-1 min-w-45">
+          <h3 className="m-0 text-[1.3125rem] font-[660] tracking-[-0.038em] leading-[1.22] wrap-anywhere">{summaryTitle}</h3>
+          <p className="mx-0 mt-1 mb-0 text-[0.875rem] text-text-secondary leading-[1.48] wrap-anywhere">{summaryCopy}</p>
         </div>
       </section>
 
@@ -124,16 +135,16 @@ export function SessionsSettings({
       )}
 
       {loading && sessions.length === 0 ? (
-        <section className="settings-card">
+        <section className={settingsCardClass}>
           <p className="muted-copy">Loading active sessions...</p>
         </section>
       ) : sessions.length === 0 ? (
-        <section className="settings-card">
+        <section className={settingsCardClass}>
           <p className="muted-copy">No active sessions found.</p>
         </section>
       ) : (
-        <section className="settings-card settings-card--list" aria-label="Signed-in devices">
-          <ul className="settings-list">
+        <section className={settingsListCardClass} aria-label="Signed-in devices">
+          <ul className="list-none m-0 p-0 [&>li+li]:border-t [&>li+li]:[border-top-style:solid] [&>li+li]:border-t-divider">
             {sessions.map((item) => {
               const mobile = isMobileDeviceName(item.deviceName);
               const confirming = confirmId === item.sessionId;
@@ -141,23 +152,23 @@ export function SessionsSettings({
               const deviceLabel = item.deviceName || "Unnamed device";
 
               return (
-                <li key={item.sessionId} className="settings-row">
-                  <span className="settings-symbol" aria-hidden="true">
+                <li key={item.sessionId} className={settingsRowClass}>
+                  <span className={settingsSymbolClass} aria-hidden="true">
                     {mobile ? <SmartphoneIcon size={20} /> : <MonitorIcon size={20} />}
                   </span>
 
-                  <div className="settings-row-body">
-                    <h4 className="settings-row-title">{deviceLabel}</h4>
-                    <p className="settings-row-desc tabular">
+                  <div className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
+                    <h4 className={settingsRowTitleClass}>{deviceLabel}</h4>
+                    <p className={`${settingsRowDescriptionClass} tabular`}>
                       {confirming
                         ? "Sign out this device?"
                         : `Last active ${formatRelativeTimestamp(item.lastUsedAt)} · Expires ${formatRelativeTimestamp(item.expiresAt)}`}
                     </p>
                   </div>
 
-                  <div className="settings-row-trailing">
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
                     {item.current ? (
-                      <span className="settings-chip">This device</span>
+                      <span className={settingsChipClass}>This device</span>
                     ) : confirming ? (
                       <>
                         <button
@@ -170,7 +181,11 @@ export function SessionsSettings({
                         </button>
                         <button
                           type="button"
-                          className="settings-text-btn"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-11 px-2.5 py-0 border-0
+                            rounded-pill bg-transparent text-text-secondary text-[0.875rem] font-[560]
+                            [transition:color_var(--transition-fast),background-color_var(--transition-fast)]
+                            enabled:[&:hover]:text-text-primary enabled:[&:hover]:bg-surface-subtle
+                            disabled:opacity-[0.55] disabled:cursor-not-allowed"
                           onClick={() => setConfirmId(null)}
                           disabled={isBusy}
                         >

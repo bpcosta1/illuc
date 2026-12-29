@@ -22,6 +22,23 @@ import {
   UserPlusIcon,
 } from "./Icons";
 import { ChoiceField, ExpiryField } from "./Pickers";
+import {
+  settingsCardClass,
+  settingsCardDescriptionClass,
+  settingsCardHeadingClass,
+  settingsListCardClass,
+  settingsRowClass,
+  settingsRowDescriptionClass,
+  settingsRowTitleClass,
+  settingsSymbolClass,
+} from "./settingsClasses";
+
+const segmentClass =
+  "min-h-10 px-4 py-0 border-0 rounded-[9px] bg-transparent text-text-secondary text-[0.875rem] font-[580] " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
+  "[@media_(max-width:_760px)]:flex-1 [@media_(max-width:_760px)]:px-3 [@media_(max-width:_760px)]:py-0 " +
+  "[&:hover]:text-text-primary aria-selected:bg-surface aria-selected:text-text-primary aria-selected:shadow-soft";
+
 
 type AdminTab = "users" | "invitations";
 
@@ -258,11 +275,13 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
   };
 
   return (
-    <div className="settings-content">
-      <div className="settings-segments" role="tablist" aria-label="Administration sections">
+    <div className="flex flex-col gap-5">
+      <div className="inline-flex self-start bg-surface-subtle rounded-xl p-1 gap-1 max-w-full flex-wrap
+             [@media_(max-width:_760px)]:w-full" role="tablist" aria-label="Administration sections">
         <button
           type="button"
           role="tab"
+          className={segmentClass}
           aria-selected={tab === "users"}
           onClick={() => {
             setTab("users");
@@ -274,6 +293,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
         <button
           type="button"
           role="tab"
+          className={segmentClass}
           aria-selected={tab === "invitations"}
           onClick={() => {
             setTab("invitations");
@@ -299,19 +319,19 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
       )}
 
       {loading ? (
-        <section className="settings-card">
+        <section className={settingsCardClass}>
           <p className="muted-copy">Loading instance accounts...</p>
         </section>
       ) : tab === "users" ? (
         <>
-          <section className="settings-card" aria-label="Provision user account">
-            <div className="settings-card-header-main">
-              <span className="settings-symbol" aria-hidden="true">
+          <section className={settingsCardClass} aria-label="Provision user account">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <span className={settingsSymbolClass} aria-hidden="true">
                 <UserPlusIcon size={20} />
               </span>
               <div>
-                <h3 className="settings-card-heading">Provision user account</h3>
-                <p className="settings-card-subcopy">
+                <h3 className={settingsCardHeadingClass}>Provision user account</h3>
+                <p className={settingsCardDescriptionClass}>
                   Create an account directly with an initial password and role.
                 </p>
               </div>
@@ -319,7 +339,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
             <form
               onSubmit={(e) => void handleCreateUser(e)}
-              className="form-stack settings-form-body"
+              className="form-stack mt-5"
               noValidate
             >
               <div className="form-grid-2">
@@ -400,18 +420,19 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
           {resetTarget && (
             <section
-              className="settings-card settings-card--highlight"
+              className="border border-solid border-action rounded-surface bg-surface-subtle px-6 py-5.5
+                [@media_(max-width:_760px)]:p-4.5 [@media_(max-width:_760px)]:rounded-[18px]"
               aria-label={`Reset password for @${resetTarget.username}`}
             >
-              <div className="settings-card-header-main">
-                <span className="settings-symbol" aria-hidden="true">
+              <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className={settingsSymbolClass} aria-hidden="true">
                   <KeyIcon size={20} />
                 </span>
                 <div>
-                  <h3 className="settings-card-heading">
+                  <h3 className={settingsCardHeadingClass}>
                     Reset password for @{resetTarget.username}
                   </h3>
-                  <p className="settings-card-subcopy">
+                  <p className={settingsCardDescriptionClass}>
                     All active sessions for @{resetTarget.username} will be revoked immediately.
                   </p>
                 </div>
@@ -419,7 +440,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
               <form
                 onSubmit={(e) => void handleResetPassword(e)}
-                className="form-stack settings-form-body"
+                className="form-stack mt-5"
                 noValidate
               >
                 <div className="field">
@@ -462,22 +483,24 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
             </section>
           )}
 
-          <div className="settings-section-block">
-            <h3 className="settings-section-heading">Accounts</h3>
-            <section className="settings-card settings-card--list" aria-label="User accounts">
-              <ul className="settings-list">
+          <div className="flex flex-col gap-3">
+            <h3 className="mx-0 mt-0.5 mb-0 text-[1.25rem] font-[650] tracking-[-0.036em] leading-[1.25] text-text-primary">Accounts</h3>
+            <section className={settingsListCardClass} aria-label="User accounts">
+              <ul className="list-none m-0 p-0 [&>li+li]:border-t [&>li+li]:[border-top-style:solid] [&>li+li]:border-t-divider">
                 {users.map((account) => {
                   const isSelf = account.id === currentUser?.id;
                   const isBusy = busyId === account.id;
                   return (
-                    <li key={account.id} className="settings-row">
-                      <span className="settings-avatar settings-avatar--sm" aria-hidden="true">
+                    <li key={account.id} className={settingsRowClass}>
+                      <span className="grid place-items-center flex-none rounded-[50%] bg-action text-on-action font-[680]
+                              tracking-[0] w-11 h-11 text-[0.875rem] [@media_(max-width:_760px)]:w-9.5
+                              [@media_(max-width:_760px)]:h-9.5" aria-hidden="true">
                         {getInitials(account.displayName || account.username)}
                       </span>
 
-                      <div className="settings-row-body">
-                        <div className="settings-row-title-line">
-                          <h4 className="settings-row-title">{account.displayName}</h4>
+                      <div className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className={settingsRowTitleClass}>{account.displayName}</h4>
                           <span className="meta-text">@{account.username}</span>
                           {account.role === "admin" && (
                             <span className="pill pill--selected">
@@ -490,7 +513,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                           )}
                           {isSelf && <span className="pill">You</span>}
                         </div>
-                        <p className="settings-row-desc tabular">
+                        <p className={`${settingsRowDescriptionClass} tabular`}>
                           {account.activeSessionCount}{" "}
                           {account.activeSessionCount === 1
                             ? "active session"
@@ -499,7 +522,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                         </p>
                       </div>
 
-                      <div className="settings-row-trailing">
+                      <div className="flex items-center gap-2 flex-wrap shrink-0">
                         <button
                           type="button"
                           className="btn btn-secondary btn-compact"
@@ -547,14 +570,14 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
         </>
       ) : (
         <>
-          <section className="settings-card" aria-label="Generate registration link">
-            <div className="settings-card-header-main">
-              <span className="settings-symbol" aria-hidden="true">
+          <section className={settingsCardClass} aria-label="Generate registration link">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <span className={settingsSymbolClass} aria-hidden="true">
                 <LinkIcon size={20} />
               </span>
               <div>
-                <h3 className="settings-card-heading">Generate registration link</h3>
-                <p className="settings-card-subcopy">
+                <h3 className={settingsCardHeadingClass}>Generate registration link</h3>
+                <p className={settingsCardDescriptionClass}>
                   Create a single-use invitation link for someone to set up their own account. To
                   invite someone straight into a specific trip, open that trip and use Share.
                 </p>
@@ -563,7 +586,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
 
             <form
               onSubmit={(e) => void handleCreateInvitation(e)}
-              className="form-stack settings-form-body"
+              className="form-stack mt-5"
               noValidate
             >
               <div className="form-grid-2">
@@ -598,7 +621,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
             </form>
 
             {createdInviteUrl && (
-              <div className="invite-link-box settings-banner-slot" role="status">
+              <div className="invite-link-box mt-4" role="status">
                 <p className="field-label">Copy this one-time link now (shown only once):</p>
                 <div className="invite-link-row">
                   <code className="invite-link-code">{createdInviteUrl}</code>
@@ -615,24 +638,24 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
             )}
           </section>
 
-          <div className="settings-section-block">
-            <h3 className="settings-section-heading">Invitation links</h3>
+          <div className="flex flex-col gap-3">
+            <h3 className="mx-0 mt-0.5 mb-0 text-[1.25rem] font-[650] tracking-[-0.036em] leading-[1.25] text-text-primary">Invitation links</h3>
             {invitations.length === 0 ? (
-              <section className="settings-card">
+              <section className={settingsCardClass}>
                 <p className="muted-copy">No registration invitations created yet.</p>
               </section>
             ) : (
-              <section className="settings-card settings-card--list" aria-label="Invitation links">
-                <ul className="settings-list">
+              <section className={settingsListCardClass} aria-label="Invitation links">
+                <ul className="list-none m-0 p-0 [&>li+li]:border-t [&>li+li]:[border-top-style:solid] [&>li+li]:border-t-divider">
                   {invitations.map((inv) => (
-                    <li key={inv.id} className="settings-row">
-                      <span className="settings-symbol" aria-hidden="true">
+                    <li key={inv.id} className={settingsRowClass}>
+                      <span className={settingsSymbolClass} aria-hidden="true">
                         <LinkIcon size={20} />
                       </span>
 
-                      <div className="settings-row-body">
-                        <div className="settings-row-title-line">
-                          <h4 className="settings-row-title">
+                      <div className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className={settingsRowTitleClass}>
                             {inv.note ||
                               (inv.trip ? `Trip: ${inv.trip.title}` : "Account invitation")}
                           </h4>
@@ -653,7 +676,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                             </span>
                           )}
                         </div>
-                        <p className="settings-row-desc tabular">
+                        <p className={`${settingsRowDescriptionClass} tabular`}>
                           Created by @{inv.createdBy.username} ·{" "}
                           {inv.status === "accepted" && inv.acceptedBy
                             ? `Accepted by @${inv.acceptedBy.username}`
@@ -665,7 +688,7 @@ export function AdminSettings({ onSummaryChange }: AdminSettingsProps) {
                       </div>
 
                       {inv.status === "pending" && (
-                        <div className="settings-row-trailing">
+                        <div className="flex items-center gap-2 flex-wrap shrink-0">
                           <button
                             type="button"
                             className="btn btn-ghost-danger btn-compact"

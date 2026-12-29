@@ -16,6 +16,9 @@ import type { ResolvedTripSearchScope } from "../../lib/searchScope";
 import { AlertIcon, BedIcon, MapPinIcon, RefreshIcon } from "../Icons";
 import { LocationSearch } from "../maps/LocationSearch";
 import { Modal } from "../Modal";
+import {
+  bookingCheckClass,
+} from "./bookingCheckClasses";
 
 export interface DayOriginModalProps {
   snapshot: TripSnapshot;
@@ -176,32 +179,32 @@ export function DayOriginModal({
         )}
 
         <div className="form-stack" role="radiogroup" aria-label="Starting point mode">
-          <label className="booking-check-item">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "auto"}
               onChange={() => setChoice("auto")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">Automatic default</span>
-              <span className="booking-check-sub">
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">Automatic default</span>
+              <span className="text-[0.8125rem] text-text-secondary">
                 Uses your overnight stay or overnight arrival for this day.
               </span>
             </span>
           </label>
 
           {stays.length > 0 && (
-            <label className="booking-check-item">
+            <label className={bookingCheckClass}>
               <input
                 type="radio"
                 name="day-origin-choice"
                 checked={choice === "stay"}
                 onChange={() => setChoice("stay")}
               />
-              <span className="booking-check-copy">
-                <span className="booking-check-title">Choose a stay</span>
-                <span className="booking-check-sub">
+              <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                <span className="text-[0.9375rem] font-semibold text-text-primary">Choose a stay</span>
+                <span className="text-[0.8125rem] text-text-secondary">
                   Pick a specific property (helpful when stays overlap).
                 </span>
               </span>
@@ -233,16 +236,16 @@ export function DayOriginModal({
             </div>
           )}
 
-          <label className="booking-check-item">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "custom"}
               onChange={() => setChoice("custom")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">Custom starting location</span>
-              <span className="booking-check-sub">Start from a different place on this day.</span>
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">Custom starting location</span>
+              <span className="text-[0.8125rem] text-text-secondary">Start from a different place on this day.</span>
             </span>
           </label>
 
@@ -283,16 +286,16 @@ export function DayOriginModal({
             </div>
           )}
 
-          <label className="booking-check-item">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "none"}
               onChange={() => setChoice("none")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">No starting point</span>
-              <span className="booking-check-sub">
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">No starting point</span>
+              <span className="text-[0.8125rem] text-text-secondary">
                 Hide the morning starting row on this day.
               </span>
             </span>

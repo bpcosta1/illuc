@@ -64,9 +64,9 @@ export function TicketViewerModal({
       onClose={onClose}
       size="wide"
       footer={
-        <div className="ticket-viewer-toolbar" style={{ width: "100%" }}>
+        <div className="flex items-center justify-between gap-2 flex-wrap" style={{ width: "100%" }}>
           {isImage && objectUrl ? (
-            <div className="ticket-viewer-zoom-controls" aria-label="Zoom controls">
+            <div className="flex items-center gap-2" aria-label="Zoom controls">
               <button
                 type="button"
                 className="btn btn-secondary btn-compact"
@@ -150,12 +150,13 @@ export function TicketViewerModal({
       )}
 
       {!loading && !error && objectUrl && (
-        <div className="ticket-viewer-stage">
+        <div className="flex items-center justify-center min-h-90 max-h-[68vh] overflow-auto rounded-field border border-solid
+               border-divider bg-white p-3">
           {isImage ? (
             <img
               src={objectUrl}
               alt={`${ticket.label} for ${holderLabel}`}
-              className="ticket-viewer-image"
+              className="block max-w-none h-auto origin-[center_top] [transition:width_var(--transition-fast)]"
               style={{ width: `${zoomPercent}%` }}
             />
           ) : isPdf ? (
@@ -163,7 +164,7 @@ export function TicketViewerModal({
               data={objectUrl}
               type="application/pdf"
               aria-label={`${ticket.label} PDF preview`}
-              className="ticket-viewer-pdf"
+              className="w-full h-[min(64vh,640px)] border-0 rounded-lg"
             >
               <p className="muted-copy">
                 Inline PDF preview is unavailable in this browser. Use Open in new tab or Download

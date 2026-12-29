@@ -20,7 +20,6 @@ import { useBookingParticipants } from "./useBookingParticipants";
 import { useBookingTickets } from "./useBookingTickets";
 import { useBookingTicketViewer } from "./useBookingTicketViewer";
 import { useBookingTimeline } from "./useBookingTimeline";
-import "./bookings.css";
 
 export interface TripBookingsTabProps {
   daySlots: TripDaySlot[];

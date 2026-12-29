@@ -20,6 +20,39 @@ import {
   ServerIcon,
   ShieldIcon,
 } from "./Icons";
+import {
+  settingsCardClass,
+  settingsListCardClass,
+  settingsRowClass,
+  settingsRowDescriptionClass,
+  settingsRowTitleClass,
+  settingsSymbolClass,
+} from "./settingsClasses";
+
+const summaryTileClass =
+  "[@container_(max-width:_700px)]:min-h-0 [@container_(max-width:_700px)]:gap-2.5 flex flex-col items-stretch " +
+  "justify-between gap-4 min-h-39 px-5 py-4.5 border border-solid border-divider rounded-surface bg-surface " +
+  "text-inherit text-left [&:hover]:bg-surface-subtle [&:hover]:border-text-secondary " +
+  "[@media_(max-width:_760px)]:min-h-0 [@media_(max-width:_760px)]:p-4.5 [@media_(max-width:_760px)]:rounded-[18px]";
+
+const summaryTileTitleClass =
+  "m-0 text-[1.1875rem] font-[660] tracking-[-0.035em] leading-[1.25] wrap-anywhere";
+
+const summaryTileDescriptionClass =
+  "mx-0 mt-1 mb-0 text-[0.875rem] text-text-secondary leading-[1.45] wrap-anywhere";
+
+const miniSwatchClass =
+  "relative block w-[min(28%,56px)] h-9.5 flex-none overflow-hidden rounded-lg border border-solid " +
+  "border-[rgba(136,136,136,0.28)] before:absolute before:left-[14%] before:top-[24%] before:h-[12%] " +
+  "before:w-[34%] before:rounded-[4px] after:absolute after:left-[14%] after:top-[50%] after:h-[10%] " +
+  "after:w-[72%] after:rounded-[4px] after:bg-[#999999] after:[box-shadow:0_7px_#aaaaaa]";
+
+// Both palettes stay visible so this preview depicts the theme choice itself.
+const miniSwatchPreviews = {
+  light: "bg-[#eeeeee] before:bg-[#171717]",
+  dark: "bg-[#242424] before:bg-white",
+  system: "[background:linear-gradient(112deg,#eeeeee_50%,#242424_50%)] before:bg-[#171717]",
+};
 
 interface AccountSettingsProps {
   sessions?: SessionInfo[] | null;
@@ -142,29 +175,31 @@ export function AccountSettings({
     .join(" · ");
 
   return (
-    <div className="settings-content">
-      <section className="settings-card" aria-label="Profile">
-        <div className="settings-profile">
-          <span className="settings-avatar settings-avatar--lg" aria-hidden="true">
+    <div className="flex flex-col gap-5">
+      <section className={settingsCardClass} aria-label="Profile">
+        <div className="flex items-center gap-4 min-w-0">
+          <span className="grid place-items-center flex-none rounded-[50%] bg-action text-on-action font-[680] tracking-[0]
+                  size-15 text-[1.3125rem] [@media_(max-width:_760px)]:size-12
+                  [@media_(max-width:_760px)]:text-[1.0625rem]" aria-hidden="true">
             {avatarInitials}
           </span>
-          <div className="settings-profile-copy">
-            <h3>{profileName}</h3>
-            <p>
+          <div className="min-w-0 flex-1">
+            <h3 className="m-0 text-[1.3125rem] font-[650] tracking-[-0.036em] leading-[1.22] wrap-anywhere">{profileName}</h3>
+            <p className="mx-0 mt-[3px] mb-0 text-[0.875rem] text-text-secondary wrap-anywhere">
               @{user?.username} · {isAdmin ? "Administrator" : "Member"}
             </p>
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleProfileSubmit(e)} className="settings-inline-form" noValidate>
-          <div className="field">
+        <form onSubmit={(e) => void handleProfileSubmit(e)} className="flex items-end gap-3 mt-5.5 [@media_(max-width:_760px)]:flex-wrap [@media_(max-width:_760px)]:mt-4.5" noValidate>
+          <div className="field flex-1 min-w-0 [@media_(max-width:_760px)]:flex-[1_0_100%]">
             <label htmlFor={`${formId}-display-name`} className="field-label">
               Display name
             </label>
             <input
               id={`${formId}-display-name`}
               type="text"
-              className="input"
+              className="input min-h-11.5"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               maxLength={80}
@@ -174,7 +209,7 @@ export function AccountSettings({
 
           <button
             type="submit"
-            className="btn btn-primary btn-compact"
+            className="btn btn-primary btn-compact min-h-11.5 flex-none"
             disabled={savingProfile}
           >
             <span>{savingProfile ? "Saving..." : "Save profile"}</span>
@@ -182,26 +217,26 @@ export function AccountSettings({
         </form>
 
         {profileError && (
-          <div className="inline-banner inline-banner--error settings-banner-slot" role="alert">
+          <div className="inline-banner inline-banner--error mt-4" role="alert">
             <AlertIcon size={18} />
             <span>{profileError}</span>
           </div>
         )}
         {profileSaved && (
-          <div className="inline-banner inline-banner--info settings-banner-slot" role="status">
+          <div className="inline-banner inline-banner--info mt-4" role="status">
             <CheckIcon size={18} />
             <span>{profileSaved}</span>
           </div>
         )}
       </section>
 
-      <div className="settings-section-block">
-        <h3 className="settings-section-heading">Security</h3>
-        <section className="settings-card settings-card--list" aria-label="Security">
-          <div className="settings-row-group">
+      <div className="flex flex-col gap-3">
+        <h3 className="mx-0 mt-0.5 mb-0 text-[1.25rem] font-[650] tracking-[-0.036em] leading-[1.25] text-text-primary">Security</h3>
+        <section className={settingsListCardClass} aria-label="Security">
+          <div>
             <button
               type="button"
-              className="settings-row settings-row--interactive"
+              className={`${settingsRowClass} group/settings-row cursor-pointer`}
               aria-expanded={passwordOpen}
               aria-controls={passwordPanelId}
               onClick={() => {
@@ -209,26 +244,26 @@ export function AccountSettings({
                 setPasswordError(null);
               }}
             >
-              <span className="settings-symbol" aria-hidden="true">
+              <span className={settingsSymbolClass} aria-hidden="true">
                 <KeyIcon size={20} />
               </span>
-              <span className="settings-row-body">
-                <span className="settings-row-title">Password</span>
-                <span className="settings-row-desc">
+              <span className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
+                <span className={`${settingsRowTitleClass} group-hover/settings-row:underline`}>Password</span>
+                <span className={settingsRowDescriptionClass}>
                   {passwordOpen
                     ? "Changing your password signs you out on all other devices."
                     : passwordSaved || "Change your account password."}
                 </span>
               </span>
               {passwordOpen ? (
-                <span className="settings-row-toggle">Close</span>
+                <span className="text-[0.875rem] font-[560] text-text-secondary">Close</span>
               ) : (
-                <ChevronRightIcon size={20} className="settings-chevron" />
+                <ChevronRightIcon size={20} className="text-text-secondary flex-none" />
               )}
             </button>
 
             {passwordOpen && (
-              <div id={passwordPanelId} className="settings-disclosure-body">
+              <div id={passwordPanelId} className="px-0 pt-1 pb-6 flex flex-col gap-4">
                 {passwordError && (
                   <div className="inline-banner inline-banner--error" role="alert">
                     <AlertIcon size={18} />
@@ -262,7 +297,7 @@ export function AccountSettings({
                     />
                   </div>
 
-                  <div className="settings-field-pair">
+                  <div className="grid grid-cols-2 gap-3.5 [@media_(max-width:_760px)]:p-4.5">
                     <div className="field">
                       <label htmlFor={`${formId}-new-pw`} className="field-label">
                         New password
@@ -313,72 +348,71 @@ export function AccountSettings({
             )}
           </div>
 
-          <div className="settings-row-group">
+          <div className="border-t [border-top-style:solid] border-divider">
             <button
               type="button"
-              className="settings-row settings-row--interactive"
+              className={`${settingsRowClass} group/settings-row cursor-pointer`}
               onClick={() => onOpenSection?.("Devices")}
             >
-              <span className="settings-symbol" aria-hidden="true">
+              <span className={settingsSymbolClass} aria-hidden="true">
                 <DevicesIcon size={20} />
               </span>
-              <span className="settings-row-body">
-                <span className="settings-row-title">Devices</span>
-                <span className="settings-row-desc">{devicesDescription}</span>
+              <span className="block flex-1 min-w-0 [@media_(max-width:_760px)]:min-w-35">
+                <span className={`${settingsRowTitleClass} group-hover/settings-row:underline`}>Devices</span>
+                <span className={settingsRowDescriptionClass}>{devicesDescription}</span>
               </span>
-              <ChevronRightIcon size={20} className="settings-chevron" />
+              <ChevronRightIcon size={20} className="text-text-secondary flex-none" />
             </button>
           </div>
         </section>
       </div>
 
-      <div className="settings-section-block">
-        <h3 className="settings-section-heading">At a glance</h3>
-        <div className="settings-summary-grid">
+      <div className="flex flex-col gap-3 @container">
+        <h3 className="mx-0 mt-0.5 mb-0 text-[1.25rem] font-[650] tracking-[-0.036em] leading-[1.25] text-text-primary">At a glance</h3>
+        <div className="grid grid-cols-3 gap-4 [@container_(max-width:_700px)]:grid-cols-1">
           <button
             type="button"
-            className="settings-summary-tile"
+            className={summaryTileClass}
             onClick={() => onOpenSection?.("Appearance")}
           >
-            <div className="settings-summary-tile-top">
-              <span className="settings-summary-tile-label">
+            <div className="flex items-center justify-between gap-2.5 text-[1rem] font-[620] tracking-[-0.025em]">
+              <span className="inline-flex items-center gap-[9px]">
                 <ContrastIcon size={18} />
                 Appearance
               </span>
-              <ChevronRightIcon size={18} className="settings-chevron" />
+              <ChevronRightIcon size={18} className="text-text-secondary flex-none" />
             </div>
-            <div className="settings-summary-tile-body">
-              <div className="settings-mini-swatches" aria-hidden="true">
+            <div>
+              <div className="flex items-center gap-1.5 mb-3.5" aria-hidden="true">
                 {miniThemes.map((item) => (
                   <span
                     key={item}
-                    className={`settings-mini-swatch settings-mini-swatch--${item}${
-                      preference === item ? " settings-mini-swatch--selected" : ""
-                    }`}
+                    className={`${miniSwatchClass} ${miniSwatchPreviews[item]} ${preference === item ? "outline-2 [outline-style:solid] outline-action outline-offset-2 mx-0.5" : ""}`}
                   />
                 ))}
               </div>
-              <h4>{formatThemeLabel(preference)} theme</h4>
-              <p>{reduceTransparency ? "Reduced transparency" : "Default transparency"}</p>
+              <h4 className={summaryTileTitleClass}>{formatThemeLabel(preference)} theme</h4>
+              <p className={summaryTileDescriptionClass}>{reduceTransparency ? "Reduced transparency" : "Default transparency"}</p>
             </div>
           </button>
 
           <button
             type="button"
-            className="settings-summary-tile"
+            className={summaryTileClass}
             onClick={() => onOpenSection?.("Maps & directions")}
           >
-            <div className="settings-summary-tile-top">
-              <span className="settings-summary-tile-label">
+            <div className="flex items-center justify-between gap-2.5 text-[1rem] font-[620] tracking-[-0.025em]">
+              <span className="inline-flex items-center gap-[9px]">
                 <MapIcon size={18} />
                 Maps &amp; directions
               </span>
-              <ChevronRightIcon size={18} className="settings-chevron" />
+              <ChevronRightIcon size={18} className="text-text-secondary flex-none" />
             </div>
-            <div className="settings-summary-tile-body">
-              <img className="settings-mini-map" src={mapBackgrounds[mapAppearance.base]} alt="" />
-              <h4>{mapAppearance.density} density</h4>
-              <p>
+            <div>
+              <img className="[@container_(max-width:_700px)]:max-w-50 block w-full h-9.5 rounded-lg object-cover
+                     object-[50%_80%] border border-solid border-divider mb-3.5" src={mapBackgrounds[mapAppearance.base]} alt="" />
+              <h4 className={summaryTileTitleClass}>{mapAppearance.density} density</h4>
+              <p className={summaryTileDescriptionClass}>
                 {mapAppearance.base} map · {mapAppearance.icons} icons
               </p>
             </div>
@@ -386,22 +420,22 @@ export function AccountSettings({
 
           <button
             type="button"
-            className="settings-summary-tile"
+            className={summaryTileClass}
             onClick={() => onOpenSection?.("Instance")}
           >
-            <div className="settings-summary-tile-top">
-              <span className="settings-summary-tile-label">
+            <div className="flex items-center justify-between gap-2.5 text-[1rem] font-[620] tracking-[-0.025em]">
+              <span className="inline-flex items-center gap-[9px]">
                 <ShieldIcon size={18} />
                 Instance
               </span>
-              <ChevronRightIcon size={18} className="settings-chevron" />
+              <ChevronRightIcon size={18} className="text-text-secondary flex-none" />
             </div>
-            <div className="settings-summary-tile-body">
-              <span className="settings-art settings-art--server" aria-hidden="true">
-                <ServerIcon />
+            <div>
+              <span className="flex items-end h-11 flex-none text-text-primary mb-3" aria-hidden="true">
+                <ServerIcon className="w-11.5 h-11.5 stroke-[1.35]" />
               </span>
-              <h4>{serverName}</h4>
-              <p>{serverMeta}</p>
+              <h4 className={summaryTileTitleClass}>{serverName}</h4>
+              <p className={summaryTileDescriptionClass}>{serverMeta}</p>
             </div>
           </button>
         </div>

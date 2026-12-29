@@ -27,6 +27,9 @@ import {
   validateBookingMoments,
   validateHttpUrlInput,
 } from "./bookingsModel";
+import {
+  bookingCheckClass,
+} from "./bookingCheckClasses";
 
 interface MomentDraft {
   enabled: boolean;
@@ -467,20 +470,21 @@ export function BookingFormModal({
               No itinerary events yet. You can save this booking unscheduled and link it later.
             </p>
           ) : (
-            <div className="booking-stop-picker" role="group" aria-label="Linked itinerary items">
+            <div className="flex flex-col gap-3 max-h-60 overflow-y-auto p-3 rounded-field border border-solid border-divider
+                   bg-surface-subtle" role="group" aria-label="Linked itinerary items">
               {(snapshot.stays ?? []).length > 0 && (
-                <div className="booking-stop-day-group">
-                  <span className="booking-stop-day-label">Stays</span>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[0.75rem] font-bold uppercase tracking-[0.04em] text-text-secondary">Stays</span>
                   {(snapshot.stays ?? []).map((stay) => (
-                    <label key={stay.id} className="booking-check-item">
+                    <label key={stay.id} className={bookingCheckClass}>
                       <input
                         type="checkbox"
                         checked={selectedStayIds.includes(stay.id)}
                         onChange={() => toggleStay(stay.id)}
                       />
-                      <span className="booking-check-copy">
-                        <span className="booking-check-title">{stay.title}</span>
-                        <span className="booking-check-sub tabular">
+                      <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="text-[0.9375rem] font-semibold text-text-primary">{stay.title}</span>
+                        <span className="text-[0.8125rem] text-text-secondary tabular">
                           {[stay.checkInDate, stay.checkOutDate].filter(Boolean).join(" - ") ||
                             "Stay"}
                         </span>
@@ -491,18 +495,18 @@ export function BookingFormModal({
               )}
 
               {(snapshot.transports ?? []).length > 0 && (
-                <div className="booking-stop-day-group">
-                  <span className="booking-stop-day-label">Transportation</span>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[0.75rem] font-bold uppercase tracking-[0.04em] text-text-secondary">Transportation</span>
                   {(snapshot.transports ?? []).map((transport) => (
-                    <label key={transport.id} className="booking-check-item">
+                    <label key={transport.id} className={bookingCheckClass}>
                       <input
                         type="checkbox"
                         checked={selectedTransportIds.includes(transport.id)}
                         onChange={() => toggleTransport(transport.id)}
                       />
-                      <span className="booking-check-copy">
-                        <span className="booking-check-title">{transport.title}</span>
-                        <span className="booking-check-sub tabular">
+                      <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="text-[0.9375rem] font-semibold text-text-primary">{transport.title}</span>
+                        <span className="text-[0.8125rem] text-text-secondary tabular">
                           {transport.segments.length}{" "}
                           {transport.segments.length === 1 ? "segment" : "segments"}
                           {transport.segments[0]?.departureDate
@@ -516,8 +520,8 @@ export function BookingFormModal({
               )}
 
               {stopGroups.map((group) => (
-                <div key={group.date} className="booking-stop-day-group">
-                  <span className="booking-stop-day-label">
+                <div key={group.date} className="flex flex-col gap-1.5">
+                  <span className="text-[0.75rem] font-bold uppercase tracking-[0.04em] text-text-secondary">
                     {group.dayNumber ? `Day ${group.dayNumber} · ` : ""}
                     {formatLocalDateLong(group.date)}
                   </span>
@@ -533,15 +537,15 @@ export function BookingFormModal({
                       .filter(Boolean)
                       .join(" - ");
                     return (
-                      <label key={stop.id} className="booking-check-item">
+                      <label key={stop.id} className={bookingCheckClass}>
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleStop(stop.id)}
                         />
-                        <span className="booking-check-copy">
-                          <span className="booking-check-title">{stop.title}</span>
-                          <span className="booking-check-sub tabular">
+                        <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                          <span className="text-[0.9375rem] font-semibold text-text-primary">{stop.title}</span>
+                          <span className="text-[0.8125rem] text-text-secondary tabular">
                             {STOP_CATEGORY_LABELS[stop.category]}
                             {timeSummary ? ` · ${timeSummary}` : ""}
                           </span>

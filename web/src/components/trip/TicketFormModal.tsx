@@ -35,6 +35,10 @@ import {
   validateHttpUrlInput,
   type TicketMediaType,
 } from "./bookingsModel";
+import {
+  bookingCheckClass,
+  bookingDisabledCheckClass,
+} from "./bookingCheckClasses";
 
 type TicketSourceMode = "keep" | "file" | "url";
 
@@ -617,10 +621,11 @@ export function TicketFormModal({
               No itinerary stops yet. You can save this ticket now and link it to a stop later.
             </p>
           ) : (
-            <div className="booking-stop-picker" role="group" aria-label="Associated itinerary stops">
+            <div className="flex flex-col gap-3 max-h-60 overflow-y-auto p-3 rounded-field border border-solid border-divider
+                   bg-surface-subtle" role="group" aria-label="Associated itinerary stops">
               {stopGroups.map((group) => (
-                <div key={group.date} className="booking-stop-day-group">
-                  <span className="booking-stop-day-label">
+                <div key={group.date} className="flex flex-col gap-1.5">
+                  <span className="text-[0.75rem] font-bold uppercase tracking-[0.04em] text-text-secondary">
                     {group.dayNumber ? `Day ${group.dayNumber} · ` : ""}
                     {formatLocalDateLong(group.date)}
                   </span>
@@ -636,15 +641,15 @@ export function TicketFormModal({
                       .filter(Boolean)
                       .join(" - ");
                     return (
-                      <label key={stop.id} className="booking-check-item">
+                      <label key={stop.id} className={bookingCheckClass}>
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleStop(stop.id)}
                         />
-                        <span className="booking-check-copy">
-                          <span className="booking-check-title">{stop.title}</span>
-                          <span className="booking-check-sub tabular">
+                        <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                          <span className="text-[0.9375rem] font-semibold text-text-primary">{stop.title}</span>
+                          <span className="text-[0.8125rem] text-text-secondary tabular">
                             {STOP_CATEGORY_LABELS[stop.category]}
                             {timeSummary ? ` · ${timeSummary}` : ""}
                           </span>
@@ -712,14 +717,14 @@ export function TicketFormModal({
           )}
 
           {sourceMode === "file" && (
-            <div className="ticket-file-box">
+            <div className="flex flex-col gap-2 p-4 rounded-field border border-dashed border-divider bg-surface-subtle">
               <label htmlFor={`${formId}-file`} className="field-label">
                 Choose original file (PDF, JPEG, or PNG, max 8 MiB)
               </label>
               <input
                 id={`${formId}-file`}
                 type="file"
-                className="ticket-file-input"
+                className="text-[0.875rem] text-text-primary"
                 accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
                 onChange={(e) => void handleFileChange(e)}
               />
@@ -770,24 +775,24 @@ export function TicketFormModal({
             Assigning a holder helps travelers find their ticket. It does not transfer ownership
             with the issuer.
           </p>
-          <div className="ticket-member-grid" role="group" aria-label="Ticket holders">
+          <div className="flex flex-col gap-2" role="group" aria-label="Ticket holders">
             {memberList.map((member) => {
               const id = member.user.id;
               const name = member.user.displayName?.trim() || member.user.username;
               const isSelf = id === uploaderId;
               return (
-                <label key={`holder-${id}`} className="booking-check-item">
+                <label key={`holder-${id}`} className={bookingCheckClass}>
                   <input
                     type="checkbox"
                     checked={holderIds.includes(id)}
                     onChange={() => toggleHolder(id)}
                   />
-                  <span className="booking-check-copy">
-                    <span className="booking-check-title">
+                  <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <span className="text-[0.9375rem] font-semibold text-text-primary">
                       {name}
                       {isSelf ? " (you)" : ""}
                     </span>
-                    <span className="booking-check-sub">
+                    <span className="text-[0.8125rem] text-text-secondary">
                       {ROLE_LABELS[member.role] ?? member.role}
                     </span>
                   </span>
@@ -811,15 +816,15 @@ export function TicketFormModal({
             (viewers can be granted read access).
           </p>
 
-          <div className="ticket-member-grid" role="group" aria-label="Ticket recipients">
+          <div className="flex flex-col gap-2" role="group" aria-label="Ticket recipients">
             {uploaderId && (
-              <label className="booking-check-item booking-check-item--disabled">
+              <label className={bookingDisabledCheckClass}>
                 <input type="checkbox" checked disabled readOnly />
-                <span className="booking-check-copy">
-                  <span className="booking-check-title">
+                <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                  <span className="text-[0.9375rem] font-semibold text-text-primary">
                     {getMemberDisplayName(uploaderId, membersById, currentUser)} (you)
                   </span>
-                  <span className="booking-check-sub">Uploader - always has access</span>
+                  <span className="text-[0.8125rem] text-text-secondary">Uploader - always has access</span>
                 </span>
               </label>
             )}
@@ -829,15 +834,15 @@ export function TicketFormModal({
               const name = member.user.displayName?.trim() || member.user.username;
               const isHolder = holderIds.includes(id);
               return (
-                <label key={`recipient-${id}`} className="booking-check-item">
+                <label key={`recipient-${id}`} className={bookingCheckClass}>
                   <input
                     type="checkbox"
                     checked={recipientIds.includes(id)}
                     onChange={() => toggleRecipient(id)}
                   />
-                  <span className="booking-check-copy">
-                    <span className="booking-check-title">{name}</span>
-                    <span className="booking-check-sub">
+                  <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <span className="text-[0.9375rem] font-semibold text-text-primary">{name}</span>
+                    <span className="text-[0.8125rem] text-text-secondary">
                       {ROLE_LABELS[member.role] ?? member.role}
                       {isHolder ? " · Assigned holder" : ""}
                     </span>
@@ -848,8 +853,9 @@ export function TicketFormModal({
           </div>
         </fieldset>
 
-        <div className="ticket-sharing-summary" role="region" aria-label="Sharing summary">
-          <span className="ticket-sharing-summary-title">
+        <div className="flex flex-col gap-2 p-4 rounded-field border border-solid border-divider bg-surface-subtle
+               text-[0.875rem] leading-[1.45]" role="region" aria-label="Sharing summary">
+          <span className="inline-flex items-center gap-1.5 font-bold text-text-primary">
             <LockIcon size={15} />
             <span>
               {otherRecipientIds.length === 0
@@ -862,7 +868,8 @@ export function TicketFormModal({
           </span>
 
           {isPdfTicket && otherRecipientIds.length > 0 && (
-            <div className="ticket-sharing-warning" role="note">
+            <div className="flex items-start gap-2 p-3 rounded-[10px] border border-solid border-error-border bg-surface
+                   text-text-primary text-[0.8125rem] leading-[1.45]" role="note">
               <AlertIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>
                 {holderIds.length > 1
@@ -873,7 +880,8 @@ export function TicketFormModal({
           )}
 
           {revokedRecipients.length > 0 && (
-            <div className="ticket-sharing-warning" role="note">
+            <div className="flex items-start gap-2 p-3 rounded-[10px] border border-solid border-error-border bg-surface
+                   text-text-primary text-[0.8125rem] leading-[1.45]" role="note">
               <AlertIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>
                 Removing access for {revokedRecipients.join(", ")} blocks future downloads, but
