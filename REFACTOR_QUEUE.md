@@ -29,4 +29,4 @@ Keep `main` untouched; land verified commits only on `refactor/overnight`.
 ## Backend Track (verify: `(cd backend && ./gradlew check installDist)`)
 - [x] `B1` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripService.kt` (1,600 lines) into cohesive domain services/helpers preserving route contracts and revision conflict behavior. (`codex` / `gpt-6.1-terra`, `reasoningEffort: medium`)
 - [x] `B2` Split `backend/src/main/kotlin/app/illuc/backend/trips/TripRepository.kt` (2,421 lines) into cohesive repository/DAO collaborators per aggregate while keeping transactional boundaries intact. (`codex` / `gpt-6.2-sol`, `reasoningEffort: medium`)
-- [ ] `B3` Split `backend/src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt` (3,312 lines) into focused integration test classes with shared fixture helpers. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
+- [x] `B3` Split `backend/src/test/kotlin/app/illuc/backend/IllucApiIntegrationTest.kt` (3,312 lines) into focused integration test classes with shared fixture helpers. (`codex` / `gpt-6-luna`, `reasoningEffort: medium`)
