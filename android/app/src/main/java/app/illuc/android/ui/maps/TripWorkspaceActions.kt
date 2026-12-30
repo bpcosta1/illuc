@@ -1,8 +1,10 @@
 package app.illuc.android.ui.maps
 
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.ExploreSuggestion
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.SavedPlace
+import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.state.IllucViewModel
 import app.illuc.android.ui.state.TripWorkspaceTab
@@ -23,6 +25,7 @@ internal class TripWorkspaceActions(
 ) {
     fun selectPlanDay(date: String?) {
         if (workspace.selectedDayDate == date) return
+        closeGapExplore(restoreScroll = false)
         workspace.selectedDayDate = date
         workspace.selectedStopId = null
         scope.launch { workspace.itineraryListState.scrollToItem(0) }
@@ -39,18 +42,23 @@ internal class TripWorkspaceActions(
     }
 
     fun selectTab(tab: TripWorkspaceTab) {
+        if (tab != TripWorkspaceTab.PLAN) closeGapExplore()
         mapState.droppingPin = false
         workspace.tabBackStack = TripWorkspaceNav.pushTabHistory(workspace.tabBackStack, activeTab, tab)
         viewModel.selectWorkspaceTab(tab)
     }
 
     fun clearMapSelection() {
-        if (activeTab == TripWorkspaceTab.SAVED) workspace.selectedSavedPlaceId = null else workspace.selectedStopId = null
+        when (activeTab) {
+            TripWorkspaceTab.SAVED -> workspace.selectedSavedPlaceId = null
+            TripWorkspaceTab.EXPLORE -> workspace.selectedExploreKey = null
+            else -> workspace.selectedStopId = null
+        }
     }
 
     fun openStopOnMap(stopId: String?) {
         selectTab(TripWorkspaceTab.PLAN)
-        if (stopId != null) focusStop(stopId, selectDay = true)
+        if (stopId != null) focusStop(stopId, selectDay = workspace.gap.anchors == null)
         viewModel.setMapModeActive(true)
     }
 
@@ -61,6 +69,12 @@ internal class TripWorkspaceActions(
 
     fun selectMarker(markerId: String) {
         when {
+            markerId == "gap-preview" -> Unit
+            markerId.startsWith("suggestion/") -> {
+                markerId.substringAfter('/').toIntOrNull()?.let { index ->
+                    content.exploreSuggestions.getOrNull(index)?.let(::selectExploreSuggestion)
+                }
+            }
             markerId.startsWith("explore/") -> {
                 markerId.substringAfter('/').toIntOrNull()?.let { index ->
                     mapState.exploreResults.getOrNull(index)?.let { openPlaceEditor(it) }
@@ -70,6 +84,99 @@ internal class TripWorkspaceActions(
             markerId == "draft" || markerId == "destination" -> Unit
             else -> focusStop(markerId)
         }
+    }
+
+    fun openExploreNearby(date: String, stopId: String) {
+        closeGapExplore()
+        workspace.selectedDayDate = date
+        workspace.exploreDate = date
+        workspace.exploreAfterStopId = stopId
+        workspace.exploreBeforeStopId = null
+        workspace.selectedExploreKey = null
+        selectTab(TripWorkspaceTab.EXPLORE)
+        viewModel.setMapModeActive(false)
+    }
+
+    fun openExploreGap(date: String, afterStopId: String, beforeStopId: String) {
+        val anchors = ExploreGapAnchors(date, afterStopId, beforeStopId)
+        if (anchors.resolve(snapshot.days) == null) return
+        mapState.droppingPin = false
+        workspace.gap.open(anchors, workspace.itineraryListState, scope)
+        viewModel.setMapModeActive(false)
+    }
+
+    fun selectGapSuggestion(gap: ExploreGap, suggestion: ExploreSuggestion) {
+        workspace.gap.selectedKey = suggestion.gapSelectionKey()
+        camera.focusPoints(gapPoints(gap, suggestion))
+    }
+
+    fun addGapSuggestion(preview: ExploreGapContent) {
+        if (preview.stale || preview.routing) return
+        val suggestion = preview.selected ?: return
+        val opened = viewModel.openGapStopEditor(
+            anchors = preview.gap.anchors,
+            category = exploreStopCategory(suggestion.category),
+            place = suggestion.location,
+            savedPlaceId = suggestion.savedPlaceId,
+            durationMinutes = preview.duration,
+            start = preview.timing.visitStart,
+            previewRevision = snapshot.trip.revision,
+        )
+        if (opened) closeGapExplore() else viewModel.showNotice("This gap changed. Reopen it to get current ideas.")
+    }
+
+    fun toggleGapMap(preview: ExploreGapContent, showMap: Boolean) {
+        if (showMap) {
+            workspace.gap.expanded = false
+            camera.focusPoints(preview.points)
+        }
+        viewModel.setMapModeActive(showMap)
+    }
+
+    fun selectExploreSuggestion(suggestion: ExploreSuggestion) {
+        workspace.selectedExploreKey = suggestion.key
+        suggestion.location.point()?.let { camera.focusPoints(listOf(it)) }
+    }
+
+    fun saveExploreSuggestion(suggestion: ExploreSuggestion) {
+        if (suggestion.savedPlaceId != null) return
+        openPlaceEditor(suggestion.location)
+    }
+
+    fun addExploreSuggestionToDay(suggestion: ExploreSuggestion) {
+        val dayDate = workspace.exploreDate ?: workspace.selectedDayDate ?: return
+        val positionHint = workspace.exploreAfterStopId?.let { afterId ->
+            snapshot.days.firstOrNull { it.date == dayDate }?.stops?.indexOfFirst { it.id == afterId }
+                ?.takeIf { it >= 0 }
+                ?.plus(1)
+        }
+        viewModel.openNewStopEditorFromPlace(
+            dayDate = dayDate,
+            category = exploreStopCategory(suggestion.category),
+            place = suggestion.location,
+            savedPlaceId = suggestion.savedPlaceId,
+            positionHint = positionHint,
+        )
+    }
+
+    fun backFromGap(mapActive: Boolean): Boolean {
+        if (workspace.gap.anchors == null) return false
+        when {
+            workspace.gap.expanded -> workspace.gap.expanded = false
+            mapActive -> viewModel.setMapModeActive(false)
+            else -> closeGapExplore()
+        }
+        return true
+    }
+
+    fun closeGapExplore(restoreScroll: Boolean = true) {
+        if (workspace.gap.anchors == null) return
+        workspace.gap.close(workspace.itineraryListState, scope, restoreScroll)
+        viewModel.setMapModeActive(false)
+    }
+
+    fun setExploreDismissed(suggestion: ExploreSuggestion, dismissed: Boolean) {
+        viewModel.setTripExploreDismissed(suggestion.key, dismissed)
     }
 
     private fun focusSavedPlace(placeId: String) {

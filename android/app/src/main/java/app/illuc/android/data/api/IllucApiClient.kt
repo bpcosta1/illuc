@@ -3,6 +3,7 @@ package app.illuc.android.data.api
 import app.illuc.android.BuildConfig
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.CreatedTripInvitation
+import app.illuc.android.data.model.ExploreResponse
 import app.illuc.android.data.model.HealthInfo
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.PlaceLocation
@@ -15,6 +16,7 @@ import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.TripWeather
 import app.illuc.android.data.model.UserSummary
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -37,6 +39,8 @@ class IllucApiClient(
     private val tripContent = TripContentEndpoints(http)
     private val tickets = TicketEndpoints(http, httpClient, ioDispatcher)
     private val maps = MapEndpoints(http)
+    private val explore = ExploreEndpoints(http)
+    private val weather = WeatherEndpoints(http)
 
     suspend fun getHealth(serverUrl: String): ApiResult<HealthInfo> = account.getHealth(serverUrl)
 
@@ -406,6 +410,22 @@ class IllucApiClient(
 
     suspend fun getMapsConfig(session: ActiveSession): ApiResult<MapsConfig> = maps.getMapsConfig(session)
 
+    suspend fun getTripExplore(
+        session: ActiveSession,
+        tripId: String,
+        date: String? = null,
+        afterStopId: String? = null,
+        beforeStopId: String? = null,
+        rainy: Boolean = false,
+    ): ApiResult<ExploreResponse> = explore.getTripExplore(session, tripId, date, afterStopId, beforeStopId, rainy)
+
+    suspend fun setTripExploreDismissal(
+        session: ActiveSession,
+        tripId: String,
+        key: String,
+        dismissed: Boolean,
+    ): ApiResult<Unit> = explore.setDismissal(session, tripId, key, dismissed)
+
     suspend fun lookupLocations(
         session: ActiveSession,
         lookup: MapLookup,
@@ -452,6 +472,13 @@ class IllucApiClient(
         route: Boolean,
     ): ApiResult<TripSnapshot> =
         maps.deleteMapItem(session, tripId, itemId, revision, route)
+
+    suspend fun getTripWeather(
+        serverUrl: String,
+        token: String,
+        tripId: String,
+    ): ApiResult<TripWeather> =
+        weather.getTripWeather(serverUrl, token, tripId)
 
     companion object {
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()

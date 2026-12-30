@@ -11,9 +11,13 @@ import app.illuc.android.data.local.IllucDatabase
 import app.illuc.android.data.local.LocalTicketFileStore
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.BookingCategory
+import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.ui.maps.DayConnectionKey
+import app.illuc.android.ui.maps.ExploreGapAnchors
 import app.illuc.android.util.NetworkStatusMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,13 +130,17 @@ class PlanningWorkspaceViewModelTest {
     }
 
     @Test
-    fun `only plan and saved share map mode and switching through bookings preserves day and map preference`() = runTest(testDispatcher) {
+    fun `plan explore and saved share map mode and switching through bookings preserves day and map preference`() = runTest(testDispatcher) {
         val vm = createViewModel()
         signInWithPortoTrip(vm)
         vm.selectDayFilter("2026-05-15")
         assertEquals(TripWorkspaceTab.PLAN, vm.uiState.value.activeWorkspaceTab)
         vm.setMapModeActive(true)
         vm.selectWorkspaceTab(TripWorkspaceTab.SAVED)
+        assertTrue(vm.uiState.value.mapModeActive)
+
+        vm.selectWorkspaceTab(TripWorkspaceTab.EXPLORE)
+        assertTrue(TripWorkspaceTab.EXPLORE.supportsMap)
         assertTrue(vm.uiState.value.mapModeActive)
 
         vm.selectWorkspaceTab(TripWorkspaceTab.BOOKINGS)
@@ -150,6 +158,88 @@ class PlanningWorkspaceViewModelTest {
         vm.selectWorkspaceTab(TripWorkspaceTab.BOOKINGS)
         vm.setMapModeActive(true)
         assertFalse(vm.uiState.value.mapModeActive)
+    }
+
+    @Test
+    fun `Explore add opens the existing stop editor with location saved link and gap position`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+        val place = PlaceLocation(
+            name = "Tasca da Praça",
+            address = "Rua da Praça, Porto",
+            latitude = 41.145,
+            longitude = -8.61,
+        )
+
+        vm.openNewStopEditorFromPlace(
+            dayDate = "2026-05-15",
+            category = StopCategory.FOOD,
+            place = place,
+            savedPlaceId = "saved-1",
+            positionHint = 2,
+        )
+
+        val draft = requireNotNull(vm.uiState.value.stopEditor).draft
+        assertEquals(StopCategory.FOOD, draft.category)
+        assertEquals("Tasca da Praça", draft.title)
+        assertEquals("Rua da Praça, Porto", draft.locationAddress)
+        assertEquals("41.145", draft.locationLatitude)
+        assertEquals("-8.61", draft.locationLongitude)
+        assertEquals("saved-1", draft.savedPlaceId)
+        assertEquals(2, draft.positionHint)
+
+        vm.updateStopDraft { it.copy(dayDate = "2026-05-16") }
+        assertEquals(null, vm.uiState.value.stopEditor?.draft?.positionHint)
+    }
+
+    @Test
+    fun `gap editor sends one timed insertion and keeps the draft if a stale reload removes an anchor`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        val date = "2026-05-15"
+        val timed = PORTO_SNAPSHOT_REV1
+            .replace(STOP_1_JSON, STOP_1_JSON.dropLast(1) +
+                ""","start":{"date":"$date","time":"10:30","timeZone":"Europe/Lisbon"},"durationMinutes":76}""")
+            .replace(STOP_2_JSON, STOP_2_JSON.dropLast(1) +
+                ""","start":{"date":"$date","time":"15:00","timeZone":"Europe/Lisbon"}}""")
+        signInWithPortoTrip(vm, timed)
+        val requestsBefore = server.requestCount
+        fun open(revision: Long) = vm.openGapStopEditor(
+            anchors = ExploreGapAnchors(date, "s1", "s2"),
+            category = StopCategory.FOOD,
+            place = PlaceLocation("Riverside Market", latitude = 41.145, longitude = -8.61),
+            savedPlaceId = null,
+            durationMinutes = 75,
+            start = LocalMoment(date, "11:56", "Europe/Lisbon"),
+            previewRevision = revision,
+        )
+        assertFalse(open(0))
+        assertNull(vm.uiState.value.stopEditor)
+        assertTrue(open(1))
+        assertEquals(requestsBefore, server.requestCount)
+        assertEquals("75", vm.uiState.value.stopEditor?.draft?.durationMinutes)
+        server.enqueue(jsonResponse(409, """{"code":"stale_revision","message":"Trip changed","expectedRevision":1,"currentRevision":2}"""))
+        vm.saveStopDraft()
+        advanceUntilIdle()
+        val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/trips/trip-porto/stops", request.target)
+        val body = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject
+        assertEquals("1", body.getValue("position").jsonPrimitive.content)
+        assertEquals("75", body.getValue("durationMinutes").jsonPrimitive.content)
+        assertEquals("11:56", body.getValue("start").jsonObject.getValue("time").jsonPrimitive.content)
+        assertEquals(2L, vm.uiState.value.stopEditor?.conflict?.currentRevision)
+
+        server.enqueue(jsonResponse(200, PORTO_SNAPSHOT_REV2.replace("$STOP_2_JSON, ", "")))
+        vm.reloadStopConflict(keepUserDraft = true)
+        advanceUntilIdle()
+        assertEquals("Riverside Market", vm.uiState.value.stopEditor?.draft?.title)
+        assertTrue(vm.uiState.value.stopEditor?.errorMessage?.contains("gap") == true)
+        // A retry must not silently append the stop to the day.
+        server.enqueue(jsonResponse(400, """{"code":"unexpected_write","message":"Unexpected write"}"""))
+        vm.saveStopDraft()
+        advanceUntilIdle()
+        assertEquals(requestsBefore + 2, server.requestCount)
+        assertFalse(requireNotNull(vm.uiState.value.stopEditor).isSaving)
     }
 
     @Test

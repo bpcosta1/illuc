@@ -1,6 +1,7 @@
 package app.illuc.android.ui.maps
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -13,6 +14,7 @@ import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.MenuBackdrop
 import app.illuc.android.ui.screens.filterSavedPlaces
 import app.illuc.android.ui.state.IllucViewModel
+import app.illuc.android.ui.state.TripWorkspaceTab
 import app.illuc.android.ui.theme.LocalReducedMotion
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripPlanningLogic
@@ -51,7 +53,13 @@ internal fun TripMapScreen(
     val offline = rememberTripMapOfflineState(snapshot, session, config, styleUrl, isOnline, uiState)
     val selectedDayDate = workspace.selectedDayDate
     val visibleMapDates = workspace.visibleMapDates
-    val visibleDays = remember(days, selectedDayDate, visibleMapDates) { mapDays(days, selectedDayDate, visibleMapDates) }
+    val gap = workspace.gap.anchors?.resolve(snapshot.days)?.takeIf {
+        activeTab == TripWorkspaceTab.PLAN && gapInterval(it.after, it.before) != null
+    }
+    val visibleDays = remember(days, selectedDayDate, visibleMapDates, gap?.anchors?.date) {
+        val normal = mapDays(days, selectedDayDate, visibleMapDates)
+        days.filter { it in normal || it.date == gap?.anchors?.date }
+    }
     val visibleDates = visibleDays.map { it.date }
     TripWorkspaceEffects(snapshot, days, isUndatedTrip, workspace, uiState, viewModel, config, isOnline, visibleDates)
 
@@ -62,21 +70,54 @@ internal fun TripMapScreen(
     val filteredSavedPlaces = remember(snapshot, savedFilter, savedSearchQuery) {
         filterSavedPlaces(snapshot, savedFilter, savedSearchQuery)
     }
+    val expectedExploreKey = currentExploreRequestKey(snapshot, workspace, uiState)
+    val exploreStateForDisplay = uiState.tripExplore.takeIf { it.requestKey == expectedExploreKey }
+        ?: app.illuc.android.ui.state.TripExploreUiState(
+            requestKey = expectedExploreKey,
+            isLoading = isOnline && (activeTab == TripWorkspaceTab.EXPLORE || gap != null),
+        )
+    val workspaceUiState = uiState.copy(tripExplore = exploreStateForDisplay)
+    val directGapLeg = gap?.let {
+        uiState.dayRouteStates[it.anchors.date]?.legSummariesByEndpoint?.get(DayConnectionKey(it.after.id, it.before.id).toEndpointPair())
+    }
+    val gapPreview = rememberExploreGapContent(
+        workspace.gap, gap, snapshot, exploreStateForDisplay, directGapLeg,
+        isOnline, capabilities.routing, viewModel,
+    )
+    val visibleExploreSuggestions = remember(exploreStateForDisplay.results, workspace.exploreFilters) {
+        filterExploreSuggestions(exploreStateForDisplay.results, workspace.exploreFilters)
+    }
+    LaunchedEffect(visibleExploreSuggestions, workspace.selectedExploreKey) {
+        if (workspace.selectedExploreKey != null && visibleExploreSuggestions.none { it.key == workspace.selectedExploreKey }) {
+            workspace.selectedExploreKey = null
+        }
+    }
     val content = rememberTripMapContent(
         snapshot, config, activeTab, uiState.dayRouteStates, days, visibleDays,
-        filteredSavedPlaces, workspace, mapState.exploreResults, sheets.placeEditor,
+        filteredSavedPlaces, workspace, visibleExploreSuggestions, mapState.exploreResults, sheets.placeEditor, gapPreview,
     )
     val camera = TripMapCamera(mapState, content, LocalReducedMotion.current)
     val actions = TripWorkspaceActions(snapshot, workspace, sheets, mapState, content, camera, scope, viewModel, activeTab, canSearch)
+    LaunchedEffect(workspace.gap.anchors, gap) {
+        if (workspace.gap.anchors != null && gap == null) {
+            actions.closeGapExplore()
+            viewModel.showNotice("The stops around this gap changed.")
+        }
+    }
     val tickets = TripWorkspaceTickets(context, snapshot, session, isOnline, sheets, viewModel)
     tickets.TicketChoiceDialog(ticketsByBookingId, uiState)
     KeepMapCameraInSync(activeTab, visibleDates, savedFilter, mapState, content, camera)
+
+    LaunchedEffect(uiState.mapModeActive, gapPreview?.selected?.gapSelectionKey()) {
+        if (uiState.mapModeActive && gapPreview != null) camera.focusPoints(gapPreview.points)
+    }
 
     val planDates = remember(days) { days.map { it.date } }
     val workspaceHeader: @Composable (LayerBackdrop?, MenuBackdrop) -> Unit = { backdrop, menuBackdrop ->
         TripMapWorkspaceHeader(
             snapshot, session, uiState, planDates, offline.readiness, isOnline,
             showBackButton, backdrop, menuBackdrop, sheets, viewModel, actions::selectTab,
+            onBack = { if (!actions.backFromGap(uiState.mapModeActive)) viewModel.closeTripMap() },
         )
     }
 
@@ -88,6 +129,7 @@ internal fun TripMapScreen(
         isUndatedTrip = isUndatedTrip,
         attribution = content.attribution,
         activeSelectedMarkerId = content.activeSelectedMarkerId,
+        gapOpen = gapPreview != null,
         workspace = workspace,
         mapState = mapState,
         sheets = sheets,
@@ -98,7 +140,7 @@ internal fun TripMapScreen(
                 modifier = modifier,
                 snapshot = snapshot,
                 session = session,
-                uiState = uiState,
+                uiState = workspaceUiState,
                 config = config,
                 days = days,
                 planDates = planDates,
@@ -109,6 +151,7 @@ internal fun TripMapScreen(
                 menuBackdrop = menuBackdrop,
                 listBackdrop = backdrop,
                 workspace = workspace,
+                gapPreview = gapPreview,
                 sheets = sheets,
                 actions = actions,
                 camera = camera,
@@ -126,7 +169,7 @@ internal fun TripMapScreen(
                 mapBackdrop = backdrop,
                 menuBackdrop = menuBackdrop,
                 snapshot = snapshot,
-                uiState = uiState,
+                uiState = workspaceUiState,
                 config = config,
                 configError = configError,
                 styleUrl = styleUrl,
@@ -150,6 +193,28 @@ internal fun TripMapScreen(
                 tickets = tickets,
                 viewModel = viewModel,
                 header = { workspaceHeader(backdrop, menuBackdrop) },
+            )
+        },
+        gapPane = { modifier, handle, mapVisible, split ->
+            if (gapPreview != null) ExploreGapSheet(
+                preview = gapPreview,
+                explore = exploreStateForDisplay,
+                filter = workspace.gap.filter,
+                isOnline = isOnline,
+                canWrite = canEdit && isOnline && !uiState.isMutatingTrip,
+                mapActive = mapVisible && !split,
+                showMapToggle = !split,
+                modifier = modifier,
+                handleModifier = handle,
+                onFilter = { workspace.gap.filter = it },
+                onSelect = { actions.selectGapSuggestion(gapPreview.gap, it) },
+                onSave = actions::saveExploreSuggestion,
+                onDismissSuggestion = { actions.setExploreDismissed(it, true) },
+                onAdd = { actions.addGapSuggestion(gapPreview) },
+                onRetry = viewModel::refreshTripExplore,
+                onRefreshTrip = viewModel::refreshSelectedTrip,
+                onMap = { actions.toggleGapMap(gapPreview, !mapVisible) },
+                onClose = { actions.closeGapExplore() },
             )
         },
     )

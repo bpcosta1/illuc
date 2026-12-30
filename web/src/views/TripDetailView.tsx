@@ -7,11 +7,14 @@ import type {
   TripTransport,
 } from "../api/types";
 import type { MapCameraSnapshot } from "../components/maps/MapCanvas";
+import type { ExploreCamera } from "../components/trip/ExploreMap";
 import type { SavedPlacesFilter } from "../components/trip/SavedPlaceControls";
 import {
   TripPlanWorkspace,
   type TripMapPlaceSelections,
 } from "../components/trip/TripPlanWorkspace";
+import type { ExploreAnchor } from "../lib/exploreGaps";
+import { TripExploreWorkspace } from "../components/trip/TripExploreWorkspace";
 import type { BookingsFilter } from "../components/trip/bookingsModel";
 import { useAuth } from "../lib/auth";
 import {
@@ -27,6 +30,7 @@ import { resolveDefaultAddDayDate } from "../lib/tripWorkspaceNav";
 import { useDayTravel } from "../lib/useDayTravel";
 import { useOnlineStatus } from "../lib/useOnline";
 import { useSlidingIndicator } from "../lib/useSlidingIndicator";
+import { useTripWeather } from "../lib/useTripWeather";
 import { TripBookingsPanel } from "./trip-detail/TripBookingsPanel";
 import { TripDeleteDialogs } from "./trip-detail/TripDeleteDialogs";
 import { TripDetailsDialogs } from "./trip-detail/TripDetailsDialogs";
@@ -115,7 +119,10 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
     applySnapshot,
   } = useTripSnapshot(api, tripId, latestSnapshotRef, resolveInitialTab);
 
+  const weather = useTripWeather(api, tripId, snapshot, maps.config, online);
+
   const mapCameraRef = useRef<MapCameraSnapshot | null>(null);
+  const exploreCameraRef = useRef<ExploreCamera | null>(null);
   const mapPlaceSelectionsRef = useRef<TripMapPlaceSelections>({});
   const retainMapPlaceSelections = useCallback(
     (selections: TripMapPlaceSelections) => {
@@ -140,6 +147,8 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const [visibleMapDates, setVisibleMapDates] = useState<string[]>();
   const [savedFilter, setSavedFilter] = useState<SavedPlacesFilter>("all");
   const [savedSearch, setSavedSearch] = useState("");
+  const [exploreAnchor, setExploreAnchor] = useState<ExploreAnchor>();
+  const [gapVisitsSaved, setGapVisitsSaved] = useState(0);
 
   const [editingDay, setEditingDay] = useState<TripDaySlot | null>(null);
   const [sharingDay, setSharingDay] = useState<TripDaySlot | null>(null);
@@ -234,6 +243,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
 
   // Share live day travel legs across both split map and full list itinerary layouts.
   const travelDays = useMemo(() => {
+    if (workspaceTab === "explore" && activeSelectedDay !== "all") return visibleSlots;
     if (workspaceTab !== "plan") return [];
     const mapSlots = (wide ? mapOpen : phoneView === "map")
       ? mapDaySlots(daySlots, activeSelectedDay, visibleMapDates)
@@ -397,6 +407,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   // scrolling update them without triggering a render or resetting the active scroller.
   /* eslint-disable react-hooks/refs */
   const initialCamera = mapCameraRef.current;
+  const initialExploreCamera = exploreCameraRef.current;
   const savedScrollTop =
     workspaceTab === "saved"
       ? panelScrollRef.current.saved
@@ -487,6 +498,27 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 }}
                 onSetDates={() => setShowDetails(true)}
                 onGoToSaved={() => switchWorkspaceTab("saved")}
+                onGoToExplore={(dayDate, afterStopId) => {
+                  navigateWithUnsavedGuard(() => {
+                    setExploreAnchor(afterStopId ? { date: dayDate, stopId: afterStopId } : undefined);
+                    setSelectedDay(dayDate);
+                    setSelection(undefined);
+                    setWorkspaceTab("explore");
+                    syncHistory({ tab: "explore", view: phoneView, day: dayDate }, "push");
+                  });
+                }}
+                gapVisitsSaved={gapVisitsSaved}
+                onRefreshGap={() => fetchSnapshot({ force: true })}
+                onScheduleGapVisit={(suggestion, gapVisit) =>
+                  setStopEditor({
+                    mode: "create",
+                    defaultDayDate: gapVisit.anchor.date,
+                    defaultCategory: suggestion.category === "food" ? "food" : "activity",
+                    initialLocation: suggestion.location,
+                    initialSavedPlaceId: suggestion.savedPlaceId ?? null,
+                    gapVisit,
+                  })
+                }
                 savedScrollTop={
                   // eslint-disable-next-line react-hooks/refs
                   savedScrollTop
@@ -589,6 +621,54 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                   })
                 }
                 onAddedSavedPlace={selectDay}
+                weather={weather}
+              />
+            )}
+
+            {snapshot && (
+              <TripExploreWorkspace
+                key={tripId}
+                active={workspaceTab === "explore"}
+                api={api}
+                tripId={tripId}
+                snapshot={snapshot}
+                anchor={exploreAnchor}
+                onAnchorChange={setExploreAnchor}
+                onSelectDay={selectDay}
+                days={daySlots}
+                selectedDay={activeSelectedDay}
+                online={online}
+                canEdit={canEdit}
+                config={maps.config}
+                configError={maps.error}
+                retryConfig={maps.retry}
+                mapOpen={!wide || mapOpen}
+                basemap={basemap}
+                wide={wide}
+                phoneView={phoneView}
+                onPhoneViewChange={updatePhoneView}
+                onShowMap={() => { setMapOpen(true); if (!basemap) handleToggleBasemap(); }}
+                onHideMap={() => setMapOpen(false)}
+                initialCamera={initialExploreCamera}
+                onCameraSnapshotChange={(cam) => {
+                  exploreCameraRef.current = cam;
+                }}
+                weather={weather}
+                legsByPairKey={travel.legsByPairKey}
+                onSnapshotChange={(updated) => acceptSnapshot(updated)}
+                onAddToDay={(suggestion, dayDate, position) => {
+                  setSelectedDay(dayDate);
+                  setStopEditor({
+                    mode: "create",
+                    defaultDayDate: dayDate,
+                    defaultCategory: suggestion.category === "food" ? "food" : "activity",
+                    initialLocation: suggestion.location,
+                    initialSavedPlaceId: suggestion.savedPlaceId ?? null,
+                    position,
+                  });
+                }}
+                onSetDates={() => setShowDetails(true)}
+                onGoToSaved={() => switchWorkspaceTab("saved")}
               />
             )}
 
@@ -660,6 +740,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
         maps={maps}
         stopEditorSearchScope={stopEditorSearchScope}
         setStopEditor={setStopEditor}
+        onGapVisitSaved={() => setGapVisitsSaved((count) => count + 1)}
         openBooking={openBooking}
         setMovingStop={setMovingStop}
         selection={selection}

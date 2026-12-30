@@ -12,6 +12,14 @@ const credits: Record<string, string> = {
 const mapAttributionClass =
   "map-attribution text-text-secondary block text-[0.6875rem] leading-[1.4] wrap-anywhere [&_a]:text-inherit [&_a]:underline [&_a]:underline-offset-[2px]";
 
+function Credit({ label }: { label: string }) {
+  const foodUrl = /^Local food tip source: (https:\/\/[^\s]+)$/.exec(label)?.[1];
+  const href = foodUrl ?? (Object.hasOwn(credits, label) ? credits[label] : undefined);
+  return href
+    ? <a href={href} target="_blank" rel="noopener noreferrer">{foodUrl ? "Local food tip source" : label}</a>
+    : label;
+}
+
 export function Attribution({ labels }: { labels?: string[] }) {
   if (!labels?.length) return null;
   return (
@@ -19,9 +27,7 @@ export function Attribution({ labels }: { labels?: string[] }) {
       {[...new Set(labels)].map((label, index) => (
         <span key={label}>
           {index > 0 && " · "}
-          {Object.hasOwn(credits, label)
-            ? <a href={credits[label]} target="_blank" rel="noopener noreferrer">{label}</a>
-            : label}
+          <Credit label={label} />
         </span>
       ))}
     </small>

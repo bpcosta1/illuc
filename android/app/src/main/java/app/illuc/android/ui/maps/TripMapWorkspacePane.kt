@@ -3,6 +3,10 @@ package app.illuc.android.ui.maps
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,6 +25,7 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.MenuBackdrop
+import app.illuc.android.ui.screens.ExploreSuggestionCard
 import app.illuc.android.ui.state.IllucUiState
 import app.illuc.android.ui.state.IllucViewModel
 import app.illuc.android.ui.state.TripWorkspaceTab
@@ -65,7 +70,7 @@ internal fun TripMapWorkspacePane(
     val activeTab = uiState.activeWorkspaceTab
     val canEdit = snapshot.trip.role.canEdit
     val canRenderMap = styleUrl != null && mapState.renderedError == null
-    val showSelectionCard = activeTab == TripWorkspaceTab.SAVED || workspace.selectedStopId != null
+    val showSelectionCard = workspace.gap.anchors == null && (activeTab == TripWorkspaceTab.SAVED || workspace.selectedStopId != null)
     val viewport = mapState.viewport
     val viewportCoverage = remember(viewport, offlineReadiness.mapCoverage.compatibleRegions) {
         evaluateViewportCoverage(viewport, offlineReadiness.mapCoverage.compatibleRegions)
@@ -171,7 +176,7 @@ internal fun TripMapWorkspacePane(
                 canRenderMap = canRenderMap,
                 viewportCoverage = viewportCoverage,
                 offlineReadiness = offlineReadiness,
-                exploreResultCount = mapState.exploreResults.size,
+                exploreResultCount = if (activeTab == TripWorkspaceTab.EXPLORE) 0 else mapState.exploreResults.size,
                 mapBackdrop = mapBackdrop,
                 onCancelPin = { mapState.droppingPin = false },
                 onFocusPoints = camera::focusPoints,
@@ -180,7 +185,28 @@ internal fun TripMapWorkspacePane(
             )
         },
         bottomOverlays = {
-            if (showSelectionCard) MapSelectedItemCard(
+            if (activeTab == TripWorkspaceTab.EXPLORE) {
+                content.exploreSuggestions.withIndex().firstOrNull { it.value.key == workspace.selectedExploreKey }?.let { (index, suggestion) ->
+                    ExploreSuggestionCard(
+                        suggestion = suggestion,
+                        pinNumber = index + 1,
+                        selected = true,
+                        canEdit = canEdit,
+                        isPending = suggestion.key in uiState.tripExplore.pendingDismissalKeys,
+                        scheduleDate = workspace.exploreDate ?: workspace.selectedDayDate,
+                        isUndated = planDates.isEmpty(),
+                        onSelect = { actions.selectExploreSuggestion(suggestion) },
+                        onSave = { actions.saveExploreSuggestion(suggestion) },
+                        onAddToDay = { actions.addExploreSuggestionToDay(suggestion) },
+                        onSetDates = { viewModel.openEditTripEditor(snapshot.trip) },
+                        onDismiss = { actions.setExploreDismissed(suggestion, !suggestion.dismissed) },
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(bottom = if (isSplitPane) 8.dp else lensClearance)
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            } else if (showSelectionCard) MapSelectedItemCard(
                 activeTab = activeTab,
                 snapshot = snapshot,
                 days = days,

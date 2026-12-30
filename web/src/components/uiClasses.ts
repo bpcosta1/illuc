@@ -1,3 +1,9 @@
+export const indexHeaderClass =
+  "index-header relative z-20 flex flex-none items-center justify-between bg-canvas px-[max(var(--gutter),calc((100%_-_1100px)/2))] py-3 border-b [border-bottom-style:solid] border-b-divider md:py-4";
+
+export const indexBrandClass =
+  "flex items-center gap-2 text-[1.75rem] font-[750] tracking-[-.04em] no-underline text-inherit rounded-field";
+
 export const containerClass =
   "w-full max-w-[var(--max-width)] mx-auto px-[var(--gutter)]";
 
@@ -14,7 +20,7 @@ type ButtonVariant = "primary" | "secondary" | "danger" | "ghost-danger";
 
 const btnBaseClass =
   "btn inline-flex items-center justify-center gap-2 rounded-pill border border-solid font-semibold leading-[1.43] " +
-  "no-underline whitespace-nowrap [transition:background-color_var(--transition-fast),border-color_var(--transition-fast),color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
+  "no-underline whitespace-nowrap " +
   "disabled:opacity-[0.55] disabled:cursor-not-allowed";
 
 const btnVariantClasses: Record<ButtonVariant, string> = {
@@ -127,9 +133,9 @@ export const fieldErrorClass = "m-0 text-[0.78125rem] leading-[1.4] font-medium 
 export const fieldGrid2Class = "grid grid-cols-1 gap-4 min-[600px]:grid-cols-2";
 
 const inputBaseClass =
-  "input border border-solid border-divider bg-canvas text-text-primary " +
+  "input min-w-0 border border-solid border-divider bg-canvas text-text-primary " +
   "[transition:border-color_var(--transition-fast),background-color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
-  "placeholder:text-text-secondary/78 enabled:[&:hover:not(:focus)]:border-[var(--color-field-border-hover)] " +
+  "placeholder:text-text-secondary enabled:[&:hover:not(:focus)]:border-[var(--color-field-border-hover)] " +
   "focus:outline-none focus:border-action focus:bg-surface focus:shadow-[var(--focus-ring)] " +
   "aria-[invalid=true]:border-danger aria-[invalid=true]:focus:border-danger aria-[invalid=true]:focus:shadow-[var(--focus-ring-danger)]";
 
@@ -154,7 +160,7 @@ export function inputClass(options?: {
 export const textareaClass =
   "w-full min-h-[84px] px-[11px] py-[9px] rounded-field border border-solid border-divider bg-canvas text-text-primary " +
   "text-[0.875rem] leading-[1.5] resize-y [transition:border-color_var(--transition-fast),background-color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
-  "placeholder:text-text-secondary/78 enabled:[&:hover:not(:focus)]:border-[var(--color-field-border-hover)] " +
+  "placeholder:text-text-secondary enabled:[&:hover:not(:focus)]:border-[var(--color-field-border-hover)] " +
   "focus:outline-none focus:border-action focus:bg-surface focus:shadow-[var(--focus-ring)] " +
   "aria-[invalid=true]:border-danger aria-[invalid=true]:focus:border-danger aria-[invalid=true]:focus:shadow-[var(--focus-ring-danger)]";
 

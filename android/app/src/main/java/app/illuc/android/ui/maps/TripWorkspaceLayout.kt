@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.VerticalDivider
@@ -45,6 +46,7 @@ internal fun TripWorkspaceLayout(
     isUndatedTrip: Boolean,
     attribution: List<String>,
     activeSelectedMarkerId: String?,
+    gapOpen: Boolean,
     workspace: TripWorkspaceState,
     mapState: TripMapState,
     sheets: TripWorkspaceSheetState,
@@ -52,6 +54,7 @@ internal fun TripWorkspaceLayout(
     viewModel: IllucViewModel,
     listPane: @Composable (Modifier, Boolean, Dp, LayerBackdrop?, MenuBackdrop) -> Unit,
     mapPane: @Composable (Modifier, Boolean, Dp, Dp, LayerBackdrop?, MenuBackdrop) -> Unit,
+    gapPane: @Composable (Modifier, Modifier, Boolean, Boolean) -> Unit,
 ) {
     val colors = LocalIllucColors.current
     val density = LocalDensity.current
@@ -74,6 +77,7 @@ internal fun TripWorkspaceLayout(
                 sheets.showTripDetails -> sheets.showTripDetails = false
                 sheets.selectedBookingDetailId != null -> sheets.selectedBookingDetailId = null
                 mapState.droppingPin -> mapState.droppingPin = false
+                gapOpen -> actions.backFromGap(mapVisible && !isSplitPane)
                 mapVisible && activeSelectedMarkerId != null -> actions.clearMapSelection()
                 !isSplitPane && activeTab.supportsMap && uiState.mapModeActive -> viewModel.setMapModeActive(false)
                 workspace.tabBackStack.isNotEmpty() -> {
@@ -86,19 +90,23 @@ internal fun TripWorkspaceLayout(
             }
         }
 
-        val lensClearance = if (activeTab.supportsMap && (!isSplitPane || canEdit)) 88.dp else 0.dp
+        val sheet = gapSheetLayout(workspace.gap, gapOpen, maxHeight, mapVisible && !isSplitPane) {
+            actions.closeGapExplore()
+        }
+        val lensClearance = if (!gapOpen && activeTab.supportsMap && (!isSplitPane || canEdit)) 88.dp else 0.dp
         val creditsVisible = canRenderMap && attribution.isNotEmpty()
         val creditsClearance = if (!creditsVisible) 0.dp else if (density.fontScale >= 1.5f) 64.dp else 48.dp
 
         if (isSplitPane) {
             Row(modifier = Modifier.fillMaxSize()) {
-                listPane(Modifier.weight(0.47f).fillMaxHeight(), true, lensClearance, listBackdrop, menuBackdrop)
+                listPane(Modifier.weight(0.47f).fillMaxHeight().padding(bottom = sheet.height), true, lensClearance, listBackdrop, menuBackdrop)
                 VerticalDivider(color = colors.divider)
                 mapPane(Modifier.weight(0.53f).fillMaxHeight(), true, lensClearance, creditsClearance, mapBackdrop, menuBackdrop)
             }
         } else {
             AnimatedContent(
                 targetState = mapVisible,
+                modifier = Modifier.fillMaxSize().padding(bottom = sheet.height),
                 transitionSpec = { IllucMotion.crossfadeTransition(reducedMotion) },
                 label = "List and map mode",
             ) { showMap ->
@@ -111,7 +119,7 @@ internal fun TripWorkspaceLayout(
         }
 
         AnimatedVisibility(
-            visible = activeTab.supportsMap,
+            visible = activeTab.supportsMap && !gapOpen,
             enter = IllucMotion.dockEnter(reducedMotion),
             exit = IllucMotion.dockExit(reducedMotion),
             modifier = Modifier
@@ -126,7 +134,7 @@ internal fun TripWorkspaceLayout(
                     mapVisible = mapVisible,
                     split = isSplitPane,
                     backdrop = lensBackdrop,
-                    canEdit = canEdit,
+                    canEdit = canEdit && activeTab != TripWorkspaceTab.EXPLORE,
                     saved = activeTab == TripWorkspaceTab.SAVED,
                     search = canSearch,
                     onMapChange = {
@@ -139,6 +147,14 @@ internal fun TripWorkspaceLayout(
                     },
                 )
             }
+        }
+        if (gapOpen) {
+            gapPane(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth(if (isSplitPane) 0.47f else 1f).height(sheet.height),
+                sheet.handle,
+                mapVisible,
+                isSplitPane,
+            )
         }
     }
 }
@@ -158,6 +174,7 @@ internal fun TripMapWorkspaceHeader(
     sheets: TripWorkspaceSheetState,
     viewModel: IllucViewModel,
     onSelectTab: (TripWorkspaceTab) -> Unit,
+    onBack: () -> Unit,
 ) {
     val canEdit = snapshot.trip.role.canEdit
     val isOwner = snapshot.trip.role.isOwner
@@ -186,7 +203,7 @@ internal fun TripMapWorkspaceHeader(
         showBackButton = showBackButton,
         backdrop = headerBackdrop,
         menuBackdrop = menuBackdrop,
-        onBack = viewModel::closeTripMap,
+        onBack = onBack,
         onOpenTripInfo = { sheets.showTripDetails = true },
         onEditTrip = { viewModel.openEditTripEditor(snapshot.trip) },
         onOpenMembers = viewModel::openTripMembersSheet,

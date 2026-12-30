@@ -94,9 +94,9 @@ describe("App plan and saved places workspace", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Varsóvia 2026" });
 
-    // Navigation shell has 3 always-visible tabs without permanent counts: Plan, Saved, Bookings
+    // Navigation shell has 4 always-visible tabs without permanent counts.
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent?.trim());
-    expect(tabs).toEqual(["Plan", "Saved", "Bookings"]);
+    expect(tabs).toEqual(["Plan", "Explore", "Saved", "Bookings"]);
 
     await user.click(screen.getByRole("tab", { name: /^Saved$/i }));
     expect(document.querySelector(".trip-workspace-shell--floating")).toBeInTheDocument();
@@ -225,12 +225,18 @@ describe("App plan and saved places workspace", () => {
     // The Plan tab opens beside the map
     expect(screen.getByRole("tab", { name: /^Plan$/i })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: "Collapse Days panel" }));
-    expect(screen.getByRole("button", { name: "Expand Days panel" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Expand Days panel" }));
+    const grip = screen.getByRole("button", { name: "Expand Days panel" });
+    const panel = document.getElementById(grip.getAttribute("aria-controls")!);
+    expect(grip.textContent).toBe("");
+    expect(panel).toHaveAttribute("inert");
+    expect(screen.queryByRole("complementary", { name: "Days" })).toBeNull();
+    await user.click(grip);
+    expect(panel).not.toHaveAttribute("inert");
     expect(screen.getByRole("button", { name: "Collapse Days panel" })).toBeInTheDocument();
 
     expect(screen.queryByRole("complementary", { name: "Places and explore" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", {name: /Routes|Explore|Expand Places panel|Refresh itinerary|Calculate route/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: /Routes|Expand Places panel|Refresh itinerary|Calculate route/})).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Explore places for Tue, Nov 10, 2026" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Transport\b/i })).not.toBeInTheDocument();
 
     // Direct View booking shortcut on the stop opens Bookings inside the floating workspace shell with its drawer open

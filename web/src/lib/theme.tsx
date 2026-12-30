@@ -4,6 +4,13 @@ import {
   type DirectionsProvider,
 } from "./directions";
 import { mapStorageKey, readMapAppearance, type MapAppearance } from "./mapAppearance";
+import {
+  readTemperatureUnitPreference,
+  resolveTemperatureUnit,
+  writeTemperatureUnitPreference,
+  type ResolvedTemperatureUnit,
+  type TemperatureUnitPreference,
+} from "./weather";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -38,6 +45,9 @@ interface ThemeContextValue {
   setMapAppearance: (value: MapAppearance) => void;
   directionsProvider: DirectionsProvider;
   setDirectionsProvider: (value: DirectionsProvider) => void;
+  temperatureUnit: TemperatureUnitPreference;
+  resolvedTemperatureUnit: ResolvedTemperatureUnit;
+  setTemperatureUnit: (value: TemperatureUnitPreference) => void;
   preference: ThemePreference;
   resolved: ResolvedTheme;
   setPreference: (pref: ThemePreference) => void;
@@ -68,6 +78,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const [mapAppearance, setMapState] = useState(readMapAppearance);
   const [directionsProvider, setDirectionsState] = useState<DirectionsProvider>(readDirectionsProvider);
+  const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnitPreference>(
+    readTemperatureUnitPreference,
+  );
+  const resolvedTemperatureUnit = resolveTemperatureUnit(temperatureUnit);
   function setMapAppearance(next: MapAppearance) {
     setMapState(next);
     try {
@@ -79,6 +93,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   function setDirectionsProvider(next: DirectionsProvider) {
     setDirectionsState(next);
     writeDirectionsProvider(next);
+  }
+  function setTemperatureUnit(next: TemperatureUnitPreference) {
+    setTemperatureUnitState(next);
+    writeTemperatureUnitPreference(next);
   }
 
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readStoredPreference());
@@ -125,6 +143,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setMapAppearance,
         directionsProvider,
         setDirectionsProvider,
+        temperatureUnit,
+        resolvedTemperatureUnit,
+        setTemperatureUnit,
         preference,
         resolved,
         setPreference,

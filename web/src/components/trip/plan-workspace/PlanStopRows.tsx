@@ -1,6 +1,7 @@
-import { Fragment,type CSSProperties } from "react";
+import { Fragment,type CSSProperties,type ReactNode } from "react";
 import { btnLinkClass } from "../../uiClasses";
 import type {
+DayWeather,
 ItineraryStop,
 MapsConfig,
 PinnedLocation,
@@ -19,6 +20,7 @@ formatLocalDatePill,
 formatStopSchedule,
 type TripDaySlot,
 } from "../../../lib/dates";
+import { exploreGapPosition, freeMinutesBetween, type ExploreGapAnchor } from "../../../lib/exploreGaps";
 import type { ResolvedDayOrigin } from "../../../lib/dayOrigin";
 import { stopEndpointKey,type DayOrigin } from "../../../lib/dayOrigins";
 import {
@@ -39,12 +41,15 @@ travelPairKey,
 import { useTheme } from "../../../lib/theme";
 import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
 import type { TravelLeg } from "../../../lib/useDayTravel";
+import { getStopWeatherCue } from "../../../lib/weather";
 import {
 AlertIcon,
 CategoryIcon,
+  CompassIcon,
 HeartIcon,
 NoteIcon,
 TicketIcon,
+WeatherConditionIcon,
 } from "../../Icons";
 import { PlaceThumbnail } from "../../maps/PlaceThumbnail";
 import { StopActionsMenu } from "../StopActionsMenu";
@@ -56,21 +61,24 @@ const stopRowClass =
   "plan-stop-row relative flex items-stretch min-h-14 border-0 rounded-none px-0 py-[5px] bg-transparent " +
   "[transition:background-color_var(--transition-fast),box-shadow_var(--transition-fast)] shadow-none";
 
+const planStopSurfaceClass =
+  "plan-stop-surface relative flex w-full items-start gap-[var(--stop-gap)] p-0 min-w-0 flex-1 min-h-12 " +
+  "[&[data-movable]]:cursor-grab [&[data-movable]]:select-none [.plan-stop-row[data-moving]_&]:opacity-35";
+
 const planStopMainClass =
-  "plan-stop-main flex w-full items-start gap-[var(--stop-gap)] p-0 border-0 rounded-none text-left text-text-primary " +
-  "bg-transparent min-w-0 flex-1 min-h-12 [&[data-movable]]:cursor-grab [&[data-movable]]:select-none " +
-  "[.plan-stop-row[data-moving]_&]:opacity-35";
+  "plan-stop-main flex w-full flex-col gap-[3px] p-0 border-0 rounded-none text-left text-text-primary " +
+  "bg-transparent static focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-1 after:rounded-2xl";
 
 const planStopPinClass =
   "grid h-[var(--stop-pin)] w-[var(--stop-pin)] flex-none place-items-center rounded-[50%] text-[0.8125rem] " +
-  "font-[750] text-on-action bg-action relative z-1 mx-0 mt-3 mb-0 isolate " +
+  "font-[750] text-on-action bg-action relative z-1 [@media(pointer:coarse)]:z-2 mx-0 mt-3 mb-0 isolate " +
   "[box-shadow:0_0_0_3px_var(--plan-dense-bg,var(--color-surface))] " +
   "[transition:transform_var(--transition-fast),box-shadow_var(--transition-fast)] [&[style]]:text-white " +
-  "[.plan-stop-main[data-movable]_&]:touch-none [.plan-reading_.plan-stop-row--selected_&]:outline-0 " +
+  "[.plan-stop-surface[data-movable]_&]:touch-none [.plan-reading_.plan-stop-row--selected_&]:outline-0 " +
   "[.plan-reading_.plan-stop-row--selected_&]:[box-shadow:0_0_0_2.5px_var(--color-surface),0_0_0_4.5px_var(--day-color,var(--color-action))]";
 
 const planStopCardClass =
-  "flex-1 min-w-0 flex items-start gap-3 pt-[11px] pr-9.5 pb-[11px] pl-3.5 rounded-2xl border border-solid " +
+  "flex-1 min-w-0 flex items-start gap-3 pt-[11px] pr-[76px] pointer-coarse:pr-24 pointer-coarse:min-h-12 pb-[11px] pl-3.5 rounded-2xl border border-solid " +
   "border-[color-mix(in_srgb,var(--color-divider)_80%,transparent)] bg-surface [box-shadow:0_1px_2px_rgba(16,16,16,0.03)] " +
   "[transition:border-color_var(--transition-fast),background-color_var(--transition-fast),box-shadow_var(--transition-fast)] " +
   "[.plan-panel-scroll.plan-reading:not([data-dragging])_.plan-stop-row:hover:not(.plan-stop-row--selected,.plan-stop-row--conflict)_&]:border-[var(--color-field-border-hover)] " +
@@ -81,14 +89,13 @@ const planStopCardClass =
   "[.plan-reading_.plan-stop-row--selected_&]:[box-shadow:0_0_0_1px_color-mix(in_srgb,var(--day-color,var(--color-action))_42%,transparent),var(--shadow-soft)] " +
   "[.plan-reading_.plan-stop-row--conflict_&]:bg-error-surface " +
   "[.plan-reading_.plan-stop-row--conflict_&]:border-[color-mix(in_srgb,var(--color-error-border)_55%,var(--color-divider))] " +
-  "[.plan-stop-main:focus-visible_&]:outline-2 [.plan-stop-main:focus-visible_&]:outline-solid " +
-  "[.plan-stop-main:focus-visible_&]:outline-action [.plan-stop-main:focus-visible_&]:outline-offset-2 " +
-  "[@container_(max-width:380px)]:pt-2.5 [@container_(max-width:380px)]:pr-8.5 [@container_(max-width:380px)]:pb-2.5 " +
+  "[.plan-stop-row:has(.plan-stop-main:focus-visible)_&]:outline-2 [.plan-stop-row:has(.plan-stop-main:focus-visible)_&]:outline-solid " +
+  "[.plan-stop-row:has(.plan-stop-main:focus-visible)_&]:outline-action [.plan-stop-row:has(.plan-stop-main:focus-visible)_&]:outline-offset-2 " +
+  "[@container_(max-width:380px)]:pt-2.5 [@container_(max-width:380px)]:pb-2.5 " +
   "[@container_(max-width:380px)]:pl-[11px] [@container_(max-width:380px)]:gap-2.5 " +
-  "[@container_(min-width:660px)]:pt-[13px] [@container_(min-width:660px)]:pr-10.5 " +
+  "[@container_(min-width:660px)]:pt-[13px] " +
   "[@container_(min-width:660px)]:pb-[13px] [@container_(min-width:660px)]:pl-4 [@container_(min-width:660px)]:gap-4 " +
   "[@media_(max-width:_959px)]:[@container_(min-width:_340px)_and_(max-width:_380px)]:pt-2.5 " +
-  "[@media_(max-width:_959px)]:[@container_(min-width:_340px)_and_(max-width:_380px)]:pr-9 " +
   "[@media_(max-width:_959px)]:[@container_(min-width:_340px)_and_(max-width:_380px)]:pb-2.5 " +
   "[@media_(max-width:_959px)]:[@container_(min-width:_340px)_and_(max-width:_380px)]:pl-3";
 
@@ -98,12 +105,12 @@ const planStopNoteClass =
   "[&>span]:[-webkit-line-clamp:2] [&>span]:[-webkit-box-orient:vertical] [&>span]:overflow-hidden";
 
 const planStopThumbClass =
-  "self-center mt-px [@container_(max-width:380px)]:w-13.5 [@container_(max-width:380px)]:h-13.5 " +
+  "self-center mt-px [@container_(max-width:320px)]:hidden [@container_(max-width:380px)]:w-13.5 [@container_(max-width:380px)]:h-13.5 " +
   "[@container_(max-width:380px)]:rounded-[11px] [@container_(min-width:660px)]:w-18 " +
   "[@container_(min-width:660px)]:h-18 [@container_(min-width:660px)]:rounded-[14px]";
 
 const planStopActionsClass =
-  "items-center gap-0.5 flex justify-end p-0 border-0 [&_summary]:h-8.5 [&_summary]:w-8 [&_summary]:border-0 " +
+  "items-center gap-0.5 flex justify-end p-0 border-0 pointer-coarse:[&_summary]:w-11 pointer-coarse:[&_summary]:h-11 [&_summary]:h-8.5 [&_summary]:w-8 [&_summary]:border-0 " +
   "[&_summary]:rounded-[10px] [&_summary_svg]:transform-none";
 
 const planTravelRowClass =
@@ -167,6 +174,11 @@ interface PlanStopRowsProps {
   onSortDayByTime: TripPlanWorkspaceProps["onSortDayByTime"];
   onKeepConflict: TripPlanWorkspaceProps["onKeepConflict"];
   autoTravelEnabled: boolean;
+  dayWeather?: DayWeather | null;
+  onOpenWeather?: (date: string) => void;
+  onExploreNearby?: TripPlanWorkspaceProps["onGoToExplore"];
+  onOpenExploreGap?: (anchor: ExploreGapAnchor) => void;
+  activeGap?: { anchor: ExploreGapAnchor; content: ReactNode };
 }
 
 export function PlanStopRows({
@@ -216,6 +228,11 @@ export function PlanStopRows({
   onSortDayByTime,
   onKeepConflict,
   autoTravelEnabled,
+  dayWeather,
+  onOpenWeather,
+  onExploreNearby,
+  onOpenExploreGap,
+  activeGap,
 }: PlanStopRowsProps) {
   const fullIndex = slot.stops.indexOf(stop);
   const schedule = formatStopSchedule(
@@ -281,6 +298,14 @@ export function PlanStopRows({
     : undefined;
   const matchingLeg =
     rawLeg && nextStop && rawLeg.toStopId === nextStop.id ? rawLeg : undefined;
+  const gapAnchor = nextStop && onOpenExploreGap
+    ? { date: slot.date, afterStopId: stop.id, beforeStopId: nextStop.id }
+    : undefined;
+  const freeMinutes = gapAnchor && nextStop && exploreGapPosition(snapshot.days, gapAnchor) !== undefined
+    ? freeMinutesBetween(stop, nextStop, matchingLeg)
+    : undefined;
+  const isActiveGap = Boolean(activeGap && gapAnchor &&
+    activeGap.anchor.afterStopId === gapAnchor.afterStopId && activeGap.anchor.beforeStopId === gapAnchor.beforeStopId);
   const nextLegIssue = nextLegKey
     ? dayEvaluation.issuesByLegKey.get(nextLegKey)
     : undefined;
@@ -320,13 +345,15 @@ export function PlanStopRows({
   const showDayOffset = Boolean(
     schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0),
   );
+  const stopWeatherCue = getStopWeatherCue(stop, dayWeather);
   const hasEyebrow = Boolean(
     timeRangeText ||
       showDuration ||
       showStayNights ||
       showDayOffset ||
       primaryBookingId ||
-      isSavedStop,
+      isSavedStop ||
+      stopWeatherCue,
   );
   const locationLabel =
     stop.location?.name &&
@@ -352,36 +379,19 @@ export function PlanStopRows({
           hasRowConflict ? " plan-stop-row--conflict" : ""
         }`}
       >
-        <button
-          type="button"
-          className={planStopMainClass}
+        <div
+          className={planStopSurfaceClass}
+          data-movable={(canEdit && !busy) || undefined}
           onPointerDown={
             canEdit && !busy
               ? (event) => begin(event, stop, fullIndex)
               : undefined
           }
-          data-movable={(canEdit && !busy) || undefined}
-          aria-pressed={isSelected}
-          aria-label={
-            !mapOpen && point && usableStyle && onShowStopOnMap
-              ? `Show ${stop.title} on map`
-              : undefined
-          }
-          onClick={() => {
-            if (!mapOpen && point && usableStyle && onShowStopOnMap) {
-              onShowStopOnMap(stop);
-            } else if (mapOpen && point) {
-              setPlace(undefined);
-              onMapSelect(stop, point);
-              if (!wide) setPhoneView("map");
-            } else if (canEdit) {
-              onEditStop(stop);
-            }
-          }}
         >
           <span
             className={`${planStopPinClass} tabular-nums`}
             style={point ? { backgroundColor: dayTint } : undefined}
+            aria-hidden="true"
           >
             {point ? (
               fullIndex + 1
@@ -389,10 +399,10 @@ export function PlanStopRows({
               <CategoryIcon category={stop.category} size={13} />
             )}
           </span>
-          <span className={planStopCardClass}>
-            <span className="flex min-w-0 flex-1 flex-col gap-[3px] pt-0">
+          <div className={planStopCardClass}>
+            <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-0">
               {hasEyebrow && (
-                <span className="flex flex-wrap items-center gap-[4px_6px] max-w-none mb-px">
+                <div className="flex flex-wrap items-center gap-[4px_6px] max-w-none mb-px">
                   {timeRangeText && (
                     <span className="text-[0.78125rem] font-[650] text-text-primary leading-[1.3] tracking-[-0.01em] tabular-nums">
                       {timeRangeText}
@@ -434,48 +444,91 @@ export function PlanStopRows({
                       <HeartIcon size={11} filled />
                     </span>
                   )}
-                </span>
+                  {stopWeatherCue && (
+                    <button
+                      type="button"
+                      className="relative z-2 inline-flex items-center gap-1 px-1.5 py-[2.5px] rounded-pill border border-solid border-divider bg-surface-subtle text-text-secondary text-[0.6875rem] font-[580] leading-none tabular-nums [transition:background-color_var(--transition-fast),color_var(--transition-fast)] hover:bg-selected hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-action focus-visible:outline-offset-1"
+                      aria-label={stopWeatherCue.ariaLabel}
+                      onClick={() => onOpenWeather?.(slot.date)}
+                    >
+                      <WeatherConditionIcon icon={stopWeatherCue.icon} size={11} />
+                      <span>{stopWeatherCue.label}</span>
+                    </button>
+                  )}
+                </div>
               )}
-              <span className="flex flex-wrap items-baseline gap-[4px_6px]">
-                <strong className="plan-stop-title text-[0.96875rem] leading-[1.28] font-[660] wrap-anywhere tracking-[-0.022em] text-text-primary">{stop.title}</strong>
-              </span>
-              {locationLabel && (
-                <span className="block items-center gap-[var(--spacing,0.25rem)] text-[0.8125rem] wrap-anywhere text-text-secondary leading-[1.38] [&_svg]:hidden">
-                  <span>{locationLabel}</span>
+              <button
+                type="button"
+                className={planStopMainClass}
+                aria-pressed={isSelected}
+                aria-label={
+                  !mapOpen && point && usableStyle && onShowStopOnMap
+                    ? `Show ${stop.title} on map`
+                    : undefined
+                }
+                aria-labelledby={
+                  !mapOpen && point && usableStyle && onShowStopOnMap
+                    ? undefined
+                    : `plan-stop-title-${stop.id}`
+                }
+                onClick={() => {
+                  if (!mapOpen && point && usableStyle && onShowStopOnMap) {
+                    onShowStopOnMap(stop);
+                  } else if (mapOpen && point) {
+                    setPlace(undefined);
+                    onMapSelect(stop, point);
+                    if (!wide) setPhoneView("map");
+                  } else if (canEdit) {
+                    onEditStop(stop);
+                  }
+                }}
+              >
+                <span className="flex flex-wrap items-baseline gap-[4px_6px]">
+                  <strong
+                    id={`plan-stop-title-${stop.id}`}
+                    className="plan-stop-title text-[0.96875rem] leading-[1.28] font-[660] wrap-anywhere tracking-[-0.022em] text-text-primary"
+                  >
+                    {stop.title}
+                  </strong>
                 </span>
-              )}
-              {stop.notes && (
-                <span className={planStopNoteClass}>
-                  <NoteIcon size={12} />
-                  <span>{stop.notes}</span>
-                </span>
-              )}
-              {stopConflict && (
-                <span className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]">
-                  <AlertIcon size={12} />
-                  <span>{stopConflict.message}</span>
-                </span>
-              )}
-              {unrenderedStopIssues.map((issue) => (
-                <span
-                  key={issue.id}
-                  className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]"
-                >
-                  <AlertIcon size={12} />
-                  <span>
-                    {keptConflicts?.has(issue.id)
-                      ? "Conflict kept"
-                      : issue.message}
+                {locationLabel && (
+                  <span className="block items-center gap-[var(--spacing,0.25rem)] text-[0.8125rem] wrap-anywhere text-text-secondary leading-[1.38] [&_svg]:hidden">
+                    <span>{locationLabel}</span>
                   </span>
-                </span>
-              ))}
-              {bookingDiscrepancy && (
-                <span className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]">
-                  <AlertIcon size={12} />
-                  <span>{bookingDiscrepancy}</span>
-                </span>
-              )}
-            </span>
+                )}
+                {stop.notes && (
+                  <span className={planStopNoteClass}>
+                    <NoteIcon size={12} />
+                    <span>{stop.notes}</span>
+                  </span>
+                )}
+                {stopConflict && (
+                  <span className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]">
+                    <AlertIcon size={12} />
+                    <span>{stopConflict.message}</span>
+                  </span>
+                )}
+                {unrenderedStopIssues.map((issue) => (
+                  <span
+                    key={issue.id}
+                    className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]"
+                  >
+                    <AlertIcon size={12} />
+                    <span>
+                      {keptConflicts?.has(issue.id)
+                        ? "Conflict kept"
+                        : issue.message}
+                    </span>
+                  </span>
+                ))}
+                {bookingDiscrepancy && (
+                  <span className="inline-flex items-center gap-1.25 text-[0.78125rem] font-semibold [color:var(--color-error)]">
+                    <AlertIcon size={12} />
+                    <span>{bookingDiscrepancy}</span>
+                  </span>
+                )}
+              </button>
+            </div>
             <PlaceThumbnail
               src={stopImageUrl}
               alt={stop.title}
@@ -483,11 +536,22 @@ export function PlanStopRows({
               size="md"
               className={planStopThumbClass}
             />
-          </span>
-        </button>
+          </div>
+        </div>
 
-        <div className="flex flex-none items-center gap-[var(--spacing,0.25rem)] absolute top-[9px] right-[5px] z-2">
+        <div className="flex flex-none items-center gap-[var(--spacing,0.25rem)] absolute top-[9px] right-[5px] z-2 pointer-coarse:top-[7px]">
           <div className={planStopActionsClass}>
+            {onExploreNearby && (
+              <button
+                type="button"
+                className="press-feedback inline-flex h-8 min-w-8 pointer-coarse:size-11 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-secondary hover:bg-selected hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-action"
+                aria-label={`Explore near ${stop.title}`}
+                title="Explore nearby"
+                onClick={() => onExploreNearby(slot.date, stop.id)}
+              >
+                <CompassIcon size={15} />
+              </button>
+            )}
             <StopActionsMenu
               stop={stop}
               index={fullIndex}
@@ -566,7 +630,7 @@ export function PlanStopRows({
         </li>
       )}
 
-      {nextStop && onSetTravelMode && (
+      {nextStop && onSetTravelMode && !(isActiveGap && activeGap?.content) && (
         <li className={planTravelRowClass}>
           <TravelLegConnector
             fromStop={stop}
@@ -589,6 +653,18 @@ export function PlanStopRows({
             onKeepConflict={onKeepConflict}
             variant="compact"
           />
+        </li>
+      )}
+      {isActiveGap ? activeGap?.content : freeMinutes && gapAnchor && onOpenExploreGap && (
+        <li className={planTravelRowClass}>
+          <button
+            type="button"
+            id={`explore-gap-${stop.id}`}
+            className="inline-flex min-h-9 pointer-coarse:min-h-11 items-center gap-1.5 rounded-pill border border-solid border-divider bg-surface px-3 text-[0.75rem] font-semibold text-text-secondary hover:bg-selected focus-visible:outline-2 focus-visible:outline-action"
+            onClick={() => onOpenExploreGap(gapAnchor)}
+          >
+            <CompassIcon size={14} /> Explore gap · {formatVisitDuration(freeMinutes)} free
+          </button>
         </li>
       )}
     </Fragment>

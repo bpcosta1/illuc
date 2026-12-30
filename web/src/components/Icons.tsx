@@ -1,6 +1,7 @@
 import type { SVGProps } from "react";
 import type { BookingCategory, StopCategory, TransportMode } from "../api/types";
 import { symbols, type SymbolName } from "../lib/poiIcons";
+import type { WeatherIconName } from "../lib/weather";
 
 type IconProps = SVGProps<SVGSVGElement> & {
   size?: number;
@@ -253,6 +254,132 @@ export function SunIcon(props: IconProps) {
       <path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
     </BaseIcon>
   );
+}
+
+export function CloudIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+    </BaseIcon>
+  );
+}
+
+export function CloudSunIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5.2 10.1a3 3 0 1 1 5.4-2.6" />
+      <path d="M8 3.2v1.3M2.5 9h1.3M4.8 5.8l.9.9M11.2 5.8l-.9.9" />
+      <path d="M17.5 19H10a5 5 0 1 1 4.8-6.4h2.7a3.2 3.2 0 1 1 0 6.4Z" />
+    </BaseIcon>
+  );
+}
+
+export function CloudFogIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.25 14.5H8.75a5.5 5.5 0 1 1 5.29-7h3.21a3.5 3.5 0 1 1 0 7Z" />
+      <path d="M5 18h14M7 21h10" />
+    </BaseIcon>
+  );
+}
+
+export function CloudDrizzleIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.25 14.5H8.75a5.5 5.5 0 1 1 5.29-7h3.21a3.5 3.5 0 1 1 0 7Z" />
+      <path d="M8.5 17.5l-.8 1.5M12.5 18.5l-.8 1.5M16.5 17.5l-.8 1.5" />
+    </BaseIcon>
+  );
+}
+
+export function CloudRainIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.25 14.5H8.75a5.5 5.5 0 1 1 5.29-7h3.21a3.5 3.5 0 1 1 0 7Z" />
+      <path d="M8.5 17.5l-1.3 3M12.5 17.5l-1.3 3M16.5 17.5l-1.3 3" />
+    </BaseIcon>
+  );
+}
+
+export function CloudSnowIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.25 14.5H8.75a5.5 5.5 0 1 1 5.29-7h3.21a3.5 3.5 0 1 1 0 7Z" />
+      <path d="M8.5 17.8h.01M12.5 19.6h.01M16.5 17.8h.01M10.5 21h.01M14.5 21h.01" />
+    </BaseIcon>
+  );
+}
+
+export function CloudLightningIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M17.25 14.5H8.75a5.5 5.5 0 1 1 5.29-7h3.21a3.5 3.5 0 1 1 0 7Z" />
+      <path d="m12.5 14.5-2.2 3.5h3.2l-1.8 3.5" />
+    </BaseIcon>
+  );
+}
+
+export function SunriseIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3v5M9.5 5.5 12 3l2.5 2.5" />
+      <path d="M5 17h14M3 20h18" />
+      <path d="M8 17a4 4 0 0 1 8 0" />
+      <path d="M6.2 11.8l1 1M17.8 11.8l-1 1" />
+    </BaseIcon>
+  );
+}
+
+export function SunsetIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 8V3M9.5 5.5 12 8l2.5-2.5" />
+      <path d="M5 17h14M3 20h18" />
+      <path d="M8 17a4 4 0 0 1 8 0" />
+      <path d="M6.2 11.8l1 1M17.8 11.8l-1 1" />
+    </BaseIcon>
+  );
+}
+
+export function WindIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 8h10a2.5 2.5 0 1 0-2.4-3.2M4 12h14a2.5 2.5 0 1 1-2.4 3.2M4 16h7.5a2 2 0 1 1-1.9 2.6" />
+    </BaseIcon>
+  );
+}
+
+export function DropletIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3.2C12 3.2 6 10.2 6 14.5a6 6 0 0 0 12 0C18 10.2 12 3.2 12 3.2Z" />
+    </BaseIcon>
+  );
+}
+
+export function WeatherConditionIcon({
+  icon,
+  size = 18,
+  ...props
+}: IconProps & { icon: WeatherIconName }) {
+  switch (icon) {
+    case "sun":
+      return <SunIcon size={size} {...props} />;
+    case "cloud-sun":
+      return <CloudSunIcon size={size} {...props} />;
+    case "cloud":
+      return <CloudIcon size={size} {...props} />;
+    case "cloud-fog":
+      return <CloudFogIcon size={size} {...props} />;
+    case "cloud-drizzle":
+      return <CloudDrizzleIcon size={size} {...props} />;
+    case "cloud-rain":
+      return <CloudRainIcon size={size} {...props} />;
+    case "cloud-snow":
+      return <CloudSnowIcon size={size} {...props} />;
+    case "cloud-lightning":
+      return <CloudLightningIcon size={size} {...props} />;
+  }
 }
 
 export function MoonIcon(props: IconProps) {

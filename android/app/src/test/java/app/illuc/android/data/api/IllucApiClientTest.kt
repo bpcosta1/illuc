@@ -65,6 +65,53 @@ class IllucApiClientTest {
     }
 
     @Test
+    fun `trip Explore sends scoped query and writes member dismissal without revision`() = runTest {
+        val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{"partial":true,"results":[{"key":"place:1","location":{"name":"Cafe","latitude":38.7,"longitude":-9.1,"metadata":{"attribution":["OpenStreetMap"]}},"category":"food","section":"local_food","reason":"A local favorite","indoor":true,"free":false,"dismissed":false,"distanceMeters":120,"detourMeters":80,"foodTip":"Try caldo verde","hoursStatus":"closed"}]}""",
+        ).build())
+        val result = client.getTripExplore(
+            session,
+            tripId = "trip-1",
+            date = "2027-05-15",
+            afterStopId = "11111111-1111-4111-8111-111111111111",
+            beforeStopId = "22222222-2222-4222-8222-222222222222",
+            rainy = true,
+        ) as ApiResult.Success
+        assertTrue(result.data.partial)
+        assertEquals("Try caldo verde", result.data.results.single().foodTip)
+        assertEquals("closed", result.data.results.single().hoursStatus)
+        val get = server.takeRequest()
+        assertEquals("GET", get.method)
+        assertEquals("Bearer token", get.headers["Authorization"])
+        assertEquals("/api/v1/trips/trip-1/explore", get.url.encodedPath)
+        assertEquals("2027-05-15", get.url.queryParameter("date"))
+        assertEquals("11111111-1111-4111-8111-111111111111", get.url.queryParameter("afterStopId"))
+        assertEquals("22222222-2222-4222-8222-222222222222", get.url.queryParameter("beforeStopId"))
+        assertEquals("true", get.url.queryParameter("rainy"))
+
+        server.enqueue(MockResponse.Builder().code(204).build())
+        val dismissal = client.setTripExploreDismissal(session, "trip-1", "place:1", dismissed = true)
+        assertTrue(dismissal is ApiResult.Success)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/api/v1/trips/trip-1/explore/dismissal", put.url.encodedPath)
+        assertEquals("Bearer token", put.headers["Authorization"])
+        val body = Json.parseToJsonElement(put.body!!.utf8()).jsonObject
+        assertEquals("place:1", body["key"]!!.jsonPrimitive.content)
+        assertTrue(body["dismissed"]!!.jsonPrimitive.content.toBoolean())
+
+        server.enqueue(MockResponse.Builder().code(200).body("""{"results":[],"partial":false}""").build())
+        val destination = client.getTripExplore(session, "trip-1") as ApiResult.Success
+        assertTrue(destination.data.results.isEmpty())
+        val destinationRequest = server.takeRequest()
+        assertNull(destinationRequest.url.queryParameter("date"))
+        assertNull(destinationRequest.url.queryParameter("afterStopId"))
+        assertNull(destinationRequest.url.queryParameter("beforeStopId"))
+        assertEquals("false", destinationRequest.url.queryParameter("rainy"))
+    }
+
+    @Test
     fun `routes decode geometry and legs and pin writes propagate revision conflicts`() = runTest {
         val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
         server.enqueue(MockResponse.Builder().code(200).body(

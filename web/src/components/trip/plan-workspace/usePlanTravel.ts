@@ -14,7 +14,7 @@ import type { MapLines } from "../../maps/MapCanvas";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 
 interface UsePlanTravelProps {
-  travelLegsByPairKey: ReadonlyMap<string, TravelLeg> | undefined;
+  effectiveLegsByPairKey: ReadonlyMap<string, TravelLeg>;
   travelLegs: Record<string, TravelLeg>;
   snapshot: TripSnapshot;
   isSavedMode: boolean;
@@ -24,8 +24,22 @@ interface UsePlanTravelProps {
   travelLegsByDate: TripPlanWorkspaceProps["travelLegsByDate"];
 }
 
+export function usePlanTravelLegs(
+  travelLegsByPairKey: TripPlanWorkspaceProps["travelLegsByPairKey"],
+  travelLegs: Record<string, TravelLeg>,
+) {
+  return useMemo(() => {
+    if (travelLegsByPairKey) return travelLegsByPairKey;
+    const map = new Map<string, TravelLeg>();
+    for (const leg of Object.values(travelLegs)) {
+      map.set(travelPairKey(leg.fromEndpoint, leg.toEndpoint), leg);
+    }
+    return map;
+  }, [travelLegsByPairKey, travelLegs]);
+}
+
 export function usePlanTravel({
-  travelLegsByPairKey,
+  effectiveLegsByPairKey,
   travelLegs,
   snapshot,
   isSavedMode,
@@ -34,15 +48,6 @@ export function usePlanTravel({
   darkMap,
   travelLegsByDate,
 }: UsePlanTravelProps) {
-  const effectiveLegsByPairKey = useMemo(() => {
-    if (travelLegsByPairKey) return travelLegsByPairKey;
-    const map = new Map<string, TravelLeg>();
-    for (const leg of Object.values(travelLegs)) {
-      map.set(travelPairKey(leg.fromEndpoint, leg.toEndpoint), leg);
-    }
-    return map;
-  }, [travelLegsByPairKey, travelLegs]);
-
   const bookedStopIds = useMemo(
     () => getBookedStopIdSet(snapshot.bookings),
     [snapshot.bookings],
@@ -84,16 +89,18 @@ export function usePlanTravel({
     );
     for (const [index, slot] of routedDays.entries()) {
       for (const stop of slot.stops) {
-        const coords = legCoordinates(inbound.get(stop.id));
-        if (!coords) continue;
+        const leg = inbound.get(stop.id);
+        const coords = legCoordinates(leg);
+        if (!leg || !coords) continue;
         for (const points of coords) {
           if (points.length >= 2) {
             features.push(
-              line(
+              planRouteLine(
                 points,
                 dayColor(days.indexOf(slot)),
                 darkMap ? "#f8f6f2" : "#ffffff",
                 routeLane(points, index, routedDays.length),
+                travelPairKey(leg.fromEndpoint, leg.toEndpoint),
               ),
             );
           }
@@ -138,11 +145,13 @@ export function usePlanTravel({
   };
 }
 
-function line(
+export function planRouteLine(
   points: number[][],
   color: string,
   casing: string,
   offset: number,
+  pairKey?: string,
+  dashed = false,
 ): MapLines["features"][number] {
   let previous = points[0]![0]!;
   const wrapped = points.map(([longitude, latitude]) => {
@@ -152,6 +161,6 @@ function line(
   return {
     type: "Feature",
     geometry: { type: "LineString", coordinates: wrapped },
-    properties: { color, casing, offset },
+    properties: { color, casing, offset, pairKey, dashed },
   };
 }

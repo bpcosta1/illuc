@@ -37,4 +37,4 @@ export const settingsMutedChipClass =
 export const settingsSwitchTrackClass =
   "flex-none bg-text-secondary p-[3px] w-10.5 rounded-3xl after:block after:size-4.5 " +
   "after:bg-surface after:rounded-[50%] group-aria-checked/settings-switch:bg-action " +
-  "group-aria-checked/settings-switch:after:ml-auto";
+  "transition-colors after:transition-transform after:duration-(--duration-base) after:ease-(--ease-out-quart) group-aria-checked/settings-switch:after:translate-x-full";

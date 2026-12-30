@@ -246,7 +246,7 @@ export function TravelLegConnector({
     if (isFailed) return `${prefix}${routeModes[routeModeForHandoff]} route unavailable`;
     if (isMissingLocation) return `${prefix}Unestimated · missing pin`;
     if (isDisabled || !routingAvailable || !autoEnabled) {
-      return `${prefix}${routeModes[routeModeForHandoff]} · unestimated`;
+      return `${prefix}${routeModes[routeModeForHandoff]} · No estimate`;
     }
     return `${prefix}${routeModes[routeModeForHandoff]}`;
   })();

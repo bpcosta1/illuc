@@ -6,6 +6,7 @@ useRef,
 useState,
 type CSSProperties,
 type KeyboardEvent as ReactKeyboardEvent,
+type MouseEvent as ReactMouseEvent,
 type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
@@ -20,6 +21,9 @@ type PanelDragResult,
 } from "../../../lib/planPanelLayout";
 import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
+
+const DRAG_SLOP = 4;
+const REOPEN_DISTANCE = 32;
 
 interface UsePlanSplitLayoutProps {
   phoneView: TripPlanWorkspaceProps["phoneView"];
@@ -51,9 +55,11 @@ export function usePlanSplitLayout({
     }
   });
   const [stageWidth, setStageWidth] = useState(0);
+  const [stageHeight, setStageHeight] = useState(0);
   const [panelPreference, setPanelPreference] = useState(readStoredPanelWidth);
   const [resizeDrag, setResizeDrag] = useState<PanelDragResult | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const suppressExpandClick = useRef(false);
   const [internalPhoneView, setInternalPhoneView] =
     useState<PhoneWorkspaceView>("list");
   const activePhoneView: PhoneWorkspaceView = phoneView ?? internalPhoneView;
@@ -76,10 +82,9 @@ export function usePlanSplitLayout({
     const element = stageRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
-      const nextWidth = Math.round(
-        entries[0]?.contentRect.width ?? element.getBoundingClientRect().width,
-      );
-      if (nextWidth > 0) setStageWidth(nextWidth);
+      const { width, height } = entries[0]?.contentRect ?? element.getBoundingClientRect();
+      if (width > 0) setStageWidth(Math.round(width));
+      if (height > 0) setStageHeight(Math.round(height));
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -101,7 +106,7 @@ export function usePlanSplitLayout({
   const changePanelVisibility = useCallback((open: boolean) => {
     setLeftOpen(open);
     requestAnimationFrame(() =>
-      (open ? collapsePanelRef : expandPanelRef).current?.focus(),
+      (open ? collapsePanelRef : expandPanelRef).current?.focus({ preventScroll: true }),
     );
   }, []);
 
@@ -124,14 +129,21 @@ export function usePlanSplitLayout({
     commitPanelDetent("default");
   }, [commitPanelDetent]);
 
+  const handleExpandClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    // A captured pointer can emit a click even after a cancelled drag.
+    if (event.detail === 0 || !suppressExpandClick.current) changePanelVisibility(true);
+  };
+
   const handleResizePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<HTMLElement>) => {
       if (event.button !== 0 || resizeCleanupRef.current) return;
       const stage = stageRef.current;
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       const measuredStageWidth = Math.round(rect.width) || stageWidth;
-      if (!getPanelBounds(measuredStageWidth).canResize) return;
+      const opening = event.currentTarget === expandPanelRef.current;
+      if (!opening && !getPanelBounds(measuredStageWidth).canResize) return;
+      suppressExpandClick.current = false;
 
       event.preventDefault();
       const handleEl = event.currentTarget;
@@ -144,6 +156,8 @@ export function usePlanSplitLayout({
       );
       const grabOffset = event.clientX - rect.left - initialDetent.width;
       const startX = event.clientX;
+      const panel = opening ? stage.querySelector<HTMLElement>(".plan-panel--left") : null;
+      const travel = panel ? panel.offsetLeft + panel.offsetWidth : 0;
       let latest: PanelDragResult = {
         width: initialDetent.width,
         detent: initialDetent,
@@ -162,6 +176,10 @@ export function usePlanSplitLayout({
       document.body.style.cursor = "col-resize";
 
       const cleanup = () => {
+        if (opening) {
+          stage.style.removeProperty("--plan-collapse");
+          delete stage.dataset.revealing;
+        }
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
@@ -185,10 +203,17 @@ export function usePlanSplitLayout({
       const onMove = (moveEvent: PointerEvent) => {
         if (
           moveEvent.pointerId !== pointerId ||
-          (!moved && Math.abs(moveEvent.clientX - startX) < 4)
+          (!moved && Math.abs(moveEvent.clientX - startX) < DRAG_SLOP)
         )
           return;
         moved = true;
+        if (opening) {
+          suppressExpandClick.current = true;
+          const progress = (moveEvent.clientX - startX) / Math.max(1, travel);
+          stage.dataset.revealing = "true";
+          stage.style.setProperty("--plan-collapse", String(1 - Math.min(1, Math.max(0, progress))));
+          return;
+        }
         update(moveEvent.clientX);
         setResizeDrag(latest);
       };
@@ -196,8 +221,14 @@ export function usePlanSplitLayout({
       const onUp = (upEvent: PointerEvent) => {
         if (upEvent.pointerId !== pointerId) return;
         cleanup();
+        if (opening) {
+          const distance = upEvent.clientX - startX;
+          suppressExpandClick.current = moved || Math.abs(distance) >= DRAG_SLOP;
+          if (distance >= REOPEN_DISTANCE) changePanelVisibility(true);
+          return;
+        }
         setResizeDrag(null);
-        if (!moved && Math.abs(upEvent.clientX - startX) < 4) return;
+        if (!moved && Math.abs(upEvent.clientX - startX) < DRAG_SLOP) return;
         update(upEvent.clientX);
         if (latest.edgeCollapse === "panel") {
           changePanelVisibility(false);
@@ -212,6 +243,7 @@ export function usePlanSplitLayout({
         if ("pointerId" in cancelEvent && cancelEvent.pointerId !== pointerId)
           return;
         cleanup();
+        if (opening) suppressExpandClick.current = true;
         setResizeDrag(null);
       };
 
@@ -284,14 +316,13 @@ export function usePlanSplitLayout({
     () =>
       ({
         "--plan-width-target": `${panelWidth}px`,
-        "--map-inset-left":
-          wide && leftOpen
-            ? `calc(min(var(--plan-width), ${panelBounds.maxWidth}px) + 48px)`
-            : "12px",
+        "--map-inset-left": wide
+          ? `calc(12px + (min(var(--plan-width), ${panelBounds.maxWidth}px) + 36px) * (1 - var(--plan-collapse)))`
+          : "12px",
         "--map-inset-right": "12px",
         "--map-zoom-top": "66px",
       }) as CSSProperties,
-    [wide, leftOpen, panelBounds.maxWidth, panelWidth],
+    [wide, panelBounds.maxWidth, panelWidth],
   );
 
   return {
@@ -302,6 +333,7 @@ export function usePlanSplitLayout({
     hideMapRef,
     leftOpen,
     stageWidth,
+    stageHeight,
     resizeDrag,
     activePhoneView,
     setPhoneView,
@@ -314,6 +346,7 @@ export function usePlanSplitLayout({
     openMap,
     handleResizeReset,
     handleResizePointerDown,
+    handleExpandClick,
     handleResizeKeyDown,
     stageStyle,
   };

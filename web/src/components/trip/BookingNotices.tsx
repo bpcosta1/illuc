@@ -77,7 +77,7 @@ export function BookingNotices({
 
       {isLegacyMode && hasSnapshot && (
         <BookingNotice icon={<TicketIcon size={17} />}>
-          Showing confirmation references from plan stops (legacy server compatibility mode).
+          This server only shows booking references from your itinerary.
         </BookingNotice>
       )}
 

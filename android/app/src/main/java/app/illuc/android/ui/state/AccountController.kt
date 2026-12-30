@@ -3,6 +3,7 @@ package app.illuc.android.ui.state
 import app.illuc.android.data.api.ApiError
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.model.MapAppearance
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.repository.IllucRepository
 import app.illuc.android.data.repository.SignInResult
@@ -248,6 +249,10 @@ internal class AccountController(
 
     fun setThemePreference(preference: ThemePreference) {
         repository.setThemePreference(preference)
+    }
+
+    fun setTemperatureUnitPreference(preference: TemperatureUnitPreference) {
+        repository.setTemperatureUnitPreference(preference)
     }
 
     fun setReduceTransparency(enabled: Boolean) {

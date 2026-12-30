@@ -163,7 +163,7 @@ internal fun TripMapControls(
                     }
                 }
             }
-        } else if (planDates.isNotEmpty()) {
+        } else if (activeTab == TripWorkspaceTab.PLAN && planDates.isNotEmpty()) {
             var dayMenuOpen by remember { mutableStateOf(false) }
             val dayLabel = when {
                 visibleDays.size == 1 -> DateTimeFormatting.formatMapDayPill(visibleDays.first().date)

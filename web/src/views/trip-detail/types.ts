@@ -7,6 +7,7 @@ TripStay,
 TripTransport,
 } from "../../api/types";
 import type { ResolvedDayOrigin } from "../../lib/dayOrigin";
+import type { ExploreGapVisit } from "../../lib/exploreGaps";
 import type { Coordinates } from "../../lib/maps";
 
 export type StopEditorState =
@@ -16,6 +17,8 @@ export type StopEditorState =
       defaultCategory?: StopCategory;
       initialLocation?: PinnedLocation;
       initialSavedPlaceId?: string | null;
+      position?: number;
+      gapVisit?: ExploreGapVisit;
     }
   | {
       mode: "edit";

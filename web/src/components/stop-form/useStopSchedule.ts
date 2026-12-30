@@ -31,6 +31,7 @@ interface UseStopScheduleProps {
   scheduleSnapshot: TripSnapshot | undefined;
   mode: "create" | "edit";
   original: StopDraft | null;
+  preferredPosition?: number;
   setDraft: Dispatch<SetStateAction<StopDraft>>;
   setShowExtendedSchedule: Dispatch<SetStateAction<boolean>>;
 }
@@ -47,6 +48,7 @@ export function useStopSchedule({
   scheduleSnapshot,
   mode,
   original,
+  preferredPosition,
   setDraft,
   setShowExtendedSchedule,
 }: UseStopScheduleProps) {
@@ -115,12 +117,12 @@ export function useStopSchedule({
   const startChanged =
     candidate.start != null &&
     JSON.stringify(candidate.start) !== JSON.stringify(initialStop?.start);
-  const position =
+  const position = preferredPosition ?? (
     candidate.start && (startChanged || !sameDay)
       ? chronologicalInsertIndex(others, candidate.start)
       : sameDay
         ? (initialStop?.position ?? others.length)
-        : others.length;
+        : others.length);
   const previewLegs = useCandidateTravel(
     candidate,
     targetDayStops,

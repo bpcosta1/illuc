@@ -21,8 +21,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PrivateTicketEntity::class,
         TripMemberCacheEntity::class,
         TravelLegPreferenceEntity::class,
+        TripWeatherEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -224,6 +225,22 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration8To9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trip_weather` (
+                        `namespaceKey` TEXT NOT NULL,
+                        `tripId` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `fetchedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`namespaceKey`, `tripId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
@@ -237,6 +254,7 @@ abstract class IllucDatabase : RoomDatabase() {
                 migration5To6,
                 migration6To7,
                 migration7To8,
+                migration8To9,
             )
             .build()
     }

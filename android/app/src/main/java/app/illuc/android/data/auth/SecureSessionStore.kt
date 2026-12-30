@@ -8,6 +8,7 @@ import androidx.core.content.edit
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.InstanceRole
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +86,7 @@ class AndroidKeystoreSecretBox(
 interface SessionStore {
     val activeSession: StateFlow<ActiveSession?>
     val themePreference: StateFlow<ThemePreference>
+    val temperatureUnitPreference: StateFlow<TemperatureUnitPreference>
     val mapAppearance: StateFlow<MapAppearance>
     val reduceTransparency: StateFlow<Boolean>
     val autoRoutingEnabled: StateFlow<Boolean>
@@ -96,6 +98,7 @@ interface SessionStore {
     fun saveSession(session: ActiveSession)
     fun clearSession()
     fun setThemePreference(preference: ThemePreference)
+    fun setTemperatureUnitPreference(preference: TemperatureUnitPreference)
     fun setMapAppearance(appearance: MapAppearance)
     fun setReduceTransparency(enabled: Boolean)
     fun setAutoRoutingEnabled(enabled: Boolean)
@@ -130,6 +133,12 @@ class SecureSessionStore(
         ThemePreference.fromStorage(prefs.getString(KEY_THEME, null)),
     )
     override val themePreference: StateFlow<ThemePreference> = _themePreference.asStateFlow()
+
+    private val _temperatureUnitPreference = MutableStateFlow(
+        TemperatureUnitPreference.fromStorage(prefs.getString(KEY_TEMPERATURE_UNIT, null)),
+    )
+    override val temperatureUnitPreference: StateFlow<TemperatureUnitPreference> =
+        _temperatureUnitPreference.asStateFlow()
 
     private val _mapAppearance = MutableStateFlow(
         prefs.getString("map_appearance", null)?.let { stored ->
@@ -206,6 +215,11 @@ class SecureSessionStore(
         _themePreference.value = preference
     }
 
+    override fun setTemperatureUnitPreference(preference: TemperatureUnitPreference) {
+        prefs.edit { putString(KEY_TEMPERATURE_UNIT, preference.storageValue) }
+        _temperatureUnitPreference.value = preference
+    }
+
     override fun setMapAppearance(appearance: MapAppearance) {
         prefs.edit { putString("map_appearance", json.encodeToString(MapAppearance.serializer(), appearance)) }
         _mapAppearance.value = appearance
@@ -257,6 +271,7 @@ class SecureSessionStore(
         private const val PREFS_NAME = "illuc_secure_session_prefs"
         private const val KEY_SESSION_CIPHERTEXT = "session_ciphertext_v1"
         private const val KEY_THEME = "theme_preference"
+        private const val KEY_TEMPERATURE_UNIT = "temperature_unit_preference"
         private const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
         private const val KEY_AUTO_ROUTING = "auto_routing_enabled"
         private const val KEY_LAST_SERVER_URL = "last_server_url"

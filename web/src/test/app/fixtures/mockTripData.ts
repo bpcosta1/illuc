@@ -11,8 +11,10 @@ import type {
   TripMember,
   TripSnapshot,
   TripTransport,
+  TripWeatherResponse,
   UserProfile,
 } from "../../../api/types";
+import type { ExploreResponse } from "../../../api/explore";
 
 export interface MockTripEntry {
   trip: Trip;
@@ -24,6 +26,7 @@ export interface MockTripEntry {
   transports?: TripTransport[];
   members?: TripMember[];
   tripInvitations?: Array<TripInvitationInfo & { token: string }>;
+  weather?: TripWeatherResponse | ((entry: MockTripEntry) => TripWeatherResponse);
 }
 
 export interface MockBackendState {
@@ -44,6 +47,11 @@ export interface MockBackendState {
     tripRole?: "editor" | "viewer";
   };
   geocodingResults?: PinnedLocation[];
+  weatherCapability?: boolean;
+  weatherResponse?: (tripId: string, entry: MockTripEntry) => Response;
+  exploreResponse?: ExploreResponse | ((tripId: string, entry: MockTripEntry, query: URLSearchParams) => ExploreResponse);
+  exploreFailure?: { status: number; code: string; message: string };
+  exploreDismissals?: Map<string, boolean>;
 }
 
 export function jsonResponse(

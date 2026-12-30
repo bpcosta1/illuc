@@ -9,16 +9,22 @@ import type {
   TripSnapshot,
   TripStay,
   TripTransport,
+  TripWeatherResponse,
 } from "../../api/types";
 import type { TripDaySlot } from "../../lib/dates";
 import type { ResolvedDayOrigin } from "../../lib/dayOrigin";
 import type { DayOrigin } from "../../lib/dayOrigins";
+import type { ExploreGapVisit } from "../../lib/exploreGaps";
+import type { ExploreItem } from "../../lib/exploreModel";
 import type { Coordinates } from "../../lib/maps";
 import type { ResolvedTripSearchScope } from "../../lib/searchScope";
 import type { PhoneWorkspaceView } from "../../lib/tripWorkspaceNav";
 import type { TravelLeg } from "../../lib/useDayTravel";
+import { Attribution } from "../maps/Attribution";
 import type { MapCameraSnapshot } from "../maps/MapCanvas";
 import type { TripWrite } from "../maps/tripWrite";
+import { DayWeatherDetailDialog } from "./DayWeatherDetailDialog";
+import { PlanGapExplorePanel } from "./PlanGapExplore";
 import { PlanItinerary } from "./plan-workspace/PlanItinerary";
 import { PlanMapLayer } from "./plan-workspace/PlanMapLayer";
 import { PlanMapCredits, PlanMapFooter } from "./plan-workspace/PlanMapOverlays";
@@ -64,6 +70,10 @@ export interface TripPlanWorkspaceProps {
   onCameraSnapshotChange?: (snapshot: MapCameraSnapshot) => void;
   onSetDates?: () => void;
   onGoToSaved?: () => void;
+  onGoToExplore?: (dayDate: string, afterStopId?: string) => void;
+  onScheduleGapVisit?: (item: ExploreItem, visit: ExploreGapVisit) => void;
+  gapVisitsSaved?: number;
+  onRefreshGap?: () => Promise<TripSnapshot | null>;
   savedScrollTop?: number;
   onScrollTopChange?: (tab: "plan" | "saved", top: number) => void;
   savedFilter?: SavedPlacesFilter;
@@ -124,6 +134,7 @@ export interface TripPlanWorkspaceProps {
   onEditLocation: (stop: ItineraryStop, location?: PinnedLocation) => void;
   onAddLocation: (location: PinnedLocation, dayDate: string) => void;
   onAddedSavedPlace: (day: string) => void;
+  weather?: TripWeatherResponse | null;
 }
 
 export function TripPlanWorkspace(props: TripPlanWorkspaceProps) {
@@ -147,6 +158,9 @@ export function TripPlanWorkspace(props: TripPlanWorkspaceProps) {
     creditsProps,
     mobileSwitchProps,
     dialogsProps,
+    weatherDialogProps,
+    gapPanelProps,
+    gapUnavailableProps,
   } = usePlanWorkspaceController(props);
 
   const panelContent = isSavedMode ? (
@@ -173,9 +187,24 @@ export function TripPlanWorkspace(props: TripPlanWorkspaceProps) {
       />
       <PlanSplitControls {...splitControlsProps} />
       <PlanMapFooter {...footerProps} />
-      <PlanMapCredits {...creditsProps} />
-      <PlanMobileSwitch {...mobileSwitchProps} />
+      {!gapPanelProps?.showingMap && <PlanMapCredits {...creditsProps} />}
+      {(!gapPanelProps || wide) && <PlanMobileSwitch {...mobileSwitchProps} />}
+      {gapPanelProps && (
+        <PlanGapExplorePanel
+          {...gapPanelProps}
+          credits={gapPanelProps.showingMap
+            ? <PlanMapCredits {...creditsProps} embedded />
+            : !wide && <Attribution labels={creditsProps.travelCredits} />}
+        />
+      )}
+      {gapUnavailableProps && (
+        <div className="absolute z-20 bottom-24 left-4 right-4 flex max-w-[26rem] items-center justify-between gap-3 rounded-2xl border border-solid border-divider bg-surface px-4 py-2 text-sm text-text-primary shadow-card" role="status">
+          The visits in this gap changed. Choose another gap to explore.
+          <button type="button" className="min-h-10 rounded-pill border border-solid border-divider bg-surface px-3 text-sm text-text-primary" onClick={gapUnavailableProps.onClose}>Close</button>
+        </div>
+      )}
       <PlanPlaceDialogs {...dialogsProps} />
+      {weatherDialogProps && <DayWeatherDetailDialog {...weatherDialogProps} />}
     </section>
   );
 }

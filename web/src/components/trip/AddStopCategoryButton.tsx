@@ -8,14 +8,14 @@ import {
 import { BedIcon, CompassIcon, PlaneIcon, PlusIcon, UtensilsIcon } from "../Icons";
 
 const addStopCategoryItemClass =
-  "inline-flex items-center gap-[9px] min-h-10.5 px-[11px] py-0 border border-solid border-transparent rounded-[10px] " +
-  "bg-transparent text-text-primary text-[0.84375rem] font-[560] whitespace-nowrap cursor-pointer " +
+  "press-feedback inline-flex items-center gap-2 min-h-12 px-2 py-1 border border-solid border-transparent rounded-[10px] " +
+  "bg-transparent text-text-primary text-[0.84375rem] font-[560] text-left wrap-anywhere cursor-pointer [&>svg]:shrink-0 " +
   "[&:hover]:bg-surface-subtle [&:hover]:border-divider focus-visible:bg-surface-subtle focus-visible:border-divider";
 
 const timelineAddStopBtnClass =
   "timeline-add-stop-btn inline-flex items-center gap-3.5 w-full min-h-12 pt-1.5 pr-3 pb-1.5 pl-0.5 " +
   "border-0 rounded-[14px] bg-transparent text-text-primary text-[0.9375rem] font-semibold text-left " +
-  "cursor-pointer [transition:background_150ms_ease] [&:hover:not(:disabled)]:bg-surface-subtle " +
+  "cursor-pointer [&:hover:not(:disabled)]:bg-surface-subtle " +
   "aria-expanded:bg-surface-subtle [.plan-day-add_&]:w-auto [.plan-day-add_&]:min-h-11.5 [.plan-day-add_&]:gap-1.5 " +
   "[.plan-day-add_&]:rounded-pill [.plan-day-add_&]:bg-action [.plan-day-add_&]:text-on-action " +
   "[.plan-day-add_&]:px-[15px] [.plan-day-add_&]:py-0 [.plan-day-add_&]:whitespace-nowrap [.plan-mobile-add_&]:w-auto " +
@@ -51,11 +51,11 @@ const timelineAddStopCircleClass =
   "[@media_(max-width:_959px)]:[.plan-mobile-add_&_svg]:h-7";
 
 const addStopCategoryPopoverClass =
-  "absolute bottom-[calc(100%_+_6px)] left-0 z-35 w-[min(312px,calc(100vw_-_32px))] p-1.5 border border-solid " +
+  "absolute bottom-[calc(100%_+_6px)] left-0 z-35 max-h-[60dvh] overflow-y-auto overscroll-contain w-[min(312px,calc(100vw_-_32px))] p-1.5 border border-solid " +
   "border-divider rounded-2xl bg-surface shadow-dialog " +
-  "add-stop-category-popover [.plan-day-add_&]:[inset:calc(100%_+_6px)_0_auto_auto] " +
-  "[.plan-day-add_&]:w-[min(260px,calc(100cqw_-_10px))] [@media_(max-width:_959px)]:[.plan-mobile-add_&]:left-auto " +
-  "[@media_(max-width:_959px)]:[.plan-mobile-add_&]:right-0";
+  "add-stop-category-popover @container [.plan-day-add_&]:[inset:calc(100%_+_6px)_0_auto_auto] " +
+  "[.plan-day-add_&]:w-[min(324px,calc(100cqw_-_32px))] [@media_(max-width:_959px)]:[.plan-mobile-add_&]:left-auto " +
+  "[@media_(max-width:_959px)]:[.plan-mobile-add_&]:right-0 [@media_(max-width:_959px)]:[.plan-mobile-add_&]:w-[min(312px,calc(50vw_+_111px))]";
 
 export interface AddStopCategoryButtonProps {
   dayLabel?: string;
@@ -136,7 +136,7 @@ export function AddStopCategoryButton({
   };
 
   return (
-    <div className="relative mt-3 [.plan-day-add_&]:m-0 [.plan-mobile-add_&]:m-0" ref={rootRef}>
+    <div className="relative mt-3 has-[[aria-expanded=true]]:z-20 [.plan-day-add_&]:m-0 [.plan-mobile-add_&]:m-0" ref={rootRef}>
       <button
         ref={triggerRef}
         type="button"
@@ -162,7 +162,7 @@ export function AddStopCategoryButton({
           <div className="px-2.5 pt-[5px] pb-[7px] text-[0.75rem] font-[620] text-text-secondary">
             {dayLabel ? `Add to ${dayLabel}` : "What are you adding?"}
           </div>
-          <div className="grid grid-cols-2 gap-1">
+          <div className="grid grid-cols-1 gap-1 @min-[300px]:grid-cols-2">
             {ADD_TRIP_CHOICES.map((choice) => (
               <button
                 key={choice}

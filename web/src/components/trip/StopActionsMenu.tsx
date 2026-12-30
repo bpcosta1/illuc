@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type MouseEvent } from "react";
 import type { ItineraryStop, TripBooking } from "../../api/types";
+import { useFloatingMenu } from "../../lib/useFloatingMenu";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import {
   CheckIcon,
@@ -64,6 +65,20 @@ export function StopActionsMenu({
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const [copied, setCopied] = useState<string>();
+  const [open, setOpen] = useState(false);
+
+  const triggerRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const topLayer = typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.showPopover === "function";
+  const position = useFloatingMenu({
+    open,
+    triggerRef,
+    menuRef,
+    align: "end",
+    fixed: topLayer,
+    onClose: () => ref.current?.removeAttribute("open"),
+  });
+
   const bookings = linkedBookings?.length ? linkedBookings : stop.bookings;
   const addresses = [
     { label: stop.arrivalLocation ? "Copy departure address" : "Copy address", value: stop.location?.address },
@@ -97,14 +112,23 @@ export function StopActionsMenu({
     <details
       className={`${stopActionsMenuClass} [&:not(.plan-reading_*)_summary_svg]:[transform:rotate(90deg)]`}
       ref={ref}
-      onToggle={(event) => {
-        const menu = event.currentTarget;
-        if (!menu.open) return;
-        const scroller = menu.closest(".plan-reading");
-        const bounds = menu.getBoundingClientRect();
-        const available = scroller?.getBoundingClientRect();
-        menu.toggleAttribute("data-open-above", Boolean(available && available.bottom - bounds.bottom < bounds.top - available.top));
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          event.currentTarget.open = false;
+        }
       }}
+      onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const expanded = event.currentTarget.open;
+        setOpen(expanded);
+        // Keep native disclosure semantics and tab order while escaping the
+        // itinerary's scroll clipping, especially on short landscape screens.
+        if (topLayer) {
+          if (expanded) menuRef.current?.showPopover();
+          else menuRef.current?.hidePopover();
+        }
+      }}
+      data-open-above={position?.placement === "top" || undefined}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !ref.current?.open) return;
         event.preventDefault();
@@ -113,6 +137,7 @@ export function StopActionsMenu({
       }}
     >
       <summary
+        ref={triggerRef}
         role="button"
         className={planIconBtnClass}
         aria-label={`More actions for ${stop.title}`}
@@ -120,7 +145,14 @@ export function StopActionsMenu({
       >
         <MoreIcon size={17} />
       </summary>
-      <div className={stopActionsPopoverClass} role="group" aria-label={`Actions for ${stop.title}`}>
+      <div
+        ref={menuRef}
+        popover={topLayer ? "manual" : undefined}
+        className={stopActionsPopoverClass}
+        style={position?.style}
+        role="group"
+        aria-label={`Actions for ${stop.title}`}
+      >
         {linkedBookings && <span className="sr-only" role="status">{copied && "Copied to clipboard"}</span>}
         {bookingId && !linkedBookings && onOpenBooking && (
           <button

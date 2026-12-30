@@ -26,8 +26,9 @@ internal class MapService(
     private val trips: TripService?,
     private val clock: Clock,
     private val http: MapProviderHttp = MapProviderHttp(clock),
+    weatherEnabled: Boolean = false,
 ) : AutoCloseable {
-    val config = configuration.publicConfig()
+    val config = configuration.publicConfig(weatherEnabled)
     val geocoder: GeocodingProvider? = configuration.geocoder?.let {
         when (it.kind) {
             ProviderKind.OSM_PHOTON -> OsmPhotonProvider(it, http)
@@ -51,6 +52,7 @@ internal class MapService(
     }
     private val sessions = LinkedHashMap<UUID, SessionBudget>(16, 0.75f, true)
     private data class SessionBudget(val bucket: MapTokenBucket, var lastUse: Long)
+    private val explore = ExploreDiscovery(places, enricher, clock, ::checkBudget)
 
     @Synchronized
     fun checkBudget(sessionId: UUID) {
@@ -230,6 +232,8 @@ internal class MapService(
             },
         )
     }
+
+    suspend fun discoverExplorePlaces(center: Coordinates, sessionId: UUID): ExplorePlaceDiscovery = explore.discover(center, sessionId)
 
     private fun mergeDirectEnrichment(base: Location, enriched: Location): Location {
         val incoming = enriched.metadata?.enrichment ?: return base

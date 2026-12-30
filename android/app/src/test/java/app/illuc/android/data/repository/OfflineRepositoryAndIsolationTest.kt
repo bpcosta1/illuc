@@ -502,6 +502,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration5To6,
                     IllucDatabase.migration6To7,
                     IllucDatabase.migration7To8,
+                    IllucDatabase.migration8To9,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -550,7 +551,13 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV5 = Room.databaseBuilder(context, IllucDatabase::class.java, v4Name)
-                    .addMigrations(IllucDatabase.migration4To5, IllucDatabase.migration5To6, IllucDatabase.migration6To7, IllucDatabase.migration7To8)
+                    .addMigrations(
+                        IllucDatabase.migration4To5,
+                        IllucDatabase.migration5To6,
+                        IllucDatabase.migration6To7,
+                        IllucDatabase.migration7To8,
+                        IllucDatabase.migration8To9,
+                    )
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -596,7 +603,12 @@ class OfflineRepositoryAndIsolationTest {
                 }
 
                 val migratedV6 = Room.databaseBuilder(context, IllucDatabase::class.java, v5Name)
-                    .addMigrations(IllucDatabase.migration5To6, IllucDatabase.migration6To7, IllucDatabase.migration7To8)
+                    .addMigrations(
+                        IllucDatabase.migration5To6,
+                        IllucDatabase.migration6To7,
+                        IllucDatabase.migration7To8,
+                        IllucDatabase.migration8To9,
+                    )
                     .allowMainThreadQueries()
                     .build()
                 try {
@@ -656,7 +668,11 @@ class OfflineRepositoryAndIsolationTest {
                 sqlite.version = 6
             }
             val migrated = Room.databaseBuilder(context, IllucDatabase::class.java, name)
-                .addMigrations(IllucDatabase.migration6To7, IllucDatabase.migration7To8)
+                .addMigrations(
+                    IllucDatabase.migration6To7,
+                    IllucDatabase.migration7To8,
+                    IllucDatabase.migration8To9,
+                )
                 .allowMainThreadQueries()
                 .build()
             try {

@@ -5,6 +5,7 @@ import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.repository.IllucRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -16,17 +17,25 @@ internal class TripWorkspaceController(
     private val selectedTripIdFlow: MutableStateFlow<String?>,
     private val dayRoutes: DayRoutesController,
 ) {
+    private var weatherRefreshJob: Job? = null
+    private var weatherRefreshTripId: String? = null
+
     // --- Navigation & Sync ---
 
     fun selectTrip(tripId: String?) {
         if (selectedTripIdFlow.value != tripId) {
             dayRoutes.clearRouteState()
+            weatherRefreshJob?.cancel()
+            weatherRefreshJob = null
+            weatherRefreshTripId = null
         }
         selectedTripIdFlow.value = tripId
         uiState.update {
             it.copy(
                 selectedTripId = tripId,
                 selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
+                tripWeather = it.tripWeather?.takeIf { weather -> weather.tripId == tripId },
+                tripExplore = it.tripExplore.takeIf { explore -> explore.requestKey?.tripId == tripId } ?: TripExploreUiState(),
                 selectedDayFilter = null,
                 activeWorkspaceTab = TripWorkspaceTab.PLAN,
                 mapModeActive = false,
@@ -47,7 +56,7 @@ internal class TripWorkspaceController(
             )
         }
         if (tripId != null && uiState.value.isOnline) {
-            refreshSelectedTrip()
+            refreshSelectedTrip(forceWeather = false)
         }
     }
 
@@ -107,7 +116,7 @@ internal class TripWorkspaceController(
         }
     }
 
-    fun refreshSelectedTrip() {
+    fun refreshSelectedTrip(forceWeather: Boolean = true) {
         val tripId = uiState.value.selectedTripId ?: return
         if (uiState.value.activeSession == null) return
         scope.launch {
@@ -135,6 +144,7 @@ internal class TripWorkspaceController(
                                 isRefreshingSelectedTrip = false,
                                 selectedTripId = if (it.selectedTripId == tripId) null else it.selectedTripId,
                                 selectedTripSnapshot = if (it.selectedTripId == tripId) null else it.selectedTripSnapshot,
+                                tripWeather = if (it.selectedTripId == tripId) null else it.tripWeather,
                                 tripMapOpen = if (it.selectedTripId == tripId) false else it.tripMapOpen,
                                 tripEditor = null,
                                 stopEditor = null,
@@ -154,6 +164,24 @@ internal class TripWorkspaceController(
                     }
                 }
             }
+        }
+        if (uiState.value.isOnline && uiState.value.mapsConfig?.capabilities?.weather == true) {
+            refreshSelectedTripWeather(force = forceWeather)
+        }
+    }
+
+    fun refreshSelectedTripWeather(force: Boolean = false) {
+        val state = uiState.value
+        val tripId = state.selectedTripId ?: return
+        if (state.activeSession == null || !state.isOnline) return
+        if (state.mapsConfig?.capabilities?.weather != true) return
+        if (!force && weatherRefreshJob?.isActive == true && weatherRefreshTripId == tripId) return
+        if (force) {
+            weatherRefreshJob?.cancel()
+        }
+        weatherRefreshTripId = tripId
+        weatherRefreshJob = scope.launch {
+            repository.refreshTripWeather(tripId, force = force)
         }
     }
 }

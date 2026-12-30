@@ -110,19 +110,19 @@ export function Modal({
     >
       <div
         ref={panelRef}
-        className={`modal-panel w-full max-h-[94vh] bg-surface text-text-primary border border-solid border-divider rounded-t-surface rounded-b-none shadow-dialog flex flex-col overflow-hidden min-[640px]:rounded-surface min-[640px]:max-h-[90vh] ${modalPanelSizeClasses[size]} ${classes?.panel ?? ""}`}
+        className={`modal-panel w-full max-h-[94dvh] bg-surface text-text-primary border border-solid border-divider rounded-t-surface rounded-b-none shadow-dialog flex flex-col overflow-hidden min-[640px]:rounded-surface min-[640px]:max-h-[90dvh] ${modalPanelSizeClasses[size]} ${classes?.panel ?? ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
         <div
-          className={`flex items-start justify-between gap-3 pt-[18px] px-[22px] pb-3.5 border-b [border-bottom-style:solid] border-b-divider ${classes?.header ?? ""}`}
+          className={`flex items-start justify-between gap-3 pt-4 px-4 sm:px-6 pb-3.5 border-b [border-bottom-style:solid] border-b-divider ${classes?.header ?? ""}`}
         >
           <div className="min-w-0">
             <h2
               id={titleId}
-              className={`m-0 text-[1.125rem] leading-[1.28] tracking-[-0.025em] font-bold ${classes?.title ?? ""}`}
+              className={`m-0 wrap-anywhere text-[1.125rem] leading-[1.28] tracking-[-0.025em] font-bold ${classes?.title ?? ""}`}
             >
               {title}
             </h2>
@@ -134,7 +134,7 @@ export function Modal({
           </div>
           <button
             type="button"
-            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] p-0 border border-solid border-transparent rounded-[10px] -mt-0.5 -mr-1 bg-transparent text-text-secondary [transition:background-color_var(--transition-fast),color_var(--transition-fast)] enabled:[&:hover]:bg-surface-subtle enabled:[&:hover]:text-text-primary"
+            className="inline-flex items-center justify-center size-12 flex-none p-0 border border-solid border-transparent rounded-[10px] -mt-2 -mr-2 bg-transparent text-text-secondary [transition:background-color_var(--transition-fast),color_var(--transition-fast)] enabled:[&:hover]:bg-surface-subtle enabled:[&:hover]:text-text-primary"
             onClick={() => onCloseRef.current()}
             aria-label="Close dialog"
           >
@@ -143,13 +143,13 @@ export function Modal({
         </div>
         <div
           ref={bodyRef}
-          className="modal-body flex-1 overflow-y-auto px-[22px] py-[18px] [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent]"
+          className="modal-body flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5 [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent]"
         >
           {children}
         </div>
         {footer && (
           <div
-            className={`px-[22px] py-3.5 border-t [border-top-style:solid] border-t-divider bg-surface [&_.btn]:min-h-9.5 [&_.btn]:px-4 [&_.btn]:py-0 [&_.btn]:text-[0.84375rem] ${classes?.footer ?? ""}`}
+            className={`px-4 sm:px-6 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] border-t [border-top-style:solid] border-t-divider bg-surface [&_.btn]:min-h-12 [&_.btn]:px-4 [&_.btn]:py-0 [&_.btn]:text-[0.84375rem] ${classes?.footer ?? ""}`}
           >
             {footer}
           </div>

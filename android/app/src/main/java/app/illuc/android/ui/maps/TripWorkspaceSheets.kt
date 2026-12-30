@@ -12,6 +12,7 @@ import app.illuc.android.data.model.TicketWithOfflineState
 import app.illuc.android.data.model.TripBooking
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
+import app.illuc.android.ui.components.DayWeatherSheet
 import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
 import app.illuc.android.ui.screens.AddTripEventDialog
 import app.illuc.android.ui.screens.BookingDetailSheet
@@ -275,6 +276,21 @@ internal fun TripWorkspaceSheets(
                 onDeleteTicket = { ticket -> viewModel.deleteTicket(ticket) },
                 onCopiedFeedback = viewModel::showNotice,
                 onDismiss = { sheets.selectedBookingDetailId = null },
+            )
+        }
+    }
+
+    sheets.selectedWeatherDate?.let { weatherDate ->
+        val tripWeather = uiState.tripWeather?.takeIf { it.tripId == snapshot.trip.id }
+        val dayWeather = tripWeather?.days?.firstOrNull { it.date == weatherDate }
+        if (tripWeather == null || dayWeather == null) {
+            sheets.selectedWeatherDate = null
+        } else {
+            DayWeatherSheet(
+                dayWeather = dayWeather,
+                tripWeather = tripWeather,
+                unitPreference = uiState.temperatureUnitPreference,
+                onDismiss = { sheets.selectedWeatherDate = null },
             )
         }
     }

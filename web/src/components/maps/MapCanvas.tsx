@@ -63,7 +63,13 @@ export interface MapCanvasControls {
   midtown: (close: boolean) => void;
 }
 
-export type MapLines = FeatureCollection<LineString, { color: string; casing: string; offset: number }>;
+export type MapLines = FeatureCollection<LineString, {
+  color: string;
+  casing: string;
+  offset: number;
+  pairKey?: string;
+  dashed?: boolean;
+}>;
 
 interface MapCanvasProps {
   styleUrl: string;
@@ -74,6 +80,7 @@ interface MapCanvasProps {
   selected?: string;
   focus?: { point: Coordinates };
   fitKey: string;
+  fitWithPadding?: boolean;
   initialCenter?: Coordinates | null;
   initialCamera?: MapCameraSnapshot | null;
   cameraPadding?: CameraPadding;
@@ -105,14 +112,21 @@ function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
+function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding, allowPinLabels = false) {
   if (!points.length) return;
   const extent = pinExtent(points);
   if (extent[0][0] === extent[1][0] && extent[0][1] === extent[1][1]) {
     map.jumpTo({ center: points[0], zoom: 14, padding });
   } else {
     // setPadding already reserves the panels. fitBounds padding is additive.
-    map.fitBounds(extent, { maxZoom: 15, duration: 0 });
+    const canvas = map.getCanvas();
+    const horizontal = allowPinLabels ? Math.max(0, Math.min(42, (canvas.clientWidth - padding.left - padding.right - 120) / 2)) : 0;
+    const vertical = allowPinLabels ? Math.max(0, Math.min(22, (canvas.clientHeight - padding.top - padding.bottom - 100) / 2)) : 0;
+    map.fitBounds(extent, {
+      maxZoom: 15,
+      duration: 0,
+      padding: { left: horizontal, right: horizontal, top: vertical, bottom: vertical },
+    });
   }
 }
 
@@ -742,13 +756,14 @@ export function MapCanvas(props: MapCanvasProps) {
           const rightSpace = rightEdge - x;
           const leftSpace = x - leftEdge;
           button.classList.toggle("map-marker--label-left", rightSpace < labelWidth && leftSpace > rightSpace);
-          const roomForLabels = zoom >= globeTransitionStartZoom && rightEdge - leftEdge >= 440;
+          const roomForLabels = zoom >= globeTransitionStartZoom && visibleWidth >= 440 && visibleHeight >= 180;
           const roomForLandmarkLabels = zoom >= 10.2 && rightEdge - leftEdge >= 260;
           const nonLandmarkCount = pins.filter((item) => item.variant !== "landmark").length;
           const showItineraryLabel = zoom >= globeTransitionStartZoom && itineraryLabels && nonLandmarkCount <= 7 && x > leftEdge &&
             x < rightEdge && Math.max(leftSpace, rightSpace) >= labelWidth;
           button.dataset.name =
             !clustered &&
+            visibleHeight >= 100 &&
             (isSelected ||
               (isLandmark && roomForLandmarkLabels) ||
               (!isPoi && !isLandmark && (itineraryLabels ? showItineraryLabel : roomForLabels && nonLandmarkCount <= 5)) ||
@@ -880,6 +895,7 @@ export function MapCanvas(props: MapCanvasProps) {
               "line-color": ["get", casing ? "casing" : "color"],
               "line-width": casing ? 6.5 : 4,
               "line-offset": ["get", "offset"],
+              "line-dasharray": ["case", ["boolean", ["get", "dashed"], false], ["literal", [1.5, 1.6]], ["literal", [1, 0]]],
             },
           });
         }
@@ -1090,18 +1106,41 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
-    map.setPadding({ top: padTop, bottom: padBottom, left: padLeft, right: padRight });
+    const padding = { top: padTop, bottom: padBottom, left: padLeft, right: padRight };
+    const current = map.getPadding();
+    const movingDivider = current.left !== padLeft && current.top === padTop &&
+      current.bottom === padBottom && current.right === padRight;
+    if (!movingDivider || prefersReducedMotion()) {
+      map.setPadding(padding);
+      return;
+    }
+
+    // Keep the map's center moving with the panel instead of jumping on click.
+    map.easeTo({ padding, duration: 230, easing: (t) => 1 - (1 - t) ** 4 });
+    const settlePadding = () => {
+      // A pan or Fit pins can interrupt the animation partway through.
+      if (map.getPadding().left !== padLeft) map.setPadding(padding);
+    };
+    map.once("moveend", settlePadding);
+    return () => { map.off("moveend", settlePadding); };
   }, [phase, padTop, padBottom, padLeft, padRight]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
+    const state = stateRef.current;
     if (skipNextFitRef.current) {
       skipNextFitRef.current = false;
       restoreCameraRef.current = false;
-      return;
+      if (!state.fitWithPadding) return;
     }
-    fit(map, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
+    const padding = state.cameraPadding ?? defaultPadding;
+    if (state.fitWithPadding) {
+      // Fit against the final panel edges, including when a padding transition just started.
+      map.stop();
+      map.setPadding(padding);
+    }
+    fit(map, mapExtent(state), padding, state.fitWithPadding);
   }, [phase, fitKey]);
 
   useEffect(() => {

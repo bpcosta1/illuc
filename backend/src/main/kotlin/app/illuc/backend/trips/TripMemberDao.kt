@@ -137,12 +137,21 @@ internal object TripMemberDao {
         }
     }
 
-    fun deleteTripMember(conn: Connection, tripId: UUID, userId: UUID): Boolean = conn.prepareStatement(
-        "DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?",
-    ).use { stmt ->
-        stmt.setObject(1, tripId)
-        stmt.setObject(2, userId)
-        stmt.executeUpdate() > 0
+    fun deleteTripMember(conn: Connection, tripId: UUID, userId: UUID): Boolean {
+        conn.prepareStatement(
+            "DELETE FROM trip_explore_dismissals WHERE trip_id = ? AND user_id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, userId)
+            stmt.executeUpdate()
+        }
+        return conn.prepareStatement(
+            "DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, userId)
+            stmt.executeUpdate() > 0
+        }
     }
 
     fun transferTripOwnership(

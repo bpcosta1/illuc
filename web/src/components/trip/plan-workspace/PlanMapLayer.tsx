@@ -35,6 +35,8 @@ interface PlanMapLayerProps {
   pins: MapPin[];
   defaultFitPins: MapPin[];
   lines: MapLines;
+  gapPinId?: string;
+  gapFitKey?: string;
   resolvedScope: ResolvedTripSearchScope;
   destination: Coordinates | null;
   initialCamera: MapCameraSnapshot | null | undefined;
@@ -82,6 +84,8 @@ export function PlanMapLayer({
   pins,
   defaultFitPins,
   lines,
+  gapPinId,
+  gapFitKey,
   resolvedScope,
   destination,
   initialCamera,
@@ -122,7 +126,7 @@ export function PlanMapLayer({
       {/* Full-bleed Map Layer */}
       {mapOpen && (
         <div
-          className="plan-map-layer absolute inset-0 [&_.map-viewport]:absolute [&_.map-viewport]:inset-0 [&_.map-viewport]:h-full [&_.map-viewport]:m-0 [&_.map-viewport]:rounded-none [&_.map-viewport_.map-fallback]:pl-[var(--map-inset-left,24px)] [&_.map-viewport_.map-fallback]:pr-[var(--map-inset-right,24px)]"
+          className={`plan-map-layer absolute inset-0 [&_.map-viewport]:absolute [&_.map-viewport]:inset-0 [&_.map-viewport]:h-full [&_.map-viewport]:m-0 [&_.map-viewport]:rounded-none [&_.map-viewport_.map-fallback]:pl-[var(--map-inset-left,24px)] [&_.map-viewport_.map-fallback]:pr-[var(--map-inset-right,24px)] ${gapPinId ? "[&_.map-marker--selected_.map-poi-pin-body]:fill-[var(--pin-color)]" : ""}`}
           inert={!showMapControls}
         >
           {mapVisible ? (
@@ -153,10 +157,11 @@ export function PlanMapLayer({
               fitKey={
                 isSavedMode
                   ? `saved:${activeSavedFilter}:${activeSavedSearch}:${filteredSavedEntries.map((e) => e.place.id).join(",")}`
-                  : `${mapDayIds.join(",")}:${basePins.length > 0}`
+                  : gapFitKey ?? `${mapDayIds.join(",")}:${basePins.length > 0}`
               }
+              fitWithPadding={Boolean(gapFitKey)}
               selected={
-                place
+                gapPinId ?? (place
                   ? selectedSavedPlace
                     ? pins.find(
                         (pin) =>
@@ -175,14 +180,16 @@ export function PlanMapLayer({
                               occ.id === selection.stopId,
                           ),
                       )?.id
-                    : undefined
+                    : undefined)
               }
-              focus={placeFocus ?? selection}
+              focus={gapPinId ? undefined : placeFocus ?? selection}
               pinMode={pinMode || Boolean(locatingStop)}
               selectPoiInPinMode={pinMode || Boolean(locatingStop)}
               basemapAttribution={style?.attribution}
               onPin={dropPin}
-              onSelect={selectPin}
+              onSelect={(id) => {
+                if (id !== gapPinId) selectPin(id);
+              }}
               onSelectMapPoi={selectMapPoi}
               onBackgroundClick={handleMapBackgroundClick}
               onRetry={() => {

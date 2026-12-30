@@ -29,6 +29,7 @@ interface TripPlanningDialogsProps {
   maps: ReturnType<typeof useMapsConfig>;
   stopEditorSearchScope: ResolvedTripSearchScope | undefined;
   setStopEditor: Dispatch<SetStateAction<StopEditorState | null>>;
+  onGapVisitSaved: () => void;
   openBooking: (bookingId: string, stopId?: string) => void;
   setMovingStop: Dispatch<SetStateAction<MoveStopState | null>>;
   selection: StopSelection | undefined;
@@ -59,6 +60,7 @@ export function TripPlanningDialogs({
   maps,
   stopEditorSearchScope,
   setStopEditor,
+  onGapVisitSaved,
   openBooking,
   setMovingStop,
   selection,
@@ -88,7 +90,7 @@ export function TripPlanningDialogs({
           tripBookings={snapshot.bookings ?? []}
           estimatePreviewLegs={travel.estimatePreviewLegs}
           onTravelPreferenceSaved={
-            online && canEdit ? applySnapshot : undefined
+            online && canEdit && !(stopEditor.mode === "create" && stopEditor.gapVisit) ? applySnapshot : undefined
           }
           travelPreferences={snapshot.travelLegPreferences}
           mode={stopEditor.mode}
@@ -110,6 +112,10 @@ export function TripPlanningDialogs({
               ? stopEditor.initialSavedPlaceId
               : undefined
           }
+          initialPosition={
+            stopEditor.mode === "create" ? stopEditor.position : undefined
+          }
+          gapVisit={stopEditor.mode === "create" ? stopEditor.gapVisit : undefined}
           revealCoordinates={
             stopEditor.mode === "edit" && stopEditor.showCoordinates
           }
@@ -124,6 +130,7 @@ export function TripPlanningDialogs({
           onMoveStop={(stop) => setMovingStop({ stop })}
           onSaved={(updated, savedStop) => {
             setStopEditor(null);
+            if (stopEditor.mode === "create" && stopEditor.gapVisit) onGapVisitSaved();
             applySnapshot(updated);
             if (
               stopEditor.initialLocation ||

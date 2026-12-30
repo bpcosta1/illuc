@@ -56,6 +56,7 @@ data class MapCapabilities(
     val manualPins: Boolean = false,
     val savedPlaces: Boolean = false,
     val savedRoutes: Boolean = false,
+    val weather: Boolean = false,
 )
 
 enum class ExploreCategory(val value: String, val label: String) {

@@ -83,6 +83,14 @@ private fun formatWebsiteHost(url: String): String = runCatching {
     URI(url).host?.removePrefix("www.") ?: "Website"
 }.getOrDefault("Website")
 
+@Composable
+internal fun rememberPlaceImage(url: String?, online: Boolean): ImageBitmap? {
+    val source = url?.takeIf { online }
+    var bitmap by remember(source) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(source) { bitmap = source?.let { PlaceImageCache.load(it) } }
+    return bitmap
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlaceEnrichmentSection(
@@ -92,12 +100,7 @@ internal fun PlaceEnrichmentSection(
 ) {
     if (enrichment == null) return
     val uriHandler = LocalUriHandler.current
-    val imageUrl = enrichment.imageUrl?.takeIf { online }
-    var imageBitmap by remember(imageUrl) { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(imageUrl) {
-        imageBitmap = if (imageUrl != null) PlaceImageCache.load(imageUrl) else null
-    }
+    val imageBitmap = rememberPlaceImage(enrichment.imageUrl, online)
 
     val wheelchairLabel = formatWheelchairLabel(enrichment.wheelchair)
     val facts = listOfNotNull(

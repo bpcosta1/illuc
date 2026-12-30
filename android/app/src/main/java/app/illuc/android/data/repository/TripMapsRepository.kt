@@ -10,6 +10,7 @@ import app.illuc.android.data.api.WriteSavedPlace
 import app.illuc.android.data.local.IllucDao
 import app.illuc.android.data.local.MapsConfigEntity
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.ExploreResponse
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.TripSnapshot
@@ -62,6 +63,20 @@ internal class TripMapsRepository(
 
     suspend fun lookupLocations(lookup: MapLookup, parameters: Map<String, String>) = providerCall {
         apiClient.lookupLocations(it, lookup, parameters)
+    }
+
+    suspend fun getTripExplore(
+        tripId: String,
+        date: String? = null,
+        afterStopId: String? = null,
+        beforeStopId: String? = null,
+        rainy: Boolean = false,
+    ): ApiResult<ExploreResponse> = mapsCall {
+        apiClient.getTripExplore(it, tripId, date, afterStopId, beforeStopId, rainy)
+    }
+
+    suspend fun setTripExploreDismissal(tripId: String, key: String, dismissed: Boolean): ApiResult<Unit> = mapsCall {
+        apiClient.setTripExploreDismissal(it, tripId, key, dismissed)
     }
 
     suspend fun getPlaceDetail(

@@ -10,6 +10,7 @@ import type {
   TripSnapshot,
 } from "../../api/types";
 import type { BookingDraft, StopDraft } from "../../lib/drafts";
+import type { ExploreGapVisit } from "../../lib/exploreGaps";
 import type { Coordinates } from "../../lib/maps";
 import type { ResolvedTripSearchScope } from "../../lib/searchScope";
 import type { EstimatePreviewLegs } from "../../lib/useDayTravel";
@@ -29,6 +30,8 @@ export interface StopFormModalProps {
   initialStop?: ItineraryStop;
   initialLocation?: PinnedLocation;
   initialSavedPlaceId?: string | null;
+  initialPosition?: number;
+  gapVisit?: ExploreGapVisit;
   revealCoordinates?: boolean;
   mapsConfig?: MapsConfig;
   searchBias?: Coordinates | null;

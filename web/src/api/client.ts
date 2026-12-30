@@ -1,5 +1,10 @@
 import type { paths } from "./generated";
 import type {
+  ExploreDismissal,
+  ExploreQuery,
+  ExploreResponse,
+} from "./explore";
+import type {
   AcceptInvitationRequest,
   AcceptInvitationResponse,
   AcceptTripInvitationResponse,
@@ -32,6 +37,7 @@ import type {
   TripInvitationPreview,
   TripMember,
   TripMembersResponse,
+  TripWeatherResponse,
   UpdateAccountRequest,
   UpdateTripMemberRequest,
   UserDirectoryResponse,
@@ -293,6 +299,33 @@ export function createApiClient(config: ApiClientConfig) {
   }
 
   return {
+    getTripExplore(
+      tripId: string,
+      query: ExploreQuery = {},
+      signal?: AbortSignal,
+    ): Promise<ExploreResponse> {
+      const params = new URLSearchParams();
+      if (query.date) params.set("date", query.date);
+      if (query.afterStopId) params.set("afterStopId", query.afterStopId);
+      if (query.beforeStopId) params.set("beforeStopId", query.beforeStopId);
+      if (query.rainy !== undefined) params.set("rainy", String(query.rainy));
+      const suffix = params.size ? `?${params.toString()}` : "";
+      return requestJson(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/explore${suffix}`,
+        { signal },
+      );
+    },
+
+    setTripExploreDismissal(
+      tripId: string,
+      body: ExploreDismissal,
+    ): Promise<void> {
+      return rawRequest(`/api/v1/trips/${encodeURIComponent(tripId)}/explore/dismissal`, {
+        method: "PUT",
+        body,
+      }).then(() => undefined);
+    },
+
     getMapsConfig(signal?: AbortSignal): Promise<MapsConfig> {
       return requestJson("/api/v1/maps/config", { signal });
     },
@@ -632,6 +665,16 @@ export function createApiClient(config: ApiClientConfig) {
       }
       const snapshot = (await response.json()) as TripSnapshot;
       return { notModified: false, snapshot, etag };
+    },
+
+    getTripWeather(
+      tripId: string,
+      options?: { signal?: AbortSignal },
+    ): Promise<TripWeatherResponse> {
+      return requestJson<TripWeatherResponse>(
+        `/api/v1/trips/${encodeURIComponent(tripId)}/weather`,
+        { signal: options?.signal },
+      );
     },
 
     updateTrip(tripId: string, payload: UpdateTripRequest): Promise<TripSnapshot> {

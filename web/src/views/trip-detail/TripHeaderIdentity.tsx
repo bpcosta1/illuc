@@ -53,7 +53,7 @@ export function TripHeaderIdentity({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 min-[1240px]:flex-auto">
             <h1
               id="trip-heading"
-              className={`m-0 min-w-0 font-bold tracking-[-0.03em] text-text-primary [overflow-wrap:anywhere] ${floatingHeader ? "text-[1.375rem] leading-[1.1] [@media(max-width:360px)]:text-[1.125rem]" : "text-[1.0625rem] leading-tight [@media(max-width:520px)]:text-[1rem]"}`}
+              className={`m-0 min-w-0 font-bold tracking-[-0.03em] text-text-primary [overflow-wrap:anywhere] ${floatingHeader ? "text-[1.375rem] leading-[1.1] [@media(max-width:480px)]:text-[1.125rem]" : "text-[1.0625rem] leading-tight [@media(max-width:520px)]:text-[1rem]"}`}
             >
               <button
                 type="button"

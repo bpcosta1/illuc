@@ -36,6 +36,8 @@ internal class IllucStateObservers(
                             trips = emptyList(),
                             selectedTripId = null,
                             selectedTripSnapshot = null,
+                            tripWeather = null,
+                            tripExplore = TripExploreUiState(),
                             selectedDayFilter = null,
                             activeWorkspaceTab = TripWorkspaceTab.PLAN,
                             mapModeActive = false,
@@ -82,6 +84,12 @@ internal class IllucStateObservers(
         scope.launch {
             repository.themePreference.collect { pref ->
                 uiState.update { it.copy(themePreference = pref) }
+            }
+        }
+
+        scope.launch {
+            repository.temperatureUnitPreference.collect { pref ->
+                uiState.update { it.copy(temperatureUnitPreference = pref) }
             }
         }
 
@@ -190,6 +198,19 @@ internal class IllucStateObservers(
                 .collect { (tripId, members) ->
                     uiState.update { state ->
                         if (state.selectedTripId == tripId) state.copy(tripMembersCache = members) else state
+                    }
+                }
+        }
+
+        scope.launch {
+            selectedTripIdFlow
+                .flatMapLatest { tripId ->
+                    if (tripId == null) flowOf(null to null)
+                    else repository.observeTripWeather(tripId).map { tripId to it }
+                }
+                .collect { (tripId, weather) ->
+                    uiState.update { state ->
+                        if (state.selectedTripId == tripId) state.copy(tripWeather = weather) else state
                     }
                 }
         }

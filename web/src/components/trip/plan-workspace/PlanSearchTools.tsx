@@ -150,7 +150,7 @@ export function PlanSearchTools({
     <>
       {mapOpen && (
         <div
-          className={`${planTopBarSlotClass} ${wide && !leftOpen ? "plan-top-bar-slot--inset" : ""}`}
+          className={planTopBarSlotClass}
           hidden={!showMapControls}
         >
           <div className={planSearchToolsClass}>

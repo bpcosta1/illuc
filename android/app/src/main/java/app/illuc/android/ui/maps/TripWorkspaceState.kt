@@ -31,6 +31,12 @@ internal class TripWorkspaceState(
     savedFilter: MutableState<SavedFilterSelection>,
     savedSearchQuery: MutableState<String>,
     bookingsFilter: MutableState<BookingsFilter>,
+    exploreDate: MutableState<String?>,
+    exploreAfterStopId: MutableState<String?>,
+    exploreBeforeStopId: MutableState<String?>,
+    selectedExploreKey: MutableState<String?>,
+    exploreFilters: MutableState<Set<ExploreFilter>>,
+    val gap: ExploreGapState,
     tabBackStack: MutableState<List<TripWorkspaceTab>>,
     visibleMapDates: MutableState<List<String>?>,
     showRoutes: MutableState<Boolean>,
@@ -38,6 +44,7 @@ internal class TripWorkspaceState(
     val planDateStripState: LazyListState,
     val savedListState: LazyListState,
     val bookingsListState: LazyListState,
+    val exploreListState: LazyListState,
 ) {
     var selectedDayDate by selectedDayDate
     var selectedStopId by selectedStopId
@@ -45,6 +52,11 @@ internal class TripWorkspaceState(
     var savedFilter by savedFilter
     var savedSearchQuery by savedSearchQuery
     var bookingsFilter by bookingsFilter
+    var exploreDate by exploreDate
+    var exploreAfterStopId by exploreAfterStopId
+    var exploreBeforeStopId by exploreBeforeStopId
+    var selectedExploreKey by selectedExploreKey
+    var exploreFilters by exploreFilters
     var tabBackStack by tabBackStack
     var visibleMapDates by visibleMapDates
     var showRoutes by showRoutes
@@ -83,6 +95,13 @@ internal fun rememberTripWorkspaceState(
     val planDateStripState = rememberLazyListState()
     val savedListState = rememberLazyListState()
     val bookingsListState = rememberLazyListState()
+    val exploreListState = rememberLazyListState()
+    val exploreDate = rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
+    val exploreAfterStopId = rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
+    val exploreBeforeStopId = rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
+    val selectedExploreKey = rememberSaveable(snapshot.trip.id) { mutableStateOf<String?>(null) }
+    val exploreFilters = remember(snapshot.trip.id) { mutableStateOf<Set<ExploreFilter>>(emptySet()) }
+    val gap = rememberExploreGapState(snapshot.trip.id)
 
     return TripWorkspaceState(
         selectedDayDate = selectedDayDate,
@@ -91,6 +110,12 @@ internal fun rememberTripWorkspaceState(
         savedFilter = savedFilter,
         savedSearchQuery = savedSearchQuery,
         bookingsFilter = bookingsFilter,
+        exploreDate = exploreDate,
+        exploreAfterStopId = exploreAfterStopId,
+        exploreBeforeStopId = exploreBeforeStopId,
+        selectedExploreKey = selectedExploreKey,
+        exploreFilters = exploreFilters,
+        gap = gap,
         tabBackStack = tabBackStack,
         visibleMapDates = visibleMapDates,
         showRoutes = showRoutes,
@@ -98,6 +123,7 @@ internal fun rememberTripWorkspaceState(
         planDateStripState = planDateStripState,
         savedListState = savedListState,
         bookingsListState = bookingsListState,
+        exploreListState = exploreListState,
     )
 }
 
@@ -142,6 +168,17 @@ internal fun TripWorkspaceEffects(
             workspace.savedFilter = SavedFilterSelection.All
         }
     }
+    LaunchedEffect(snapshot.trip.startDate, snapshot.trip.endDate, days) {
+        val scopedDay = days.find { it.date == workspace.exploreDate }
+        if (scopedDay == null) workspace.exploreDate = null
+        val stops = scopedDay?.stops.orEmpty()
+        val afterIndex = stops.indexOfFirst { it.id == workspace.exploreAfterStopId }
+        val beforeIndex = stops.indexOfFirst { it.id == workspace.exploreBeforeStopId }
+        if (afterIndex < 0 || (workspace.exploreBeforeStopId != null && beforeIndex != afterIndex + 1)) {
+            workspace.exploreAfterStopId = null
+            workspace.exploreBeforeStopId = null
+        }
+    }
     LaunchedEffect(uiState.mapSelectedStopId) {
         val requested = uiState.mapSelectedStopId
         if (!requested.isNullOrBlank()) {
@@ -161,6 +198,36 @@ internal fun TripWorkspaceEffects(
         if (isOnline) {
             viewModel.refreshSelectedTripTickets(autoDownloadPermitted = true)
             viewModel.refreshTripMembersCache()
+        }
+    }
+    var lastWeatherDates by remember(snapshot.trip.id) { mutableStateOf<Pair<String?, String?>?>(null) }
+    LaunchedEffect(
+        snapshot.trip.id,
+        snapshot.trip.startDate,
+        snapshot.trip.endDate,
+        config?.capabilities?.weather,
+        isOnline,
+    ) {
+        if (isOnline && config?.capabilities?.weather == true) {
+            val currentDates = snapshot.trip.startDate to snapshot.trip.endDate
+            val datesChanged = lastWeatherDates != null && lastWeatherDates != currentDates
+            lastWeatherDates = currentDates
+            viewModel.refreshSelectedTripWeather(force = datesChanged)
+        }
+    }
+    val exploreKey = currentExploreRequestKey(snapshot, workspace, uiState)
+    LaunchedEffect(
+        snapshot.trip.id,
+        snapshot.trip.revision,
+        activeTab,
+        workspace.gap.anchors,
+        exploreKey,
+        isOnline,
+    ) {
+        if (activeTab == TripWorkspaceTab.EXPLORE || workspace.gap.anchors?.resolve(snapshot.days) != null) {
+            viewModel.loadTripExplore(
+                exploreKey,
+            )
         }
     }
 
@@ -198,6 +265,7 @@ internal class TripWorkspaceSheetState(
     pendingStopDelete: MutableState<ItineraryStop?>,
     pendingUnsavePlace: MutableState<SavedPlace?>,
     ticketChoiceTarget: MutableState<Pair<String, String>?>,
+    selectedWeatherDate: MutableState<String?>,
     shareItineraryDate: MutableState<String?>,
 ) {
     var showTripDetails by showTripDetails
@@ -215,6 +283,7 @@ internal class TripWorkspaceSheetState(
     var pendingStopDelete by pendingStopDelete
     var pendingUnsavePlace by pendingUnsavePlace
     var ticketChoiceTarget by ticketChoiceTarget
+    var selectedWeatherDate by selectedWeatherDate
     var shareItineraryDate by shareItineraryDate
 }
 
@@ -237,6 +306,7 @@ internal fun rememberTripWorkspaceSheetState(tripId: String): TripWorkspaceSheet
     val pendingStopDelete = remember { mutableStateOf<ItineraryStop?>(null) }
     val pendingUnsavePlace = remember { mutableStateOf<SavedPlace?>(null) }
     val ticketChoiceTarget = remember(tripId) { mutableStateOf<Pair<String, String>?>(null) }
+    val selectedWeatherDate = rememberSaveable(tripId) { mutableStateOf<String?>(null) }
     val shareItineraryDate = rememberSaveable(tripId) { mutableStateOf<String?>(null) }
 
     return TripWorkspaceSheetState(
@@ -255,6 +325,7 @@ internal fun rememberTripWorkspaceSheetState(tripId: String): TripWorkspaceSheet
         pendingStopDelete = pendingStopDelete,
         pendingUnsavePlace = pendingUnsavePlace,
         ticketChoiceTarget = ticketChoiceTarget,
+        selectedWeatherDate = selectedWeatherDate,
         shareItineraryDate = shareItineraryDate,
     )
 }

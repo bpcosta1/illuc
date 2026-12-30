@@ -30,70 +30,21 @@ import {
   emptyJournalCopyClass,
   emptyJournalIconClass,
   emptyJournalTitleClass,
+  indexBrandClass,
+  indexHeaderClass,
   inlineBannerClass,
   mutedCopyClass,
 } from "../components/uiClasses";
 
-const indexHeaderClass =
-  "index-header flex items-center justify-between px-[6%] py-5 border-b [border-bottom-style:solid] border-b-divider " +
-  "[&_.btn-secondary]:p-0 [&_.btn-secondary]:w-12 [&_.btn-secondary]:border-0 [@media_(max-width:_700px)]:px-5 " +
-  "[@media_(max-width:_700px)]:py-2.5";
-
-const sectionBarActionsClass =
-  "flex items-center gap-3 [@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:fixed " +
-  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:bottom-[calc(16px_+_env(safe-area-inset-bottom))] " +
-  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[inset-inline:16px] " +
-  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:z-3 " +
-  "[@media_(max-width:_700px)]:[.trips-home_&_.btn-primary]:[box-shadow:0_12px_0_16px_var(--color-canvas)]";
-
-const tripCardClass =
-  "rounded-surface bg-surface border border-solid border-divider shadow-soft " +
-  "[transition:transform_var(--transition-fast),box-shadow_var(--transition-fast),border-color_var(--transition-fast)] overflow-hidden";
-
-const metaChipClass =
-  "inline-flex items-center gap-1.5 text-[0.875rem] leading-[1.38] text-text-secondary";
-
 const tripFilterClass =
-  "flex items-center gap-8 border-b [border-bottom-style:solid] border-b-divider mb-7 [&_button]:min-h-12 " +
-  "[&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:font-semibold " +
-  "[&_button]:text-text-secondary [&_button]:border-b-2 [&_button]:[border-bottom-style:solid] " +
-  "[&_button]:border-b-transparent [&_[aria-pressed=true]]:border-current [&_[aria-pressed=true]]:text-text-primary " +
-  "[@media_(max-width:_700px)]:mb-4.5";
+  "relative inline-flex min-h-12 items-center gap-2 border-0 bg-transparent p-0 text-[.9375rem] font-semibold text-text-secondary transition-colors hover:text-text-primary aria-pressed:text-text-primary " +
+  "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-pill after:bg-current after:scale-x-0 motion-safe:after:transition-transform motion-safe:after:duration-(--duration-base) aria-pressed:after:scale-x-100";
 
 const tripCardTriggerClass =
-  "w-full grid grid-cols-[108px_minmax(0,1fr)_auto] items-center gap-6 [padding:20px_clamp(12px,2vw,24px)] bg-surface " +
-  "border-0 border-b [border-bottom-style:solid] border-b-divider text-left text-inherit [&:hover]:bg-surface-subtle " +
-  "[.featured_&]:grid-cols-[minmax(0,46fr)_minmax(0,54fr)] [.featured_&]:grid-rows-[1fr_auto] [.featured_&]:min-h-86 " +
-  "[.featured_&]:border [.featured_&]:border-solid [.featured_&]:border-divider [.featured_&]:rounded-3xl " +
-  "[.featured_&]:overflow-hidden [.featured_&]:p-0 [.featured_&]:gap-[28px_0] [.featured_&]:mb-3 " +
-  "[@media_(max-width:_700px)]:grid-cols-[74px_minmax(0,1fr)_auto] [@media_(max-width:_700px)]:gap-3 " +
-  "[@media_(max-width:_700px)]:py-4 [@media_(max-width:_700px)]:[.featured_&]:flex " +
-  "[@media_(max-width:_700px)]:[.featured_&]:flex-col [@media_(max-width:_700px)]:[.featured_&]:items-stretch " +
-  "[@media_(max-width:_700px)]:[.featured_&]:gap-4";
+  "group grid w-full min-w-0 items-center p-0 text-left text-inherit transition-colors";
 
-const tripPhotoClass =
-  "object-cover rounded-[14px] w-full h-18.5 [.featured_&]:[grid-area:1_/_2_/_3] [.featured_&]:h-full " +
-  "[.featured_&]:min-h-full [.featured_&]:max-h-105 [.featured_&]:rounded-none [@media_(max-width:_700px)]:h-15.5 " +
-  "[@media_(max-width:_700px)]:[.featured_&]:h-40 [@media_(max-width:_700px)]:[.featured_&]:min-h-0";
-
-const tripCopyClass =
-  "grid min-w-0 gap-2 [.featured_&]:px-9 [.featured_&]:pt-9 [.featured_&]:pb-0 [.featured_&]:gap-4 " +
-  "[@media_(max-width:_700px)]:[.featured_&]:px-5 [@media_(max-width:_700px)]:[.featured_&]:py-0 " +
-  "[@media_(max-width:_700px)]:[.featured_&]:gap-2";
-
-const tripCardTitleClass =
-  "m-0 text-[1.375rem] leading-[1.15] tracking-[-.045em] wrap-anywhere " +
-  "[.featured_&]:text-[clamp(2.4rem,4.5vw,4.25rem)] [.featured_&]:tracking-[-.065em] [.featured_&]:leading-[1.03] " +
-  "[@media_(max-width:_700px)]:text-[1.125rem]";
-
-const openTripClass =
-  "flex items-center [.featured_&]:bg-action [.featured_&]:text-on-action [.featured_&]:mx-9 [.featured_&]:mt-0 " +
-  "[.featured_&]:mb-9 [.featured_&]:rounded-[50px] [.featured_&]:px-5.5 [.featured_&]:py-3.5 [.featured_&]:gap-3 " +
-  "[.featured_&]:justify-self-start [.featured_&]:text-[.9375rem] [.featured_&]:font-semibold " +
-  "[@media_(max-width:_700px)]:[.featured_&]:self-end [@media_(max-width:_700px)]:[.featured_&]:bg-transparent " +
-  "[@media_(max-width:_700px)]:[.featured_&]:text-inherit [@media_(max-width:_700px)]:[.featured_&]:mx-5 " +
-  "[@media_(max-width:_700px)]:[.featured_&]:mt-0 [@media_(max-width:_700px)]:[.featured_&]:mb-4.5 " +
-  "[@media_(max-width:_700px)]:[.featured_&]:p-0";
+const metaChipClass =
+  "inline-flex min-w-0 items-center gap-1.5 text-[.8125rem] leading-[1.4] text-text-secondary wrap-anywhere [&>svg]:shrink-0 md:text-sm";
 
 interface TripsViewProps {
   onSettings: () => void;
@@ -164,11 +115,11 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
   const visible = showPast ? past : upcoming;
 
   return (
-    <div className="min-h-screen flex flex-col pb-12">
+    <div className="min-h-dvh flex flex-col">
       <header className={indexHeaderClass}>
         <a
           href="/"
-          className="flex items-center gap-2.5 text-[1.875rem] font-[750] tracking-[-.045em] no-underline text-inherit"
+          className={indexBrandClass}
           aria-label="Illuc home"
           onClick={(event) => {
             if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -182,7 +133,7 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         <UserMenu onSettings={onSettings} />
       </header>
 
-      <main id="main-content" className="w-full mx-auto px-[var(--gutter)] trips-home max-w-295 flex flex-col gap-6 [padding-block:48px_80px] [@media_(max-width:_700px)]:[padding-block:26px_104px]">
+      <main id="main-content" className="w-full mx-auto px-[var(--gutter)] trips-home max-w-[calc(1100px_+_2*var(--gutter))] flex flex-col gap-4 pt-5 pb-12 md:gap-5 md:pt-10 md:pb-16">
         {!online && (
           <div className={inlineBannerClass("connection")} role="status">
             <WifiOffIcon size={18} />
@@ -192,17 +143,11 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
 
         {(loading || trips.length > 0 || error) && (
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            <h1 className="m-0 text-[clamp(2.25rem,4vw,3.25rem)] tracking-[-.065em] leading-[1.1]">My trips</h1>
-            <div className={sectionBarActionsClass}>
-              <button
-                type="button"
-                className={btnClass("primary")}
-                onClick={() => setShowNewTrip(true)}
-              >
-                <PlusIcon size={18} />
-                <span>New trip</span>
-              </button>
-            </div>
+            <h1 className="m-0 text-[clamp(1.75rem,4vw,2.75rem)] tracking-[-.04em] leading-[1.1]">My trips</h1>
+            <button type="button" className={btnClass("primary")} onClick={() => setShowNewTrip(true)}>
+              <PlusIcon size={18} />
+              <span>New trip</span>
+            </button>
           </div>
         )}
 
@@ -222,21 +167,17 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 gap-5 min-[720px]:grid-cols-2 min-[1080px]:grid-cols-3" aria-busy="true" aria-label="Loading trips">
-            {[1, 2, 3].map((idx) => (
-              <div key={idx} className={`${tripCardClass} p-6 flex flex-col gap-3`} aria-hidden="true">
-                <div className="rounded-lg bg-surface-subtle h-6 w-[68%]" />
-                <div className="rounded-lg bg-surface-subtle h-4 w-[52%]" />
-                <div className="rounded-lg bg-surface-subtle h-9 w-[92%]" />
-              </div>
-            ))}
+          <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading trips">
+            <div className="my-3 h-6 w-48 rounded-lg bg-surface-subtle" />
+            <div className="h-88 rounded-surface bg-surface-subtle motion-safe:animate-pulse" />
+            <div className="h-24 rounded-field bg-surface-subtle" />
           </div>
-        ) : trips.length === 0 && !error ? (
+        ) : error && trips.length === 0 ? null : trips.length === 0 ? (
           <section className={emptyJournalCardClass} aria-labelledby="empty-trips-heading">
             <img src={iconUrl} alt="" width={56} height={56} className={emptyJournalIconClass} />
-            <h3 id="empty-trips-heading" className={emptyJournalTitleClass}>
+            <h1 id="empty-trips-heading" className={emptyJournalTitleClass}>
               Where to next?
-            </h3>
+            </h1>
             <p className={emptyJournalCopyClass}>
               Start with a destination. Add stops, flights and bookings as your plans take shape.
             </p>
@@ -251,11 +192,17 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
           </section>
         ) : (
           <section aria-label="My trips">
-            <nav className={tripFilterClass} aria-label="Trip dates">
-              <button type="button" aria-pressed={!showPast} onClick={() => setFilter("upcoming")}>Upcoming {upcoming.length}</button>
-              <button type="button" aria-pressed={showPast} onClick={() => setFilter("past")}>Past {past.length}</button>
+            <nav className="mb-5 flex gap-7 border-b [border-bottom-style:solid] border-divider" aria-label="Trip dates">
+              {(["upcoming", "past"] as const).map((value) => (
+                <button key={value} className={tripFilterClass} type="button" aria-pressed={showPast === (value === "past")} onClick={() => setFilter(value)}>
+                  {value === "past" ? "Past" : "Upcoming"}
+                  <span className="rounded-pill bg-surface-subtle px-2 py-0.5 text-xs font-medium tabular-nums">
+                    {value === "past" ? past.length : upcoming.length}
+                  </span>
+                </button>
+              ))}
             </nav>
-            {!visible.length && <p className={mutedCopyClass}>{showPast ? "No past trips." : "No upcoming trips."}</p>}
+            {!visible.length && <p className={mutedCopyClass} role="status">{showPast ? "No past trips." : "No upcoming trips."}</p>}
             {visible.map((trip, index) => {
               const featured = !showPast && index === 0;
               const dayCount = computeTripDayCount(trip.startDate, trip.endDate);
@@ -263,14 +210,22 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                 <article key={trip.id} className={featured ? "index-trip featured" : "index-trip"}>
                   <button
                     type="button"
-                    className={tripCardTriggerClass}
+                    className={`${tripCardTriggerClass} ${featured
+                      ? "mb-3 overflow-hidden rounded-surface border border-solid border-divider bg-surface hover:border-(--color-field-border-hover) md:min-h-88 md:grid-cols-[46%_54%] md:grid-rows-[1fr_auto]"
+                      : "grid-cols-[72px_minmax(0,1fr)_auto] gap-3 [border-width:0_0_1px] [border-bottom-style:solid] border-divider bg-transparent py-4 hover:bg-surface-subtle md:grid-cols-[108px_minmax(0,1fr)_auto] md:gap-5 md:px-4 md:py-5"}`}
                     onClick={() => onOpenTrip(trip.id)}
                   >
-                    <img alt="" className={tripPhotoClass} src={tripPhoto(trip)} loading={featured ? "eager" : "lazy"} />
-                    <div className={tripCopyClass}>
-                      {featured && <span className="text-[.75rem] uppercase tracking-[.14em] font-[680]">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
-                      <h3 className={tripCardTitleClass}>{trip.title}</h3>
-                      <div className="flex flex-wrap gap-[8px_16px]">
+                    <span className={featured
+                      ? "relative h-40 self-stretch overflow-hidden md:[grid-area:1/2/3/3] md:h-auto"
+                      : "relative h-16 overflow-hidden rounded-field md:h-20"}>
+                      <img alt="" className="absolute inset-0 size-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out motion-safe:group-hover:scale-[1.025] motion-safe:group-focus-visible:scale-[1.025]" src={tripPhoto(trip)} loading={featured ? "eager" : "lazy"} />
+                    </span>
+                    <div className={featured ? "grid min-w-0 gap-3 px-5 pt-5 md:gap-4 md:px-8 md:pt-8" : "grid min-w-0 gap-2"}>
+                      {featured && <span className="text-sm font-semibold text-text-secondary">{!trip.startDate ? "Dates to be planned" : trip.startDate > today ? "Next trip" : "In progress"}</span>}
+                      <h2 className={`m-0 text-balance wrap-anywhere ${featured
+                        ? "text-[clamp(1.75rem,4vw,3.25rem)] leading-[1.08] tracking-[-.04em]"
+                        : "text-lg leading-tight tracking-[-.025em] md:text-[1.375rem]"}`}>{trip.title}</h2>
+                      <div className="flex flex-wrap gap-x-4 gap-y-2">
                         <span className={`${metaChipClass} tabular-nums`}>
                           <CalendarIcon size={15} />
                           <span>
@@ -313,7 +268,12 @@ export function TripsView({ onSettings, onOpenTrip }: TripsViewProps) {
                         </p>
                       )}
                     </div>
-                    <span className={openTripClass}>{featured && "Open trip"}<ArrowRightIcon size={18} /></span>
+                    <span className={featured
+                      ? "mx-5 my-5 inline-flex min-h-12 items-center gap-3 justify-self-start rounded-pill bg-action px-5 text-sm font-semibold text-on-action transition-colors group-hover:bg-action-hover group-active:bg-action-active md:mx-8 md:mt-6 md:mb-8"
+                      : "inline-flex text-text-secondary group-hover:text-text-primary"}>
+                      {featured && "Open trip"}
+                      <ArrowRightIcon size={18} className="motion-safe:transition-transform motion-safe:group-hover:translate-x-1 motion-safe:group-focus-visible:translate-x-1" />
+                    </span>
                   </button>
                 </article>
               );

@@ -198,7 +198,7 @@ describe("App itinerary editing and scheduling", () => {
     await user.type(within(dayModal).getByLabelText(/Day title/i), "Rest & gelato day");
     await user.type(within(dayModal).getByLabelText(/Day note/i), "Keep afternoon open.");
     await user.click(within(dayModal).getByRole("button", { name: /Save day/i }));
-    expect(await screen.findByText(/Rest & gelato day/i)).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /Rest & gelato day/i })).toBeVisible();
     expect(screen.getByText("Keep afternoon open.")).toBeVisible();
 
     // Move Trastevere Lunch up above Colosseum Tour -> preserves both times and flags conflict

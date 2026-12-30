@@ -13,6 +13,18 @@ internal class OsmOverpassProvider(
     private val http: MapProviderHttp,
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) : PlacesProvider {
+    override suspend fun explore(area: PlaceArea.Circle): ExplorePlaceDiscovery {
+        val response = http.postForm(
+            endpoint = endpoint,
+            path = "/api/interpreter",
+            formParams = mapOf("data" to exploreAreaQuery(area, formatAreaFilter(area))),
+            cacheable = true,
+            timeoutMillisOverride = timeoutMillis,
+        )
+        val locations = parseDetailedElements(response, category = null, limit = 48).map { it.location }
+        return ExplorePlaceDiscovery(locations, partial = false)
+    }
+
     override suspend fun places(
         category: PlaceCategory?,
         query: String?,
@@ -38,7 +50,12 @@ internal class OsmOverpassProvider(
             listOf("nwr$nameFilter$areaFilter;")
         }
 
-        val overpassQuery = "[out:json][timeout:8];(${selectors.joinToString("")});out center tags $cappedLimit;"
+        val featured = if (category == PlaceCategory.FOOD && query == null) {
+            featuredFoodQuery(area, areaFilter, cappedLimit)
+        } else {
+            ""
+        }
+        val overpassQuery = "[out:json][timeout:8];$featured(${selectors.joinToString("")});out center tags $cappedLimit;"
         val response = http.postForm(
             endpoint = endpoint,
             path = "/api/interpreter",
@@ -313,38 +330,6 @@ internal class OsmOverpassProvider(
             val e = formatRounded(east, decimals = 3)
             "($s,$w,$n,$e)"
         }
-    }
-
-    private fun categorySelectors(category: PlaceCategory): List<String> = when (category) {
-        PlaceCategory.FOOD -> listOf(
-            """["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bakery|ice_cream|biergarten|food_court)$"]""",
-        )
-
-        PlaceCategory.LODGING -> listOf(
-            """["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|resort|camp_site)$"]""",
-        )
-
-        PlaceCategory.SIGHTS -> listOf(
-            """["tourism"~"^(attraction|museum|gallery|viewpoint|artwork|theme_park|zoo|aquarium)$"]""",
-            """["historic"~"^(monument|memorial|castle|ruins|archaeological_site|palace|cathedral|fort)$"]""",
-        )
-
-        PlaceCategory.SHOPPING -> listOf(
-            """["shop"]""",
-            """["amenity"="marketplace"]""",
-        )
-
-        PlaceCategory.TRANSPORT -> listOf(
-            """["public_transport"~"^(station|stop_position|platform)$"]""",
-            """["railway"~"^(station|halt|tram_stop|subway_entrance)$"]""",
-            """["amenity"~"^(bus_station|ferry_terminal)$"]""",
-            """["aeroway"="aerodrome"]""",
-        )
-
-        PlaceCategory.OUTDOORS -> listOf(
-            """["leisure"~"^(park|garden|nature_reserve|playground|beach_resort)$"]""",
-            """["natural"~"^(beach|peak|waterfall|wood|cliff|bay)$"]""",
-        )
     }
 
     private fun parseDetailedElements(response: JsonObject, category: PlaceCategory?, limit: Int): List<DetailedPlace> {

@@ -28,6 +28,8 @@ export function StopFormModal({
   initialStop,
   initialLocation,
   initialSavedPlaceId,
+  initialPosition,
+  gapVisit,
   revealCoordinates,
   mapsConfig,
   searchBias,
@@ -100,6 +102,8 @@ export function StopFormModal({
     defaultCategory,
     initialLocation,
     initialSavedPlaceId,
+    initialPosition,
+    gapVisit,
     tripBookings,
     revealCoordinates,
     savedPlaces,
@@ -117,7 +121,7 @@ export function StopFormModal({
     <Modal
       title={mode === "create" ? "Add stop" : "Edit stop"}
       subtitle={mode === "edit" ? trip.title : undefined}
-      onClose={saving ? () => undefined : onClose}
+      onClose={saving ? () => undefined : gapVisit ? handleCancel : onClose}
       size="wide"
       classes={{
         backdrop: "min-[960px]:justify-end min-[960px]:p-0",

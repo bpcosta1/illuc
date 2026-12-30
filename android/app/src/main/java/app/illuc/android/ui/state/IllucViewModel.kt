@@ -16,6 +16,7 @@ import app.illuc.android.data.model.PlaceCollection
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TravelLegMode
@@ -45,6 +46,7 @@ class IllucViewModel(
         IllucUiState(
             activeSession = repository.activeSession.value,
             themePreference = repository.themePreference.value,
+            temperatureUnitPreference = repository.temperatureUnitPreference.value,
             mapAppearance = repository.mapAppearance.value,
             reduceTransparency = repository.reduceTransparency.value,
             autoRoutingEnabled = repository.autoRoutingEnabled.value,
@@ -65,6 +67,7 @@ class IllucViewModel(
         dayRoutes,
     )
     private val tripMaps = TripMapsController(repository, _uiState, viewModelScope)
+    private val tripExplore = TripExploreController(repository, _uiState, viewModelScope)
     private val account = AccountController(repository, _uiState, viewModelScope, tripMaps)
     private val tripEditor = TripEditorController(repository, _uiState, viewModelScope, selectedTripIdFlow)
     private val stops = StopEditorController(repository, _uiState, viewModelScope)
@@ -142,7 +145,18 @@ class IllucViewModel(
 
     fun refreshSelectedTrip() = tripWorkspace.refreshSelectedTrip()
 
+    fun refreshSelectedTripWeather(force: Boolean = false) = tripWorkspace.refreshSelectedTripWeather(force)
+
     fun refreshMapsConfig() = tripMaps.refreshMapsConfig()
+
+    fun loadTripExplore(key: TripExploreRequestKey, force: Boolean = false) = tripExplore.load(key, force)
+
+    fun refreshTripExplore() {
+        val key = _uiState.value.tripExplore.requestKey ?: return
+        tripExplore.load(key, force = true)
+    }
+
+    fun setTripExploreDismissed(key: String, dismissed: Boolean) = tripExplore.setDismissed(key, dismissed)
 
     suspend fun mapLookup(type: MapLookup, parameters: Map<String, String>) = tripMaps.mapLookup(type, parameters)
 
@@ -196,6 +210,9 @@ class IllucViewModel(
 
     fun setThemePreference(preference: ThemePreference) = account.setThemePreference(preference)
 
+    fun setTemperatureUnitPreference(preference: TemperatureUnitPreference) =
+        account.setTemperatureUnitPreference(preference)
+
     fun setReduceTransparency(enabled: Boolean) = account.setReduceTransparency(enabled)
 
     fun signOut() = account.signOut()
@@ -217,6 +234,24 @@ class IllucViewModel(
 
     fun openNewStopEditor(dayDate: String? = null, category: StopCategory? = null) =
         stops.openNewStopEditor(dayDate, category)
+
+    fun openNewStopEditorFromPlace(
+        dayDate: String,
+        category: StopCategory,
+        place: PlaceLocation,
+        savedPlaceId: String? = null,
+        positionHint: Int? = null,
+    ) = stops.openNewStopEditorFromPlace(dayDate, category, place, savedPlaceId, positionHint)
+
+    internal fun openGapStopEditor(
+        anchors: app.illuc.android.ui.maps.ExploreGapAnchors,
+        category: StopCategory,
+        place: PlaceLocation,
+        savedPlaceId: String?,
+        durationMinutes: Int,
+        start: app.illuc.android.data.model.LocalMoment?,
+        previewRevision: Long,
+    ) = stops.openGapStopEditor(anchors, category, place, savedPlaceId, durationMinutes, start, previewRevision)
 
     fun openEditStopEditor(stop: ItineraryStop) = stops.openEditStopEditor(stop)
 

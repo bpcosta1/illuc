@@ -131,6 +131,9 @@ internal fun computeTripOfflineReadiness(
             add("External issuer links require a connection or the issuer's app.")
         }
         add("New place searches, uncached routes and trip edits require a connection.")
+        if (config?.capabilities?.weather == true) {
+            add("Weather forecasts refresh while online and stay cached for up to 72 hours offline.")
+        }
     }
 
     return TripOfflineReadiness(

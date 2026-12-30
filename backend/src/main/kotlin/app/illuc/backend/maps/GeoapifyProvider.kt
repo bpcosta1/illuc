@@ -1,5 +1,6 @@
 package app.illuc.backend.maps
 
+import app.illuc.backend.http.MapsException
 import app.illuc.backend.http.NotFoundException
 import app.illuc.backend.itinerary.Location
 import kotlinx.serialization.json.JsonArray
@@ -22,6 +23,7 @@ internal interface GeocodingProvider {
 
 internal interface PlacesProvider {
     suspend fun places(category: PlaceCategory?, query: String?, area: PlaceArea, limit: Int): List<Location>
+    suspend fun explore(area: PlaceArea.Circle): ExplorePlaceDiscovery
     suspend fun detail(sourceId: String): Location
     suspend fun detailWithHints(sourceId: String): DetailedPlace = DetailedPlace(detail(sourceId))
     suspend fun lookupNearby(name: String, point: Coordinates): DetailedPlace? = null
@@ -66,6 +68,18 @@ internal class GeoapifyProvider(
             "format" to "geojson",
         )
         return locations(http.get(endpoint, "/v1/geocode/reverse", params, cacheable = true), limit)
+    }
+
+    override suspend fun explore(area: PlaceArea.Circle): ExplorePlaceDiscovery {
+        var partial = false
+        suspend fun lookup(category: PlaceCategory?, limit: Int) = try {
+            places(category, null, area, limit)
+        } catch (_: MapsException) {
+            partial = true
+            emptyList()
+        }
+        val candidates = lookup(null, 30) + lookup(PlaceCategory.FOOD, 12)
+        return ExplorePlaceDiscovery(candidates, partial)
     }
 
     override suspend fun places(category: PlaceCategory?, query: String?, area: PlaceArea, limit: Int): List<Location> {

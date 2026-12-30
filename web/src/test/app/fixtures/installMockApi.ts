@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import type { UserProfile } from "../../../api/types";
 import { handleAccountRoutes } from "./accountRoutes";
 import { handleBookingsRoutes } from "./bookingsRoutes";
+import { handleExploreRoutes } from "./exploreRoutes";
 import { handleItineraryRoutes } from "./itineraryRoutes";
 import {
   jsonResponse,
@@ -105,6 +106,7 @@ export function installMockApi(initial?: Partial<MockBackendState>) {
         handleAccountRoutes(request) ??
         handleTripListRoutes(request) ??
         handleTripSharingRoutes(request) ??
+        handleExploreRoutes(request) ??
         handleTripDetailRoutes(request) ??
         handleItineraryRoutes(request) ??
         handleSavedPlacesRoutes(request) ??

@@ -110,6 +110,12 @@ export function handleAccountRoutes({
 
   if (url.pathname === "/api/v1/maps/config" && method === "GET") {
     const searchEnabled = Boolean(state.geocodingResults);
+    const weatherEnabled =
+      state.weatherCapability ??
+      Boolean(
+        state.weatherResponse ||
+          [...state.trips.values()].some((entry) => Boolean(entry.weather)),
+      );
     return jsonResponse({
       style: { mode: "disabled", attribution: [] },
       capabilities: {
@@ -123,6 +129,7 @@ export function handleAccountRoutes({
         manualPins: true,
         savedPlaces: true,
         savedRoutes: true,
+        weather: weatherEnabled,
       },
     });
   }

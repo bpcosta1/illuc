@@ -23,6 +23,7 @@ import {
   type StopDraft,
 } from "../../lib/drafts";
 import type { EstimatePreviewLegs } from "../../lib/useDayTravel";
+import { exploreGapPosition, type ExploreGapVisit } from "../../lib/exploreGaps";
 import { createStopBookingActions } from "./createStopBookingActions";
 import { createStopDraftActions } from "./createStopDraftActions";
 import { createStopMutations } from "./createStopMutations";
@@ -38,6 +39,8 @@ interface UseStopFormProps {
   defaultCategory: StopCategory | undefined;
   initialLocation: PinnedLocation | undefined;
   initialSavedPlaceId: string | null | undefined;
+  initialPosition: number | undefined;
+  gapVisit?: ExploreGapVisit;
   tripBookings: TripBooking[];
   revealCoordinates: boolean | undefined;
   savedPlaces: SavedPlace[];
@@ -59,6 +62,8 @@ export function useStopForm({
   defaultCategory,
   initialLocation,
   initialSavedPlaceId,
+  initialPosition,
+  gapVisit,
   tripBookings,
   revealCoordinates,
   savedPlaces,
@@ -76,7 +81,9 @@ export function useStopForm({
   const backupKey =
     mode === "edit" && initialStop
       ? `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.${initialStop.id}`
-      : `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.new`;
+      : gapVisit
+        ? `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.gap.${gapVisit.anchor.afterStopId}.${gapVisit.anchor.beforeStopId}.${initialLocation?.latitude}.${initialLocation?.longitude}`
+        : `illuc.draft.stop.${user?.id ?? "local"}.${trip.id}.new`;
   const [backup] = useState(() => loadDraftBackup<StopDraftBackup>(backupKey));
   const [original, setOriginal] = useState(
     () =>
@@ -94,6 +101,12 @@ export function useStopForm({
             defaultDayDate || trip.startDate || "",
             trip.homeTimeZone ?? "",
           );
+    if (gapVisit) {
+      base.durationMinutes = String(gapVisit.durationMinutes);
+      if (gapVisit.start) {
+        base.start = { ...gapVisit.start, enabled: true, timeZone: gapVisit.start.timeZone ?? "" };
+      }
+    }
     const withCategory =
       mode === "create" && defaultCategory
         ? {
@@ -287,6 +300,9 @@ export function useStopForm({
     scheduleSnapshot,
     mode,
     original,
+    preferredPosition: gapVisit && draft.dayDate === gapVisit.anchor.date
+      ? exploreGapPosition(days, gapVisit.anchor)
+      : undefined,
     setDraft,
     setShowExtendedSchedule,
   });
@@ -353,6 +369,8 @@ export function useStopForm({
     setDraft,
     setOriginal,
     defaultDayDate,
+    initialPosition,
+    gapVisit,
     setNewBookings,
   });
 

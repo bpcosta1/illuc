@@ -7,6 +7,7 @@ import {
   type ComponentProps,
 } from "react";
 import type {
+  DayWeather,
   PinnedLocation,
   PlaceCollection,
   SavedPlace,
@@ -18,13 +19,15 @@ import { coordinates, useMapRequest } from "../../../lib/maps";
 import { resolveTripSearchScope } from "../../../lib/searchScope";
 import { useTheme } from "../../../lib/theme";
 import { isUndatedEmptyTrip } from "../../../lib/tripWorkspaceNav";
-import { useSlidingIndicator } from "../../../lib/useSlidingIndicator";
+import { isWeatherTooStale } from "../../../lib/weather";
 import { ExplorePlaces } from "../../maps/ExplorePlaces";
 import type { CameraPadding, MapCanvasControls } from "../../maps/MapCanvas";
 import { btnClass, fieldErrorClass, fieldHintClass } from "../../uiClasses";
+import { PlanGapInline, PlanGapPreview, type PlanGapExplorePanel } from "../PlanGapExplore";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
 import { createPlanMapSelection } from "./createPlanMapSelection";
 import { createPlanSavedPlaceActions } from "./createPlanSavedPlaceActions";
+import { planGapMap } from "./planGapMap";
 import type { PlanItinerary } from "./PlanItinerary";
 import type { PlanMapInspector } from "./PlanMapInspector";
 import type { PlanMapLayer } from "./PlanMapLayer";
@@ -37,7 +40,9 @@ import type { PlanSplitControls } from "./PlanSplitControls";
 import { PlanDayAdd, PlanDayHeaderContent } from "./PlanWorkspacePanels";
 import { planExplorePanelClass } from "./planWorkspaceClasses";
 import type { EditPlace, PlaceToast } from "./types";
+import { useGapNavigation } from "./useGapNavigation";
 import { usePlanInspectorData } from "./usePlanInspectorData";
+import { usePlanGapExplore } from "./usePlanGapExplore";
 import { usePlanMapPins } from "./usePlanMapPins";
 import { usePlanMapStyle } from "./usePlanMapStyle";
 import { usePlanPaneNavigation } from "./usePlanPaneNavigation";
@@ -45,7 +50,7 @@ import { usePlanPlaceEnrichment } from "./usePlanPlaceEnrichment";
 import { usePlanPlaceSelection } from "./usePlanPlaceSelection";
 import { usePlanSavedPlaces } from "./usePlanSavedPlaces";
 import { usePlanSplitLayout } from "./usePlanSplitLayout";
-import { usePlanTravel } from "./usePlanTravel";
+import { usePlanTravel, usePlanTravelLegs } from "./usePlanTravel";
 
 function visibleStops(days: TripDaySlot[], selectedDay: string) {
   return selectedDay === "all"
@@ -81,6 +86,10 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     onCameraSnapshotChange,
     onSetDates,
     onGoToSaved,
+    onGoToExplore,
+    onScheduleGapVisit,
+    gapVisitsSaved,
+    onRefreshGap,
     savedScrollTop,
     onScrollTopChange,
     savedFilter = "all",
@@ -92,6 +101,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     retainedPlaceSelections,
     onPlaceSelectionsChange,
     onSilentSnapshot,
+    onToggleBasemap,
     travelLegs = {},
     travelLegsByPairKey,
     travelLegsByDate,
@@ -129,12 +139,14 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     onEditLocation,
     onAddLocation,
     onAddedSavedPlace,
+    weather,
   } = props;
 
   const {
     resolved: resolvedTheme,
     mapAppearance,
     directionsProvider,
+    resolvedTemperatureUnit,
   } = useTheme();
   const request = useMapRequest();
   const mapToolsRef = useRef<HTMLDetailsElement>(null);
@@ -157,6 +169,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     hideMapRef,
     leftOpen,
     stageWidth,
+    stageHeight,
     resizeDrag,
     activePhoneView,
     setPhoneView,
@@ -169,17 +182,11 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     openMap,
     handleResizeReset,
     handleResizePointerDown,
+    handleExpandClick,
     handleResizeKeyDown,
     stageStyle,
   } = splitLayout;
 
-  const mobileBarRef = useRef<HTMLDivElement>(null);
-  const mobileSwitchIndicator = useSlidingIndicator({
-    containerRef: mobileBarRef,
-    activeSelector: 'button[aria-pressed="true"]',
-    activeKey: activePhoneView,
-    enabled: !wide,
-  });
   const isUndatedTrip = isUndatedEmptyTrip(snapshot.trip, days.length);
   const dayFieldId = useId();
   const sidePanelId = useId();
@@ -232,6 +239,25 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
   const [reloadPending, setReloadPending] = useState(false);
   const [editorMessage, setEditorMessage] = useState("");
   const [focusSearchCounter, setFocusSearchCounter] = useState(0);
+  const [weatherDialogDate, setWeatherDialogDate] = useState<string | null>(null);
+
+  const validWeather = useMemo(() => {
+    if (!weather || isWeatherTooStale(weather.fetchedAt)) return null;
+    return weather;
+  }, [weather]);
+
+  const weatherByDate = useMemo(() => {
+    const map = new Map<string, DayWeather>();
+    if (!validWeather) return map;
+    for (const day of validWeather.days) {
+      map.set(day.date, day);
+    }
+    return map;
+  }, [validWeather]);
+
+  const activeWeatherDay = weatherDialogDate
+    ? (weatherByDate.get(weatherDialogDate) ?? null)
+    : null;
 
   const mapStyle = usePlanMapStyle({
     config,
@@ -271,9 +297,30 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     () => visibleStops(days, nav.selectedDay),
     [days, nav.selectedDay],
   );
+  const directLegs = usePlanTravelLegs(travelLegsByPairKey, travelLegs);
+  const gapExplore = usePlanGapExplore({
+    api,
+    snapshot,
+    days,
+    selectedDay: committedDay,
+    active: !isSavedMode && !locatingStop,
+    online,
+    routing: Boolean(mapStyle.capabilities?.routing),
+    canEdit,
+    busy,
+    wide,
+    todayWeather: weatherByDate,
+    onSnapshotChange: onSilentSnapshot,
+    onSchedule: onScheduleGapVisit,
+    gapVisitsSaved,
+    legs: directLegs,
+  });
+  const previewDate = gapExplore.gap?.date;
   const mapDays = useMemo(
-    () => mapDaySlots(days, nav.selectedDay, visibleMapDates),
-    [days, nav.selectedDay, visibleMapDates],
+    () => mapDaySlots(days, nav.selectedDay, previewDate && visibleMapDates
+      ? [...visibleMapDates, previewDate]
+      : visibleMapDates),
+    [days, nav.selectedDay, previewDate, visibleMapDates],
   );
   const mapDayIds = mapDays.map((slot) => slot.date);
   const comparing = mapDays.length > 1;
@@ -295,13 +342,23 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       : days
           .flatMap((item) => item.stops)
           .find((stop) => stop.id === selection.stopId);
-  const inspectorOpen = Boolean(placeSelection.place || selectedStop);
+  const inspectorOpen = !gapExplore.gap && Boolean(placeSelection.place || selectedStop);
+  const gapLayoutWidth = stageWidth || 1280;
+  const gapPanelWidth = Math.max(278, Math.min(420, Math.round(gapLayoutWidth * 0.26)));
+  const gapItineraryWidth = Math.min(panelWidth, Math.max(312, Math.round(gapLayoutWidth * 0.32)));
+  const gapPanelBesideItinerary = wide && gapExplore.expanded;
 
   const cameraPadding = useMemo<CameraPadding>(() => {
     if (!wide) {
+      // The summary sits beside the switch on short screens and above it in portrait.
+      const shortMap = stageHeight < 410;
+      const bottom = gapExplore.expanded
+        ? Math.max(Math.round(stageHeight * 0.55), shortMap ? 152 : 225)
+        : shortMap ? 94 : 152;
+      const inspectorBottom = shortMap ? 160 : 300;
       return {
         top: 76,
-        bottom: inspectorOpen ? 210 : 84,
+        bottom: inspectorOpen ? inspectorBottom : bottom,
         left: 36,
         right: 92,
       };
@@ -309,10 +366,10 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     return {
       top: 180,
       bottom: inspectorOpen ? 200 : 72,
-      left: leftOpen ? committedDetent.width + 56 : 108,
+      left: gapPanelBesideItinerary ? gapItineraryWidth + gapPanelWidth + 64 : leftOpen ? committedDetent.width + 56 : 108,
       right: 100,
     };
-  }, [wide, leftOpen, committedDetent.width, inspectorOpen]);
+  }, [wide, leftOpen, committedDetent.width, inspectorOpen, stageHeight, gapExplore.expanded, gapPanelBesideItinerary, gapItineraryWidth, gapPanelWidth]);
 
   const enrichment = usePlanPlaceEnrichment({
     latestSnapshotRef: placeSelection.latestSnapshotRef,
@@ -355,7 +412,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     resolvedScope,
   });
   const travel = usePlanTravel({
-    travelLegsByPairKey,
+    effectiveLegsByPairKey: directLegs,
     travelLegs,
     snapshot,
     isSavedMode,
@@ -364,6 +421,21 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     darkMap: mapStyle.darkMap,
     travelLegsByDate,
   });
+  const gapMap = planGapMap(gapExplore, pinData.pins, pinData.defaultFitPins, travel.lines, mapStyle.darkMap);
+  const gapNavigation = useGapNavigation({
+    stage: stageRef,
+    reading: nav.panelScrollRef,
+    state: gapExplore,
+    wide,
+    phoneView: activePhoneView,
+    setPhoneView,
+    showMap: () => {
+      if (!mapStyle.usableStyle) return;
+      if (!mapOpen) onShowMap?.();
+      if (!basemap) onToggleBasemap?.();
+    },
+  });
+  const refreshGap = onRefreshGap ? () => { void onRefreshGap(); } : undefined;
   const mapActions = createPlanMapSelection({
     capabilities: mapStyle.capabilities,
     online,
@@ -510,8 +582,9 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [mapStyle.showMapControls, isSavedMode, locatingStop]);
 
+  // Keep the date strip pinned, but let day details and long notes scroll on phones.
   const singleSelectedSlot =
-    nav.selectedDay !== "all" && shownDays.length === 1
+    wide && nav.selectedDay !== "all" && shownDays.length === 1
       ? (shownDays[0] ?? null)
       : null;
 
@@ -618,6 +691,10 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       dayIndex={days.indexOf(slot)}
       selectedDay={nav.selectedDay}
       dayLegs={travelLegsByDate?.get(slot.date) ?? []}
+      dayWeather={weatherByDate.get(slot.date) ?? null}
+      destinationName={snapshot.trip.destination?.name ?? null}
+      onOpenWeather={setWeatherDialogDate}
+      onExplore={() => onGoToExplore?.(slot.date)}
       isCollapsed={!nav.drag && nav.collapsedDays.has(slot.date)}
       canEdit={canEdit}
       busy={busy}
@@ -699,6 +776,18 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     mapPhase: mapStyle.mapPhase,
     setEdit,
     bias,
+    weatherByDate,
+    onOpenWeather: setWeatherDialogDate,
+    onGoToExplore,
+    onOpenExploreGap: gapNavigation.open,
+    activeGap: gapExplore.gap && gapExplore.anchor ? {
+      anchor: gapExplore.anchor,
+      content: gapExplore.expanded && gapExplore.selected
+        ? <PlanGapPreview state={gapExplore} />
+        : gapExplore.expanded
+          ? null
+          : <PlanGapInline state={gapExplore} online={online} onExpand={gapNavigation.expand} onClose={gapNavigation.dismiss} onRefresh={refreshGap} />,
+    } : undefined,
   };
 
   const savedPlacesProps: ComponentProps<typeof PlanSavedPlaces> = {
@@ -762,9 +851,13 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     styleUrl: mapStyle.styleUrl,
     isOpenFreeMapStyle: mapStyle.isOpenFreeMapStyle,
     mapAppearance,
-    pins: pinData.pins,
-    defaultFitPins: pinData.defaultFitPins,
-    lines: travel.lines,
+    pins: gapMap.pins,
+    defaultFitPins: gapMap.fitPins,
+    lines: gapMap.lines,
+    gapPinId: gapMap.gapPinId,
+    gapFitKey: gapMap.gapPinId ? JSON.stringify([
+      gapMap.gapPinId, cameraPadding, gapExplore.expanded, wide, activePhoneView,
+    ]) : undefined,
     resolvedScope,
     destination,
     initialCamera,
@@ -807,7 +900,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     mapPhase: mapStyle.mapPhase,
     mapControlsRef,
     mapCameraView: mapStyle.mapCameraView,
-    pins: pinData.pins,
+    pins: gapMap.pins,
     canEdit,
     capabilities: mapStyle.capabilities,
     locatingStop,
@@ -874,7 +967,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     leftOpen,
     expandPanelRef,
     isSavedMode,
-    changePanelVisibility,
+    handleExpandClick,
     hideMapRef,
     closeMap,
     showMapRef,
@@ -948,8 +1041,6 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
 
   const mobileSwitchProps: ComponentProps<typeof PlanMobileSwitch> = {
     wide,
-    mobileBarRef,
-    mobileSwitchIndicator,
     activePhoneView,
     setPhoneView,
     isSavedMode,
@@ -1006,7 +1097,10 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     sidePanelId,
     collapsePanelRef,
     activePhoneView,
-    changePanelVisibility,
+    changePanelVisibility: (open: boolean) => {
+      if (!open && gapExplore.gap) gapNavigation.dismiss();
+      changePanelVisibility(open);
+    },
     stageProps: {
       ref: stageRef,
       className:
@@ -1025,7 +1119,13 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       "aria-label": isSavedMode ? "Saved places map" : "Trip map planner",
       "data-resizing": resizeDrag ? "true" : undefined,
       "data-edge-collapse": resizeDrag?.edgeCollapse ?? undefined,
-      style: stageStyle,
+      "data-gap-expanded": gapExplore.expanded || undefined,
+      style: gapPanelBesideItinerary ? {
+        ...stageStyle,
+        "--plan-width": `${gapItineraryWidth}px`,
+        "--gap-panel-width": `${gapPanelWidth}px`,
+        "--map-inset-left": `${gapItineraryWidth + gapPanelWidth + 64}px`,
+      } : stageStyle,
     },
     itineraryProps,
     savedPlacesProps,
@@ -1056,11 +1156,31 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       showMapControls: mapStyle.showMapControls,
       mapCredits: inspectorData.mapCredits,
       style: mapStyle.style,
-      travelCredits: travel.travelCredits,
+      travelCredits: [...travel.travelCredits, ...(gapExplore.detour.route?.attribution ?? [])],
       exploreResults,
       useIndexStyle: mapStyle.useIndexStyle,
     },
     mobileSwitchProps,
     dialogsProps,
+    weatherDialogProps:
+      activeWeatherDay && validWeather
+        ? {
+            dayWeather: activeWeatherDay,
+            fetchedAt: validWeather.fetchedAt,
+            attribution: validWeather.attribution,
+            unit: resolvedTemperatureUnit,
+            onClose: () => setWeatherDialogDate(null),
+          }
+        : null,
+    gapPanelProps: gapExplore.expanded ? {
+      state: gapExplore,
+      wide,
+      online,
+      showingMap: !wide && activePhoneView === "map",
+      onToggleMap: !wide && mapStyle.usableStyle ? gapNavigation.toggleMap : undefined,
+      onClose: wide ? gapNavigation.collapse : gapNavigation.dismiss,
+      onRefresh: refreshGap,
+    } satisfies ComponentProps<typeof PlanGapExplorePanel> : undefined,
+    gapUnavailableProps: gapExplore.unavailable ? { onClose: gapNavigation.dismiss } : undefined,
   };
 }

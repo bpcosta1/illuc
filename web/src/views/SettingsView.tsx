@@ -5,6 +5,7 @@ import osm from "../assets/directions/openstreetmap.png";
 import waze from "../assets/directions/waze.webp";
 import iconUrl from "@assets/icon.svg";
 import type { SessionInfo } from "../api/types";
+import { indexBrandClass, indexHeaderClass } from "../components/uiClasses";
 import { AccountSettings } from "../components/AccountSettings";
 import { AdminSettings } from "../components/AdminSettings";
 import {
@@ -40,11 +41,6 @@ import {
   settingsSymbolClass,
 } from "../components/settingsClasses";
 
-const indexHeaderClass =
-  "index-header flex items-center justify-between px-[6%] py-5 border-b [border-bottom-style:solid] border-b-divider " +
-  "[&_.btn-secondary]:p-0 [&_.btn-secondary]:w-12 [&_.btn-secondary]:border-0 [@media_(max-width:_700px)]:px-5 " +
-  "[@media_(max-width:_700px)]:py-2.5";
-
 const themePreviewClass =
   "grid gap-2 px-[14%] py-5 rounded-[9px] border border-solid border-[rgba(136,136,136,0.22)] " +
   "[@media_(max-width:_760px)]:py-3.5 [@media_(max-width:_760px)]:gap-1.5";
@@ -72,6 +68,12 @@ const themes = [
   ["dark", "Dark", MoonIcon],
 ] as const;
 
+const temperatureUnits = [
+  ["auto", "Auto"],
+  ["celsius", "Celsius (°C)"],
+  ["fahrenheit", "Fahrenheit (°F)"],
+] as const;
+
 export function SettingsView({ onHome }: { onHome: () => void }) {
   const [section, setSection] = useState<SettingsSection>("Account");
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
@@ -81,6 +83,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
   const {
     preference, resolved, setPreference, reduceTransparency, setReduceTransparency,
     directionsProvider, setDirectionsProvider,
+    temperatureUnit, resolvedTemperatureUnit, setTemperatureUnit,
   } = useTheme();
 
   useEffect(() => {
@@ -109,12 +112,18 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
       ? `Following device (${resolved === "dark" ? "Dark" : "Light"})`
       : `${resolved === "dark" ? "Dark" : "Light"} active`;
 
+  const resolvedUnitSymbol = resolvedTemperatureUnit === "fahrenheit" ? "°F" : "°C";
+  const temperatureUnitBadge =
+    temperatureUnit === "auto"
+      ? `Auto (${resolvedUnitSymbol})`
+      : `${resolvedTemperatureUnit === "fahrenheit" ? "Fahrenheit" : "Celsius"} (${resolvedUnitSymbol})`;
+
   return (
     <div className="min-h-dvh flex flex-col bg-canvas min-[761px]:h-dvh min-[761px]:overflow-hidden">
-      <header className={`${indexHeaderClass} flex-none relative z-20 bg-canvas`}>
+      <header className={indexHeaderClass}>
         <a
           href="/"
-          className="flex items-center gap-2.5 text-[1.875rem] font-[750] tracking-[-.045em] no-underline text-inherit"
+          className={indexBrandClass}
           aria-label="Illuc home"
           onClick={(event) => {
             if (
@@ -136,8 +145,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
       </header>
 
       <main id="main-content" className="flex-1 min-h-0 w-full min-[761px]:overflow-y-auto min-[761px]:overscroll-contain" ref={scrollRef}>
-        <div className="w-[88%] max-w-270 mx-auto my-0 px-0 pt-5.5 pb-18 [@media_(max-width:_760px)]:w-[90%]
-               [@media_(max-width:_760px)]:px-0 [@media_(max-width:_760px)]:pt-4 [@media_(max-width:_760px)]:pb-16">
+        <div className="w-full max-w-[calc(1100px_+_2*var(--gutter))] mx-auto my-0 px-[var(--gutter)] pt-6 pb-18 [@media_(max-width:_760px)]:pt-4 [@media_(max-width:_760px)]:pb-16">
           <button type="button" className="inline-flex items-center gap-2 min-h-9 pt-0 pr-1 pb-0 pl-0 mx-0 mt-0 mb-2.5
                                   border-0 rounded-lg bg-transparent text-text-secondary text-[0.875rem] font-medium
                                   [&:hover]:text-text-primary [&:hover]:underline [@media_(max-width:_760px)]:mb-1.5" onClick={onHome}>
@@ -149,7 +157,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                  min-[761px]:max-[961px]:grid-cols-[196px_minmax(0,1fr)] min-[761px]:max-[961px]:gap-7
                  [@media_(max-width:_760px)]:block">
             <aside className="min-w-0 min-[761px]:sticky min-[761px]:top-7">
-              <h1 className="mx-0 mt-0 mb-5.5 text-[clamp(2.15rem,3.4vw,2.75rem)] font-[730] tracking-[-0.055em]
+              <h1 className="mx-0 mt-0 mb-5.5 text-[clamp(2.15rem,3.4vw,2.75rem)] font-[730] tracking-[-0.04em]
                     leading-[1.12] text-text-primary [@media_(max-width:_760px)]:text-[2.125rem]
                     [@media_(max-width:_760px)]:mx-0 [@media_(max-width:_760px)]:mt-0
                     [@media_(max-width:_760px)]:mb-4.5">Settings</h1>
@@ -184,7 +192,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                   <button
                     key={name}
                     id={tabId(name)}
-                    className="flex items-center justify-start gap-3 min-h-12 px-4 py-0 border-0 rounded-xl bg-transparent
+                    className="press-feedback flex items-center justify-start gap-3 min-h-12 px-4 py-0 border-0 rounded-xl bg-transparent
                       text-text-primary text-[0.9375rem] font-[550] text-left [@media_(max-width:_760px)]:flex-col
                       [@media_(max-width:_760px)]:justify-center [@media_(max-width:_760px)]:gap-[5px]
                       [@media_(max-width:_760px)]:min-h-15 [@media_(max-width:_760px)]:px-0
@@ -216,7 +224,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
               aria-labelledby={tabId(section)}
               className="min-w-0"
             >
-              <h2 className="mx-0 mt-1.5 mb-5 text-[1.875rem] font-bold tracking-[-0.05em] leading-[1.18] text-text-primary
+              <h2 className="mx-0 mt-1.5 mb-5 text-[1.875rem] font-bold tracking-[-0.035em] leading-[1.18] text-text-primary
                     [@media_(max-width:_760px)]:sr-only">{section}</h2>
 
               {section === "Account" && (
@@ -252,7 +260,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                           type="button"
                           key={value}
                           aria-pressed={preference === value}
-                          className="flex flex-col items-stretch gap-2.5 px-[9px] pt-[9px] pb-[13px] border border-solid
+                          className="press-feedback relative flex min-w-0 flex-col items-stretch gap-2.5 px-[9px] pt-[9px] pb-[13px] border border-solid
                             border-divider rounded-2xl bg-transparent text-inherit
                             [@media_(max-width:_760px)]:px-[7px] [@media_(max-width:_760px)]:pt-[7px]
                             [@media_(max-width:_760px)]:pb-[11px] [@media_(max-width:_760px)]:rounded-[14px]
@@ -274,7 +282,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                                   [@media_(max-width:_760px)]:px-0.5 [@media_(max-width:_760px)]:py-0">
                             <Icon size={17} className="[@media_(max-width:_760px)]:hidden" />
                             {name}
-                            {preference === value && <CheckIcon size={16} className="ml-auto [@media_(max-width:_760px)]:ml-0" />}
+                            {preference === value && <CheckIcon size={16} className="ml-auto shrink-0 max-[960px]:absolute max-[960px]:top-1 max-[960px]:right-1 max-[960px]:size-5 max-[960px]:rounded-full max-[960px]:bg-action max-[960px]:p-0.5 max-[960px]:text-on-action" />}
                           </span>
                         </button>
                       ))}
@@ -282,7 +290,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                   </section>
 
                   <button
-                    className={`${settingsCardClass} flex items-center justify-between gap-4 text-left [&:hover]:border-text-secondary group/settings-switch`}
+                    className={`${settingsCardClass} flex items-center justify-between gap-4 text-left transition-colors [&:hover]:border-text-secondary group/settings-switch`}
                     type="button"
                     role="switch"
                     aria-checked={reduceTransparency}
@@ -298,6 +306,42 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                     </span>
                     <span className={settingsSwitchTrackClass} />
                   </button>
+
+                  <section className={settingsCardClass} aria-label="Temperature units">
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div>
+                        <h3 className={settingsCardHeadingClass}>Temperature units</h3>
+                        <p className={settingsCardDescriptionClass}>
+                          Applies to this browser. Auto follows your locale.
+                        </p>
+                      </div>
+                      <span className={settingsChipClass}>{temperatureUnitBadge}</span>
+                    </div>
+                    <div
+                      className="grid grid-cols-3 gap-2.5 mt-4.5 [@media_(max-width:_560px)]:grid-cols-1"
+                      role="group"
+                      aria-label="Temperature units"
+                    >
+                      {temperatureUnits.map(([value, name]) => {
+                        const selected = temperatureUnit === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={selected}
+                            className="press-feedback flex items-center justify-between gap-2 min-h-12 px-3.5 py-2.5 border border-solid
+                              border-divider rounded-[14px] bg-surface text-text-primary text-[0.875rem] font-semibold
+                              [&:hover:not([aria-pressed=true])]:bg-surface-subtle [&:hover:not([aria-pressed=true])]:border-text-secondary
+                              aria-pressed:border-action aria-pressed:bg-selected"
+                            onClick={() => setTemperatureUnit(value)}
+                          >
+                            <span>{name}</span>
+                            {selected && <CheckIcon size={16} className="flex-none" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 </div>
               )}
 
@@ -325,7 +369,7 @@ export function SettingsView({ onHome }: { onHome: () => void }) {
                           <button
                             key={option.id}
                             type="button"
-                            className="flex items-center gap-2 min-h-14 p-2.5 border border-solid border-divider
+                            className="press-feedback flex items-center gap-2 min-h-14 p-2.5 border border-solid border-divider
                               rounded-[14px] bg-surface text-text-primary text-left text-[.8125rem] font-semibold
                               [&:hover]:bg-surface-subtle aria-pressed:border-action"
                             title={option.description}

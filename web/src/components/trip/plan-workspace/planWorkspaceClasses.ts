@@ -1,6 +1,6 @@
 export const planDayDateClass =
-  "min-w-0 flex-1 overflow-hidden text-[1.375rem] font-[720] text-ellipsis whitespace-normal text-text-primary " +
-  "tracking-[-.055em] m-0 leading-[1.2] wrap-anywhere [@container_(max-width:380px)]:text-[1.125rem]";
+  "min-w-0 flex-1 overflow-y-auto max-h-[15dvh] text-[1.375rem] font-[720] text-ellipsis whitespace-normal text-text-primary " +
+  "tracking-[-.03em] m-0 leading-[1.2] wrap-anywhere [@container_(max-width:380px)]:text-[1.125rem]";
 
 export const editDayClass =
   "plan-edit-day inline-flex size-10.5 items-center justify-center rounded-full border border-solid border-divider " +
@@ -42,7 +42,7 @@ export const planCollapseBtnClass =
 
 export const planMapFooterClass =
   "plan-map-footer @container pointer-events-none absolute left-[var(--map-inset-left,12px)] z-4 flex flex-col " +
-  "items-center gap-2 [transition:left_var(--transition-base),right_var(--transition-base)]";
+  "items-center gap-2 [transition:right_var(--transition-base)]";
 
 export const planDockToastClass =
   "plan-dock-toast pointer-events-auto inline-flex max-w-[min(520px,100%)] items-center gap-2.5 rounded-[14px] px-4.5 " +
@@ -54,6 +54,7 @@ export const planDockToastUndoClass =
   "disabled:cursor-not-allowed disabled:opacity-50";
 
 export const planMapSummaryPillClass =
-  "plan-map-summary-pill pointer-events-auto inline-flex min-h-10 items-center gap-2 rounded-pill px-4 py-0 " +
+  "plan-map-summary-pill pointer-events-auto inline-flex min-h-10 items-center gap-2 rounded-pill px-4 py-1.5 " +
+  "leading-snug text-balance [&>svg]:shrink-0 " +
   "text-[0.84375rem] font-semibold text-text-primary shadow-card bg-surface border border-solid border-divider " +
   "[@media_(max-width:_959px)]:max-w-full";

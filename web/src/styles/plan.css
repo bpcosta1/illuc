@@ -141,6 +141,7 @@
 .plan-stage--island {
   --plan-width: var(--plan-width-target, 524px);
   --plan-collapse: 0;
+  --plan-panel-edge: calc((1 - var(--plan-collapse)) * (var(--plan-width) + var(--plan-gutter)));
   --plan-panel-bottom: 16px;
   --plan-control-size: 50px;
 }
@@ -156,7 +157,8 @@
 .plan-stage--island .plan-panel--left {
   inset: var(--plan-content-top) auto var(--plan-panel-bottom) var(--plan-gutter);
   width: var(--plan-width);
-  transform: translateX(calc(var(--plan-collapse) * -1 * (var(--plan-width) + var(--plan-gutter))));
+  transform: translateX(calc(var(--plan-panel-edge) - var(--plan-width) - var(--plan-gutter)));
+  opacity: clamp(0, (1 - var(--plan-collapse)) * 8, 1);
 }
 
 .plan-stage--island:is([data-map-open="false"], [data-edge-collapse="map"]) {
@@ -250,12 +252,8 @@
 
 .plan-stage--island .plan-top-bar-slot {
   top: var(--plan-content-top);
-  left: calc( var(--map-inset-left) * (1 - var(--plan-collapse)) + (var(--plan-gutter) + var(--plan-control-size) + 12px) * var(--plan-collapse) );
-  right: max( calc(var(--plan-gutter) + var(--plan-control-size) + 12px), var(--map-inset-left) * (1 - var(--plan-collapse)) * 0.1 );
-}
-
-.plan-stage--island .plan-top-bar-slot--inset {
-  left: calc(var(--plan-gutter) + var(--plan-control-size) + 12px);
+  left: calc(var(--map-inset-left) + (var(--plan-gutter) + var(--plan-control-size)) * var(--plan-collapse));
+  right: max( calc(var(--plan-gutter) + var(--plan-control-size) + 12px), var(--map-inset-left) * 0.1 );
 }
 
 .plan-stage--island .plan-map-tools {
@@ -281,8 +279,7 @@
   --plan-collapse: 1;
 }
 
-.plan-stage--island[data-edge-collapse="panel"] :is(.plan-panel--left, .plan-collapse-btn) {
-  opacity: 0;
+.plan-stage--island[data-edge-collapse="panel"] .plan-panel--left {
   pointer-events: none;
 }
 
@@ -295,7 +292,16 @@
 }
 
 .plan-stage--island .plan-resize-handle {
-  inset: var(--plan-content-top) auto var(--plan-panel-bottom) calc((1 - var(--plan-collapse)) * (var(--plan-width) + var(--plan-gutter)));
+  inset: var(--plan-content-top) auto var(--plan-panel-bottom) var(--plan-panel-edge);
+}
+
+.plan-stage--island .plan-expand-handle {
+  left: var(--plan-panel-edge);
+}
+
+.plan-stage--island :is(.plan-expand-handle, .plan-map-edge-toggle--hide) {
+  top: calc((100% + var(--plan-content-top) - var(--plan-panel-bottom)) / 2);
+  transform: translateY(-50%);
 }
 
 @container (max-width: 380px) {
@@ -306,6 +312,10 @@
 }
 
 @media (min-width: 960px) {
+  .plan-stage--island[data-map-open="true"][data-panel-open="false"] {
+    --plan-collapse: 1;
+  }
+
   .plan-stage--island .plan-pane-fixed-header {
     padding: clamp(16px, calc(var(--plan-width) * .042), 22px) clamp(16px, calc(var(--plan-width) * .046), 24px) 14px;
   }
@@ -325,6 +335,9 @@
   .plan-stage--island {
     --plan-content-top: 12px;
     --plan-control-size: 46px;
+    --map-switch-bottom: calc(8px + var(--plan-credits-height));
+    /* Two borders, 0.5rem of padding and a 3rem button. */
+    --map-footer-bottom: calc(var(--map-switch-bottom) + 3.5rem + 2px + 12px);
   }
 
   .plan-stage--island .plan-map-tools {
@@ -333,15 +346,46 @@
   }
 
   .plan-stage--island .plan-map-footer {
-    bottom: calc(65px + var(--plan-credits-height));
+    bottom: var(--map-footer-bottom);
+    max-height: calc(100% - var(--map-footer-bottom) - var(--plan-content-top));
+  }
+
+  .plan-stage--island .plan-inspector-card {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .plan-stage--island .plan-map-footer:not(:has(.plan-inspector-card)) {
-    right: calc(20px + var(--plan-control-size));
+    right: calc(var(--plan-gutter) + var(--plan-control-size) + 12px);
   }
 
   .plan-stage--island[data-map-view="true"] .plan-mobile-bar-slot {
-    bottom: calc(8px + var(--plan-credits-height));
+    bottom: var(--map-switch-bottom);
+  }
+}
+
+/* Keep the itinerary usable when the phone is turned sideways. */
+@media (min-width: 640px) and (max-width: 959px) and (max-height: 480px) {
+  .trip-workspace-shell--floating .trip-header {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 42%) auto;
+    grid-template-rows: auto;
+    padding-block: 4px;
+  }
+
+  .trip-header .trip-workspace-tabs {
+    grid-area: 1 / 2;
+  }
+
+  .trip-header [role="toolbar"] {
+    grid-area: 1 / 3;
+  }
+
+  /* Keep the middle of a shallow map clear for pins. */
+  .plan-stage--island .plan-map-footer:has(.plan-map-summary-pill) {
+    bottom: var(--map-switch-bottom);
+    right: calc(50% + 6.75rem);
+    min-height: calc(3.5rem + 2px);
+    justify-content: center;
   }
 }
 

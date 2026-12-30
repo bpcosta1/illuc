@@ -9,6 +9,7 @@ import type {
   TripSnapshot,
 } from "../../api/types";
 import { chronologicalInsertIndex } from "../../lib/dates";
+import { exploreGapPosition, type ExploreGapVisit } from "../../lib/exploreGaps";
 import {
   changedDraftFields,
   clearDraftBackup,
@@ -51,6 +52,8 @@ interface CreateStopMutationsOptions {
   setDraft: Dispatch<SetStateAction<StopDraft>>;
   setOriginal: Dispatch<SetStateAction<StopDraft | null>>;
   defaultDayDate: string;
+  initialPosition: number | undefined;
+  gapVisit?: ExploreGapVisit;
   setNewBookings: Dispatch<SetStateAction<BookingDraft[]>>;
 }
 
@@ -85,6 +88,8 @@ export function createStopMutations({
   setDraft,
   setOriginal,
   defaultDayDate,
+  initialPosition,
+  gapVisit,
   setNewBookings,
 }: CreateStopMutationsOptions) {
   async function savePreviewMode(
@@ -225,9 +230,20 @@ export function createStopMutations({
         link.length || unlink.length || create.length
           ? { link, unlink, create }
           : undefined;
+      const currentDays = conflict?.reloadedSnapshot?.days ?? days;
       const targetDayStops = (
-        days.find((d) => d.date === createBody.dayDate)?.stops ?? []
+        currentDays.find((d) => d.date === createBody.dayDate)?.stops ?? []
       ).filter((s) => shouldCreate || s.id !== initialStop?.id);
+      if (shouldCreate && gapVisit && createBody.dayDate === gapVisit.anchor.date) {
+        const position = exploreGapPosition(currentDays, gapVisit.anchor);
+        if (position === undefined) {
+          setSubmitError("The visits for this gap are no longer adjacent. Choose another day or reopen the gap from Plan.");
+          return;
+        }
+        createBody.position = position;
+      } else if (shouldCreate && !createBody.start && createBody.dayDate === defaultDayDate && initialPosition !== undefined) {
+        createBody.position = Math.min(initialPosition, targetDayStops.length);
+      }
       if (shouldCreate && createBody.start && createBody.position == null) {
         createBody.position = chronologicalInsertIndex(
           targetDayStops,
@@ -362,6 +378,12 @@ export function createStopMutations({
     try {
       const fresh = await onReloadLatest();
       if (!fresh) return;
+
+      if (gapVisit) {
+        clearDraftBackup(backupKey);
+        onClose();
+        return;
+      }
 
       if (mode === "edit" && initialStop) {
         const matchingStop =

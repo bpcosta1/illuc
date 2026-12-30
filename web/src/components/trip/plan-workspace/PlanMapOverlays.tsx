@@ -33,6 +33,7 @@ export function PlanMapCredits({
   travelCredits,
   exploreResults,
   useIndexStyle,
+  embedded,
 }: {
   showMapControls: boolean;
   mapCredits: boolean;
@@ -40,10 +41,13 @@ export function PlanMapCredits({
   travelCredits: string[];
   exploreResults: PinnedLocation[];
   useIndexStyle: boolean;
+  embedded?: boolean;
 }) {
   if (!showMapControls || !mapCredits || !style) return null;
   return (
-    <div className={planMapCreditsClass} aria-label="Map attribution">
+    <div className={embedded
+      ? "relative flex flex-wrap items-center justify-center gap-x-2 px-1 text-center text-[0.6875rem] text-text-secondary [&_.map-attribution]:m-0 [&_.map-attribution]:text-inherit"
+      : planMapCreditsClass} aria-label="Map attribution">
       <Attribution
         labels={[
           ...(style.attribution ?? []),

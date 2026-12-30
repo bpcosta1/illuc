@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.ExploreSuggestion
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.SavedPlace
@@ -24,6 +25,7 @@ internal data class TripMapContent(
     val activeSelectedMarkerId: String?,
     val selectedPoint: MapPoint?,
     val attribution: List<String>,
+    val exploreSuggestions: List<ExploreSuggestion>,
 ) {
     val fitPoints get() = cameraFitPlan.defaultPoints
 }
@@ -38,8 +40,10 @@ internal fun rememberTripMapContent(
     visibleDays: List<ItineraryDay>,
     filteredSavedPlaces: List<SavedPlace>,
     workspace: TripWorkspaceState,
+    exploreSuggestions: List<ExploreSuggestion>,
     exploreResults: List<PlaceLocation>,
     placeEditor: PlaceDraft?,
+    gapPreview: ExploreGapContent?,
 ): TripMapContent {
     val shownStops = visibleDays.flatMap { it.stops }
     val itineraryMarkers = remember(snapshot, days, visibleDays) {
@@ -79,7 +83,7 @@ internal fun rememberTripMapContent(
             }
         }
     }
-    val exploreMarkers = remember(exploreResults) {
+    val providerExploreMarkers = remember(exploreResults) {
         exploreResults.mapIndexedNotNull { index, place ->
             place.point()?.let { point ->
                 MapMarker(
@@ -92,8 +96,25 @@ internal fun rememberTripMapContent(
             }
         }
     }
+    val suggestionMarkers = remember(exploreSuggestions) {
+        exploreSuggestions.mapIndexedNotNull { index, suggestion ->
+            suggestion.location.point()?.let { point ->
+                MapMarker(
+                    id = "suggestion/$index",
+                    label = (index + 1).toString(),
+                    point = point,
+                    color = pinColorSecondary,
+                    title = suggestion.location.name,
+                )
+            }
+        }
+    }
 
-    val activeMarkers = if (activeTab == TripWorkspaceTab.SAVED) savedMarkers else itineraryMarkers
+    val activeMarkers = when (activeTab) {
+        TripWorkspaceTab.EXPLORE -> suggestionMarkers
+        TripWorkspaceTab.SAVED -> savedMarkers
+        else -> itineraryMarkers
+    }
     val destination = snapshot.trip.destination
     val destinationPoint = destination.point()
     val fallbackDestination = destinationPoint.takeUnless { activeTab == TripWorkspaceTab.SAVED }
@@ -116,8 +137,12 @@ internal fun rememberTripMapContent(
             point?.let { MapMarker(selected, if (visibleDays.size > 1) "${index + 1}·$number" else "$number", it, dayColor(index), stop.title) }
         }
     }
-    val allMapMarkers = activeMarkers + exploreMarkers.filterNot { it.point == draftPin?.point } +
-        listOfNotNull(destinationPin, draftPin, selectedHiddenStop)
+    val gapPin = gapPreview?.selected?.let { suggestion ->
+        suggestion.location.point()?.let { MapMarker("gap-preview", "+", it, 0xffb35815.toInt(), suggestion.location.name) }
+    }
+    val secondaryExploreMarkers = if (activeTab == TripWorkspaceTab.EXPLORE) emptyList() else providerExploreMarkers
+    val allMapMarkers = activeMarkers + secondaryExploreMarkers.filterNot { it.point == draftPin?.point } +
+        listOfNotNull(destinationPin, draftPin, selectedHiddenStop, gapPin)
     val cameraFitPlan = remember(activeMarkers, searchScope.distantMarkerIds, fallbackDestination, activeTab, exploreResults) {
         if (activeTab == TripWorkspaceTab.PLAN && exploreResults.isEmpty()) {
             SearchScopeResolver.resolveCameraFitPoints(
@@ -131,32 +156,48 @@ internal fun rememberTripMapContent(
         }
     }
 
-    val visibleRoutes = if (workspace.showRoutes && activeTab == TripWorkspaceTab.PLAN) visibleDays.mapNotNull { day ->
-        dayRouteStates[day.date]?.takeIf { it.overlayLines.isNotEmpty() }?.let { day to it }
+    val visibleRoutes = if (activeTab == TripWorkspaceTab.PLAN) visibleDays.mapNotNull { day ->
+        val keepOriginal = gapPreview?.gap?.anchors?.date == day.date
+        dayRouteStates[day.date]?.takeIf { (workspace.showRoutes || keepOriginal) && it.overlayLines.isNotEmpty() }
+            ?.let { day to it }
     } else emptyList()
-    val overlayLines = visibleRoutes.flatMapIndexed { index, (day, state) ->
+    val originalLines = visibleRoutes.flatMapIndexed { index, (day, state) ->
         state.overlayLines.map { points ->
             MapRouteLine(points, dayColor(days.indexOf(day)), routeLane(points, index, visibleRoutes.size))
         }
     }
 
+    val walkingRoute = gapPreview?.walking?.route
+    val detourLines = walkingRoute?.geometry?.coordinates.orEmpty().filter { it.size >= 2 }.map { points ->
+        MapRouteLine(points, 0xffb35815.toInt(), routeLane(points, 1, 2))
+    }
+    val overlayLines = originalLines + detourLines
     val activeSelectedMarkerId = when {
         draftPin != null -> "draft"
+        gapPin != null -> gapPin.id
         activeTab == TripWorkspaceTab.SAVED -> workspace.selectedSavedPlaceId?.let { "saved/$it" }
+        activeTab == TripWorkspaceTab.EXPLORE -> workspace.selectedExploreKey?.let { key ->
+            exploreSuggestions.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { "suggestion/$it" }
+        }
         else -> workspace.selectedStopId
     }
     val selectedPoint = allMapMarkers.firstOrNull { it.id == activeSelectedMarkerId }?.point
 
-    val placeCredits = if (activeTab == TripWorkspaceTab.SAVED) filteredSavedPlaces.flatMap { it.location.metadata?.attribution.orEmpty() }
-        else shownStops.flatMap { it.location?.metadata?.attribution.orEmpty() + it.arrivalLocation?.metadata?.attribution.orEmpty() }
+    val placeCredits = when (activeTab) {
+        TripWorkspaceTab.SAVED -> filteredSavedPlaces.flatMap { it.location.metadata?.attribution.orEmpty() }
+        TripWorkspaceTab.EXPLORE -> exploreSuggestions.flatMap { it.location.metadata?.attribution.orEmpty() }
+        else -> shownStops.flatMap { it.location?.metadata?.attribution.orEmpty() + it.arrivalLocation?.metadata?.attribution.orEmpty() }
+    }
     val attribution = (config?.style?.attribution.orEmpty() + placeCredits +
-        exploreResults.flatMap { it.metadata?.attribution.orEmpty() } +
-        visibleRoutes.flatMap { (_, state) -> state.attribution } +
+        exploreResults.flatMap { it.metadata?.attribution.orEmpty() }.takeUnless { activeTab == TripWorkspaceTab.EXPLORE }.orEmpty() +
+        visibleRoutes.flatMap { (_, state) -> state.attribution } + walkingRoute?.attribution.orEmpty() +
+        gapPreview?.selected?.location?.metadata?.attribution.orEmpty() +
         destination?.metadata?.attribution.orEmpty().takeIf { destinationPin != null }.orEmpty() +
         placeEditor?.location?.metadata?.attribution.orEmpty()).distinct()
 
     return TripMapContent(
         shownStops, allMapMarkers, destinationPoint, searchScope, cameraFitPlan, overlayLines,
         activeSelectedMarkerId, selectedPoint, attribution,
+        exploreSuggestions,
     )
 }

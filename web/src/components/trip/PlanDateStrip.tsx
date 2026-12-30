@@ -11,7 +11,7 @@ const dateTileClass =
   "[&:is([aria-current=page],[aria-pressed=true])]:text-on-action " +
   "[&:is([aria-current=page],[aria-pressed=true]):focus-visible]:outline-on-action " +
   "[@container_(max-width:380px)]:min-h-15.5 [@container_(max-width:380px)]:rounded-[14px] " +
-  "[@container_(max-width:380px)]:text-[.71875rem]";
+  "[@container_(max-width:380px)]:text-[.75rem] [@media(max-height:480px)]:min-h-12 [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:rounded-field";
 
 const allDaysTileClass =
   "flex-[0_0_max(72px,17.5%)] p-[5px] border-divider font-[650] bg-surface " +
@@ -22,7 +22,7 @@ const dayTileClass =
   "after:absolute after:[inset:auto_auto_5px] after:w-4.5 after:h-[3px] after:rounded-[4px] " +
   "after:bg-[var(--day-color)] " +
   "aria-[current=page]:after:bg-[color-mix(in_srgb,var(--day-color)_66%,white)] " +
-  "[@container_(max-width:380px)]:basis-[39px]";
+  "[@container_(max-width:380px)]:basis-12 [@media(max-height:480px)]:basis-24";
 
 const planDateScrollClass =
   "plan-date-scroll flex items-stretch min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:thin] [overscroll-behavior-x:contain] " +
@@ -75,7 +75,7 @@ export function PlanDateStrip({
                 onClick={() => onSelectDay(slot.date)}
               >
                 <span>{pill.weekday}</span>
-                <strong className="text-[1.25rem] leading-[1.12] tracking-[-.06em] [@container_(max-width:380px)]:text-[1.125rem]">
+                <strong className="text-[1.25rem] leading-[1.12] tracking-[-.03em] [@container_(max-width:380px)]:text-[1.125rem]">
                   {beginsMonth ? pill.monthDay : Number(slot.date.slice(-2))}
                 </strong>
               </button>

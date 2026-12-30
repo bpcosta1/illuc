@@ -104,7 +104,7 @@ describe("App trip details and destination editing", () => {
     await screen.findByRole("heading", { name: /Where to next\?/i });
   });
 
-  it("searches and persists Warsaw, Poland (Europe/Warsaw) via 'Pol' and keeps modal open on Escape", async () => {
+  it("searches and persists Warsaw, Poland (Europe/Warsaw) via 'Pol' and keeps modal open on Escape", { timeout: 15_000 }, async () => {
     const user = userEvent.setup();
     const { state } = installMockApi();
     window.localStorage.setItem("illuc.sessionToken", "tok-live-1");

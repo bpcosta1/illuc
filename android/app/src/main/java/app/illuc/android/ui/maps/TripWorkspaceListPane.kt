@@ -37,6 +37,7 @@ import app.illuc.android.ui.components.fadeBehindControls
 import app.illuc.android.ui.components.fadeBehindTopControls
 import app.illuc.android.ui.screens.BookingAddHandlers
 import app.illuc.android.ui.screens.TripBookingsTab
+import app.illuc.android.ui.screens.TripExploreTab
 import app.illuc.android.ui.screens.TripItineraryTab
 import app.illuc.android.ui.screens.TripSavedTab
 import app.illuc.android.ui.state.IllucUiState
@@ -63,6 +64,7 @@ internal fun TripWorkspaceListPane(
     menuBackdrop: MenuBackdrop,
     listBackdrop: LayerBackdrop?,
     workspace: TripWorkspaceState,
+    gapPreview: ExploreGapContent?,
     sheets: TripWorkspaceSheetState,
     actions: TripWorkspaceActions,
     camera: TripMapCamera,
@@ -91,7 +93,7 @@ internal fun TripWorkspaceListPane(
                 .fillMaxSize()
                 .fadeBehindTopControls(topFadeHeight)
                 .then(if (lensClearance > 0.dp) Modifier.fadeBehindControls(96.dp) else Modifier)
-                .navigationBarsPadding()
+                .then(if (gapPreview == null) Modifier.navigationBarsPadding() else Modifier)
                 .then(listBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
                 .background(colors.canvas),
             transitionSpec = {
@@ -148,6 +150,13 @@ internal fun TripWorkspaceListPane(
                     keptConflictIds = uiState.keptConflictIds,
                     onKeepConflict = viewModel::keepScheduleConflict,
                     onCopiedFeedback = viewModel::showNotice,
+                    onExploreNearby = actions::openExploreNearby,
+                    onExploreGap = actions::openExploreGap,
+                    gapPreview = gapPreview,
+                    onGapPreviewDurationChange = { workspace.gap.duration = it.coerceIn(GAP_VISIT_STEP_MINUTES, MAX_GAP_VISIT_MINUTES) },
+                    tripWeather = uiState.tripWeather?.takeIf { it.tripId == snapshot.trip.id },
+                    temperatureUnitPreference = uiState.temperatureUnitPreference,
+                    onOpenDayWeather = { dayWeather -> sheets.selectedWeatherDate = dayWeather.date },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -188,6 +197,54 @@ internal fun TripWorkspaceListPane(
                     onEditCollection = { collection -> viewModel.openCollectionEditor(collection) },
                     onDeleteCollection = { collection -> viewModel.deleteCollection(collection) },
                     onCopiedFeedback = viewModel::showNotice,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                TripWorkspaceTab.EXPLORE -> TripExploreTab(
+                    snapshot = snapshot,
+                    results = filterExploreSuggestions(uiState.tripExplore.results, workspace.exploreFilters),
+                    isLoading = uiState.tripExplore.isLoading,
+                    partial = uiState.tripExplore.partial,
+                    rainyForecast = uiState.tripExplore.requestKey?.rainy == true,
+                    errorMessage = uiState.tripExplore.errorMessage,
+                    actionErrorMessage = uiState.tripExplore.actionErrorMessage,
+                    pendingDismissalKeys = uiState.tripExplore.pendingDismissalKeys,
+                    canEdit = canEdit,
+                    isUndated = isUndatedTrip,
+                    planDates = planDates,
+                    scopeDate = workspace.exploreDate,
+                    afterStopId = workspace.exploreAfterStopId,
+                    beforeStopId = workspace.exploreBeforeStopId,
+                    selectedDayDate = workspace.exploreDate ?: workspace.selectedDayDate,
+                    activeFilters = workspace.exploreFilters,
+                    selectedKey = workspace.selectedExploreKey,
+                    listState = workspace.exploreListState,
+                    topInset = listHeaderHeight,
+                    bottomInset = lensClearance,
+                    onScopeChange = { date ->
+                        workspace.exploreDate = date
+                        workspace.exploreAfterStopId = null
+                        workspace.exploreBeforeStopId = null
+                        workspace.selectedExploreKey = null
+                        if (date != null) workspace.selectedDayDate = date
+                    },
+                    onToggleFilter = { filter ->
+                        workspace.exploreFilters = if (filter in workspace.exploreFilters) {
+                            workspace.exploreFilters - filter
+                        } else {
+                            workspace.exploreFilters + filter
+                        }
+                    },
+                    onRetry = viewModel::refreshTripExplore,
+                    onSelect = { suggestion ->
+                        actions.selectExploreSuggestion(suggestion)
+                        if (!isSplitPane) viewModel.setMapModeActive(true)
+                    },
+                    onSave = actions::saveExploreSuggestion,
+                    onAddToDay = actions::addExploreSuggestionToDay,
+                    onSetDates = { viewModel.openEditTripEditor(snapshot.trip) },
+                    onDismiss = actions::setExploreDismissed,
+                    onOpenSaved = { actions.selectTab(TripWorkspaceTab.SAVED) },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -240,7 +297,7 @@ internal fun TripWorkspaceListPane(
                 .onSizeChanged { listHeaderHeightPx = it.height },
         ) {
             header()
-            if (activeTab == TripWorkspaceTab.PLAN) {
+            if (activeTab == TripWorkspaceTab.PLAN && gapPreview == null) {
                 PlanDateStrip(planDates, workspace.selectedDayDate, workspace.planDateStripState, actions::selectPlanDay)
             }
             uiState.tripDetailError?.let { error ->

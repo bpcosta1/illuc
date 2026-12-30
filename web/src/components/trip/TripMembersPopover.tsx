@@ -103,7 +103,7 @@ const tripHeaderAvatarClass =
 const memberAvatarPalette = [
   "bg-[#222426] text-white",
   "bg-[#dadce0] text-[#30343b]",
-  "bg-[#696e77] text-white [@media_(max-width:_360px)]:hidden",
+  "bg-[#696e77] text-white",
 ];
 
 function MemberRoleMenu({
@@ -472,21 +472,26 @@ export function TripMembersPopover({
         onClick={() => onOpenChange(!open)}
       >
         {showAvatars ? (
-          <span className="inline-flex items-center px-1" aria-hidden="true">
-            {orderedMembers.length ? orderedMembers.slice(0, 3).map((member, index) => (
-              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[index]}`} key={member.user.id}>
-                {initials(member.user.displayName || member.user.username)}
-              </span>
-            )) : currentUser ? (
-              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}>
-                {initials(currentUser.displayName || currentUser.username)}
-              </span>
-            ) : (
-              <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}><UsersIcon size={16} /></span>
-            )}
-            {count > 3 && <span className={`${tripHeaderAvatarClass} bg-selected text-text-primary [@media_(max-width:_959px)]:hidden`}>+{count - 3}</span>}
-            {isOwner && <span className={`${tripHeaderAvatarClass} trip-header-avatar--invite relative bg-surface text-text-primary`}><PlusIcon size={18} /></span>}
-          </span>
+          <>
+            <span className="hidden size-11 items-center justify-center rounded-full bg-surface-subtle max-[480px]:inline-flex [@media(min-width:640px)_and_(max-width:959px)_and_(max-height:480px)]:inline-flex" aria-hidden="true">
+              <UsersIcon size={18} />
+            </span>
+            <span className="inline-flex items-center px-1 max-[480px]:hidden [@media(min-width:640px)_and_(max-width:959px)_and_(max-height:480px)]:hidden" aria-hidden="true">
+              {orderedMembers.length ? orderedMembers.slice(0, 3).map((member, index) => (
+                <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[index]}`} key={member.user.id}>
+                  {initials(member.user.displayName || member.user.username)}
+                </span>
+              )) : currentUser ? (
+                <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}>
+                  {initials(currentUser.displayName || currentUser.username)}
+                </span>
+              ) : (
+                <span className={`${tripHeaderAvatarClass} ${memberAvatarPalette[0]}`}><UsersIcon size={16} /></span>
+              )}
+              {count > 3 && <span className={`${tripHeaderAvatarClass} bg-selected text-text-primary [@media_(max-width:_959px)]:hidden`}>+{count - 3}</span>}
+              {isOwner && <span className={`${tripHeaderAvatarClass} trip-header-avatar--invite relative bg-surface text-text-primary`}><PlusIcon size={18} /></span>}
+            </span>
+          </>
         ) : <UsersIcon size={18} />}
       </button>
 

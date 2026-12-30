@@ -5,9 +5,12 @@ import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.PatchValue
 import app.illuc.android.data.api.TripFetchResult
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.repository.IllucRepository
+import app.illuc.android.ui.maps.ExploreGapAnchors
+import app.illuc.android.ui.maps.gapInterval
 import app.illuc.android.util.DateTimeFormatting
 import app.illuc.android.util.TripPlanningLogic
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +46,53 @@ internal class StopEditorController(
         }
     }
 
+    fun openNewStopEditorFromPlace(
+        dayDate: String,
+        category: StopCategory,
+        place: PlaceLocation,
+        savedPlaceId: String? = null,
+        positionHint: Int? = null,
+    ) {
+        openNewStopEditor(dayDate, category)
+        updateStopDraft { draft ->
+            draft.withSelectedLocation(place, savedPlaceId).copy(
+                positionHint = positionHint.takeIf { draft.dayDate == dayDate },
+                gapAfterStopId = null,
+                gapBeforeStopId = null,
+            )
+        }
+    }
+
+    fun openGapStopEditor(
+        anchors: ExploreGapAnchors,
+        category: StopCategory,
+        place: PlaceLocation,
+        savedPlaceId: String?,
+        durationMinutes: Int,
+        start: LocalMoment?,
+        previewRevision: Long,
+    ): Boolean {
+        val state = uiState.value
+        val snapshot = state.selectedTripSnapshot ?: return false
+        val gap = anchors.resolve(snapshot.days) ?: return false
+        if (!snapshot.trip.role.canEdit || !state.isOnline || state.isMutatingTrip ||
+            snapshot.trip.revision != previewRevision || gapInterval(gap.after, gap.before) == null
+        ) return false
+        val draft = StopDraft.forNew(snapshot.trip.id, snapshot.trip.revision, anchors.date, snapshot.trip.homeTimeZone)
+            .withSelectedLocation(place, savedPlaceId?.takeIf { id -> snapshot.savedPlaces.any { it.id == id } })
+            .copy(
+                category = category,
+                gapAfterStopId = anchors.afterId,
+                gapBeforeStopId = anchors.beforeId,
+                startDate = start?.date ?: anchors.date,
+                startTime = start?.time.orEmpty(),
+                startTimeZone = if (start == null) snapshot.trip.homeTimeZone.orEmpty() else start.timeZone.orEmpty(),
+                durationMinutes = durationMinutes.toString(),
+            )
+        uiState.update { it.copy(stopEditor = StopEditorUiState(draft = draft)) }
+        return true
+    }
+
     fun openEditStopEditor(stop: ItineraryStop) {
         val snapshot = uiState.value.selectedTripSnapshot ?: return
         val linkedIds = snapshot.bookings
@@ -68,9 +118,12 @@ internal class StopEditorController(
     fun updateStopDraft(transform: (StopDraft) -> StopDraft) {
         uiState.update { state ->
             val editor = state.stopEditor ?: return@update state
+            val updated = transform(editor.draft)
             state.copy(
                 stopEditor = editor.copy(
-                    draft = transform(editor.draft),
+                    draft = if (updated.dayDate == editor.draft.dayDate) updated else updated.copy(
+                        positionHint = null, gapAfterStopId = null, gapBeforeStopId = null,
+                    ),
                     fieldErrors = emptyMap(),
                     errorMessage = null,
                 ),
@@ -116,8 +169,16 @@ internal class StopEditorController(
             }
 
             val draft = editor.draft
-            val targetDayStops = uiState.value.selectedTripSnapshot
-                ?.days
+            val latestSnapshot = uiState.value.selectedTripSnapshot
+            val anchors = draft.gapAnchors()
+            val gapPosition = anchors?.resolve(latestSnapshot?.days.orEmpty())?.position
+            if (anchors != null && gapPosition == null) {
+                uiState.update {
+                    it.copy(stopEditor = editor.copy(errorMessage = gapChangedError))
+                }
+                return@launch
+            }
+            val targetDayStops = latestSnapshot?.days
                 ?.firstOrNull { it.date == draft.dayDate.trim() }
                 ?.stops
                 ?.filterNot { draft.isEditing && it.id == draft.stopId }
@@ -137,9 +198,9 @@ internal class StopEditorController(
                     payload = draft.toUpdatePayload(position = positionPatch),
                 )
             } else {
-                val targetPosition = startMoment?.let {
+                val targetPosition = gapPosition ?: startMoment?.let {
                     TripPlanningLogic.chronologicalInsertIndex(targetDayStops, it)
-                }
+                } ?: draft.positionHint
                 repository.createStop(
                     tripId = draft.tripId,
                     request = draft.toCreateRequest(position = targetPosition),
@@ -247,18 +308,20 @@ internal class StopEditorController(
                                     linkedBookingIds = (latestLinks + additions) - removals,
                                     originalLinkedBookingIds = latestLinks,
                                 ) else nextDraft
+                                val anchors = rebasedDraft.gapAnchors()
+                                val gapChanged = anchors != null && anchors.resolve(latestSnapshot.days) == null
                                 state.copy(
                                     stopEditor = cur.copy(
                                         draft = rebasedDraft,
                                         latestStop = latestStop.takeIf { keepUserDraft },
                                         isReloading = false,
                                         conflict = null,
-                                        errorMessage = null,
+                                        errorMessage = gapChangedError.takeIf { gapChanged },
                                     ),
-                                    toastMessage = if (keepUserDraft) {
-                                        "Reloaded latest version. Your draft is ready to save."
-                                    } else {
-                                        "Loaded latest saved copy."
+                                    toastMessage = when {
+                                        gapChanged -> null
+                                        keepUserDraft -> "Reloaded latest version. Your draft is ready to save."
+                                        else -> "Loaded latest saved copy."
                                     },
                                 )
                             }
@@ -327,6 +390,8 @@ internal class StopEditorController(
                 locationLongitude = location.longitude?.toString().orEmpty(),
                 locationMetadata = location.metadata,
                 savedPlaceId = savedPlaceId,
+                gapAfterStopId = null,
+                gapBeforeStopId = null,
             )
         }
     }
@@ -349,4 +414,12 @@ internal class StopEditorController(
             }
         }
     }
+}
+
+private const val gapChangedError = "The stops around this gap changed. Reopen Explore gap or choose another day for this draft."
+
+private fun StopDraft.gapAnchors(): ExploreGapAnchors? {
+    val after = gapAfterStopId ?: return null
+    val before = gapBeforeStopId ?: return null
+    return ExploreGapAnchors(dayDate, after, before)
 }

@@ -1,6 +1,7 @@
 import iconUrl from "@assets/icon.svg";
 import type { Dispatch,ReactNode,RefObject,SetStateAction } from "react";
 import type {
+DayWeather,
 MapsConfig,
 PinnedLocation,
 PlaceEnrichment,
@@ -15,6 +16,7 @@ type TripDaySlot,
 } from "../../../lib/dates";
 import { resolveDayOrigin } from "../../../lib/dayOrigin";
 import { stopEndpointKey } from "../../../lib/dayOrigins";
+import type { ExploreGapAnchor } from "../../../lib/exploreGaps";
 import { dayColor } from "../../../lib/mapDayComparison";
 import type { PoiVisual } from "../../../lib/mapPoi";
 import { coordinates,type Coordinates } from "../../../lib/maps";
@@ -29,6 +31,7 @@ import { Attribution } from "../../maps/Attribution";
 import { AddStopCategoryButton } from "../AddStopCategoryButton";
 import { DayContinuationBanner } from "../DayDetailsEditor";
 import { DayEventsTopSection } from "../DayEventsSection";
+import { GapDayHeading } from "../gap/GapControls";
 import { PlanDateStrip } from "../PlanDateStrip";
 import { TravelLegConnector } from "../TravelLegConnector";
 import type { TripPlanWorkspaceProps } from "../TripPlanWorkspace";
@@ -132,6 +135,11 @@ interface PlanItineraryProps {
   mapPhase: "loading" | "ready" | "failed";
   setEdit: Dispatch<SetStateAction<EditPlace | undefined>>;
   bias: Coordinates | null;
+  weatherByDate?: ReadonlyMap<string, DayWeather>;
+  onOpenWeather?: (date: string) => void;
+  onGoToExplore: TripPlanWorkspaceProps["onGoToExplore"];
+  onOpenExploreGap?: (anchor: ExploreGapAnchor) => void;
+  activeGap?: { anchor: ExploreGapAnchor; content: ReactNode };
 }
 
 export function PlanItinerary({
@@ -204,10 +212,17 @@ export function PlanItinerary({
   mapPhase,
   setEdit,
   bias,
+  weatherByDate,
+  onOpenWeather,
+  onGoToExplore,
+  onOpenExploreGap,
+  activeGap,
 }: PlanItineraryProps) {
+  const gapDay = !wide && activeGap ? days.find((day) => day.date === activeGap.anchor.date) : undefined;
   return (
     <div className="flex-1 min-h-0 flex flex-col rounded-[inherit] overflow-hidden @container" data-stop-panel>
-      {(days.length > 0 || singleSelectedSlot) && (
+      {gapDay && <GapDayHeading day={gapDay} />}
+      {!gapDay && (days.length > 0 || singleSelectedSlot) && (
         <div
           className={planPaneHeaderClass}
           data-scrolled={panelScrolled || undefined}
@@ -233,7 +248,7 @@ export function PlanItinerary({
       )}
       <div
         ref={panelScrollRef}
-        className={`plan-panel-scroll min-h-0 flex-1 overflow-y-auto @container [&>*]:min-w-0 [&>*]:flex-none ${planReadingClass}`}
+        className={`plan-panel-scroll min-h-0 flex-1 overflow-y-auto @container [&>*]:min-w-0 [&>*]:flex-none ${planReadingClass} ${gapDay ? "pb-[55dvh]! pt-1!" : ""}`}
         data-stop-scroll
         data-dragging={drag ? true : undefined}
         onScroll={(event) => {
@@ -358,6 +373,11 @@ export function PlanItinerary({
                     aria-labelledby={`plan-day-heading-${slot.date}`}
                   >
                     {!isHeaderFixed && renderDayHeaderContent(slot)}
+                    {slot.notes && (
+                      <p className="m-0 text-[0.9rem] leading-[1.48] wrap-anywhere whitespace-pre-wrap text-text-secondary">
+                        {slot.notes}
+                      </p>
+                    )}
 
                     <div
                       className="plan-day-collapse"
@@ -488,6 +508,11 @@ export function PlanItinerary({
                                     onSortDayByTime={onSortDayByTime}
                                     onKeepConflict={onKeepConflict}
                                     autoTravelEnabled={autoTravelEnabled}
+                                    dayWeather={weatherByDate?.get(slot.date) ?? null}
+                                    onOpenWeather={onOpenWeather}
+                                    onExploreNearby={onGoToExplore}
+                                    onOpenExploreGap={onOpenExploreGap}
+                                    activeGap={activeGap}
                                   />
                                 );
                               })}
@@ -527,7 +552,7 @@ export function PlanItinerary({
               })}
             </div>
           )}
-          {!showMapControls && <Attribution labels={travelCredits} />}
+          {!showMapControls && !gapDay && <Attribution labels={travelCredits} />}
           {shownDays.some((slot) => slot.stops.length > 1) &&
             (capabilities?.routing === false || !autoTravelEnabled) && (
               <p className={fieldHintClass}>

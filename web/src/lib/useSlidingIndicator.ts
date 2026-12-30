@@ -60,8 +60,11 @@ export function useSlidingIndicator({
       );
 
       if (!hasMeasuredRef.current) {
-        hasMeasuredRef.current = true;
-        rafId = requestAnimationFrame(() => setAnimated(true));
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          hasMeasuredRef.current = true;
+          setAnimated(true);
+        });
       }
     };
 

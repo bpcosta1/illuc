@@ -10,6 +10,14 @@ Read the style and capability flags from `GET /api/v1/maps/config` independently
 
 For viewport searches, split antimeridian crossings into two requests. Bounds need positive spans of at most five degrees per axis. Preserve source metadata and credits. Time zone suggestions require an explicit choice before they affect a scheduled moment.
 
+## Trip recommendations
+
+Open Explore to request suggestions for the destination or a local date. A visit can anchor a nearby search. A second visit bounds a gap. The extra distance via a candidate is measured in straight lines, so clients must still check travel time before promising a fit. The rain preference lets clients reuse an existing forecast. Omit it for missing forecasts and seasonal averages.
+
+Group the returned suggestions by section and keep the server order within each group. Hide dismissed results by default and use the opaque key to restore them. A dismissal belongs to one trip member. Saving or scheduling a suggestion uses the normal revision-checked trip actions. Refresh after an edit and ignore results for a previous trip, revision or scope. On an older server or offline, the snapshot still provides unplanned saves.
+
+Landmark notability and geographic relevance are separate from customer ratings. The [local food guide](src/main/resources/local-food.json) adds editorial tips to known venues. Each entry needs a source, a short original description, local names and a location for matching. Use an exact name after normalization within 500 metres. The guide never creates a pin, asserts opening times or contacts the listed sources. Cover ambiguous names and nearby branches in [guide tests](src/test/kotlin/app/illuc/backend/LocalFoodGuideTest.kt).
+
 ## Route calculation
 
 Route geometry uses GeoJSON MultiLineString with WGS84 `[longitude, latitude]` positions. Distances are metres and durations are seconds. A calculation never changes a trip.

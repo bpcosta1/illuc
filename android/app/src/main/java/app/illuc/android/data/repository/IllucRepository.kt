@@ -29,12 +29,14 @@ import app.illuc.android.data.local.TicketFileStore
 import app.illuc.android.data.local.VerifiedTicketFile
 import app.illuc.android.data.model.ActiveSession
 import app.illuc.android.data.model.CreatedTripInvitation
+import app.illuc.android.data.model.ExploreResponse
 import app.illuc.android.data.model.MapAppearance
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.SyncMetadata
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketWithOfflineState
@@ -43,6 +45,7 @@ import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripMembersInfo
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.TripWeather
 import app.illuc.android.data.model.UserSummary
 import app.illuc.android.ui.maps.OfflineMapCleaner
 import java.io.File
@@ -89,11 +92,13 @@ class IllucRepository(
     private val itinerary = ItineraryRepository(apiClient, clock, sessions, tripCache)
     private val tripContent = TripContentRepository(apiClient, clock, sessions, tripCache)
     private val tripMaps = TripMapsRepository(apiClient, dao, clock, sessions, tripCache, cacheMutex, cacheJson)
+    private val tripWeather = TripWeatherRepository(apiClient, dao, clock, sessions, cacheMutex, cacheJson)
     private val ticketFiles = OfflineTicketFiles(apiClient, dao, sessions, cacheMutex, cacheJson, ticketFileStore)
     private val sharing = TripSharingRepository(apiClient, dao, sessions, tripCache, cacheMutex, tripSync)
 
     val activeSession: StateFlow<ActiveSession?> = sessions.activeSession
     val themePreference: StateFlow<ThemePreference> = sessionStore.themePreference
+    val temperatureUnitPreference: StateFlow<TemperatureUnitPreference> = sessionStore.temperatureUnitPreference
     val mapAppearance = sessionStore.mapAppearance
     val reduceTransparency: StateFlow<Boolean> = sessionStore.reduceTransparency
     val autoRoutingEnabled: StateFlow<Boolean> = sessionStore.autoRoutingEnabled
@@ -110,6 +115,10 @@ class IllucRepository(
 
     fun setThemePreference(preference: ThemePreference) {
         sessionStore.setThemePreference(preference)
+    }
+
+    fun setTemperatureUnitPreference(preference: TemperatureUnitPreference) {
+        sessionStore.setTemperatureUnitPreference(preference)
     }
 
     fun setReduceTransparency(enabled: Boolean) {
@@ -134,8 +143,24 @@ class IllucRepository(
 
     suspend fun refreshMapsConfig(): ApiResult<MapsConfig> = tripMaps.refreshMapsConfig()
 
+    fun observeTripWeather(tripId: String): Flow<TripWeather?> = tripWeather.observeTripWeather(tripId)
+
+    suspend fun refreshTripWeather(tripId: String, force: Boolean = false): ApiResult<TripWeather> =
+        tripWeather.refreshTripWeather(tripId, force)
+
     suspend fun lookupLocations(lookup: MapLookup, parameters: Map<String, String>) =
         tripMaps.lookupLocations(lookup, parameters)
+
+    suspend fun getTripExplore(
+        tripId: String,
+        date: String? = null,
+        afterStopId: String? = null,
+        beforeStopId: String? = null,
+        rainy: Boolean = false,
+    ): ApiResult<ExploreResponse> = tripMaps.getTripExplore(tripId, date, afterStopId, beforeStopId, rainy)
+
+    suspend fun setTripExploreDismissal(tripId: String, key: String, dismissed: Boolean): ApiResult<Unit> =
+        tripMaps.setTripExploreDismissal(tripId, key, dismissed)
 
     suspend fun getPlaceDetail(
         sourceId: String? = null,

@@ -116,3 +116,10 @@ class MapsException(
     message: String,
     val retryAfter: Int? = null,
 ) : ApiException(status, code, message)
+
+class WeatherException(
+    status: HttpStatusCode,
+    code: String,
+    message: String,
+    val retryAfter: Int? = null,
+) : ApiException(status, code, message)

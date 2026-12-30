@@ -1,4 +1,4 @@
-import type { UpdateTripRequest } from "../../../api/types";
+import type { TripWeatherResponse, UpdateTripRequest } from "../../../api/types";
 import {
   addDaysToIsoDate,
   diffIsoDays,
@@ -17,6 +17,32 @@ export function handleTripDetailRoutes({
   headers,
   body,
 }: MockTripRequest): Response | undefined {
+  const weatherMatch = /^\/api\/v1\/trips\/([^/]+)\/weather$/.exec(url.pathname);
+  if (weatherMatch && method === "GET") {
+    const tripId = weatherMatch[1]!;
+    const entry = state.trips.get(tripId);
+    if (!entry) {
+      return jsonResponse(
+        { code: "not_found", message: "Trip not found." },
+        404,
+      );
+    }
+    if (state.weatherResponse) {
+      return state.weatherResponse(tripId, entry);
+    }
+    if (entry.weather) {
+      const payload =
+        typeof entry.weather === "function" ? entry.weather(entry) : entry.weather;
+      return jsonResponse(payload);
+    }
+    return jsonResponse({
+      tripId,
+      days: [],
+      fetchedAt: new Date().toISOString(),
+      attribution: [],
+    } satisfies TripWeatherResponse);
+  }
+
   const tripMatch = /^\/api\/v1\/trips\/([^/]+)$/.exec(url.pathname);
   if (tripMatch) {
     const tripId = tripMatch[1]!;
