@@ -15,7 +15,7 @@ class ProviderFixture(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
-        if url.path == "/api" and query != {"q": ["Lookout"], "limit": ["8"], "lon": ["-9.13"], "lat": ["38.71"]}:
+        if url.path == "/api" and query != {"q": ["Lookout"], "limit": ["24"], "lon": ["-9.13"], "lat": ["38.71"]}:
             return self.reply({}, 400)
         if url.path == "/reverse" and query != {"lon": ["-9.13"], "lat": ["38.71"], "limit": ["1"]}:
             return self.reply({}, 400)

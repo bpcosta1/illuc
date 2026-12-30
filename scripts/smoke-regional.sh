@@ -81,10 +81,12 @@ token=$(curl -fsS --json "{\"setupToken\":\"$setup_token\",\"username\":\"region
 auth="Authorization: Bearer $token"
 curl -fsS -H "$auth" "$app/maps/config" | jq -e '
   .style.url == "/maps/style.json" and (.capabilities | .geocoding and .autocomplete and .places and .routing)' >/dev/null
+# Each biased search can use both a local and a fallback provider request.
 for path in geocode autocomplete; do
   curl -fsS -H "$auth" "$app/maps/$path?q=Lookout&latitude=38.71&longitude=-9.13" | jq -e '
     .results[0] | .name == "Fixture Lookout" and .metadata.source == "local"' >/dev/null
 done
+sleep 1
 curl -fsS -H "$auth" "$app/maps/reverse?latitude=38.71&longitude=-9.13" | jq -e '
   .results[0] | .address == "Lisbon" and .metadata.attribution == ["© OpenStreetMap contributors"]' >/dev/null
 curl -fsS -H "$auth" "$app/maps/places?category=food&latitude=38.71&longitude=-9.13&radiusMeters=150" | jq -e '
@@ -109,4 +111,10 @@ status=$(curl -sS -H "$auth" -o /dev/null -w '%{http_code}' --json @- "$app/rout
 JSON
 )
 test "$status" = 422
+trip=$(curl -fsS -H "$auth" --json @- "$app/trips" <<'JSON' | jq -er '.trip.id'
+{"title":"Regional Explore","destination":{"name":"Lisbon","latitude":38.71,"longitude":-9.13}}
+JSON
+)
+curl -fsS -H "$auth" "$app/trips/$trip/explore" | jq -e '
+  .partial == false and any(.results[]; .location.metadata.sourceId == "osm:node:1")' >/dev/null
 echo "Regional fixture smoke checks passed."
