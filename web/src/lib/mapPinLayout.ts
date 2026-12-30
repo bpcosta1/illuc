@@ -106,7 +106,7 @@ function isSamePhysicalPlace(a: StopCandidate, b: StopCandidate): boolean {
 }
 
 export function findMatchingSavedPlaceForStop(
-  stop: ItineraryStop,
+  stop: Pick<ItineraryStop, "title" | "location" | "savedPlaceId">,
   savedPlaces: readonly SavedPlace[],
 ): SavedPlace | undefined {
   if (stop.savedPlaceId) {

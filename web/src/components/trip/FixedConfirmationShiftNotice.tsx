@@ -1,4 +1,5 @@
 import { AlertIcon } from "../Icons";
+import { checkboxRowClass } from "../uiClasses";
 
 interface FixedConfirmationShiftNoticeProps {
   title?: string;
@@ -20,20 +21,24 @@ export function FixedConfirmationShiftNotice({
   if (warnings.length === 0) return null;
 
   return (
-    <div className="fixed-shift-notice" role="region" aria-label={title}>
-      <div className="fixed-shift-notice-header">
+    <div
+      className="flex flex-col gap-2 p-3 border border-solid border-divider rounded-button bg-surface-subtle"
+      role="region"
+      aria-label={title}
+    >
+      <div className="flex items-center gap-1.5 text-[0.875rem] text-text-primary">
         <AlertIcon size={16} />
         <strong>{title}</strong>
       </div>
-      <div className="fixed-shift-notice-body">
+      <div className="flex flex-col gap-2">
         {warnings.map((line) => (
-          <p key={line} className="fixed-shift-notice-line">
+          <p key={line} className="m-0 text-[0.8125rem] text-text-secondary">
             {line}
           </p>
         ))}
       </div>
       {requireAcknowledge && onAcknowledgeChange && (
-        <label className="checkbox-row">
+        <label className={checkboxRowClass}>
           <input
             type="checkbox"
             checked={acknowledged}

@@ -331,6 +331,7 @@ try {
   }
 
   async function theme(name: "Light" | "Dark") {
+    const tripUrl = new URL(page.url());
     await openSettings();
     await page.getByRole("tab", { name: "Appearance" }).click();
     await page.getByRole("button", { name, exact: true }).click();
@@ -341,6 +342,10 @@ try {
     await page.getByRole("button", { name: "Porcelain", exact: true }).waitFor();
     await inspectLayout(page, `maps-settings-${name}-${page.viewportSize()?.width}`);
     await page.goBack();
+    if (tripUrl.pathname.startsWith("/trips/")) {
+      await page.goto(tripUrl.href);
+      await page.getByRole("tablist", { name: "Trip sections" }).waitFor();
+    }
   }
   await theme("Dark");
 
@@ -468,6 +473,8 @@ try {
   assert(!sessionsText?.toLowerCase().includes("bearer"));
   await inspectLayout(page, "07-sessions-dark");
   await page.goBack();
+  await page.getByRole("button", { name: "Warsaw to Tokyo Summer" }).click();
+  await page.getByRole("tablist", { name: "Trip sections" }).waitFor();
   await theme("Light");
   await inspectLayout(page, "08-trip-detail-light");
 
@@ -480,7 +487,7 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
   await inspectLayout(page, "10-trip-detail-mobile-light");
 
-  await page.getByRole("button", { name: "Warsaw to Tokyo Summer" }).click();
+  await page.getByRole("heading", { name: "Warsaw to Tokyo Summer" }).getByRole("button").click();
   await dialog.waitFor();
   const mobileHomeTz = dialog.getByRole("combobox", { name: "Home time zone" });
   await mobileHomeTz.click();
@@ -498,6 +505,8 @@ try {
   await inspectLayout(page, "11-mobile-combobox-light");
 
   await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 640 });
   await inspectLayout(page, "12-trip-detail-320px");
   const headerRows = await page.locator(".trip-header").evaluate((header) => {

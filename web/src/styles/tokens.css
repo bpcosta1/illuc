@@ -72,9 +72,9 @@
 
   /* Radii & control sizing */
   --field-height: 38px;
-  --radius-field: 10px;
+  --radius-field: 12px;
   --radius-button: 14px;
-  --radius-surface: 22px;
+  --radius-surface: 24px;
   --radius-pill: 9999px;
 
   /* Motion */

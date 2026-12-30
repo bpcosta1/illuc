@@ -1,0 +1,64 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { App } from "../../App";
+import { installMockApi } from "./fixtures/installMockApi";
+
+describe("App theme and map preferences", () => {
+  it("switches between light and dark themes cleanly", async () => {
+    const user = userEvent.setup();
+    installMockApi();
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    render(<App />);
+    await user.click(await screen.findByRole("button", {name: "Account menu"}));
+    await user.click(screen.getByRole("button", {name: "Settings"}));
+    expect(window.location.pathname).toBe("/settings");
+    await user.click(screen.getByRole("tab", {name: "Appearance"}));
+    await user.click(screen.getByRole("button", {name: "Light"}));
+    expect(document.documentElement.dataset.resolvedTheme).toBe("light");
+    await user.click(screen.getByRole("button", {name: "Dark"}));
+    expect(document.documentElement.dataset.resolvedTheme).toBe("dark");
+  });
+
+  it("previews, persists and resets map settings independently of the app theme", async () => {
+    const user = userEvent.setup();
+    installMockApi();
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", "/settings");
+    const view = render(<App />);
+    const open = async () => user.click(await screen.findByRole("tab", { name: "Maps & directions" }));
+    const click = (name: string) => user.click(screen.getByRole("button", { name }));
+    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
+    await click("Light");
+    await user.click(screen.getByRole("switch", { name: "Reduce transparency" }));
+    expect(document.documentElement.dataset.reduceTransparency).toBe("true");
+    await open();
+    expect(screen.getByRole("img", { name: "Porcelain with Pop icons, Balanced density" })).toBeVisible();
+    const expand = (name: RegExp) => user.click(screen.getByRole("button", { name, expanded: false }));
+    await expand(/^Base map/);
+    await click("Graphite");
+    await expand(/^Place icons/);
+    await click("Glow");
+    await expand(/^Label density/);
+    await click("Detailed");
+    await expand(/^Place names & categories/);
+    await click("Transit");
+    await click("Expand map preview");
+    expect(screen.getByRole("button", { name: "Collapse map preview" })).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("switch", { name: "Show place names" }));
+    view.unmount();
+    render(<App />);
+    await open();
+    expect(screen.getByRole("img", { name: "Graphite with Glow icons, Detailed density" })).toBeVisible();
+    await expand(/^Place names & categories/);
+    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Transit" })).toHaveAttribute("aria-pressed", "false");
+    await click("Reset map");
+    expect(screen.getByRole("switch")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Transit" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Porcelain with Pop icons, Balanced density" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(screen.getByRole("switch", { name: "Reduce transparency" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+  });
+});

@@ -1,6 +1,7 @@
 package app.illuc.backend.config
 
 import app.illuc.backend.maps.MapConfig
+import app.illuc.backend.weather.WeatherConfig
 import java.nio.file.Path
 
 data class AppConfig(
@@ -20,6 +21,7 @@ data class AppConfig(
     val updateChecksEnabled: Boolean = true,
     val imageReference: String? = null,
     val maps: MapConfig = MapConfig.fromEnv(emptyMap()),
+    val weather: WeatherConfig = WeatherConfig.fromEnv(emptyMap(), maps),
 ) {
     val isUpdateCheckingEnabled: Boolean
         get() = updateChecksEnabled && !updateRepository.isNullOrBlank()
@@ -79,6 +81,9 @@ data class AppConfig(
             )
             val imageReference = env["ILLUC_IMAGE"]?.trim()?.ifEmpty { null }
 
+            val maps = MapConfig.fromEnv(env)
+            val weather = WeatherConfig.fromEnv(env, maps)
+
             return AppConfig(
                 host = host,
                 port = port,
@@ -95,7 +100,8 @@ data class AppConfig(
                 updateRepository = updateRepository,
                 updateChecksEnabled = updateChecksEnabled,
                 imageReference = imageReference,
-                maps = MapConfig.fromEnv(env),
+                maps = maps,
+                weather = weather,
             )
         }
 

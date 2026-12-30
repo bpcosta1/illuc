@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +97,7 @@ internal fun TripWorkspaceHeader(
     onOpenTripInfo: () -> Unit,
     onEditTrip: () -> Unit,
     onOpenMembers: () -> Unit,
+    onShareItinerary: () -> Unit = {},
     onRefresh: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onDeleteTrip: () -> Unit,
@@ -162,6 +164,10 @@ internal fun TripWorkspaceHeader(
                     MenuAction("Trip details", Icons.Rounded.Info) {
                         menuOpen = false
                         onOpenTripInfo()
+                    }
+                    MenuAction("Share & export", Icons.Rounded.Share) {
+                        menuOpen = false
+                        onShareItinerary()
                     }
                     if (canEdit) {
                         MenuAction("Edit trip", Icons.Outlined.Edit) {

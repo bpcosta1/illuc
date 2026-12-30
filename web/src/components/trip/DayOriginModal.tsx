@@ -16,6 +16,23 @@ import type { ResolvedTripSearchScope } from "../../lib/searchScope";
 import { AlertIcon, BedIcon, MapPinIcon, RefreshIcon } from "../Icons";
 import { LocationSearch } from "../maps/LocationSearch";
 import { Modal } from "../Modal";
+import {
+  bookingCheckClass,
+} from "./bookingCheckClasses";
+import {
+  btnClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+} from "../uiClasses";
 
 export interface DayOriginModalProps {
   snapshot: TripSnapshot;
@@ -131,14 +148,14 @@ export function DayOriginModal({
         if (!saving) onClose();
       }}
       footer={
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+        <div className={dialogActionsClass}>
+          <button type="button" className={btnClass("secondary")} onClick={onClose} disabled={saving}>
             Cancel
           </button>
           <button
             type="submit"
             form={formId}
-            className="btn btn-primary"
+            className={btnClass("primary")}
             disabled={saving || conflictRev !== null}
           >
             {saving ? "Saving..." : "Save starting point"}
@@ -146,19 +163,19 @@ export function DayOriginModal({
         </div>
       }
     >
-      <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)}>
+      <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)}>
         {conflictRev !== null && (
-          <div className="conflict-card" role="alert">
-            <div className="conflict-card-header">
+          <div className={conflictCardClass} role="alert">
+            <div className={conflictCardHeaderClass}>
               <AlertIcon size={18} />
               <div>
-                <h3 className="conflict-card-title">Itinerary changed elsewhere</h3>
-                <p className="conflict-card-copy">Reload revision {conflictRev} to save safely.</p>
+                <h3 className={conflictCardTitleClass}>Itinerary changed elsewhere</h3>
+                <p className={conflictCardCopyClass}>Reload revision {conflictRev} to save safely.</p>
               </div>
             </div>
             <button
               type="button"
-              className="btn btn-primary btn-compact"
+              className={btnClass("primary", { compact: true })}
               disabled={reloading}
               onClick={() => void handleReload()}
             >
@@ -169,39 +186,39 @@ export function DayOriginModal({
         )}
 
         {error && (
-          <div className="inline-banner inline-banner--error" role="alert">
+          <div className={inlineBannerClass("error")} role="alert">
             <AlertIcon size={18} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="form-stack" role="radiogroup" aria-label="Starting point mode">
-          <label className="booking-check-item">
+        <div className={formStackClass} role="radiogroup" aria-label="Starting point mode">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "auto"}
               onChange={() => setChoice("auto")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">Automatic default</span>
-              <span className="booking-check-sub">
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">Automatic default</span>
+              <span className="text-[0.8125rem] text-text-secondary">
                 Uses your overnight stay or overnight arrival for this day.
               </span>
             </span>
           </label>
 
           {stays.length > 0 && (
-            <label className="booking-check-item">
+            <label className={bookingCheckClass}>
               <input
                 type="radio"
                 name="day-origin-choice"
                 checked={choice === "stay"}
                 onChange={() => setChoice("stay")}
               />
-              <span className="booking-check-copy">
-                <span className="booking-check-title">Choose a stay</span>
-                <span className="booking-check-sub">
+              <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                <span className="text-[0.9375rem] font-semibold text-text-primary">Choose a stay</span>
+                <span className="text-[0.8125rem] text-text-secondary">
                   Pick a specific property (helpful when stays overlap).
                 </span>
               </span>
@@ -209,13 +226,13 @@ export function DayOriginModal({
           )}
 
           {choice === "stay" && stays.length > 0 && (
-            <div className="field" style={{ paddingLeft: 24 }}>
-              <label htmlFor={`${formId}-stay`} className="field-label">
+            <div className={fieldClass} style={{ paddingLeft: 24 }}>
+              <label htmlFor={`${formId}-stay`} className={fieldLabelClass}>
                 Stay
               </label>
               <select
                 id={`${formId}-stay`}
-                className="input"
+                className={inputClass()}
                 value={stayId}
                 onChange={(e) => setStayId(e.target.value)}
               >
@@ -233,22 +250,22 @@ export function DayOriginModal({
             </div>
           )}
 
-          <label className="booking-check-item">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "custom"}
               onChange={() => setChoice("custom")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">Custom starting location</span>
-              <span className="booking-check-sub">Start from a different place on this day.</span>
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">Custom starting location</span>
+              <span className="text-[0.8125rem] text-text-secondary">Start from a different place on this day.</span>
             </span>
           </label>
 
           {choice === "custom" && (
-            <div className="field" style={{ paddingLeft: 24 }}>
-              <label htmlFor={`${formId}-custom-loc`} className="field-label">
+            <div className={fieldClass} style={{ paddingLeft: 24 }}>
+              <label htmlFor={`${formId}-custom-loc`} className={fieldLabelClass}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <MapPinIcon size={14} />
                   <span>Location</span>
@@ -283,16 +300,16 @@ export function DayOriginModal({
             </div>
           )}
 
-          <label className="booking-check-item">
+          <label className={bookingCheckClass}>
             <input
               type="radio"
               name="day-origin-choice"
               checked={choice === "none"}
               onChange={() => setChoice("none")}
             />
-            <span className="booking-check-copy">
-              <span className="booking-check-title">No starting point</span>
-              <span className="booking-check-sub">
+            <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+              <span className="text-[0.9375rem] font-semibold text-text-primary">No starting point</span>
+              <span className="text-[0.8125rem] text-text-secondary">
                 Hide the morning starting row on this day.
               </span>
             </span>
@@ -300,7 +317,7 @@ export function DayOriginModal({
         </div>
 
         {resolved.overlappingStays.length > 1 && (
-          <p className="field-hint">
+          <p className={fieldHintClass}>
             <BedIcon size={14} style={{ verticalAlign: "middle", marginRight: 4 }} />
             {resolved.overlappingStays.length} stays cover the night before this day.
           </p>

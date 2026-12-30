@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.ui.components.ConfirmDestructiveDialog
 import app.illuc.android.ui.components.GlassIcon
@@ -195,7 +196,7 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                         if (searching) {
                                             val matches = SettingsPage.entries.filter { option ->
                                                 val keywords = when (option) {
-                                                    SettingsPage.Appearance -> "App theme light dark system reduce transparency"
+                                                    SettingsPage.Appearance -> "App theme light dark system reduce transparency temperature units celsius fahrenheit auto weather"
                                                     SettingsPage.MapAppearance -> "Map style icons density labels categories"
                                                     SettingsPage.Account -> "Profile $displayName ${session.username}"
                                                     SettingsPage.Devices -> "Sessions"
@@ -306,6 +307,30 @@ internal fun SettingsScreen(session: ActiveSession, state: IllucUiState, viewMod
                                     SettingsToggle("Reduce transparency", state.reduceTransparency, viewModel::setReduceTransparency)
                                 }
                                 SettingsCaption("Use solid backgrounds for the trip controls, map buttons and menus.")
+                                SettingsSection("Temperature units") {
+                                    if (LocalDensity.current.fontScale < 1.4f) {
+                                        Row(
+                                            Modifier.fillMaxWidth().selectableGroup().padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            TemperatureUnitPreference.entries.forEach { option ->
+                                                TemperatureUnitChoiceTile(option, state.temperatureUnitPreference == option) {
+                                                    viewModel.setTemperatureUnitPreference(option)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Column(Modifier.selectableGroup()) {
+                                            TemperatureUnitPreference.entries.forEachIndexed { index, option ->
+                                                if (index > 0) SettingsDivider(16)
+                                                SettingsChoice(option.label, option == state.temperatureUnitPreference, onClick = {
+                                                    viewModel.setTemperatureUnitPreference(option)
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                                SettingsCaption("Auto follows your device region (Celsius or Fahrenheit) for weather forecasts.")
 
                             }
                             SettingsPage.MapAppearance -> MapAppearanceSettings(
@@ -657,6 +682,51 @@ private fun RowScope.ThemeChoiceTile(preference: ThemePreference, selected: Bool
             Icon(icon, null, Modifier.size(13.dp), tint = colors.primaryText)
             Text(preference.label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
                 color = colors.primaryText, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = colors.primaryText)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TemperatureUnitChoiceTile(
+    preference: TemperatureUnitPreference,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalIllucColors.current
+    val shape = RoundedCornerShape(14.dp)
+    val unitSymbol = when (preference) {
+        TemperatureUnitPreference.AUTO -> "°C / °F"
+        TemperatureUnitPreference.CELSIUS -> "°C"
+        TemperatureUnitPreference.FAHRENHEIT -> "°F"
+    }
+    Column(
+        Modifier.weight(1f).heightIn(min = 52.dp).clip(shape)
+            .border(1.dp, if (selected) colors.primaryText else colors.divider, shape)
+            .background(if (selected) colors.selected else colors.surface)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = unitSymbol,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            color = colors.primaryText,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = preference.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.primaryText,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = colors.primaryText)
         }
     }

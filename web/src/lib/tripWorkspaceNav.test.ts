@@ -12,6 +12,7 @@ describe("tripWorkspaceNav", () => {
   it("parses canonical and legacy destination params", () => {
     expect(parseTripDestinationParam("plan")).toBe("plan");
     expect(parseTripDestinationParam("itinerary")).toBe("plan");
+    expect(parseTripDestinationParam("explore")).toBe("explore");
     expect(parseTripDestinationParam("saved")).toBe("saved");
     expect(parseTripDestinationParam("bookings")).toBe("bookings");
     expect(parseTripDestinationParam("tickets")).toBe("bookings");
@@ -21,6 +22,9 @@ describe("tripWorkspaceNav", () => {
 
   it("round-trips query search state for browser history", () => {
     expect(buildTripNavSearch({ tab: "plan", view: "list" })).toBe("?tab=plan");
+    expect(buildTripNavSearch({ tab: "explore", day: "2027-05-14" })).toBe(
+      "?tab=explore&day=2027-05-14",
+    );
     expect(buildTripNavSearch({ tab: "saved", view: "map", day: "2027-05-14" })).toBe(
       "?tab=saved&view=map&day=2027-05-14",
     );

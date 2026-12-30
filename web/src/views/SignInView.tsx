@@ -12,6 +12,39 @@ import {
   ShieldIcon,
   WifiOffIcon,
 } from "../components/Icons";
+import {
+  bannerBodyClass,
+  btnClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  mutedCopyClass,
+  mutedInlineClass,
+  pageTitleClass,
+} from "../components/uiClasses";
+import {
+  artworkScrimSigninClass,
+  artworkTopbarClass,
+  brandIconClass,
+  brandPillClass,
+  brandWordmarkClass,
+  optionalDeviceFieldClass,
+  passwordFieldClass,
+  passwordToggleBtnClass,
+  signinArtworkCaptionClass,
+  signinArtworkImgClass,
+  signinArtworkPaneClass,
+  signinCardBrandClass,
+  signinCardClass,
+  signinCardIconClass,
+  signinFormPaneClass,
+  signinKickerClass,
+  signinLayoutClass,
+  signinTaglineClass,
+} from "./authShellClasses";
 
 export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
   const {
@@ -131,39 +164,39 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
   const activeConnectionError = networkError ?? connectionError;
 
   return (
-    <div className="signin-layout">
-      <div className="signin-artwork-pane">
+    <div className={signinLayoutClass}>
+      <div className={signinArtworkPaneClass}>
         <img
           src={coastUrl}
           alt="Sunlit coastal hills above a sandy beach"
-          className="signin-artwork-img"
+          className={signinArtworkImgClass}
         />
-        <div className="artwork-scrim artwork-scrim--signin" aria-hidden="true" />
+        <div className={artworkScrimSigninClass} aria-hidden="true" />
 
-        <div className="artwork-topbar">
-          <a className="glass-control brand-pill" href="/">
-            <img src={iconUrl} alt="" className="brand-icon" width={28} height={28} />
-            <span className="brand-wordmark">Illuc</span>
+        <div className={artworkTopbarClass}>
+          <a className={brandPillClass} href="/">
+            <img src={iconUrl} alt="" className={brandIconClass} width={28} height={28} />
+            <span className={brandWordmarkClass}>Illuc</span>
           </a>
         </div>
 
-        <div className="signin-artwork-caption">
-          <p className="signin-kicker">Self-hosted travel journal</p>
-          <p className="signin-tagline">
+        <div className={signinArtworkCaptionClass}>
+          <p className={signinKickerClass}>Self-hosted travel journal</p>
+          <p className={signinTaglineClass}>
             Keep your itinerary, flights and bookings together.
           </p>
         </div>
       </div>
 
-      <main id="main-content" className="signin-form-pane">
-        <div className="signin-card">
-          <div className="signin-card-brand">
-            <img src={iconUrl} alt="" width={44} height={44} className="signin-card-icon" />
+      <main id="main-content" className={signinFormPaneClass}>
+        <div className={signinCardClass}>
+          <div className={signinCardBrandClass}>
+            <img src={iconUrl} alt="" width={44} height={44} className={signinCardIconClass} />
             <div>
-              <h1 className="page-title">
+              <h1 className={pageTitleClass}>
                 {needsSetup ? "Set up Illuc" : "Sign in to Illuc"}
               </h1>
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {needsSetup
                   ? "Create the first administrator account for this instance"
                   : serverInfo
@@ -174,22 +207,22 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
           </div>
 
           {(noticeBanner || sessionNotice) && !needsSetup && (
-            <div className="inline-banner inline-banner--info" role="status">
+            <div className={inlineBannerClass("info")} role="status">
               <LockIcon size={18} />
               <span>{noticeBanner || sessionNotice}</span>
             </div>
           )}
 
           {activeConnectionError && (
-            <div className="inline-banner inline-banner--connection" role="alert">
+            <div className={inlineBannerClass("connection")} role="alert">
               <WifiOffIcon size={18} />
-              <div className="banner-body">
+              <div className={bannerBodyClass}>
                 <strong>Server unreachable</strong>
                 <span>{activeConnectionError}</span>
               </div>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => {
                   setNetworkError(null);
                   void retryCheck();
@@ -202,22 +235,22 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
           )}
 
           {authError && (
-            <div className="inline-banner inline-banner--error" role="alert">
+            <div className={inlineBannerClass("error")} role="alert">
               <AlertIcon size={18} />
               <span>{authError}</span>
             </div>
           )}
 
           {needsSetup ? (
-            <form onSubmit={(e) => void handleSetupSubmit(e)} className="form-stack" noValidate>
-              <div className="field">
-                <label htmlFor={`${formId}-setup-token`} className="field-label">
+            <form onSubmit={(e) => void handleSetupSubmit(e)} className={formStackClass} noValidate>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-setup-token`} className={fieldLabelClass}>
                   Setup token
                 </label>
                 <input
                   id={`${formId}-setup-token`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={setupToken}
                   onChange={(e) => setSetupToken(e.target.value)}
                   autoComplete="off"
@@ -225,20 +258,20 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                   placeholder="Paste one-time setup token"
                   required
                 />
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   Retrieve with{" "}
                   <code>docker compose exec app cat /run/illuc-secrets/setup_token</code>.
                 </p>
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-setup-username`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-setup-username`} className={fieldLabelClass}>
                   Administrator username
                 </label>
                 <input
                   id={`${formId}-setup-username`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
@@ -248,19 +281,19 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                   maxLength={32}
                   required
                 />
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   2-32 characters: lowercase letters, digits, dots, underscores, or hyphens.
                 </p>
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-setup-display`} className="field-label">
-                  Display name <span className="muted-inline">(optional)</span>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-setup-display`} className={fieldLabelClass}>
+                  Display name <span className={mutedInlineClass}>(optional)</span>
                 </label>
                 <input
                   id={`${formId}-setup-display`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   autoComplete="name"
@@ -269,15 +302,15 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-setup-password`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-setup-password`} className={fieldLabelClass}>
                   Password
                 </label>
-                <div className="password-field">
+                <div className={passwordFieldClass}>
                   <input
                     id={`${formId}-setup-password`}
                     type={showPassword ? "text" : "password"}
-                    className="input password-field-input"
+                    className={inputClass({ padding: "py-[7px] pl-[11px] pr-[52px]" })}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
@@ -288,7 +321,7 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                   />
                   <button
                     type="button"
-                    className="password-toggle-btn"
+                    className={passwordToggleBtnClass}
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
@@ -298,14 +331,14 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                 </div>
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-setup-confirm`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-setup-confirm`} className={fieldLabelClass}>
                   Confirm password
                 </label>
                 <input
                   id={`${formId}-setup-confirm`}
                   type={showPassword ? "text" : "password"}
-                  className="input"
+                  className={inputClass()}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
@@ -316,30 +349,30 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                 />
               </div>
 
-              <details className="optional-device-field">
+              <details className={optionalDeviceFieldClass}>
                 <summary>
-                  Device label <span className="muted-inline">(optional)</span>
+                  Device label <span className={mutedInlineClass}>(optional)</span>
                 </summary>
-                <label htmlFor={`${formId}-device`} className="field-label">
+                <label htmlFor={`${formId}-device`} className={fieldLabelClass}>
                   Name this browser
                 </label>
                 <input
                   id={`${formId}-device`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={deviceName}
                   onChange={(e) => setDeviceName(e.target.value)}
                   maxLength={120}
                   placeholder="e.g. Laptop browser"
                 />
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   Helps you recognize this browser later in Devices &amp; sessions.
                 </p>
               </details>
 
               <button
                 type="submit"
-                className="btn btn-primary btn-full"
+                className={btnClass("primary", { full: true })}
                 disabled={submitting}
               >
                 <ShieldIcon size={18} />
@@ -347,15 +380,15 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
               </button>
             </form>
           ) : (
-            <form onSubmit={(e) => void handleLoginSubmit(e)} className="form-stack" noValidate>
-              <div className="field">
-                <label htmlFor={`${formId}-username`} className="field-label">
+            <form onSubmit={(e) => void handleLoginSubmit(e)} className={formStackClass} noValidate>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-username`} className={fieldLabelClass}>
                   Username
                 </label>
                 <input
                   id={`${formId}-username`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
@@ -367,15 +400,15 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-password`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-password`} className={fieldLabelClass}>
                   Password
                 </label>
-                <div className="password-field">
+                <div className={passwordFieldClass}>
                   <input
                     id={`${formId}-password`}
                     type={showPassword ? "text" : "password"}
-                    className="input password-field-input"
+                    className={inputClass({ padding: "py-[7px] pl-[11px] pr-[52px]" })}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
@@ -385,7 +418,7 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                   />
                   <button
                     type="button"
-                    className="password-toggle-btn"
+                    className={passwordToggleBtnClass}
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
@@ -395,37 +428,37 @@ export function SignInView({ noticeBanner }: { noticeBanner?: string } = {}) {
                 </div>
               </div>
 
-              <details className="optional-device-field">
+              <details className={optionalDeviceFieldClass}>
                 <summary>
-                  Device label <span className="muted-inline">(optional)</span>
+                  Device label <span className={mutedInlineClass}>(optional)</span>
                 </summary>
-                <label htmlFor={`${formId}-device`} className="field-label">
+                <label htmlFor={`${formId}-device`} className={fieldLabelClass}>
                   Name this browser
                 </label>
                 <input
                   id={`${formId}-device`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={deviceName}
                   onChange={(e) => setDeviceName(e.target.value)}
                   maxLength={120}
                   placeholder="e.g. Laptop browser"
                 />
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   Helps you recognize this browser later in Devices &amp; sessions.
                 </p>
               </details>
 
               <button
                 type="submit"
-                className="btn btn-primary btn-full"
+                className={btnClass("primary", { full: true })}
                 disabled={submitting}
               >
                 <LockIcon size={18} />
                 <span>{submitting ? "Signing in..." : "Sign in"}</span>
               </button>
 
-              <p className="field-hint">
+              <p className={fieldHintClass}>
                 Accounts are invite-only. Ask your instance administrator for an invitation link.
               </p>
             </form>

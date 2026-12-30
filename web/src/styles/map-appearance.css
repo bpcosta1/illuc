@@ -19,7 +19,6 @@
 }
 .appearance-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .map-appearance-head { align-items: center; gap: 8px; }
-.map-appearance-head .settings-card-subcopy { margin-top: 4px; }
 .map-appearance .map-appearance-reset {
   min-height: 40px;
   padding: 0 14px;

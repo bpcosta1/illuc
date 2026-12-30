@@ -7,9 +7,12 @@ import app.illuc.backend.auth.authRoutes
 import app.illuc.backend.auth.authenticated
 import app.illuc.backend.config.AppConfig
 import app.illuc.backend.db.Database
+import app.illuc.backend.explore.ExploreService
+import app.illuc.backend.explore.exploreRoutes
 import app.illuc.backend.http.ApiErrorResponse
 import app.illuc.backend.http.ApiException
 import app.illuc.backend.http.MapsException
+import app.illuc.backend.http.WeatherException
 import app.illuc.backend.http.healthRoutes
 import app.illuc.backend.http.infoRoute
 import app.illuc.backend.http.spaRoutes
@@ -25,6 +28,8 @@ import app.illuc.backend.updates.GitHubReleaseFeedClient
 import app.illuc.backend.updates.ReleaseFeedClient
 import app.illuc.backend.updates.UpdateService
 import app.illuc.backend.updates.updateRoutes
+import app.illuc.backend.weather.WeatherService
+import app.illuc.backend.weather.weatherRoutes
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -120,8 +125,10 @@ fun Application.illucModule(
         database = database,
         clock = clock,
     )
-    val mapService = MapService(config.maps, tripService, clock)
+    val mapService = MapService(config.maps, tripService, clock, weatherEnabled = config.weather.isEnabled)
     val savedMapsService = SavedMapsService(database, clock, mapService)
+    val weatherService = WeatherService(config.weather, tripService, clock)
+    val exploreService = ExploreService(database, tripService, mapService, clock)
     val ownedReleaseClient = if (releaseFeedClient == null && config.isUpdateCheckingEnabled) {
         GitHubReleaseFeedClient()
     } else {
@@ -147,6 +154,7 @@ fun Application.illucModule(
     monitor.subscribe(ApplicationStopped) {
         updateService.close()
         mapService.close()
+        weatherService.close()
         if (closeDatabaseOnStop) {
             runCatching { database.close() }
         }
@@ -170,9 +178,11 @@ fun Application.illucModule(
     }
     install(StatusPages) {
         exception<ApiException> { call, cause ->
-            if (cause is MapsException) {
-                cause.retryAfter?.let { call.response.header(HttpHeaders.RetryAfter, it.toString()) }
-            }
+            when (cause) {
+                is MapsException -> cause.retryAfter
+                is WeatherException -> cause.retryAfter
+                else -> null
+            }?.let { call.response.header(HttpHeaders.RetryAfter, it.toString()) }
             call.respond(cause.status, cause.toResponse())
         }
         exception<BadRequestException> { call, _ ->
@@ -259,6 +269,8 @@ fun Application.illucModule(
                     tripRoutes(tripService, tripEventService)
                     ticketRoutes(TicketService(database, clock))
                     mapRoutes(mapService, savedMapsService, tripService)
+                    exploreRoutes(exploreService)
+                    weatherRoutes(weatherService)
                 }
             }
         }

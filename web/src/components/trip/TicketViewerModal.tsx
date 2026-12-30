@@ -1,7 +1,9 @@
+import { noticeClass, noticeErrorClass, noticeLeadClass } from "./bookingControlStyles";
 import { useState } from "react";
 import type { Ticket } from "../../api/types";
 import { AlertIcon, ExternalLinkIcon, RefreshIcon } from "../Icons";
 import { Modal } from "../Modal";
+import { btnClass, dialogActionsClass, mutedCopyClass } from "../uiClasses";
 import { formatFileSize, formatTicketMediaLabel, type TicketMediaType } from "./bookingsModel";
 
 interface TicketViewerModalProps {
@@ -63,12 +65,12 @@ export function TicketViewerModal({
       onClose={onClose}
       size="wide"
       footer={
-        <div className="ticket-viewer-toolbar" style={{ width: "100%" }}>
+        <div className="flex items-center justify-between gap-2 flex-wrap" style={{ width: "100%" }}>
           {isImage && objectUrl ? (
-            <div className="ticket-viewer-zoom-controls" aria-label="Zoom controls">
+            <div className="flex items-center gap-2" aria-label="Zoom controls">
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => setZoomPercent((prev) => Math.max(50, prev - 25))}
                 disabled={zoomPercent <= 50}
                 aria-label="Zoom out"
@@ -77,7 +79,7 @@ export function TicketViewerModal({
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact tabular"
+                className={btnClass("secondary", { compact: true, className: "tabular-nums" })}
                 onClick={() => setZoomPercent(100)}
                 aria-label="Reset zoom"
               >
@@ -85,7 +87,7 @@ export function TicketViewerModal({
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className={btnClass("secondary", { compact: true })}
                 onClick={() => setZoomPercent((prev) => Math.min(250, prev + 25))}
                 disabled={zoomPercent >= 250}
                 aria-label="Zoom in"
@@ -97,14 +99,14 @@ export function TicketViewerModal({
             <span />
           )}
 
-          <div className="dialog-actions">
+          <div className={dialogActionsClass}>
             {objectUrl && (
               <>
                 <a
                   href={objectUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                 >
                   <ExternalLinkIcon size={15} />
                   <span>Open in new tab</span>
@@ -112,13 +114,13 @@ export function TicketViewerModal({
                 <a
                   href={objectUrl}
                   download={buildDownloadFilename(ticket.label, resolvedMedia)}
-                  className="btn btn-secondary btn-compact"
+                  className={btnClass("secondary", { compact: true })}
                 >
                   Download
                 </a>
               </>
             )}
-            <button type="button" className="btn btn-primary btn-compact" onClick={onClose}>
+            <button type="button" className={btnClass("primary", { compact: true })} onClick={onClose}>
               Done
             </button>
           </div>
@@ -126,20 +128,20 @@ export function TicketViewerModal({
       }
     >
       {loading && (
-        <div className="bookings-notice" role="status">
+        <div className={noticeClass} role="status">
           <span>Loading ticket file...</span>
         </div>
       )}
 
       {error && (
-        <div className="bookings-notice bookings-notice--error" role="alert">
-          <span className="bookings-notice-lead">
+        <div className={noticeErrorClass} role="alert">
+          <span className={noticeLeadClass}>
             <AlertIcon size={18} />
             <span>{error}</span>
           </span>
           <button
             type="button"
-            className="btn btn-secondary btn-compact"
+            className={btnClass("secondary", { compact: true })}
             onClick={onRetry}
           >
             <RefreshIcon size={15} />
@@ -149,12 +151,13 @@ export function TicketViewerModal({
       )}
 
       {!loading && !error && objectUrl && (
-        <div className="ticket-viewer-stage">
+        <div className="flex items-center justify-center min-h-90 max-h-[68vh] overflow-auto rounded-field border border-solid
+               border-divider bg-white p-3">
           {isImage ? (
             <img
               src={objectUrl}
               alt={`${ticket.label} for ${holderLabel}`}
-              className="ticket-viewer-image"
+              className="block max-w-none h-auto origin-[center_top] [transition:width_var(--transition-fast)]"
               style={{ width: `${zoomPercent}%` }}
             />
           ) : isPdf ? (
@@ -162,15 +165,15 @@ export function TicketViewerModal({
               data={objectUrl}
               type="application/pdf"
               aria-label={`${ticket.label} PDF preview`}
-              className="ticket-viewer-pdf"
+              className="w-full h-[min(64vh,640px)] border-0 rounded-lg"
             >
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 Inline PDF preview is unavailable in this browser. Use Open in new tab or Download
                 below.
               </p>
             </object>
           ) : (
-            <p className="muted-copy">
+            <p className={mutedCopyClass}>
               Preview unavailable for this format. Use Open in new tab or Download below.
             </p>
           )}

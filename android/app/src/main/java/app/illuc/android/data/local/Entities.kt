@@ -296,3 +296,16 @@ data class TravelLegPreferenceEntity(
     val manualDurationMinutes: Int? = null,
     val updatedAt: String? = null,
 )
+
+// Intentionally not cascade-linked to trips: snapshot replacement uses INSERT OR REPLACE on trips,
+// while weather forecasts are fetched separately and purged explicitly on trip/session loss.
+@Entity(
+    tableName = "trip_weather",
+    primaryKeys = ["namespaceKey", "tripId"],
+)
+data class TripWeatherEntity(
+    val namespaceKey: String,
+    val tripId: String,
+    val payloadJson: String,
+    val fetchedAtEpochMillis: Long,
+)

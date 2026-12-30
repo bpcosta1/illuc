@@ -29,6 +29,28 @@ import { LocationSearch } from "../maps/LocationSearch";
 import { Modal } from "../Modal";
 import { MomentField } from "../Pickers";
 import { TimeZoneCombobox } from "../TimeZoneCombobox";
+import {
+  bookingCheckClass,
+} from "./bookingCheckClasses";
+import {
+  btnClass,
+  checkboxRowClass,
+  conflictCardClass,
+  conflictCardCopyClass,
+  conflictCardHeaderClass,
+  conflictCardTitleClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  formSectionClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  textareaClass,
+} from "../uiClasses";
 
 export interface StayFormModalProps {
   mode: "create" | "edit";
@@ -297,12 +319,12 @@ export function StayFormModal({
           if (!saving) onClose();
         }}
         footer={
-          <div className="dialog-actions" style={{ justifyContent: "space-between", width: "100%" }}>
+          <div className={dialogActionsClass} style={{ justifyContent: "space-between", width: "100%" }}>
             <div>
               {mode === "edit" && initialStay && onDeleted && (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-danger-text"
+                  className={btnClass("secondary", { className: "btn-danger-text" })}
                   disabled={saving}
                   onClick={() => setConfirmDelete(true)}
                 >
@@ -314,7 +336,7 @@ export function StayFormModal({
             <div style={{ display: "flex", gap: 8 }}>
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={btnClass("secondary")}
                 onClick={onClose}
                 disabled={saving}
               >
@@ -323,7 +345,7 @@ export function StayFormModal({
               <button
                 type="submit"
                 form={formId}
-                className="btn btn-primary"
+                className={btnClass("primary")}
                 disabled={saving || conflictRev !== null}
               >
                 <BedIcon size={16} />
@@ -333,9 +355,9 @@ export function StayFormModal({
           </div>
         }
       >
-        <form id={formId} className="form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+        <form id={formId} className={formStackClass} onSubmit={(e) => void handleSubmit(e)} noValidate>
           {initialStay?.needsReview && (
-            <div className="inline-banner" role="status">
+            <div className={inlineBannerClass()} role="status">
               <AlertIcon size={18} />
               <span>
                 This migrated stay is missing a check-out date. Add dates when ready, or mark it
@@ -345,12 +367,12 @@ export function StayFormModal({
           )}
 
           {conflictRev !== null && (
-            <div className="conflict-card" role="alert">
-              <div className="conflict-card-header">
+            <div className={conflictCardClass} role="alert">
+              <div className={conflictCardHeaderClass}>
                 <AlertIcon size={18} />
                 <div>
-                  <h3 className="conflict-card-title">Itinerary changed elsewhere</h3>
-                  <p className="conflict-card-copy">
+                  <h3 className={conflictCardTitleClass}>Itinerary changed elsewhere</h3>
+                  <p className={conflictCardCopyClass}>
                     Reload revision {conflictRev} to save your stay without overwriting other
                     changes. Your draft is kept.
                   </p>
@@ -358,7 +380,7 @@ export function StayFormModal({
               </div>
               <button
                 type="button"
-                className="btn btn-primary btn-compact"
+                className={btnClass("primary", { compact: true })}
                 disabled={reloading}
                 onClick={() => void handleReload()}
               >
@@ -369,14 +391,14 @@ export function StayFormModal({
           )}
 
           {submitError && (
-            <div className="inline-banner inline-banner--error" role="alert">
+            <div className={inlineBannerClass("error")} role="alert">
               <AlertIcon size={18} />
               <span>{submitError}</span>
             </div>
           )}
 
-          <div className="field">
-            <label htmlFor={`${formId}-property`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-property`} className={fieldLabelClass}>
               Property
             </label>
             <LocationSearch
@@ -400,32 +422,32 @@ export function StayFormModal({
             <Attribution labels={locationMetadata?.attribution} />
           </div>
 
-          <div className="field">
-            <label htmlFor={`${formId}-title`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-title`} className={fieldLabelClass}>
               Stay label
             </label>
             <input
               id={`${formId}-title`}
               type="text"
-              className="input"
+              className={inputClass()}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Hotel Ribeira, Midtown Apartment"
               maxLength={200}
               aria-invalid={Boolean(errorFor("title"))}
             />
-            {errorFor("title") && <p className="field-error">{errorFor("title")}</p>}
+            {errorFor("title") && <p className={fieldErrorClass}>{errorFor("title")}</p>}
           </div>
 
-          <fieldset className="form-section">
-            <legend className="field-label">
+          <fieldset className={formSectionClass}>
+            <legend className={fieldLabelClass}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <ClockIcon size={16} />
                 <span>Dates &amp; optional local times</span>
               </span>
             </legend>
 
-            <label className="checkbox-row">
+            <label className={checkboxRowClass}>
               <input
                 type="checkbox"
                 checked={tentative}
@@ -434,9 +456,9 @@ export function StayFormModal({
               <span>Tentative stay (dates or property not final yet)</span>
             </label>
 
-            <div className="field-grid-2">
-              <div className="field">
-                <label htmlFor={`${formId}-checkin-date`} className="field-label">
+            <div className={fieldGrid2Class}>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-checkin-date`} className={fieldLabelClass}>
                   Check-in date
                 </label>
                 <MomentField
@@ -450,11 +472,11 @@ export function StayFormModal({
                     }
                   }}
                 />
-                {errorFor("checkInDate") && <p className="field-error">{errorFor("checkInDate")}</p>}
+                {errorFor("checkInDate") && <p className={fieldErrorClass}>{errorFor("checkInDate")}</p>}
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-checkin-time`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-checkin-time`} className={fieldLabelClass}>
                   Check-in time (optional)
                 </label>
                 <MomentField
@@ -463,13 +485,13 @@ export function StayFormModal({
                   value={checkInTime}
                   onChange={setCheckInTime}
                 />
-                {errorFor("checkInTime") && <p className="field-error">{errorFor("checkInTime")}</p>}
+                {errorFor("checkInTime") && <p className={fieldErrorClass}>{errorFor("checkInTime")}</p>}
               </div>
             </div>
 
-            <div className="field-grid-2">
-              <div className="field">
-                <label htmlFor={`${formId}-checkout-date`} className="field-label">
+            <div className={fieldGrid2Class}>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-checkout-date`} className={fieldLabelClass}>
                   Check-out date
                 </label>
                 <MomentField
@@ -479,12 +501,12 @@ export function StayFormModal({
                   onChange={setCheckOutDate}
                 />
                 {errorFor("checkOutDate") && (
-                  <p className="field-error">{errorFor("checkOutDate")}</p>
+                  <p className={fieldErrorClass}>{errorFor("checkOutDate")}</p>
                 )}
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-checkout-time`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-checkout-time`} className={fieldLabelClass}>
                   Check-out time (optional)
                 </label>
                 <MomentField
@@ -494,13 +516,13 @@ export function StayFormModal({
                   onChange={setCheckOutTime}
                 />
                 {errorFor("checkOutTime") && (
-                  <p className="field-error">{errorFor("checkOutTime")}</p>
+                  <p className={fieldErrorClass}>{errorFor("checkOutTime")}</p>
                 )}
               </div>
             </div>
 
-            <div className="field">
-              <label htmlFor={`${formId}-tz`} className="field-label">
+            <div className={fieldClass}>
+              <label htmlFor={`${formId}-tz`} className={fieldLabelClass}>
                 Local time zone (optional)
               </label>
               <TimeZoneCombobox
@@ -510,8 +532,8 @@ export function StayFormModal({
                 referenceDate={checkInDate || trip.startDate || getTodayIsoDate()}
                 placeholder="Search city or country..."
               />
-              {errorFor("timeZone") && <p className="field-error">{errorFor("timeZone")}</p>}
-              <p className="field-hint">
+              {errorFor("timeZone") && <p className={fieldErrorClass}>{errorFor("timeZone")}</p>}
+              <p className={fieldHintClass}>
                 Starting morning origin defaults to this property on the mornings after check-in
                 through check-out day inclusive. Check-out time is never treated as your departure
                 time.
@@ -520,20 +542,21 @@ export function StayFormModal({
           </fieldset>
 
           {tripBookings.length > 0 && (
-            <fieldset className="form-section">
-              <legend className="field-label">Linked confirmations (optional)</legend>
-              <div className="booking-stop-picker" role="group" aria-label="Linked confirmations">
+            <fieldset className={formSectionClass}>
+              <legend className={fieldLabelClass}>Linked confirmations (optional)</legend>
+              <div className="flex flex-col gap-3 max-h-60 overflow-y-auto p-3 rounded-field border border-solid
+                     border-divider bg-surface-subtle" role="group" aria-label="Linked confirmations">
                 {tripBookings.map((booking) => (
-                  <label key={booking.id} className="booking-check-item">
+                  <label key={booking.id} className={bookingCheckClass}>
                     <input
                       type="checkbox"
                       checked={linkedBookingIds.has(booking.id)}
                       onChange={() => toggleBooking(booking.id)}
                     />
-                    <span className="booking-check-copy">
-                      <span className="booking-check-title">{booking.title}</span>
+                    <span className="flex flex-col gap-0.5 min-w-0 flex-1">
+                      <span className="text-[0.9375rem] font-semibold text-text-primary">{booking.title}</span>
                       {booking.referenceCode && (
-                        <span className="booking-check-sub tabular">{booking.referenceCode}</span>
+                        <span className="text-[0.8125rem] text-text-secondary tabular-nums">{booking.referenceCode}</span>
                       )}
                     </span>
                   </label>
@@ -542,13 +565,13 @@ export function StayFormModal({
             </fieldset>
           )}
 
-          <div className="field">
-            <label htmlFor={`${formId}-notes`} className="field-label">
+          <div className={fieldClass}>
+            <label htmlFor={`${formId}-notes`} className={fieldLabelClass}>
               Notes
             </label>
             <textarea
               id={`${formId}-notes`}
-              className="textarea"
+              className={textareaClass}
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

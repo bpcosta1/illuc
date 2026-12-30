@@ -36,6 +36,35 @@ import {
   WalkIcon,
 } from "../Icons";
 import { Attribution } from "../maps/Attribution";
+import { btnClass, btnLinkClass, inputClass, pillClass } from "../uiClasses";
+
+const travelLegDirectionsLinkClass =
+  "inline-flex items-center gap-[5px] min-h-8.5 text-[0.8125rem] font-semibold text-text-primary no-underline px-2.5 py-0 rounded-full [transition:background_150ms_ease] [&:hover]:bg-surface-subtle";
+
+const travelLegMenuItemClass =
+  "flex items-center gap-[9px] w-full min-h-9.5 px-2.5 py-0 border-0 rounded-[9px] bg-transparent text-text-primary " +
+  "text-[0.875rem] font-[520] text-left no-underline cursor-pointer [&:hover]:bg-surface-subtle aria-checked:bg-surface-subtle aria-checked:font-[640] " +
+  "focus-visible:bg-surface-subtle";
+
+const travelLegMenuClass =
+  "travel-leg-menu fixed z-80 w-[min(296px,calc(100vw_-_24px))] max-h-[min(68dvh,480px)] overflow-y-auto " +
+  "overscroll-contain [scrollbar-width:thin] [scrollbar-color:var(--scrollbar-thumb)_transparent] p-[5px] " +
+  "rounded-[14px] border border-solid border-divider bg-surface shadow-dialog flex flex-col gap-0.5";
+
+const travelLegClass =
+  "inline-flex items-center gap-[5px] min-h-7 px-2 py-0.5 border border-solid border-transparent rounded-pill " +
+  "bg-transparent text-text-secondary text-[0.8125rem] font-[520] " +
+  "[transition:background-color_var(--transition-fast),color_var(--transition-fast)] " +
+  "[.plan-reading_&]:gap-1.5 [.plan-reading_&]:min-h-8.5 [.plan-reading_&]:px-[11px] " +
+  "[.plan-reading_&]:bg-surface-subtle";
+
+const travelLegUncertaintyClass =
+  "inline-flex items-center gap-[5px] min-h-9 bg-transparent border-0 px-1 py-0 text-text-secondary text-[.8125rem] " +
+  "[&:hover]:text-text-primary [&[aria-expanded=true]_svg:last-child]:rotate-[180deg]";
+
+const travelLegTriggerClass =
+  `${travelLegClass} travel-leg-trigger [&:hover]:bg-surface-subtle [&:hover]:text-text-primary ` +
+  "[.plan-reading_&:hover]:bg-selected";
 
 interface TravelLegConnectorProps {
   fromStop?: ItineraryStop;
@@ -217,7 +246,7 @@ export function TravelLegConnector({
     if (isFailed) return `${prefix}${routeModes[routeModeForHandoff]} route unavailable`;
     if (isMissingLocation) return `${prefix}Unestimated · missing pin`;
     if (isDisabled || !routingAvailable || !autoEnabled) {
-      return `${prefix}${routeModes[routeModeForHandoff]} · unestimated`;
+      return `${prefix}${routeModes[routeModeForHandoff]} · No estimate`;
     }
     return `${prefix}${routeModes[routeModeForHandoff]}`;
   })();
@@ -284,7 +313,7 @@ export function TravelLegConnector({
       href={directions.url}
       target="_blank"
       rel="noopener noreferrer"
-      className={hasPicker ? "travel-leg-menu-item" : "travel-leg-directions-link"}
+      className={hasPicker ? travelLegMenuItemClass : travelLegDirectionsLinkClass}
       role={hasPicker ? "menuitem" : undefined}
       aria-label={
         directions.includesOrigin
@@ -309,16 +338,16 @@ export function TravelLegConnector({
 
   return (
     <div
-      className={`travel-leg-connector travel-leg-connector--${variant}`}
+      className={`relative inline-flex items-center flex-wrap gap-2 travel-leg-connector--${variant}`}
       ref={rootRef}
     >
-      <div className="travel-leg-main-row">
+      <div className="flex flex-wrap items-center gap-2">
         {hasPicker ? (
-          <div className="travel-leg-picker">
+          <div className="relative inline-flex">
             <button
               type="button"
-              className={`travel-leg-trigger tabular${
-                isFailed || isMissingLocation ? " travel-leg-trigger--warn" : ""
+              className={`${travelLegTriggerClass} tabular-nums${
+                isFailed || isMissingLocation ? " border-divider" : ""
               }`}
               ref={triggerRef}
               aria-haspopup="menu"
@@ -338,14 +367,14 @@ export function TravelLegConnector({
               createPortal(
                 <div
                   ref={menuRef}
-                  className="travel-leg-menu"
+                  className={travelLegMenuClass}
                   data-placement={floating?.placement ?? "bottom"}
                   style={floating?.style}
                   role="menu"
                   aria-label={`Travel mode to ${toStop.title}`}
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <div className="travel-leg-menu-heading">
+                  <div className="px-2.5 pt-1.5 pb-1 text-[0.72rem] font-[620] text-text-secondary">
                     Travel from {fromTitle} to {toStop.title}
                   </div>
                   {(["walking", "cycling", "driving"] as RouteMode[]).map((modeOption) => (
@@ -354,13 +383,13 @@ export function TravelLegConnector({
                       type="button"
                       role="menuitemradio"
                       aria-checked={activeMode === modeOption}
-                      className={`travel-leg-menu-item ${activeMode === modeOption ? "travel-leg-menu-item--active" : ""}`}
+                      className={travelLegMenuItemClass}
                       onClick={() => applyChoice(modeOption)}
                     >
                       <ModeIcon mode={modeOption} size={15} />
                       <span>{routeModes[modeOption]}</span>
                       {activeMode === modeOption && (
-                        <CheckIcon size={14} className="travel-leg-check" />
+                        <CheckIcon size={14} className="ml-auto" />
                       )}
                     </button>
                   ))}
@@ -369,13 +398,13 @@ export function TravelLegConnector({
                       type="button"
                       role="menuitemradio"
                       aria-checked={activeMode === "transit" && !hasManualTransit}
-                      className={`travel-leg-menu-item ${activeMode === "transit" && !hasManualTransit ? "travel-leg-menu-item--active" : ""}`}
+                      className={travelLegMenuItemClass}
                       onClick={() => applyChoice("transit", null)}
                     >
                       <TrainIcon size={15} />
                       <span>Public transport</span>
                       {activeMode === "transit" && !hasManualTransit && (
-                        <CheckIcon size={14} className="travel-leg-check" />
+                        <CheckIcon size={14} className="ml-auto" />
                       )}
                     </button>
                   )}
@@ -383,7 +412,7 @@ export function TravelLegConnector({
                   {hasTransitRoute && transitRoute && (
                     <div className="mx-1.5 my-1.5 rounded-lg border border-divider bg-surface-subtle/70 p-2.5 text-[12px]">
                       <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-divider/60">
-                        <span className="font-semibold text-text-primary tabular">
+                        <span className="font-semibold text-text-primary tabular-nums">
                           {formatTravelMinutes(transitRoute.durationSeconds)} ·{" "}
                           {transitRoute.transfers === 0
                             ? "Direct"
@@ -441,7 +470,7 @@ export function TravelLegConnector({
                                   )}
                                 </div>
                               </div>
-                              <span className="shrink-0 text-[11px] text-text-secondary tabular whitespace-nowrap">
+                              <span className="shrink-0 text-[11px] text-text-secondary tabular-nums whitespace-nowrap">
                                 {step.stopCount != null
                                   ? `${step.stopCount} ${step.stopCount === 1 ? "stop" : "stops"} · `
                                   : ""}
@@ -461,42 +490,49 @@ export function TravelLegConnector({
 
                   {directionsLink}
                   <div className="travel-leg-menu-divider" />
-                  <div className="travel-leg-transit-section">
-                    <span className="travel-leg-menu-subheading">
+                  <div className="flex flex-col gap-1.5 px-2.5 py-1.5">
+                    <span className="text-[0.75rem] font-semibold text-text-secondary">
                       {transitAvailable
                         ? "Manual transit override (minutes)"
                         : "Public transport (manual minutes)"}
                     </span>
-                    <div className="travel-leg-transit-presets">
+                    <div className="flex flex-wrap gap-1">
                       {MANUAL_TRANSIT_PRESETS.map((minutes) => (
                         <button
                           key={minutes}
                           type="button"
-                          className={`pill tabular${
+                          className={pillClass(
                             activeMode === "transit" && leg?.manualDurationMinutes === minutes
-                              ? " pill--selected"
-                              : ""
-                          }`}
+                              ? "selected"
+                              : "default",
+                            "tabular-nums",
+                          )}
                           onClick={() => applyChoice("transit", minutes)}
                         >
                           {minutes}m
                         </button>
                       ))}
                     </div>
-                    <div className="travel-leg-transit-custom">
+                    <div className="flex items-center gap-1.5">
                       <input
                         type="number"
                         min={1}
                         max={1440}
                         step={1}
                         aria-label="Manual public transport minutes"
-                        className="input input--compact tabular"
+                        className={inputClass({
+                          size: "compact",
+                          width: "w-[74px]",
+                          minHeight: "min-h-[30px]",
+                          padding: "px-1.5 py-0.5",
+                          className: "tabular-nums",
+                        })}
                         value={transitMinutesInput}
                         onChange={(event) => setCustomTransitInput(event.target.value)}
                       />
                       <button
                         type="button"
-                        className="btn btn-secondary btn-compact"
+                        className={btnClass("secondary", { compact: true })}
                         disabled={!validManualMinutes}
                         onClick={() => applyChoice("transit", parsedManualMinutes)}
                       >
@@ -510,19 +546,19 @@ export function TravelLegConnector({
                     type="button"
                     role="menuitemradio"
                     aria-checked={isSkipped}
-                    className={`travel-leg-menu-item ${isSkipped ? "travel-leg-menu-item--active" : ""}`}
+                    className={travelLegMenuItemClass}
                     onClick={() => applyChoice(isSkipped ? "walking" : "skip")}
                   >
                     <ClockIcon size={15} />
                     <span>{isSkipped ? "Restore travel estimate" : "Skip this leg"}</span>
-                    {isSkipped && <CheckIcon size={14} className="travel-leg-check" />}
+                    {isSkipped && <CheckIcon size={14} className="ml-auto" />}
                   </button>
                 </div>,
                 document.body,
               )}
           </div>
         ) : (
-          <span className="travel-leg-static tabular">
+          <span className={`${travelLegClass} tabular-nums`}>
             <ModeIcon mode={activeMode} size={14} />
             {triggerLabelContent}
           </span>
@@ -532,7 +568,7 @@ export function TravelLegConnector({
         {uncertain && (
           <button
             type="button"
-            className="travel-leg-uncertainty"
+            className={travelLegUncertaintyClass}
             aria-expanded={showIssue}
             title={scheduleIssue.message}
             onClick={() => setExpandedIssue(showIssue ? undefined : scheduleIssue.id)}
@@ -545,7 +581,7 @@ export function TravelLegConnector({
 
         {!scheduleIssue && leg?.shortfallMinutes != null && (
           <span
-            className="pill pill--sunset tabular"
+            className={pillClass("sunset", "tabular-nums")}
             title="Travel takes longer than the time between these stops"
           >
             {leg.shortfallMinutes} min short
@@ -555,8 +591,8 @@ export function TravelLegConnector({
 
       {scheduleIssue && showIssue && (
         conflictKept ? (
-          <div className="travel-leg-kept-row" role="status">
-            <span className="pill tabular">
+          <div className="mt-1" role="status">
+            <span className={pillClass("default", "tabular-nums")}>
               {scheduleIssue.shortfallMinutes != null
                 ? `Conflict kept · ${scheduleIssue.shortfallMinutes} min short`
                 : "Conflict kept"}
@@ -564,18 +600,18 @@ export function TravelLegConnector({
           </div>
         ) : (
           <div
-            className={`travel-leg-issue-banner travel-leg-issue-banner--${scheduleIssue.severity}`}
+            className="travel-leg-issue-banner flex flex-col gap-1 mt-1.5 px-2.5 py-1.5 rounded-field border border-solid border-divider bg-surface-subtle text-[0.8125rem]"
             role="status"
           >
-            <div className="travel-leg-issue-copy">
+            <div className="flex items-start gap-1.5 text-text-primary">
               <AlertIcon size={14} />
               <span>{scheduleIssue.message}</span>
             </div>
-            <div className="travel-leg-issue-actions">
+            <div className="flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
               {canEdit && onSortDayByTime && scheduleIssue.kind === "out_of_order" && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={(event) => {
                     event.stopPropagation();
                     onSortDayByTime();
@@ -587,7 +623,7 @@ export function TravelLegConnector({
               {canEdit && onEditStop && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={(event) => {
                     event.stopPropagation();
                     onEditStop(fromStop ?? toStop);
@@ -599,7 +635,7 @@ export function TravelLegConnector({
               {canEdit && onMoveStop && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={(event) => {
                     event.stopPropagation();
                     onMoveStop(toStop);
@@ -611,7 +647,7 @@ export function TravelLegConnector({
               {canEdit && fromEndpoint && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={(event) => {
                     event.stopPropagation();
                     setOpen(true);
@@ -623,7 +659,7 @@ export function TravelLegConnector({
               {onKeepConflict && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   onClick={(event) => {
                     event.stopPropagation();
                     onKeepConflict(scheduleIssue.id);

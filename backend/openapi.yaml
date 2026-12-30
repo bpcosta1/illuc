@@ -26,6 +26,8 @@ tags:
     description: Ordered itinerary stops and booking references within a trip
   - name: Maps
     description: Map configuration, location discovery, routing and saved trip data
+  - name: Weather
+    description: Server-mediated trip weather forecasts and seasonal climate averages
 paths:
   /health:
     get:
@@ -952,6 +954,99 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/explore:
+    get:
+      tags: [Maps]
+      summary: Recommend unplanned places for a trip, day or gap between visits
+      operationId: exploreTrip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - name: date
+          in: query
+          description: Local itinerary date. Omit for destination suggestions.
+          schema: { type: string, format: date }
+        - name: afterStopId
+          in: query
+          description: Find places near this visit.
+          schema: { type: string, format: uuid }
+        - name: beforeStopId
+          in: query
+          description: Next visit when exploring a gap.
+          schema: { type: string, format: uuid }
+        - name: rainy
+          in: query
+          description: Prefer indoor ideas based on an available forecast.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Ranked places with the requesting member's dismissal state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExploreResponse" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/explore/dismissal:
+    put:
+      tags: [Maps]
+      summary: Hide or restore an idea for the current member without changing the trip revision
+      operationId: setExploreDismissal
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExploreDismissal" }
+      responses:
+        "204":
+          description: Personal preference applied.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/trips/{tripId}/weather:
+    get:
+      tags: [Weather]
+      summary: Fetch weather forecasts and seasonal averages for a trip
+      operationId: getTripWeather
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "200":
+          description: Trip weather forecast and seasonal climate averages (Cache-Control private, no-store).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripWeatherResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/WeatherRateLimited"
+        "502":
+          $ref: "#/components/responses/WeatherUpstreamError"
+        "503":
+          $ref: "#/components/responses/WeatherUnavailable"
+        "504":
+          $ref: "#/components/responses/WeatherTimeout"
 
   /api/v1/trips/{tripId}/stops:
     post:
@@ -2326,6 +2421,34 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ApiErrorResponse" }
 
+    WeatherRateLimited:
+      description: Request budget exceeded (weather_rate_limited).
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+          description: Seconds before retrying.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    WeatherUpstreamError:
+      description: Weather provider failure or invalid response (weather_upstream_error).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    WeatherUnavailable:
+      description: Weather capability is unavailable (weather_unavailable).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
+    WeatherTimeout:
+      description: Weather provider deadline expired (weather_timeout).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiErrorResponse" }
+
     BadRequest:
       description: Validation error, malformed JSON, or invalid parameter.
       content:
@@ -2698,6 +2821,7 @@ components:
         manualPins: { type: boolean }
         savedPlaces: { type: boolean }
         savedRoutes: { type: boolean }
+        weather: { type: boolean }
 
     MapsConfig:
       type: object
@@ -2742,6 +2866,54 @@ components:
         latitude: { type: number, format: double, minimum: -90, maximum: 90 }
         longitude: { type: number, format: double, minimum: -180, maximum: 180 }
         metadata: { $ref: "#/components/schemas/LocationMetadata" }
+
+    ExploreResponse:
+      type: object
+      required: [results, partial]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/ExploreSuggestion" } }
+        partial:
+          type: boolean
+          description: Some discovery sources were unavailable.
+
+    ExploreKey:
+      type: string
+      description: Opaque place identity returned by Explore. Reuse unchanged for dismissal.
+      pattern: '^[A-Za-z0-9_-]{43}$'
+
+    ExploreDismissal:
+      type: object
+      required: [key, dismissed]
+      properties:
+        key: { $ref: "#/components/schemas/ExploreKey" }
+        dismissed: { type: boolean }
+
+    ExploreSuggestion:
+      type: object
+      required: [key, location, category, section, reason, indoor, free, dismissed]
+      properties:
+        key: { $ref: "#/components/schemas/ExploreKey" }
+        location: { $ref: "#/components/schemas/PinnedLocation" }
+        category: { type: string, enum: [food, sights, outdoors, shopping, other] }
+        section: { type: string, enum: [saved, highlights, local_food, nearby, hidden_gems] }
+        reason: { type: string }
+        indoor: { type: boolean }
+        free: { type: boolean }
+        dismissed: { type: boolean }
+        savedPlaceId: { type: string, format: uuid }
+        distanceMeters:
+          type: number
+          minimum: 0
+          description: Straight-line distance from the reference point.
+        detourMeters:
+          type: number
+          minimum: 0
+          description: Extra straight-line distance via the suggestion between two visits.
+        foodTip: { type: string }
+        hoursStatus:
+          type: string
+          enum: [open, closed]
+          description: Only supplied when opening hours can be evaluated for the requested time.
 
     MapSearchResponse:
       type: object
@@ -2881,6 +3053,59 @@ components:
       required: [route]
       properties:
         route: { $ref: "#/components/schemas/TransitRoute" }
+
+    WeatherKind:
+      type: string
+      enum: [forecast, typical]
+
+    WeatherHourlyPoint:
+      type: object
+      required: [time, weatherCode, temperatureC]
+      properties:
+        time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        weatherCode: { type: integer, minimum: 0, maximum: 99 }
+        temperatureC: { type: number, format: double }
+        apparentTemperatureC: { type: number, format: double }
+        precipitationProbabilityPct: { type: integer, minimum: 0, maximum: 100 }
+        precipitationMm: { type: number, format: double, minimum: 0 }
+        windSpeedKmh: { type: number, format: double, minimum: 0 }
+
+    DayWeather:
+      type: object
+      required: [date, kind, locationLabel, latitude, longitude, weatherCode, tempMinC, tempMaxC]
+      properties:
+        date: { type: string, format: date }
+        kind: { $ref: "#/components/schemas/WeatherKind" }
+        locationLabel: { type: string, minLength: 1, maxLength: 160 }
+        latitude: { type: number, format: double, minimum: -90, maximum: 90 }
+        longitude: { type: number, format: double, minimum: -180, maximum: 180 }
+        timeZone: { type: string, minLength: 1, maxLength: 100 }
+        weatherCode: { type: integer, minimum: 0, maximum: 99 }
+        tempMinC: { type: number, format: double }
+        tempMaxC: { type: number, format: double }
+        precipitationProbabilityPct: { type: integer, minimum: 0, maximum: 100 }
+        precipitationMm: { type: number, format: double, minimum: 0 }
+        windSpeedMaxKmh: { type: number, format: double, minimum: 0 }
+        uvIndexMax: { type: number, format: double, minimum: 0 }
+        sunrise: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        sunset: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        sampleYears: { type: integer, minimum: 1, maximum: 30 }
+        hourly:
+          type: array
+          items: { $ref: "#/components/schemas/WeatherHourlyPoint" }
+
+    TripWeatherResponse:
+      type: object
+      required: [tripId, days, fetchedAt, attribution]
+      properties:
+        tripId: { type: string, format: uuid }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/DayWeather" }
+        fetchedAt: { type: string, format: date-time }
+        attribution:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 300 }
 
     WriteSavedPlaceRequest:
       type: object

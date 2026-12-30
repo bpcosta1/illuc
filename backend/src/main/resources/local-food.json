@@ -1,0 +1,127 @@
+[
+  {
+    "latitude": 41.146,
+    "longitude": -8.605,
+    "names": [
+      "Café Santiago",
+      "Café Santiago F",
+      "Santiago F"
+    ],
+    "tip": "Try a francesinha, Porto’s hot sandwich served under a rich sauce.",
+    "source": "https://cafesantiago.pt/"
+  },
+  {
+    "latitude": 41.146,
+    "longitude": -8.603,
+    "names": [
+      "Casa Guedes",
+      "Casa Guedes Tradicional",
+      "Casa Guedes Original"
+    ],
+    "tip": "Look for a sandes de pernil, a roast pork sandwich.",
+    "source": "https://casaguedes.eatbu.com/?lang=en"
+  },
+  {
+    "latitude": 41.149,
+    "longitude": -8.607,
+    "names": [
+      "Mercado do Bolhão",
+      "Bolhão Market"
+    ],
+    "tip": "Browse the fish counters and fruit stalls at Bolhão.",
+    "source": "https://mercadobolhao.pt/bancas/56-peixaria-lucia/"
+  },
+  {
+    "latitude": 38.697,
+    "longitude": -9.203,
+    "names": [
+      "Pastéis de Belém",
+      "Antiga Confeitaria de Belém"
+    ],
+    "tip": "Try a warm custard tart from the bakery that began making them here in 1837.",
+    "source": "https://pasteisdebelem.pt/en/"
+  },
+  {
+    "latitude": 40.417,
+    "longitude": -3.706,
+    "names": [
+      "Chocolatería San Ginés",
+      "Chocolatería de San Ginés"
+    ],
+    "tip": "Order churros with thick hot chocolate for dipping.",
+    "source": "https://chocolateriasangines.com/"
+  },
+  {
+    "latitude": 40.415,
+    "longitude": -3.709,
+    "names": [
+      "Mercado de San Miguel",
+      "San Miguel Market"
+    ],
+    "tip": "Look for jamón ibérico and Galician seafood at the market stalls.",
+    "source": "https://mercadodesanmiguel.es/en/"
+  },
+  {
+    "latitude": 41.382,
+    "longitude": 2.172,
+    "names": [
+      "Mercat de la Boqueria",
+      "La Boqueria",
+      "Mercat de Sant Josep de la Boqueria"
+    ],
+    "tip": "Explore the olive counters, fruit stalls and market bars.",
+    "source": "https://www.boqueria.barcelona/stands-market"
+  },
+  {
+    "latitude": 51.505,
+    "longitude": -0.091,
+    "names": [
+      "Borough Market"
+    ],
+    "tip": "Look for British farmhouse cheese at Neal’s Yard Dairy.",
+    "source": "https://boroughmarket.org.uk/traders/neals-yard-dairy/"
+  },
+  {
+    "latitude": 48.872,
+    "longitude": 2.343,
+    "names": [
+      "Bouillon Chartier",
+      "Le Bouillon Chartier",
+      "Bouillon Chartier Grands Boulevards"
+    ],
+    "tip": "Check the daily menu for escargots or herring with potatoes.",
+    "source": "https://www.bouillon-chartier.com/la-carte/"
+  },
+  {
+    "latitude": 40.851,
+    "longitude": 14.263,
+    "names": [
+      "L’Antica Pizzeria da Michele",
+      "Antica Pizzeria da Michele"
+    ],
+    "tip": "Try a classic Neapolitan margherita.",
+    "source": "https://www.damichele.net/storia-e-passione/"
+  },
+  {
+    "latitude": 40.723,
+    "longitude": -73.987,
+    "names": [
+      "Katz’s Delicatessen",
+      "Katz’s Deli"
+    ],
+    "tip": "Try the deli’s hand-cut pastrami sandwich.",
+    "source": "https://katzsdelicatessen.com/pastrami"
+  },
+  {
+    "latitude": 35.694,
+    "longitude": 139.702,
+    "names": [
+      "Ichiran",
+      "Ichiran Shinjuku",
+      "一蘭",
+      "一蘭 新宿歌舞伎町店"
+    ],
+    "tip": "Try tonkotsu ramen with a pork bone broth.",
+    "source": "https://en.ichiran.com/shop/area-tokyo.html"
+  }
+]

@@ -30,6 +30,7 @@ import app.illuc.android.data.model.ServerInfo
 import app.illuc.android.data.model.SessionInfo
 import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.StopCategory
+import app.illuc.android.data.model.TemperatureUnitPreference
 import app.illuc.android.data.model.ThemePreference
 import app.illuc.android.data.model.Ticket
 import app.illuc.android.data.model.TicketWithOfflineState
@@ -41,12 +42,14 @@ import app.illuc.android.data.model.TripMember
 import app.illuc.android.data.model.TripRole
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripSummary
+import app.illuc.android.data.model.TripWeather
 import app.illuc.android.ui.maps.DayRouteState
 import java.time.Instant
 import java.util.Base64
 
 enum class TripWorkspaceTab(val label: String, val supportsMap: Boolean = false) {
     PLAN("Plan", true),
+    EXPLORE("Explore", true),
     SAVED("Saved", true),
     BOOKINGS("Bookings", false),
 }
@@ -146,6 +149,9 @@ data class StopDraft(
     val baseRevision: Long,
     val original: ItineraryStop? = null,
     val dayDate: String,
+    val positionHint: Int? = null,
+    val gapAfterStopId: String? = null,
+    val gapBeforeStopId: String? = null,
     val category: StopCategory = StopCategory.ACTIVITY,
     val title: String = "",
     val startDate: String = "",
@@ -756,6 +762,7 @@ data class IllucUiState(
     val activeSession: ActiveSession? = null,
     val isOnline: Boolean = true,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val temperatureUnitPreference: TemperatureUnitPreference = TemperatureUnitPreference.AUTO,
     val mapAppearance: MapAppearance = MapAppearance(),
     val reduceTransparency: Boolean = false,
     val autoRoutingEnabled: Boolean = true,
@@ -767,6 +774,8 @@ data class IllucUiState(
     val tripsError: String? = null,
     val selectedTripId: String? = null,
     val selectedTripSnapshot: TripSnapshot? = null,
+    val tripWeather: TripWeather? = null,
+    val tripExplore: TripExploreUiState = TripExploreUiState(),
     val selectedDayFilter: String? = null,
     val activeWorkspaceTab: TripWorkspaceTab = TripWorkspaceTab.PLAN,
     val mapModeActive: Boolean = false,

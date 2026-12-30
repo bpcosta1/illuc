@@ -1,4 +1,4 @@
-export type TripDestination = "plan" | "saved" | "bookings";
+export type TripDestination = "plan" | "explore" | "saved" | "bookings";
 export type PhoneWorkspaceView = "list" | "map";
 
 export interface TripNavState {
@@ -17,6 +17,8 @@ export function parseTripDestinationParam(raw: string | null): TripDestination |
     case "plan":
     case "itinerary":
       return "plan";
+    case "explore":
+      return "explore";
     case "saved":
       return "saved";
     case "bookings":

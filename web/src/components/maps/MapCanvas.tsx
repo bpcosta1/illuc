@@ -4,6 +4,8 @@ import type { GeoJSONSource, Map as LibreMap, Marker as LibreMarker } from "mapl
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { MapPinIcon } from "../Icons";
+import { btnClass } from "../uiClasses";
+import { mapGlassOverlayClass } from "./mapUiClasses";
 import type { PinnedLocation } from "../../api/types";
 import { pinExtent, type Coordinates, type MapBounds } from "../../lib/maps";
 import { isDarkMap, type MapAppearance } from "../../lib/mapAppearance";
@@ -61,7 +63,13 @@ export interface MapCanvasControls {
   midtown: (close: boolean) => void;
 }
 
-export type MapLines = FeatureCollection<LineString, { color: string; casing: string; offset: number }>;
+export type MapLines = FeatureCollection<LineString, {
+  color: string;
+  casing: string;
+  offset: number;
+  pairKey?: string;
+  dashed?: boolean;
+}>;
 
 interface MapCanvasProps {
   styleUrl: string;
@@ -72,6 +80,7 @@ interface MapCanvasProps {
   selected?: string;
   focus?: { point: Coordinates };
   fitKey: string;
+  fitWithPadding?: boolean;
   initialCenter?: Coordinates | null;
   initialCamera?: MapCameraSnapshot | null;
   cameraPadding?: CameraPadding;
@@ -103,14 +112,21 @@ function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding) {
+function fit(map: LibreMap, points: Coordinates[], padding: CameraPadding, allowPinLabels = false) {
   if (!points.length) return;
   const extent = pinExtent(points);
   if (extent[0][0] === extent[1][0] && extent[0][1] === extent[1][1]) {
     map.jumpTo({ center: points[0], zoom: 14, padding });
   } else {
     // setPadding already reserves the panels. fitBounds padding is additive.
-    map.fitBounds(extent, { maxZoom: 15, duration: 0 });
+    const canvas = map.getCanvas();
+    const horizontal = allowPinLabels ? Math.max(0, Math.min(42, (canvas.clientWidth - padding.left - padding.right - 120) / 2)) : 0;
+    const vertical = allowPinLabels ? Math.max(0, Math.min(22, (canvas.clientHeight - padding.top - padding.bottom - 100) / 2)) : 0;
+    map.fitBounds(extent, {
+      maxZoom: 15,
+      duration: 0,
+      padding: { left: horizontal, right: horizontal, top: vertical, bottom: vertical },
+    });
   }
 }
 
@@ -740,13 +756,14 @@ export function MapCanvas(props: MapCanvasProps) {
           const rightSpace = rightEdge - x;
           const leftSpace = x - leftEdge;
           button.classList.toggle("map-marker--label-left", rightSpace < labelWidth && leftSpace > rightSpace);
-          const roomForLabels = zoom >= globeTransitionStartZoom && rightEdge - leftEdge >= 440;
+          const roomForLabels = zoom >= globeTransitionStartZoom && visibleWidth >= 440 && visibleHeight >= 180;
           const roomForLandmarkLabels = zoom >= 10.2 && rightEdge - leftEdge >= 260;
           const nonLandmarkCount = pins.filter((item) => item.variant !== "landmark").length;
           const showItineraryLabel = zoom >= globeTransitionStartZoom && itineraryLabels && nonLandmarkCount <= 7 && x > leftEdge &&
             x < rightEdge && Math.max(leftSpace, rightSpace) >= labelWidth;
           button.dataset.name =
             !clustered &&
+            visibleHeight >= 100 &&
             (isSelected ||
               (isLandmark && roomForLandmarkLabels) ||
               (!isPoi && !isLandmark && (itineraryLabels ? showItineraryLabel : roomForLabels && nonLandmarkCount <= 5)) ||
@@ -878,6 +895,7 @@ export function MapCanvas(props: MapCanvasProps) {
               "line-color": ["get", casing ? "casing" : "color"],
               "line-width": casing ? 6.5 : 4,
               "line-offset": ["get", "offset"],
+              "line-dasharray": ["case", ["boolean", ["get", "dashed"], false], ["literal", [1.5, 1.6]], ["literal", [1, 0]]],
             },
           });
         }
@@ -1088,18 +1106,41 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
-    map.setPadding({ top: padTop, bottom: padBottom, left: padLeft, right: padRight });
+    const padding = { top: padTop, bottom: padBottom, left: padLeft, right: padRight };
+    const current = map.getPadding();
+    const movingDivider = current.left !== padLeft && current.top === padTop &&
+      current.bottom === padBottom && current.right === padRight;
+    if (!movingDivider || prefersReducedMotion()) {
+      map.setPadding(padding);
+      return;
+    }
+
+    // Keep the map's center moving with the panel instead of jumping on click.
+    map.easeTo({ padding, duration: 230, easing: (t) => 1 - (1 - t) ** 4 });
+    const settlePadding = () => {
+      // A pan or Fit pins can interrupt the animation partway through.
+      if (map.getPadding().left !== padLeft) map.setPadding(padding);
+    };
+    map.once("moveend", settlePadding);
+    return () => { map.off("moveend", settlePadding); };
   }, [phase, padTop, padBottom, padLeft, padRight]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (phase !== "ready" || !map) return;
+    const state = stateRef.current;
     if (skipNextFitRef.current) {
       skipNextFitRef.current = false;
       restoreCameraRef.current = false;
-      return;
+      if (!state.fitWithPadding) return;
     }
-    fit(map, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
+    const padding = state.cameraPadding ?? defaultPadding;
+    if (state.fitWithPadding) {
+      // Fit against the final panel edges, including when a padding transition just started.
+      map.stop();
+      map.setPadding(padding);
+    }
+    fit(map, mapExtent(state), padding, state.fitWithPadding);
   }, [phase, fitKey]);
 
   useEffect(() => {
@@ -1128,34 +1169,41 @@ export function MapCanvas(props: MapCanvasProps) {
 
   return (
     <div
-      className={`map-viewport ${pinMode ? "map-viewport--pin" : ""}`}
+      className={`map-viewport relative h-[clamp(320px,46vh,560px)] overflow-hidden isolate bg-surface-subtle${pinMode ? " map-viewport--pin" : ""}`}
       data-map-base={appearance?.base}
       data-map-center={cameraState?.center}
       data-map-zoom={cameraState?.zoom}
       data-map-pitch={cameraState?.pitch}
       data-map-bearing={cameraState?.bearing}
     >
-      <div className="map-canvas" ref={containerRef} aria-label="Interactive trip map" />
+      <div className="map-canvas absolute inset-0" ref={containerRef} aria-label="Interactive trip map" />
       {phase !== "ready" && (
-        <div className="map-fallback" role="status">
+        <div className="map-fallback absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-text-secondary bg-surface-subtle" role="status">
           {phase === "failed" ? (
             <>
               <span>The map could not load. You can still add places and edit their coordinates.</span>
-              <button type="button" className="btn btn-secondary btn-compact" onClick={props.onRetry}>Reload map</button>
+              <button type="button" className={btnClass("secondary", { compact: true })} onClick={props.onRetry}>Reload map</button>
             </>
           ) : "Loading trip map…"}
         </div>
       )}
-      {degraded && phase === "ready" && <p className="map-source-warning" role="status">Some map tiles could not load.</p>}
+      {degraded && phase === "ready" && (
+        <p
+          className="absolute z-2 bottom-2 left-[var(--map-inset-left,8px)] max-w-[72%] bg-surface border border-solid border-divider rounded-lg text-[0.75rem] px-2 py-1.5 m-0"
+          role="status"
+        >
+          Some map tiles could not load.
+        </p>
+      )}
       {phase === "ready" && !hideBuiltInActions && (
         <div className="map-camera-actions">
-          <button type="button" className="map-glass" disabled={!pins.length} onClick={() => {
+          <button type="button" className={mapGlassOverlayClass} disabled={!pins.length} onClick={() => {
             if (mapRef.current) fit(mapRef.current, mapExtent(stateRef.current), stateRef.current.cameraPadding ?? defaultPadding);
           }}>Fit pins</button>
-          {props.onTogglePin && <button type="button" className="map-glass" aria-pressed={pinMode} onClick={props.onTogglePin}>
+          {props.onTogglePin && <button type="button" className={mapGlassOverlayClass} aria-pressed={pinMode} onClick={props.onTogglePin}>
             <MapPinIcon size={15} />{pinMode ? "Cancel pin" : "Drop pin"}
           </button>}
-          {pinMode && <button type="button" className="map-glass" onClick={() => {
+          {pinMode && <button type="button" className={mapGlassOverlayClass} onClick={() => {
             const center = mapRef.current?.getCenter().wrap();
             if (center) props.onPin(normalizedPoint(center.lng, center.lat));
           }}>Pin map center</button>}

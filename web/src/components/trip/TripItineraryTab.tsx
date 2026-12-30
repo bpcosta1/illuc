@@ -37,8 +37,32 @@ import { AddStopCategoryButton } from "./AddStopCategoryButton";
 import { DayContinuationBanner } from "./DayDetailsEditor";
 import { DayEventsTopSection } from "./DayEventsSection";
 import { Attribution } from "../maps/Attribution";
+import {
+  btnClass,
+  emptyJournalCardClass,
+  emptyJournalCopyClass,
+  emptyJournalIconClass,
+  emptyJournalTitleClass,
+  metaTextClass,
+  mutedCopyClass,
+  pillClass,
+} from "../uiClasses";
 import { TravelLegConnector } from "./TravelLegConnector";
 import { TravelTotalsBanner } from "./TravelTotalsBanner";
+
+const planDayChipClass =
+  "inline-flex min-h-9 flex-none items-center gap-1.5 rounded-pill px-[11px] py-0 text-[0.8125rem] font-semibold " +
+  "whitespace-nowrap text-text-primary bg-surface border border-solid border-divider " +
+  "[transition:background-color_var(--transition-fast),border-color_var(--transition-fast)] " +
+  "[&:hover:not([aria-current=page])]:bg-surface-subtle " +
+  "[.index-days_&]:[box-shadow:inset_0_-3px_var(--day-color,transparent)] " +
+  "aria-[current=page]:bg-[var(--day-color,var(--color-action))] aria-[current=page]:border-action " +
+  "aria-[current=page]:text-white";
+
+const planIconBtnClass =
+  "inline-flex h-8 w-8 items-center justify-center border-0 rounded-lg text-text-secondary bg-transparent " +
+  "[&:hover:not(:disabled)]:text-text-primary [&:hover:not(:disabled)]:bg-surface-subtle disabled:cursor-not-allowed " +
+  "disabled:opacity-35";
 
 interface TripItineraryTabProps {
   snapshot?: TripSnapshot;
@@ -182,22 +206,22 @@ export function TripItineraryTab({
 
   return (
     <div
-      className="container trip-tab-page itinerary-expanded-page"
+      className="w-full mx-auto px-[var(--gutter)] trip-tab-page pb-[var(--space-10)] flex flex-col gap-[var(--space-5)] max-w-255 pt-8 [@media_(max-width:_720px)]:pt-5 min-[960px]:pr-[max(var(--space-6),72px)]"
       aria-label="Plan view"
       data-stop-panel
       data-dragging={drag ? true : undefined}
     >
       {activeDateSummary && (
-        <div className="plan-active-date-bar">
-          <span className="plan-active-date-label tabular">{activeDateSummary}</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[0.9375rem] font-[650] text-text-secondary tabular-nums">{activeDateSummary}</span>
         </div>
       )}
 
       {daySlots.length > 0 && (
-        <nav className="itinerary-day-pills" aria-label="Filter itinerary by day">
+        <nav className="itinerary-day-pills flex-none flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]" aria-label="Filter itinerary by day">
           <button
             type="button"
-            className={`plan-day-chip ${activeSelectedDay === "all" ? "plan-day-chip--active" : ""}`}
+            className={planDayChipClass}
             aria-current={activeSelectedDay === "all" ? "page" : undefined}
             onClick={() => onSelectDay("all")}
           >
@@ -212,16 +236,16 @@ export function TripItineraryTab({
                 key={slot.date}
                 data-preview-day={slot.date}
                 type="button"
-                className={`plan-day-chip ${active ? "plan-day-chip--active" : ""}`}
+                className={planDayChipClass}
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelectDay(slot.date)}
               >
                 <i
-                  className="day-color-dot"
+                  className="w-2 h-2 rounded-full flex-none"
                   aria-hidden="true"
                   style={{ backgroundColor: dayColor(idx) }}
                 />
-                <span className="tabular">
+                <span className="tabular-nums">
                   {slot.dayNumber ? `Day ${slot.dayNumber}` : pill.weekday} · {pill.monthDay}
                 </span>
               </button>
@@ -231,12 +255,12 @@ export function TripItineraryTab({
       )}
 
       {daySlots.length === 0 ? (
-        <div className="empty-journal-card">
-          <img src={iconUrl} alt="" width={48} height={48} className="empty-journal-icon" />
-          <h3 className="empty-journal-title">
+        <div className={emptyJournalCardClass}>
+          <img src={iconUrl} alt="" width={48} height={48} className={emptyJournalIconClass} />
+          <h3 className={emptyJournalTitleClass}>
             {isUndated ? "No dates set yet" : "No stops yet"}
           </h3>
-          <p className="empty-journal-copy">
+          <p className={emptyJournalCopyClass}>
             {isUndated
               ? canEdit
                 ? "Collect places in Saved while dates are open, or set trip dates when you are ready to plan day by day."
@@ -245,14 +269,14 @@ export function TripItineraryTab({
                 ? "Add your first flight, hotel check-in, meal, or activity."
                 : "No itinerary stops have been added to this trip yet."}
           </p>
-          <div className="undated-empty-actions">
+          <div className="mb-[var(--spacing,0.25rem)] flex flex-wrap items-center justify-center gap-2">
             {canEdit && isUndated && onSetDates && (
-              <button type="button" className="btn btn-primary" onClick={onSetDates}>
+              <button type="button" className={btnClass("primary")} onClick={onSetDates}>
                 Set dates
               </button>
             )}
             {isUndated && onGoToSaved && (
-              <button type="button" className="btn btn-secondary" onClick={onGoToSaved}>
+              <button type="button" className={btnClass("secondary")} onClick={onGoToSaved}>
                 Go to Saved
               </button>
             )}
@@ -266,7 +290,7 @@ export function TripItineraryTab({
           )}
         </div>
       ) : (
-        <div className="day-sections">
+        <div className="flex flex-col gap-8">
           {visibleSlots.map((slot) => {
             const color = dayColor(daySlots.indexOf(slot));
             const gap = drag?.target?.day === slot.date ? drag.target.gap : undefined;
@@ -298,30 +322,30 @@ export function TripItineraryTab({
             return (
               <section
                 key={slot.date}
-                className="day-section"
+                className="flex flex-col gap-4"
                 data-drop-day={slot.date}
                 data-drop-end={gap === slot.stops.length || undefined}
                 aria-labelledby={`day-heading-${slot.date}`}
               >
-                <div className="day-section-header">
-                  <div className="day-section-title-wrap">
-                    <div className="day-section-badges">
+                <div className="flex items-end justify-between gap-4 flex-wrap pb-3 border-b [border-bottom-style:solid] border-b-divider">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {slot.dayNumber && (
-                        <span className="pill pill--selected tabular">Day {slot.dayNumber}</span>
+                        <span className={pillClass("selected", "tabular-nums")}>Day {slot.dayNumber}</span>
                       )}
                       {slot.isOutsideTripRange && (
-                        <span className="pill pill--sunset">Outside trip dates</span>
+                        <span className={pillClass("sunset")}>Outside trip dates</span>
                       )}
-                      {slot.title && <span className="meta-text tabular">{longDate}</span>}
+                      {slot.title && <span className={`${metaTextClass} tabular-nums`}>{longDate}</span>}
                     </div>
-                    <div className="day-heading-line">
-                      <h3 id={`day-heading-${slot.date}`} className="day-section-title tabular">
+                    <div className="flex items-center gap-1.5">
+                      <h3 id={`day-heading-${slot.date}`} className="m-0 text-[1.25rem] leading-[1.3] font-semibold tabular-nums">
                         {slot.title || longDate}
                       </h3>
                       {canEdit && onEditDay && (
                         <button
                           type="button"
-                          className="plan-icon-btn"
+                          className={planIconBtnClass}
                           aria-label={`Edit details for ${longDate}`}
                           title="Edit day title and note"
                           onClick={() => onEditDay(slot)}
@@ -330,7 +354,7 @@ export function TripItineraryTab({
                         </button>
                       )}
                     </div>
-                    {slot.notes && <p className="day-section-note">{slot.notes}</p>}
+                    {slot.notes && <p className="m-0 text-[0.9rem] leading-[1.48] text-text-secondary whitespace-pre-wrap wrap-anywhere">{slot.notes}</p>}
                     {dayLegs.length > 0 && <TravelTotalsBanner legs={dayLegs} />}
                   </div>
                 </div>
@@ -350,7 +374,7 @@ export function TripItineraryTab({
                 )}
 
                 {topContinuations.length > 0 && (
-                  <div className="day-continuations-list">
+                  <div className="flex flex-col gap-2">
                     {topContinuations.map((continuation) => (
                       <DayContinuationBanner
                         key={`${continuation.kind}:${continuation.stop.id}`}
@@ -385,13 +409,13 @@ export function TripItineraryTab({
                   />
                 )}
                 {displayedStops.length === 0 ? (
-                  <div className="empty-day-card">
-                    <p className="muted-copy">
+                  <div className="px-6 py-5 rounded-surface bg-surface border border-dashed border-divider flex items-center justify-between gap-4 flex-wrap">
+                    <p className={mutedCopyClass}>
                       {drag ? "Drop stop here" : "No stops planned for this day yet."}
                     </p>
                   </div>
                 ) : (
-                  <ol className="timeline-list">
+                  <ol className="list-none m-0 p-0 flex flex-col gap-4">
                     {displayedStops.map((stop, idx) => {
                       const fullIndex = slot.stops.indexOf(stop);
                       const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
@@ -485,7 +509,7 @@ export function TripItineraryTab({
                             onDelete={onDelete}
                           />
                           {nextStop && onSetTravelMode && (
-                            <li className="timeline-travel-item">
+                            <li className="list-none relative pt-0 pr-0 pb-3 pl-12">
                               <TravelLegConnector
                                 fromStop={stop}
                                 toStop={nextStop}
@@ -525,7 +549,7 @@ export function TripItineraryTab({
                 )}
 
                 {nightStays.length > 0 && (
-                  <div className="day-continuations-list day-continuations-list--stays">
+                  <div className="flex flex-col gap-2 mt-1.5">
                     {nightStays.map((continuation) => (
                       <DayContinuationBanner
                         key={`${continuation.kind}:${continuation.stop.id}`}

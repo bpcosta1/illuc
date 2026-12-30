@@ -104,7 +104,7 @@ def text_between(value, minimum, maximum):
 
 
 def photon(params, reverse):
-    query = {"limit": limit_of(params, 5 if reverse else 20)}
+    query = {"limit": limit_of(params, 5 if reverse else 25)}
     if reverse:
         query["lon"], query["lat"] = point(params["lon"], params["lat"])
         path = "/reverse"
@@ -156,7 +156,7 @@ def places(params, detail):
         name = text_between(params.get("name", ""), 0, 160)
         name = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         values = {
-            "limit": limit_of(params, 20),
+            "limit": limit_of(params, 30),
             "categories": list({CATEGORIES[category] for category in params["categories"].split(",")}),
             "pattern": f"%{name}%",
         }

@@ -6,6 +6,18 @@ import { formatLocalDateLong } from "../../lib/dates";
 import { mapError, useMapRequest, type Coordinates } from "../../lib/maps";
 import { Modal } from "../Modal";
 import { Attribution } from "./Attribution";
+import {
+  btnClass,
+  btnLinkClass,
+  fieldClass,
+  fieldErrorClass,
+  fieldGrid2Class,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inputClass,
+  textareaClass,
+} from "../uiClasses";
 
 interface PlaceEditorProps {
   api: IllucApiClient;
@@ -73,62 +85,62 @@ export function PlaceEditor({
 
   return (
     <Modal title={place ? "Edit saved place" : "Name this pin"} onClose={() => { if (!busy) onClose(); }}>
-      <form className="form-stack" onSubmit={(event) => {
+      <form className={formStackClass} onSubmit={(event) => {
         event.preventDefault();
         if (busy || !validPoint || !locationDraft.name) return;
         if (place) void onSave?.(locationDraft, notes.trim() || undefined);
         else onAdd?.(locationDraft, day);
       }}>
         {feedback}
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-name`}>Place name</label>
-          <input id={`${id}-name`} className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} required />
+        <div className={fieldClass}>
+          <label className={fieldLabelClass} htmlFor={`${id}-name`}>Place name</label>
+          <input id={`${id}-name`} className={inputClass()} value={name} onChange={(event) => setName(event.target.value)} maxLength={200} required />
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-address`}>Address</label>
-          <input id={`${id}-address`} className="input" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} />
+        <div className={fieldClass}>
+          <label className={fieldLabelClass} htmlFor={`${id}-address`}>Address</label>
+          <input id={`${id}-address`} className={inputClass()} value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} />
           {reverseGeocoding && (
-            <button type="button" className="btn-link" disabled={!validPoint || lookingUp || !online} onClick={lookupAddress}>Look up address</button>
+            <button type="button" className={btnLinkClass()} disabled={!validPoint || lookingUp || !online} onClick={lookupAddress}>Look up address</button>
           )}
-          {status && <p className="field-hint" role="status">{status}</p>}
+          {status && <p className={fieldHintClass} role="status">{status}</p>}
           <Attribution labels={metadata?.attribution} />
-          {metadata?.timeZone && <p className="field-hint">Suggested time zone · {metadata.timeZone}</p>}
+          {metadata?.timeZone && <p className={fieldHintClass}>Suggested time zone · {metadata.timeZone}</p>}
         </div>
-        <div className="field-grid-2">
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-latitude`}>Latitude</label>
-            <input id={`${id}-latitude`} className="input" inputMode="decimal" value={latitude} onChange={(event) => updateCoordinate(setLatitude, event.target.value)} required />
+        <div className={fieldGrid2Class}>
+          <div className={fieldClass}>
+            <label className={fieldLabelClass} htmlFor={`${id}-latitude`}>Latitude</label>
+            <input id={`${id}-latitude`} className={inputClass()} inputMode="decimal" value={latitude} onChange={(event) => updateCoordinate(setLatitude, event.target.value)} required />
           </div>
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-longitude`}>Longitude</label>
-            <input id={`${id}-longitude`} className="input" inputMode="decimal" value={longitude} onChange={(event) => updateCoordinate(setLongitude, event.target.value)} required />
+          <div className={fieldClass}>
+            <label className={fieldLabelClass} htmlFor={`${id}-longitude`}>Longitude</label>
+            <input id={`${id}-longitude`} className={inputClass()} inputMode="decimal" value={longitude} onChange={(event) => updateCoordinate(setLongitude, event.target.value)} required />
           </div>
         </div>
-        {!validPoint && <p className="field-error">Enter a latitude from −90 to 90 and a longitude from −180 to 180.</p>}
+        {!validPoint && <p className={fieldErrorClass}>Enter a latitude from −90 to 90 and a longitude from −180 to 180.</p>}
         {(place || savedPlaces) && (
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-notes`}>Research note</label>
-            <textarea id={`${id}-notes`} className="textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Try the custard tart, go early to avoid the queue..." maxLength={10000} />
-            <p className="field-hint">Saved place note - visible to all trip members.</p>
+          <div className={fieldClass}>
+            <label className={fieldLabelClass} htmlFor={`${id}-notes`}>Research note</label>
+            <textarea id={`${id}-notes`} className={textareaClass} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Try the custard tart, go early to avoid the queue..." maxLength={10000} />
+            <p className={fieldHintClass}>Saved place note - visible to all trip members.</p>
           </div>
         )}
         {!place && onAdd && (
-          <div className="field">
+          <div className={fieldClass}>
             {days.length ? (
               <ChoiceField label="Itinerary day" value={day} onChange={setDay}
                 options={days.map(date => [date, formatLocalDateLong(date)])} />
             ) : (
               <>
-                <label className="field-label" htmlFor={`${id}-day`}>Itinerary day</label>
+                <label className={fieldLabelClass} htmlFor={`${id}-day`}>Itinerary day</label>
                 <MomentField id={`${id}-day`} type="date" value={day} onChange={setDay} required />
               </>
             )}
           </div>
         )}
-        <div className="map-action-row">
-          {!place && onAdd && <button className="btn btn-primary" type="submit" disabled={busy || !validPoint || !locationDraft.name}>Add to itinerary</button>}
+        <div className="flex items-center flex-wrap gap-2">
+          {!place && onAdd && <button className={btnClass("primary", { minHeight: "min-h-10" })} type="submit" disabled={busy || !validPoint || !locationDraft.name}>Add to itinerary</button>}
           {onSave && (place || savedPlaces) && (
-            <button className={`btn ${place ? "btn-primary" : "btn-secondary"}`} type="button"
+            <button className={btnClass(place ? "primary" : "secondary", { minHeight: "min-h-10" })} type="button"
               disabled={busy || !online || !validPoint || !locationDraft.name}
               onClick={() => void onSave(locationDraft, notes.trim() || undefined)}>
               {place ? "Save changes" : "Save place"}

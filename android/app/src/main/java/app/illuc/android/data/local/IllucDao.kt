@@ -221,6 +221,24 @@ interface IllucDao {
     @Query("DELETE FROM maps_config")
     suspend fun deleteAllMapsConfig()
 
+    @Query("SELECT * FROM trip_weather WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    fun observeTripWeather(namespaceKey: String, tripId: String): Flow<TripWeatherEntity?>
+
+    @Query("SELECT * FROM trip_weather WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    suspend fun getTripWeather(namespaceKey: String, tripId: String): TripWeatherEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTripWeather(entity: TripWeatherEntity)
+
+    @Query("DELETE FROM trip_weather WHERE namespaceKey = :namespaceKey AND tripId = :tripId")
+    suspend fun deleteTripWeatherForTrip(namespaceKey: String, tripId: String)
+
+    @Query("DELETE FROM trip_weather WHERE namespaceKey = :namespaceKey")
+    suspend fun deleteTripWeatherForNamespace(namespaceKey: String)
+
+    @Query("DELETE FROM trip_weather")
+    suspend fun deleteAllTripWeather()
+
     @Query("SELECT * FROM trips WHERE namespaceKey = :namespaceKey")
     suspend fun getTrips(namespaceKey: String): List<TripEntity>
 
@@ -257,6 +275,7 @@ interface IllucDao {
         deleteTrip(namespaceKey, tripId)
         deletePrivateTicketsForTrip(namespaceKey, tripId)
         deleteTripMembersForTrip(namespaceKey, tripId)
+        deleteTripWeatherForTrip(namespaceKey, tripId)
     }
 
     @Transaction
@@ -356,6 +375,7 @@ interface IllucDao {
         deleteMapsConfig(namespaceKey)
         deletePrivateTicketsForNamespace(namespaceKey)
         deleteTripMembersForNamespace(namespaceKey)
+        deleteTripWeatherForNamespace(namespaceKey)
     }
 
     @Transaction
@@ -365,5 +385,6 @@ interface IllucDao {
         deleteAllMapsConfig()
         deleteAllPrivateTickets()
         deleteAllTripMembers()
+        deleteAllTripWeather()
     }
 }

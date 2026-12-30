@@ -222,6 +222,8 @@ curl -fsS -H "$auth" -X DELETE "$trip_api/saved-places/$place?expectedRevision=1
 curl -fsS -H "$auth" -X DELETE "$trip_api/stops/$flight?expectedRevision=14" |
   jq -e '.bookings[0] | .stopIds == [] and .referenceCode == "ILLUC1"' >/dev/null
 
+ILLUC_SMOKE_TOKEN="$token" ILLUC_SMOKE_GUEST="$guest_token" bash scripts/smoke-explore.sh "$trip_api"
+
 echo "[3/4] Testing restart without setup token once initialized..."
 "${compose_zero[@]}" up -d --wait --wait-timeout 120
 url="http://$("${compose_zero[@]}" port app 8080)"

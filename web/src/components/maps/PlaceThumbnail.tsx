@@ -44,7 +44,7 @@ export function PlaceThumbnail({
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedSrc(src)}
-          className="place-thumb-img block w-full h-full object-cover transition-transform duration-200 ease-out motion-reduce:transition-none"
+          className="[.saved-split-row:hover_&]:scale-[1.04] [.plan-panel-scroll.plan-reading:not([data-dragging])_.plan-stop-row:hover_&]:scale-[1.04] block w-full h-full object-cover transition-transform duration-200 ease-out motion-reduce:transition-none"
         />
       </span>
       {showHeartBadge && (

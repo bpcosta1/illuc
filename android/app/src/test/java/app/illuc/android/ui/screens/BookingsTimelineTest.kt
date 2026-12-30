@@ -189,6 +189,8 @@ class BookingsTimelineTest {
 
     @Test
     fun `tab back stack preserves in-trip history and add options dispatch cleanly`() {
+        assertEquals(listOf("Plan", "Explore", "Saved", "Bookings"), TripWorkspaceTab.entries.map { it.label })
+        assertTrue(TripWorkspaceTab.EXPLORE.supportsMap)
         var stack = emptyList<TripWorkspaceTab>()
         stack = TripWorkspaceNav.pushTabHistory(stack, TripWorkspaceTab.PLAN, TripWorkspaceTab.SAVED)
         stack = TripWorkspaceNav.pushTabHistory(stack, TripWorkspaceTab.SAVED, TripWorkspaceTab.BOOKINGS)

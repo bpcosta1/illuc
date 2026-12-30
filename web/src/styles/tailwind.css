@@ -16,6 +16,8 @@
   --color-action-active: var(--color-action-active);
   --color-on-action: var(--color-on-action);
   --color-selected: var(--color-selected);
+  --color-error-surface: var(--color-error-surface);
+  --color-error-border: var(--color-error-border);
   --color-danger: var(--color-danger);
   --color-danger-hover: var(--color-danger-hover);
   --color-danger-surface: var(--color-danger-surface);
@@ -27,6 +29,7 @@
   --radius-field: var(--radius-field);
   --radius-button: var(--radius-button);
   --radius-surface: var(--radius-surface);
+  --radius-pill: var(--radius-pill);
 
   --shadow-soft: var(--shadow-soft);
   --shadow-card: var(--shadow-card);

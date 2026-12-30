@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import iconUrl from "@assets/icon.svg";
+import { mutedCopyClass } from "./components/uiClasses";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { useAppRoute } from "./lib/router";
 import { ThemeProvider } from "./lib/theme";
@@ -23,10 +24,14 @@ function AppContent() {
 
   if (status === "checking") {
     return (
-      <div className="splash-screen" role="status" aria-live="polite">
-        <img src={iconUrl} alt="" width={56} height={56} className="splash-icon" />
-        <p className="splash-brand">Illuc</p>
-        <p className="muted-copy">Connecting to your travel journal...</p>
+      <div
+        className="min-h-screen flex flex-col items-center justify-center gap-3 p-6 text-center"
+        role="status"
+        aria-live="polite"
+      >
+        <img src={iconUrl} alt="" width={56} height={56} className="rounded-2xl shadow-card" />
+        <p className="m-0 text-[1.75rem] font-bold tracking-[-0.03em]">Illuc</p>
+        <p className={mutedCopyClass}>Connecting to your travel journal...</p>
       </div>
     );
   }
@@ -97,7 +102,10 @@ export function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <a href="#main-content" className="skip-link">
+        <a
+          href="#main-content"
+          className="absolute -left-[9999px] top-3 z-200 px-4 py-3 rounded-button bg-action text-on-action font-semibold no-underline focus:left-4"
+        >
           Skip to content
         </a>
         <AppContent />

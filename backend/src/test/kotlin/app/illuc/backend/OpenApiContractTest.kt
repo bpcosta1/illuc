@@ -3,6 +3,7 @@ package app.illuc.backend
 import io.swagger.v3.parser.OpenAPIV3Parser
 import io.swagger.v3.parser.core.models.ParseOptions
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -56,6 +57,9 @@ class OpenApiContractTest {
             "/api/v1/trips/{tripId}/transfer-ownership" to setOf("POST"),
             "/api/v1/trips/{tripId}/leave" to setOf("POST"),
             "/api/v1/trips/{tripId}/snapshot" to setOf("GET"),
+            "/api/v1/trips/{tripId}/explore" to setOf("GET"),
+            "/api/v1/trips/{tripId}/explore/dismissal" to setOf("PUT"),
+            "/api/v1/trips/{tripId}/weather" to setOf("GET"),
             "/api/v1/trips/{tripId}/stops" to setOf("POST"),
             "/api/v1/trips/{tripId}/stops/reorder" to setOf("POST"),
             "/api/v1/trips/{tripId}/stops/{stopId}" to setOf("PATCH", "DELETE"),
@@ -124,6 +128,23 @@ class OpenApiContractTest {
         assertTrue(api.paths["/api/v1/trips/{tripId}/tickets"]!!.post.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/trips/{tripId}/bookings/{bookingId}/tickets/unavailable"]!!.delete.security.any { it.containsKey("bearerAuth") })
         assertTrue(api.paths["/api/v1/snapshot"]!!.get.security.any { it.containsKey("bearerAuth") })
+        val explore = api.paths["/api/v1/trips/{tripId}/explore"]!!.get
+        val dismissal = api.paths["/api/v1/trips/{tripId}/explore/dismissal"]!!.put
+        assertTrue(explore.security.any { it.containsKey("bearerAuth") })
+        assertTrue(dismissal.security.any { it.containsKey("bearerAuth") })
+        assertTrue(dismissal.responses.containsKey("204"))
+        assertEquals(setOf("key", "dismissed"), api.components.schemas["ExploreDismissal"]!!.required.toSet())
+        assertEquals(setOf("results", "partial"), api.components.schemas["ExploreResponse"]!!.required.toSet())
+        assertTrue(api.paths["/api/v1/trips/{tripId}/weather"]!!.get.security.any { it.containsKey("bearerAuth") })
+
+        val mapCapabilities = api.components.schemas["MapCapabilities"]
+        assertNotNull(mapCapabilities, "Expected MapCapabilities schema")
+        assertTrue(mapCapabilities!!.properties.containsKey("weather"))
+        assertFalse("weather" in mapCapabilities.required.orEmpty())
+        assertNotNull(api.components.schemas["TripWeatherResponse"])
+        assertNotNull(api.components.schemas["DayWeather"])
+        assertNotNull(api.components.schemas["WeatherHourlyPoint"])
+        assertNotNull(api.components.schemas["WeatherKind"])
 
         val updateSchema = api.components.schemas["UpdateStatus"]
         assertNotNull(updateSchema, "Expected explicit UpdateStatus schema")

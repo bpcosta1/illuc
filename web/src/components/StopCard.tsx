@@ -36,6 +36,62 @@ import {
   TicketIcon,
 } from "./Icons";
 import { StopActionsMenu } from "./trip/StopActionsMenu";
+import { btnLinkClass, pillClass } from "./uiClasses";
+
+function getStopCardClass(mapSelected: boolean, scheduleConflict: boolean): string {
+  const tone = mapSelected
+    ? "border-action [box-shadow:0_0_0_1px_var(--color-action)]"
+    : `${scheduleConflict ? "border-error-border" : "border-divider"} shadow-soft`;
+  return `stop-card min-w-0 p-4 rounded-[18px] bg-surface border border-solid ${tone} flex flex-col gap-3 min-[768px]:p-[18px]`;
+}
+
+const stopMapButtonClass =
+  "shrink-0 ml-auto aria-[pressed=true]:bg-selected aria-[pressed=true]:text-action";
+
+const stopTicketPillClass =
+  "inline-flex items-center gap-[5px] min-h-7 px-2.5 py-0 rounded-pill border border-solid border-divider " +
+  "bg-surface-subtle text-text-primary text-[0.75rem] font-semibold whitespace-nowrap " +
+  "[transition:background-color_var(--transition-fast)] [&:hover]:bg-selected";
+
+const stopCardHeaderToolsClass =
+  "inline-flex items-center gap-1 ml-auto shrink-0 [&_.btn-action-subtle]:border-0 [&_.btn-action-subtle]:min-w-8.5 " +
+  "[&_.btn-action-subtle]:w-8.5 [&_.btn-action-subtle]:h-9 [&_.btn-action-subtle]:p-0";
+
+const stopConflictBannerClass =
+  "flex items-center flex-wrap gap-[6px_10px] px-3 py-2 rounded-[10px] bg-error-surface border border-solid " +
+  "border-error-border text-[0.8125rem] text-text-primary [&_.btn-link]:min-h-7 [&_.btn-link]:px-1.5 " +
+  "[&_.btn-link]:py-0 [&_.btn-link]:text-[0.8125rem]";
+
+const btnActionSubtleClass =
+  "btn-action-subtle inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-3 py-0 rounded-field " +
+  "border border-solid border-divider bg-surface text-text-primary text-[0.875rem] font-medium " +
+  "[transition:background-color_var(--transition-fast),border-color_var(--transition-fast)] " +
+  "enabled:hover:bg-surface-subtle enabled:hover:border-action disabled:opacity-40 disabled:cursor-not-allowed";
+
+const inlineCopyBtnBaseClass =
+  "inline-flex items-center gap-[5px] min-h-9 rounded-pill bg-surface text-text-primary text-[0.8125rem] font-medium " +
+  "no-underline [transition:background-color_var(--transition-fast),border-color_var(--transition-fast)] hover:bg-selected";
+
+const inlineCopyBtnClass = `${inlineCopyBtnBaseClass} px-3 py-0 border border-solid border-divider hover:border-action`;
+const addressCopyBtnClass = `${inlineCopyBtnBaseClass} p-[5px] border-0 [&_svg]:mt-0`;
+
+const locationRowClass = "flex items-start gap-2 text-text-primary [&_svg]:text-text-secondary [&_svg]:shrink-0 [&_svg]:mt-[3px]";
+const locationCopyClass = "min-w-0 flex-1 flex flex-col gap-0.5";
+const locationTitleLineClass = "flex items-center flex-wrap gap-2";
+const locationTagClass =
+  "text-[0.75rem] font-semibold uppercase tracking-[0.04em] px-2 py-0.5 rounded-pill bg-surface-subtle text-text-secondary";
+const locationNameClass = "font-semibold wrap-anywhere";
+const locationAddressRowClass = "flex items-center flex-nowrap gap-2";
+const locationAddressClass = "text-[0.9375rem] text-text-secondary wrap-anywhere";
+const locationCoordsClass = "text-[0.8125rem] text-text-secondary tabular-nums";
+
+const bookingItemClass = "px-4 py-3 rounded-field bg-surface-subtle flex items-center justify-between gap-3 flex-wrap";
+const bookingItemMainClass = "min-w-0 flex flex-wrap items-center gap-[8px_12px]";
+const bookingProviderClass = "text-[0.875rem] font-semibold text-text-primary";
+const bookingCodeClass =
+  "font-mono text-[0.9375rem] font-semibold px-2 py-0.5 rounded-lg bg-surface border border-solid border-divider text-text-primary wrap-anywhere tabular-nums";
+const bookingNoteClass = "text-[0.875rem] text-text-secondary wrap-anywhere";
+const bookingItemActionsClass = "flex items-center gap-2";
 
 interface StopCardProps {
   stop: ItineraryStop;
@@ -135,48 +191,49 @@ export function StopCard({
 
   return (
     <li
-      className="timeline-item"
+      className="timeline-item grid grid-cols-[36px_minmax(0,1fr)] gap-3 items-stretch min-[768px]:grid-cols-[44px_minmax(0,1fr)] min-[768px]:gap-4"
       data-stop-row
       data-moving={moving || undefined}
       data-drop-before={dropBefore || undefined}
       data-movable={onPointerDown ? true : undefined}
       onPointerDown={onPointerDown}
     >
-      <div className="timeline-rail" aria-hidden="true">
-        <span className={`timeline-node timeline-node--${stop.category}`}>
+      <div className="flex flex-col items-center pt-5" aria-hidden="true">
+        <span className="timeline-node w-9 h-9 rounded-pill inline-flex items-center justify-center bg-selected text-action border border-solid border-divider shrink-0">
           {mapColor ? (
-            <span className="timeline-number" style={{ backgroundColor: mapColor }}>
+            <span
+              className="text-white rounded-full grid place-items-center w-full h-full text-[0.8125rem] font-[750]"
+              style={{ backgroundColor: mapColor }}
+            >
               {index + 1}
             </span>
           ) : (
             <CategoryIcon category={stop.category} size={17} />
           )}
         </span>
-        {index < totalOnDay - 1 && <span className="timeline-connector" />}
+        {index < totalOnDay - 1 && <span className="w-[2px] flex-1 min-h-6 mt-2 bg-divider rounded-[2px]" />}
       </div>
 
       <article
-        className={`stop-card${mapSelected ? " stop-card--map-selected" : ""}${
-          scheduleConflict ? " stop-card--conflict" : ""
-        }`}
+        className={getStopCardClass(Boolean(mapSelected), Boolean(scheduleConflict))}
         id={`itinerary-stop-${stop.id}`}
         tabIndex={-1}
         aria-label={stop.title}
       >
-        <div className="stop-card-header">
-          <div className="stop-card-title-group">
-            <div className="stop-card-badges">
+        <div className="stop-card-header flex justify-between gap-2 items-start">
+          <div className="min-w-0 flex flex-col gap-1">
+            <div className="flex items-center flex-wrap gap-2">
               {(schedule.startText || schedule.endText) && (
-                <div className="stop-schedule tabular">
+                <div className="flex items-start gap-2 text-text-primary text-[0.9375rem] font-medium [&_svg]:text-action [&_svg]:shrink-0 [&_svg]:mt-[3px] tabular-nums">
                   <ClockIcon size={16} />
-                  <div className="stop-schedule-values">
+                  <div className="flex flex-wrap items-center gap-2">
                     {schedule.startText && (
                       <span>
                         {stop.category === "lodging" ? `Check-in ${schedule.startText}` : schedule.startText}
                       </span>
                     )}
                     {schedule.startText && schedule.endText && (
-                      <span className="stop-schedule-sep" aria-hidden="true">
+                      <span className="inline-flex items-center text-text-secondary" aria-hidden="true">
                         <ArrowRightIcon size={15} />
                       </span>
                     )}
@@ -188,33 +245,33 @@ export function StopCard({
                   </div>
                 </div>
               )}
-              <span className={`pill pill--category pill--${stop.category}`}>
+              <span className={pillClass("category", `pill--${stop.category}`)}>
                 {STOP_CATEGORY_LABELS[stop.category]}
               </span>
               {stayNights !== null && stayNights > 0 && stop.end?.date && (
-                <span className="pill tabular">
+                <span className={pillClass("default", "tabular-nums")}>
                   {stayNights} {stayNights === 1 ? "night" : "nights"} · Check-out{" "}
                   {formatLocalDatePill(stop.end.date).monthDay}
                 </span>
               )}
               {schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0) && (
-                <span className="pill pill--sunset tabular">{schedule.dayOffsetBadge}</span>
+                <span className={pillClass("sunset", "tabular-nums")}>{schedule.dayOffsetBadge}</span>
               )}
               {schedule.durationText && !(stayNights !== null && stayNights > 0) && (
-                <span className="pill tabular">{schedule.durationText}</span>
+                <span className={pillClass("default", "tabular-nums")}>{schedule.durationText}</span>
               )}
               {!schedule.durationText &&
                 stop.durationMinutes != null &&
                 stop.durationMinutes > 0 &&
                 !(stayNights !== null && stayNights > 0) && (
-                  <span className="pill tabular">
+                  <span className={pillClass("default", "tabular-nums")}>
                     {formatVisitDuration(stop.durationMinutes)}
                   </span>
                 )}
               {primaryBookingId && onOpenBooking && (
                 <button
                   type="button"
-                  className="stop-ticket-pill"
+                  className={stopTicketPillClass}
                   onClick={() => onOpenBooking(primaryBookingId, stop.id)}
                 >
                   <TicketIcon size={13} />
@@ -226,10 +283,10 @@ export function StopCard({
                 </button>
               )}
             </div>
-            <h4 className="stop-card-title">{stop.title}</h4>
+            <h4 className="m-0 text-[1rem] leading-[1.35] font-semibold text-text-primary wrap-anywhere">{stop.title}</h4>
           </div>
 
-          <div className="stop-card-header-tools">
+          <div className={stopCardHeaderToolsClass}>
             <PlaceThumbnail
               src={stop.location?.metadata?.enrichment?.imageUrl}
               alt={stop.title}
@@ -241,7 +298,7 @@ export function StopCard({
                 href={directionsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-action-subtle stop-directions-link"
+                className={`${btnActionSubtleClass} no-underline text-inherit`}
                 aria-label={
                   directions?.includesOrigin
                     ? `Directions to ${stop.title}`
@@ -255,7 +312,7 @@ export function StopCard({
             {onShowOnMap && (
               <button
                 type="button"
-                className="btn-action-subtle stop-map-button"
+                className={`${btnActionSubtleClass} ${stopMapButtonClass}`}
                 aria-label={`Show ${stop.title} on map`}
                 aria-pressed={Boolean(mapSelected)}
                 onClick={() => onShowOnMap(stop)}
@@ -266,7 +323,7 @@ export function StopCard({
             {!onShowOnMap && canEdit && onLocate && (
               <button
                 type="button"
-                className="btn-action-subtle stop-map-button"
+                className={`${btnActionSubtleClass} ${stopMapButtonClass}`}
                 onClick={() => onLocate(stop)}
                 aria-label={`Set location for ${stop.title}`}
                 title="Set location"
@@ -298,8 +355,8 @@ export function StopCard({
             const kept = Boolean(keptConflicts?.has(issue.id));
             if (kept) {
               return (
-                <div key={issue.id} className="travel-leg-kept-row" role="status">
-                  <span className="pill tabular">
+                <div key={issue.id} className="mt-1" role="status">
+                  <span className={pillClass("default", "tabular-nums")}>
                     {issue.shortfallMinutes != null
                       ? `Conflict kept · ${issue.shortfallMinutes} min short`
                       : "Conflict kept"}
@@ -308,13 +365,13 @@ export function StopCard({
               );
             }
             return (
-              <div key={issue.id} className="stop-conflict-banner" role="status">
+              <div key={issue.id} className={stopConflictBannerClass} role="status">
                 <AlertIcon size={15} />
                 <span>{issue.message}</span>
                 {canEdit && onSortDayByTime && issue.kind === "out_of_order" && (
                   <button
                     type="button"
-                    className="btn-link"
+                    className={btnLinkClass()}
                     disabled={busy}
                     onClick={onSortDayByTime}
                   >
@@ -324,7 +381,7 @@ export function StopCard({
                 {canEdit && (
                   <button
                     type="button"
-                    className="btn-link"
+                    className={btnLinkClass()}
                     disabled={busy}
                     onClick={() => onEdit(stop)}
                   >
@@ -334,7 +391,7 @@ export function StopCard({
                 {canEdit && (
                   <button
                     type="button"
-                    className="btn-link"
+                    className={btnLinkClass()}
                     disabled={busy}
                     onClick={() => onMoveDay(stop)}
                   >
@@ -344,7 +401,7 @@ export function StopCard({
                 {onKeepConflict && (
                   <button
                     type="button"
-                    className="btn-link"
+                    className={btnLinkClass()}
                     onClick={() => onKeepConflict(issue.id)}
                   >
                     Keep conflict
@@ -355,13 +412,13 @@ export function StopCard({
           })
         ) : (
           scheduleConflict && (
-            <div className="stop-conflict-banner" role="status">
+            <div className={stopConflictBannerClass} role="status">
               <AlertIcon size={15} />
               <span>{scheduleConflict.message}</span>
               {canEdit && onSortDayByTime && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   disabled={busy}
                   onClick={onSortDayByTime}
                 >
@@ -371,7 +428,7 @@ export function StopCard({
               {canEdit && (
                 <button
                   type="button"
-                  className="btn-link"
+                  className={btnLinkClass()}
                   disabled={busy}
                   onClick={() => onEdit(stop)}
                 >
@@ -383,13 +440,13 @@ export function StopCard({
         )}
 
         {bookingDiscrepancies.map(({ booking, message }) => (
-          <div key={booking.id} className="stop-conflict-banner" role="status">
+          <div key={booking.id} className={stopConflictBannerClass} role="status">
             <AlertIcon size={15} />
             <span>{message}</span>
             {onOpenBooking && (
               <button
                 type="button"
-                className="btn-link"
+                className={btnLinkClass()}
                 onClick={() => onOpenBooking(booking.id, stop.id)}
               >
                 Review booking
@@ -399,25 +456,25 @@ export function StopCard({
         ))}
 
         {(stop.location || stop.arrivalLocation) && (
-          <div className="stop-locations">
+          <div className="flex flex-col gap-3">
             {stop.location && (
-              <div className="location-row">
+              <div className={locationRowClass}>
                 <MapPinIcon size={16} />
-                <div className="location-copy">
+                <div className={locationCopyClass}>
                   {(isRouteStop || stop.location.name !== stop.title) && (
-                    <div className="location-title-line">
-                      {isRouteStop && <span className="location-tag">From</span>}
-                      <strong className="location-name">{stop.location.name}</strong>
+                    <div className={locationTitleLineClass}>
+                      {isRouteStop && <span className={locationTagClass}>From</span>}
+                      <strong className={locationNameClass}>{stop.location.name}</strong>
                     </div>
                   )}
                   {stop.location.address &&
                     (!(isRouteStop || stop.location.name !== stop.title) ||
                       stop.location.address.trim() !== stop.location.name.trim()) && (
-                    <div className="location-address-row">
-                      <span className="location-address">{stop.location.address}</span>
+                    <div className={locationAddressRowClass}>
+                      <span className={locationAddressClass}>{stop.location.address}</span>
                       <button
                         type="button"
-                        className="inline-copy-btn"
+                        className={addressCopyBtnClass}
                         onClick={() => void handleCopy(`loc-${stop.id}`, stop.location!.address!)}
                         aria-label={`Copy address for ${stop.location.name}`}
                       >
@@ -437,27 +494,29 @@ export function StopCard({
                   )}
                   <Attribution labels={stop.location.metadata?.attribution} />
                   {!stop.location.address && formatCoords(stop.location) && (
-                    <span className="location-coords tabular">{formatCoords(stop.location)}</span>
+                    <span className={locationCoordsClass}>{formatCoords(stop.location)}</span>
                   )}
                 </div>
               </div>
             )}
 
             {stop.arrivalLocation && (
-              <div className="location-row">
+              <div className={locationRowClass}>
                 <MapPinIcon size={16} />
-                <div className="location-copy">
-                  <div className="location-title-line">
-                    <span className="location-tag location-tag--arrival">To</span>
-                    <strong className="location-name">{stop.arrivalLocation.name}</strong>
+                <div className={locationCopyClass}>
+                  <div className={locationTitleLineClass}>
+                    <span className="text-[0.75rem] font-semibold uppercase tracking-[0.04em] px-2 py-0.5 rounded-pill bg-selected text-text-primary">
+                      To
+                    </span>
+                    <strong className={locationNameClass}>{stop.arrivalLocation.name}</strong>
                   </div>
                   {stop.arrivalLocation.address &&
                     stop.arrivalLocation.address.trim() !== stop.arrivalLocation.name.trim() && (
-                    <div className="location-address-row">
-                      <span className="location-address">{stop.arrivalLocation.address}</span>
+                    <div className={locationAddressRowClass}>
+                      <span className={locationAddressClass}>{stop.arrivalLocation.address}</span>
                       <button
                         type="button"
-                        className="inline-copy-btn"
+                        className={addressCopyBtnClass}
                         onClick={() =>
                           void handleCopy(`arr-${stop.id}`, stop.arrivalLocation!.address!)
                         }
@@ -479,7 +538,7 @@ export function StopCard({
                   )}
                   <Attribution labels={stop.arrivalLocation.metadata?.attribution} />
                   {!stop.arrivalLocation.address && formatCoords(stop.arrivalLocation) && (
-                    <span className="location-coords tabular">
+                    <span className={locationCoordsClass}>
                       {formatCoords(stop.arrivalLocation)}
                     </span>
                   )}
@@ -490,15 +549,17 @@ export function StopCard({
         )}
 
         {stop.notes && (
-          <div className="stop-notes">
+          <div className="flex items-start gap-2 text-text-secondary [&_svg]:shrink-0 [&_svg]:mt-1">
             <NoteIcon size={16} />
-            <p className="stop-notes-text">{stop.notes}</p>
+            <p className="m-0 text-text-primary text-[0.9375rem] leading-[1.55] whitespace-pre-wrap wrap-anywhere">
+              {stop.notes}
+            </p>
           </div>
         )}
 
         {(linkedBookings.length > 0 || stop.bookings.length > 0) && (
-          <div className="stop-bookings">
-            <div className="stop-bookings-heading">
+          <div className="flex flex-col gap-2 pt-3 border-t [border-top-style:solid] border-t-divider">
+            <div className="flex items-center gap-1.5 text-[0.8125rem] font-semibold text-text-secondary uppercase tracking-[0.04em]">
               <TicketIcon size={15} />
               <span>
                 {(linkedBookings.length || stop.bookings.length) === 1
@@ -506,26 +567,26 @@ export function StopCard({
                   : `${linkedBookings.length || stop.bookings.length} bookings`}
               </span>
             </div>
-            <ul className="booking-list">
+            <ul className="list-none m-0 p-0 flex flex-col gap-2">
               {linkedBookings.length > 0
                 ? linkedBookings.map((booking) => (
-                    <li key={booking.id} className="booking-item">
-                      <div className="booking-item-main">
+                    <li key={booking.id} className={bookingItemClass}>
+                      <div className={bookingItemMainClass}>
                         {booking.provider && (
-                          <span className="booking-provider">{booking.provider}</span>
+                          <span className={bookingProviderClass}>{booking.provider}</span>
                         )}
                         {booking.referenceCode ? (
-                          <code className="booking-code tabular">{booking.referenceCode}</code>
+                          <code className={bookingCodeClass}>{booking.referenceCode}</code>
                         ) : (
                           <span>{booking.title}</span>
                         )}
-                        {booking.notes && <span className="booking-note">{booking.notes}</span>}
+                        {booking.notes && <span className={bookingNoteClass}>{booking.notes}</span>}
                       </div>
-                      <div className="booking-item-actions">
+                      <div className={bookingItemActionsClass}>
                         {onOpenBooking && (
                           <button
                             type="button"
-                            className="inline-copy-btn"
+                            className={inlineCopyBtnClass}
                             onClick={() => onOpenBooking(booking.id, stop.id)}
                           >
                             <TicketIcon size={14} />
@@ -535,7 +596,7 @@ export function StopCard({
                         {booking.referenceCode && (
                           <button
                             type="button"
-                            className="inline-copy-btn"
+                            className={inlineCopyBtnClass}
                             onClick={() => void handleCopy(booking.id, booking.referenceCode!)}
                             aria-label={`Copy booking reference ${booking.referenceCode}`}
                           >
@@ -557,7 +618,7 @@ export function StopCard({
                             href={booking.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-copy-btn"
+                            className={inlineCopyBtnClass}
                             aria-label={`Open booking link for ${booking.provider || booking.title}`}
                           >
                             <ExternalLinkIcon size={14} />
@@ -568,19 +629,19 @@ export function StopCard({
                     </li>
                   ))
                 : stop.bookings.map((booking) => (
-                    <li key={booking.id} className="booking-item">
-                      <div className="booking-item-main">
+                    <li key={booking.id} className={bookingItemClass}>
+                      <div className={bookingItemMainClass}>
                         {booking.provider && (
-                          <span className="booking-provider">{booking.provider}</span>
+                          <span className={bookingProviderClass}>{booking.provider}</span>
                         )}
-                        <code className="booking-code tabular">{booking.referenceCode}</code>
-                        {booking.notes && <span className="booking-note">{booking.notes}</span>}
+                        <code className={bookingCodeClass}>{booking.referenceCode}</code>
+                        {booking.notes && <span className={bookingNoteClass}>{booking.notes}</span>}
                       </div>
-                      <div className="booking-item-actions">
+                      <div className={bookingItemActionsClass}>
                         {onOpenBooking && (
                           <button
                             type="button"
-                            className="inline-copy-btn"
+                            className={inlineCopyBtnClass}
                             onClick={() => onOpenBooking(booking.id, stop.id)}
                           >
                             <TicketIcon size={14} />
@@ -589,7 +650,7 @@ export function StopCard({
                         )}
                         <button
                           type="button"
-                          className="inline-copy-btn"
+                          className={inlineCopyBtnClass}
                           onClick={() => void handleCopy(booking.id, booking.referenceCode)}
                           aria-label={`Copy booking reference ${booking.referenceCode}`}
                         >
@@ -610,7 +671,7 @@ export function StopCard({
                             href={booking.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-copy-btn"
+                            className={inlineCopyBtnClass}
                             aria-label={`Open booking link for ${booking.provider || booking.referenceCode}`}
                           >
                             <ExternalLinkIcon size={14} />

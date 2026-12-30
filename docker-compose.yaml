@@ -57,6 +57,8 @@ services:
       ILLUC_MAP_LOCAL_PLACES_URL:
       ILLUC_MAP_LOCAL_ROUTER_URL:
       ILLUC_MAP_LOCAL_TRANSIT_URL:
+      ILLUC_WEATHER_PROVIDER:
+      ILLUC_WEATHER_LOCAL_URL:
     volumes:
       - secrets:/run/illuc-secrets:ro
     depends_on:

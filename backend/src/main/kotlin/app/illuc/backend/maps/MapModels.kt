@@ -27,6 +27,7 @@ data class MapCapabilities(
     val savedRoutes: Boolean = true,
     val placeEnrichment: Boolean = false,
     val transitRouting: Boolean = false,
+    val weather: Boolean = false,
 )
 
 @Serializable
@@ -75,6 +76,13 @@ data class LocationMetadata(
 
 @Serializable
 data class MapSearchResponse(val results: List<Location>)
+
+internal data class ExplorePlaceDiscovery(
+    val places: List<Location>,
+    val partial: Boolean,
+    // Prefix ordered by verified landmark notability, before ordinary POIs.
+    val landmarkCount: Int = 0,
+)
 
 data class Coordinates(val latitude: Double, val longitude: Double) {
     fun isValid(): Boolean = latitude in -90.0..90.0 && longitude in -180.0..180.0

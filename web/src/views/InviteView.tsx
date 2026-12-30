@@ -13,6 +13,39 @@ import {
   LogOutIcon,
   UsersIcon,
 } from "../components/Icons";
+import {
+  btnClass,
+  dialogActionsClass,
+  fieldClass,
+  fieldHintClass,
+  fieldLabelClass,
+  formStackClass,
+  inlineBannerClass,
+  inputClass,
+  mutedCopyClass,
+  mutedInlineClass,
+  pageTitleClass,
+} from "../components/uiClasses";
+import {
+  artworkScrimSigninClass,
+  artworkTopbarClass,
+  brandIconClass,
+  brandPillClass,
+  brandWordmarkClass,
+  optionalDeviceFieldClass,
+  passwordFieldClass,
+  passwordToggleBtnClass,
+  signinArtworkCaptionClass,
+  signinArtworkImgClass,
+  signinArtworkPaneClass,
+  signinCardBrandClass,
+  signinCardClass,
+  signinCardIconClass,
+  signinFormPaneClass,
+  signinKickerClass,
+  signinLayoutClass,
+  signinTaglineClass,
+} from "./authShellClasses";
 
 interface InviteViewProps {
   token: string;
@@ -123,18 +156,18 @@ export function InviteView({
   };
 
   return (
-    <div className="signin-layout">
-      <div className="signin-artwork-pane">
+    <div className={signinLayoutClass}>
+      <div className={signinArtworkPaneClass}>
         <img
           src={coastUrl}
           alt="Sunlit coastal hills above a sandy beach"
-          className="signin-artwork-img"
+          className={signinArtworkImgClass}
         />
-        <div className="artwork-scrim artwork-scrim--signin" aria-hidden="true" />
+        <div className={artworkScrimSigninClass} aria-hidden="true" />
 
-        <div className="artwork-topbar">
+        <div className={artworkTopbarClass}>
           <a
-            className="glass-control brand-pill"
+            className={brandPillClass}
             href="/"
             aria-label="Illuc home"
             onClick={(event) => {
@@ -145,28 +178,28 @@ export function InviteView({
               }
             }}
           >
-            <img src={iconUrl} alt="" className="brand-icon" width={28} height={28} />
-            <span className="brand-wordmark">Illuc</span>
+            <img src={iconUrl} alt="" className={brandIconClass} width={28} height={28} />
+            <span className={brandWordmarkClass}>Illuc</span>
           </a>
         </div>
 
-        <div className="signin-artwork-caption">
-          <p className="signin-kicker">Invitation</p>
-          <p className="signin-tagline">
+        <div className={signinArtworkCaptionClass}>
+          <p className={signinKickerClass}>Invitation</p>
+          <p className={signinTaglineClass}>
             Plan trips together while keeping your own private travel journal.
           </p>
         </div>
       </div>
 
-      <main id="main-content" className="signin-form-pane">
-        <div className="signin-card">
-          <div className="signin-card-brand">
-            <img src={iconUrl} alt="" width={44} height={44} className="signin-card-icon" />
+      <main id="main-content" className={signinFormPaneClass}>
+        <div className={signinCardClass}>
+          <div className={signinCardBrandClass}>
+            <img src={iconUrl} alt="" width={44} height={44} className={signinCardIconClass} />
             <div>
-              <h1 className="page-title">
+              <h1 className={pageTitleClass}>
                 {preview?.trip ? `Join ${preview.trip.title}` : "Accept invitation"}
               </h1>
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {preview
                   ? `Invited by ${preview.invitedBy.displayName} (@${preview.invitedBy.username})`
                   : "Create your Illuc account"}
@@ -175,22 +208,22 @@ export function InviteView({
           </div>
 
           {loading ? (
-            <p className="muted-copy" role="status">
+            <p className={mutedCopyClass} role="status">
               Checking invitation link...
             </p>
           ) : loadError ? (
-            <div className="form-stack">
-              <div className="inline-banner inline-banner--error" role="alert">
+            <div className={formStackClass}>
+              <div className={inlineBannerClass("error")} role="alert">
                 <AlertIcon size={18} />
                 <span>{loadError}</span>
               </div>
-              <button type="button" className="btn btn-primary btn-full" onClick={onGoToSignIn}>
+              <button type="button" className={btnClass("primary", { full: true })} onClick={onGoToSignIn}>
                 <span>Go to sign in</span>
               </button>
             </div>
           ) : status === "authenticated" && user ? (
-            <div className="form-stack">
-              <div className="inline-banner inline-banner--info" role="status">
+            <div className={formStackClass}>
+              <div className={inlineBannerClass("info")} role="status">
                 <UsersIcon size={18} />
                 <span>
                   You are currently signed in as <strong>{user.displayName}</strong> (@{user.username}).
@@ -198,13 +231,13 @@ export function InviteView({
                   invitation on this browser.
                 </span>
               </div>
-              <div className="dialog-actions">
-                <button type="button" className="btn btn-primary" onClick={onGoToTrips}>
+              <div className={dialogActionsClass}>
+                <button type="button" className={btnClass("primary")} onClick={onGoToTrips}>
                   <span>Back to trips</span>
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className={btnClass("secondary")}
                   onClick={() => void signOut()}
                 >
                   <LogOutIcon size={16} />
@@ -213,8 +246,8 @@ export function InviteView({
               </div>
             </div>
           ) : preview ? (
-            <form onSubmit={(e) => void handleAccept(e)} className="form-stack" noValidate>
-              <div className="inline-banner inline-banner--info">
+            <form onSubmit={(e) => void handleAccept(e)} className={formStackClass} noValidate>
+              <div className={inlineBannerClass("info")}>
                 <UsersIcon size={18} />
                 <span>
                   {preview.trip ? (
@@ -230,20 +263,20 @@ export function InviteView({
               </div>
 
               {submitError && (
-                <div className="inline-banner inline-banner--error" role="alert">
+                <div className={inlineBannerClass("error")} role="alert">
                   <AlertIcon size={18} />
                   <span>{submitError}</span>
                 </div>
               )}
 
-              <div className="field">
-                <label htmlFor={`${formId}-username`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-username`} className={fieldLabelClass}>
                   Username
                 </label>
                 <input
                   id={`${formId}-username`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
@@ -253,19 +286,19 @@ export function InviteView({
                   maxLength={32}
                   required
                 />
-                <p className="field-hint">
+                <p className={fieldHintClass}>
                   2-32 characters: lowercase letters, digits, dots, underscores, or hyphens.
                 </p>
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-display`} className="field-label">
-                  Display name <span className="muted-inline">(optional)</span>
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-display`} className={fieldLabelClass}>
+                  Display name <span className={mutedInlineClass}>(optional)</span>
                 </label>
                 <input
                   id={`${formId}-display`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   autoComplete="name"
@@ -274,15 +307,15 @@ export function InviteView({
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-password`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-password`} className={fieldLabelClass}>
                   Password
                 </label>
-                <div className="password-field">
+                <div className={passwordFieldClass}>
                   <input
                     id={`${formId}-password`}
                     type={showPassword ? "text" : "password"}
-                    className="input password-field-input"
+                    className={inputClass({ padding: "py-[7px] pl-[11px] pr-[52px]" })}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
@@ -293,7 +326,7 @@ export function InviteView({
                   />
                   <button
                     type="button"
-                    className="password-toggle-btn"
+                    className={passwordToggleBtnClass}
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
@@ -303,14 +336,14 @@ export function InviteView({
                 </div>
               </div>
 
-              <div className="field">
-                <label htmlFor={`${formId}-confirm`} className="field-label">
+              <div className={fieldClass}>
+                <label htmlFor={`${formId}-confirm`} className={fieldLabelClass}>
                   Confirm password
                 </label>
                 <input
                   id={`${formId}-confirm`}
                   type={showPassword ? "text" : "password"}
-                  className="input"
+                  className={inputClass()}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
@@ -321,17 +354,17 @@ export function InviteView({
                 />
               </div>
 
-              <details className="optional-device-field">
+              <details className={optionalDeviceFieldClass}>
                 <summary>
-                  Device label <span className="muted-inline">(optional)</span>
+                  Device label <span className={mutedInlineClass}>(optional)</span>
                 </summary>
-                <label htmlFor={`${formId}-device`} className="field-label">
+                <label htmlFor={`${formId}-device`} className={fieldLabelClass}>
                   Name this browser
                 </label>
                 <input
                   id={`${formId}-device`}
                   type="text"
-                  className="input"
+                  className={inputClass()}
                   value={deviceName}
                   onChange={(e) => setDeviceName(e.target.value)}
                   maxLength={120}
@@ -339,7 +372,7 @@ export function InviteView({
                 />
               </details>
 
-              <button type="submit" className="btn btn-primary btn-full" disabled={submitting}>
+              <button type="submit" className={btnClass("primary", { full: true })} disabled={submitting}>
                 <span>
                   {submitting
                     ? "Creating account..."
@@ -352,7 +385,7 @@ export function InviteView({
 
               <button
                 type="button"
-                className="btn btn-secondary btn-full"
+                className={btnClass("secondary", { full: true })}
                 onClick={onGoToSignIn}
               >
                 <span>Already have an account? Sign in</span>

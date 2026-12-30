@@ -90,28 +90,6 @@
   }
 }
 
-@keyframes illuc-panel-in {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes illuc-slide-from-left {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
 @keyframes illuc-slide-from-right-centered {
   from {
     opacity: 0;
@@ -183,7 +161,7 @@
 }
 
 @media (min-width: 768px) {
-  .modal-panel:has(.stop-editor) {
+  .modal-panel--stop {
     animation: illuc-drawer-in var(--duration-base) var(--ease-out-quart) both;
   }
 }
@@ -233,22 +211,19 @@
 .plan-stage--island {
   transition:
     --plan-width var(--duration-base) var(--ease-out-quart),
-    --plan-collapse var(--duration-base) var(--ease-out-quart);
+    --plan-collapse 230ms var(--ease-out-quart);
+}
+
+.plan-stage--island[data-revealing="true"] {
+  transition: none;
+  user-select: none;
 }
 
 .plan-stage--island :is(
-  .plan-panel--left, .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
+  .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
   .plan-map-footer, .plan-map-credits, .plan-map-edge-toggle--hide, .plan-collapse-btn
 ) {
   transition: opacity var(--duration-fast) ease-out;
-}
-
-.plan-stage--island .plan-panel--left {
-  animation: illuc-panel-in var(--duration-base) var(--ease-out-quart) backwards;
-}
-
-.plan-edge-pill--left {
-  animation: illuc-slide-from-left var(--duration-fast) var(--ease-out-quart) backwards;
 }
 
 .plan-map-edge-toggle {
@@ -266,7 +241,7 @@
 }
 
 /* ============================================================================
- * Sliding Tab Indicator (Plan | Saved | Bookings) & Mobile Switch Thumb
+ * Sliding Tab Indicator (Plan | Explore | Saved | Bookings)
  * ========================================================================== */
 
 .trip-workspace-shell--floating .trip-workspace-tabs {
@@ -301,47 +276,6 @@
   opacity: 0;
 }
 
-/* Mobile List / Map sliding thumb */
-.plan-stage--island .plan-mobile-bar {
-  position: relative;
-}
-
-.plan-stage--island .plan-mobile-bar button {
-  position: relative;
-  z-index: 1;
-  transition: color var(--duration-fast) ease-out;
-}
-
-.plan-stage--island .plan-mobile-bar[data-indicator-ready="true"] button[aria-pressed="true"] {
-  background: transparent;
-  box-shadow: none;
-}
-
-.plan-mobile-bar-thumb {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 0;
-  z-index: 0;
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-soft);
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, width;
-}
-
-.plan-mobile-bar-thumb[data-ready="true"] {
-  opacity: 1;
-}
-
-.plan-mobile-bar-thumb[data-animated="true"] {
-  transition:
-    transform 200ms var(--ease-out-quart),
-    width 200ms var(--ease-out-quart),
-    opacity 120ms ease-out;
-}
-
 /* ============================================================================
  * Itinerary Header Scroll Shadow, Day Transitions & Collapse Polish
  * ========================================================================== */
@@ -363,6 +297,10 @@
 
 .plan-day-cards {
   animation: illuc-day-fade var(--duration-fast) var(--ease-out-quart) both;
+}
+
+.plan-day-summary-chevron--collapsed {
+  transform: rotate(-90deg);
 }
 
 .plan-day-summary svg {
@@ -397,48 +335,25 @@
  * Loading Skeleton Shimmer, Tactile Press & Selected Map Pin Pulse
  * ========================================================================== */
 
-.plan-skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-subtle) 25%,
-    color-mix(in srgb, var(--color-divider) 55%, var(--color-surface-subtle)) 50%,
-    var(--color-surface-subtle) 75%
-  );
-  background-size: 200% 100%;
-  animation: illuc-shimmer 1.65s ease-in-out infinite;
-}
-
-.btn,
-.plan-date-chip,
-.travel-leg-trigger,
-.plan-top-pill-btn,
-.plan-dock-primary,
-.plan-dock-btn,
-.plan-edit-day,
-.timeline-add-stop-btn,
-.trip-header-icon-btn,
-.trip-role-pill--btn,
-.trip-invite-copy {
+/* Use the individual scale property to preserve positioning transforms. */
+:is(
+  .btn, .btn-link, .press-feedback, .plan-date-chip, .travel-leg-trigger,
+  .plan-top-pill-btn, .plan-dock-primary, .plan-dock-btn, .plan-edit-day,
+  .timeline-add-stop-btn, .trip-header-icon-btn, .trip-role-pill--btn, .trip-invite-copy
+) {
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
     color var(--transition-fast),
     box-shadow var(--transition-fast),
-    transform var(--duration-micro) var(--ease-out-quart);
-}
+    scale var(--duration-fast) var(--ease-out-quart);
 
-.btn:active:not(:disabled),
-.plan-date-chip:active:not(:disabled),
-.travel-leg-trigger:active:not(:disabled),
-.plan-top-pill-btn:active:not(:disabled),
-.plan-dock-primary:active:not(:disabled),
-.plan-dock-btn:active:not(:disabled),
-.plan-edit-day:active:not(:disabled),
-.timeline-add-stop-btn:active:not(:disabled),
-.trip-header-icon-btn:active:not(:disabled),
-.trip-role-pill--btn:active:not(:disabled),
-.trip-invite-copy:active:not(:disabled) {
-  transform: scale(0.975);
+  @media (prefers-reduced-motion: no-preference) {
+    &:active:not(:disabled, [aria-disabled="true"]) {
+      scale: 0.975;
+      transition-duration: var(--duration-micro);
+    }
+  }
 }
 
 .map-canvas .map-marker--selected:not(.map-marker--poi) {
@@ -469,15 +384,12 @@
   .account-menu-panel,
   .saved-day-menu,
   .plan-dock-day-menu,
-  .plan-stage--island .plan-panel--left,
-  .plan-edge-pill--left,
   .plan-map-edge-toggle,
   .plan-inspector-card,
   .plan-dock-toast,
   .plan-map-summary-pill,
   .inline-banner,
   .plan-day-cards,
-  .plan-skeleton,
   .map-canvas .map-marker--selected,
   .trip-invite-copy svg {
     animation: none !important;
@@ -485,28 +397,14 @@
 
   .plan-stage--island,
   .plan-stage--island :is(
-    .plan-panel--left, .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
+    .plan-panel--left, .plan-expand-handle, .plan-resize-handle,
+    .plan-map-layer, .plan-map-tools, .plan-top-bar-slot,
     .plan-map-footer, .plan-map-credits, .plan-map-edge-toggle--hide, .plan-collapse-btn
   ),
   .trip-tab-indicator,
-  .plan-mobile-bar-thumb,
   .plan-pane-fixed-header,
   .plan-day-summary svg,
   .plan-day-collapse {
     transition: none !important;
-  }
-
-  .btn:active:not(:disabled),
-  .plan-date-chip:active:not(:disabled),
-  .travel-leg-trigger:active:not(:disabled),
-  .plan-top-pill-btn:active:not(:disabled),
-  .plan-dock-primary:active:not(:disabled),
-  .plan-dock-btn:active:not(:disabled),
-  .plan-edit-day:active:not(:disabled),
-  .timeline-add-stop-btn:active:not(:disabled),
-  .trip-header-icon-btn:active:not(:disabled),
-  .trip-role-pill--btn:active:not(:disabled),
-  .trip-invite-copy:active:not(:disabled) {
-    transform: none !important;
   }
 }

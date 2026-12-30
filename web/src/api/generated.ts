@@ -538,6 +538,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trips/{tripId}/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recommend unplanned places for a trip, day or gap between visits */
+        get: operations["exploreTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/explore/dismissal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide or restore an idea for the current member without changing the trip revision */
+        put: operations["setExploreDismissal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/weather": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch weather forecasts and seasonal averages for a trip */
+        get: operations["getTripWeather"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trips/{tripId}/stops": {
         parameters: {
             query?: never;
@@ -1426,6 +1477,7 @@ export interface components {
             manualPins: boolean;
             savedPlaces: boolean;
             savedRoutes: boolean;
+            weather?: boolean;
         };
         MapsConfig: {
             style: components["schemas"]["MapStyle"];
@@ -1466,6 +1518,41 @@ export interface components {
             /** Format: double */
             longitude: number;
             metadata?: components["schemas"]["LocationMetadata"];
+        };
+        ExploreResponse: {
+            results: components["schemas"]["ExploreSuggestion"][];
+            /** @description Some discovery sources were unavailable. */
+            partial: boolean;
+        };
+        /** @description Opaque place identity returned by Explore. Reuse unchanged for dismissal. */
+        ExploreKey: string;
+        ExploreDismissal: {
+            key: components["schemas"]["ExploreKey"];
+            dismissed: boolean;
+        };
+        ExploreSuggestion: {
+            key: components["schemas"]["ExploreKey"];
+            location: components["schemas"]["PinnedLocation"];
+            /** @enum {string} */
+            category: "food" | "sights" | "outdoors" | "shopping" | "other";
+            /** @enum {string} */
+            section: "saved" | "highlights" | "local_food" | "nearby" | "hidden_gems";
+            reason: string;
+            indoor: boolean;
+            free: boolean;
+            dismissed: boolean;
+            /** Format: uuid */
+            savedPlaceId?: string;
+            /** @description Straight-line distance from the reference point. */
+            distanceMeters?: number;
+            /** @description Extra straight-line distance via the suggestion between two visits. */
+            detourMeters?: number;
+            foodTip?: string;
+            /**
+             * @description Only supplied when opening hours can be evaluated for the requested time.
+             * @enum {string}
+             */
+            hoursStatus?: "open" | "closed";
         };
         MapSearchResponse: {
             results: components["schemas"]["PinnedLocation"][];
@@ -1569,6 +1656,56 @@ export interface components {
         };
         TransitRouteResponse: {
             route: components["schemas"]["TransitRoute"];
+        };
+        /** @enum {string} */
+        WeatherKind: "forecast" | "typical";
+        WeatherHourlyPoint: {
+            time: string;
+            weatherCode: number;
+            /** Format: double */
+            temperatureC: number;
+            /** Format: double */
+            apparentTemperatureC?: number;
+            precipitationProbabilityPct?: number;
+            /** Format: double */
+            precipitationMm?: number;
+            /** Format: double */
+            windSpeedKmh?: number;
+        };
+        DayWeather: {
+            /** Format: date */
+            date: string;
+            kind: components["schemas"]["WeatherKind"];
+            locationLabel: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            timeZone?: string;
+            weatherCode: number;
+            /** Format: double */
+            tempMinC: number;
+            /** Format: double */
+            tempMaxC: number;
+            precipitationProbabilityPct?: number;
+            /** Format: double */
+            precipitationMm?: number;
+            /** Format: double */
+            windSpeedMaxKmh?: number;
+            /** Format: double */
+            uvIndexMax?: number;
+            sunrise?: string;
+            sunset?: string;
+            sampleYears?: number;
+            hourly?: components["schemas"]["WeatherHourlyPoint"][];
+        };
+        TripWeatherResponse: {
+            /** Format: uuid */
+            tripId: string;
+            days: components["schemas"]["DayWeather"][];
+            /** Format: date-time */
+            fetchedAt: string;
+            attribution: string[];
         };
         WriteSavedPlaceRequest: {
             /** Format: int64 */
@@ -2290,6 +2427,44 @@ export interface components {
         };
         /** @description The waypoint sequence is unroutable (route_not_found). */
         MapNoRoute: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Request budget exceeded (weather_rate_limited). */
+        WeatherRateLimited: {
+            headers: {
+                /** @description Seconds before retrying. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Weather provider failure or invalid response (weather_upstream_error). */
+        WeatherUpstreamError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Weather capability is unavailable (weather_unavailable). */
+        WeatherUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorResponse"];
+            };
+        };
+        /** @description Weather provider deadline expired (weather_timeout). */
+        WeatherTimeout: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3396,6 +3571,96 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    exploreTrip: {
+        parameters: {
+            query?: {
+                /** @description Local itinerary date. Omit for destination suggestions. */
+                date?: string;
+                /** @description Find places near this visit. */
+                afterStopId?: string;
+                /** @description Next visit when exploring a gap. */
+                beforeStopId?: string;
+                /** @description Prefer indoor ideas based on an available forecast. */
+                rainy?: boolean;
+            };
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranked places with the requesting member's dismissal state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setExploreDismissal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExploreDismissal"];
+            };
+        };
+        responses: {
+            /** @description Personal preference applied. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTripWeather: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trip weather forecast and seasonal climate averages (Cache-Control private, no-store). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripWeatherResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["WeatherRateLimited"];
+            502: components["responses"]["WeatherUpstreamError"];
+            503: components["responses"]["WeatherUnavailable"];
+            504: components["responses"]["WeatherTimeout"];
         };
     };
     createStop: {

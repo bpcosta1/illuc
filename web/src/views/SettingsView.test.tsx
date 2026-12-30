@@ -357,4 +357,40 @@ describe("SettingsView revamp", () => {
     await user.keyboard("{Home}");
     expect(screen.getByRole("tab", { name: "Account" })).toHaveAttribute("aria-selected", "true");
   });
+
+  it("lets the user choose temperature units in Appearance with locale auto-detection and persists it", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+    window.localStorage.removeItem("illuc.temperatureUnit");
+    installSettingsApi();
+    window.localStorage.setItem("illuc.sessionToken", "tok-live-1");
+    window.history.replaceState({}, "", "/settings");
+
+    const view = render(<App />);
+
+    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
+    const unitsSection = screen.getByRole("region", { name: "Temperature units" });
+
+    expect(within(unitsSection).getByText("Auto (°F)")).toBeVisible();
+    expect(within(unitsSection).getByRole("button", { name: "Auto" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(unitsSection).getByRole("button", { name: "Celsius (°C)" }));
+    expect(within(unitsSection).getByRole("button", { name: "Celsius (°C)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(window.localStorage.getItem("illuc.temperatureUnit")).toBe("celsius");
+
+    view.unmount();
+    render(<App />);
+    await user.click(await screen.findByRole("tab", { name: "Appearance" }));
+    const reloadedUnits = screen.getByRole("region", { name: "Temperature units" });
+    expect(within(reloadedUnits).getByRole("button", { name: "Celsius (°C)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });

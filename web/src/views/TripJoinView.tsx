@@ -6,6 +6,30 @@ import type { TripInvitationPreview } from "../api/types";
 import { useAuth } from "../lib/auth";
 import { formatDateRange, formatRelativeTimestamp } from "../lib/dates";
 import { AlertIcon, ArrowRightIcon, CalendarIcon, UsersIcon } from "../components/Icons";
+import {
+  btnClass,
+  formStackClass,
+  inlineBannerClass,
+  mutedCopyClass,
+  pageTitleClass,
+} from "../components/uiClasses";
+import {
+  artworkScrimSigninClass,
+  artworkTopbarClass,
+  brandIconClass,
+  brandPillClass,
+  brandWordmarkClass,
+  signinArtworkCaptionClass,
+  signinArtworkImgClass,
+  signinArtworkPaneClass,
+  signinCardBrandClass,
+  signinCardClass,
+  signinCardIconClass,
+  signinFormPaneClass,
+  signinKickerClass,
+  signinLayoutClass,
+  signinTaglineClass,
+} from "./authShellClasses";
 
 interface TripJoinViewProps {
   token: string;
@@ -73,18 +97,18 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
   };
 
   return (
-    <div className="signin-layout">
-      <div className="signin-artwork-pane">
+    <div className={signinLayoutClass}>
+      <div className={signinArtworkPaneClass}>
         <img
           src={coastUrl}
           alt="Sunlit coastal hills above a sandy beach"
-          className="signin-artwork-img"
+          className={signinArtworkImgClass}
         />
-        <div className="artwork-scrim artwork-scrim--signin" aria-hidden="true" />
+        <div className={artworkScrimSigninClass} aria-hidden="true" />
 
-        <div className="artwork-topbar">
+        <div className={artworkTopbarClass}>
           <a
-            className="glass-control brand-pill"
+            className={brandPillClass}
             href="/"
             aria-label="Illuc home"
             onClick={(event) => {
@@ -94,28 +118,28 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
               }
             }}
           >
-            <img src={iconUrl} alt="" className="brand-icon" width={28} height={28} />
-            <span className="brand-wordmark">Illuc</span>
+            <img src={iconUrl} alt="" className={brandIconClass} width={28} height={28} />
+            <span className={brandWordmarkClass}>Illuc</span>
           </a>
         </div>
 
-        <div className="signin-artwork-caption">
-          <p className="signin-kicker">Trip invitation</p>
-          <p className="signin-tagline">
+        <div className={signinArtworkCaptionClass}>
+          <p className={signinKickerClass}>Trip invitation</p>
+          <p className={signinTaglineClass}>
             Join an existing trip to share itineraries, saved places, and assigned tickets.
           </p>
         </div>
       </div>
 
-      <main id="main-content" className="signin-form-pane">
-        <div className="signin-card">
-          <div className="signin-card-brand">
-            <img src={iconUrl} alt="" width={44} height={44} className="signin-card-icon" />
+      <main id="main-content" className={signinFormPaneClass}>
+        <div className={signinCardClass}>
+          <div className={signinCardBrandClass}>
+            <img src={iconUrl} alt="" width={44} height={44} className={signinCardIconClass} />
             <div>
-              <h1 className="page-title">
+              <h1 className={pageTitleClass}>
                 {preview ? `Join ${preview.tripTitle}` : "Trip invitation"}
               </h1>
-              <p className="muted-copy">
+              <p className={mutedCopyClass}>
                 {preview
                   ? `Shared by ${preview.invitedBy.displayName} (@${preview.invitedBy.username})`
                   : "Checking trip link"}
@@ -124,22 +148,22 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
           </div>
 
           {loading ? (
-            <p className="muted-copy" role="status">
+            <p className={mutedCopyClass} role="status">
               Checking trip invite link...
             </p>
           ) : loadError ? (
-            <div className="form-stack">
-              <div className="inline-banner inline-banner--error" role="alert">
+            <div className={formStackClass}>
+              <div className={inlineBannerClass("error")} role="alert">
                 <AlertIcon size={18} />
                 <span>{loadError}</span>
               </div>
-              <button type="button" className="btn btn-primary btn-full" onClick={onGoToTrips}>
+              <button type="button" className={btnClass("primary", { full: true })} onClick={onGoToTrips}>
                 <span>Back to trips</span>
               </button>
             </div>
           ) : preview ? (
-            <div className="form-stack">
-              <div className="inline-banner inline-banner--info">
+            <div className={formStackClass}>
+              <div className={inlineBannerClass("info")}>
                 <UsersIcon size={18} />
                 <span>
                   {preview.alreadyMember ? (
@@ -165,14 +189,14 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
               </div>
 
               {(preview.startDate || preview.endDate) && (
-                <p className="muted-copy" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <p className={mutedCopyClass} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <CalendarIcon size={15} />
                   <span>{formatDateRange(preview.startDate, preview.endDate)}</span>
                 </p>
               )}
 
               {joinError && (
-                <div className="inline-banner inline-banner--error" role="alert">
+                <div className={inlineBannerClass("error")} role="alert">
                   <AlertIcon size={18} />
                   <span>{joinError}</span>
                 </div>
@@ -181,7 +205,7 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
               {preview.alreadyMember ? (
                 <button
                   type="button"
-                  className="btn btn-primary btn-full"
+                  className={btnClass("primary", { full: true })}
                   onClick={() => onJoined(preview.tripId)}
                 >
                   <span>Open trip</span>
@@ -190,7 +214,7 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
               ) : (
                 <button
                   type="button"
-                  className="btn btn-primary btn-full"
+                  className={btnClass("primary", { full: true })}
                   disabled={joining}
                   onClick={() => void handleJoin()}
                 >
@@ -199,7 +223,7 @@ export function TripJoinView({ token, onJoined, onGoToTrips }: TripJoinViewProps
                 </button>
               )}
 
-              <button type="button" className="btn btn-secondary btn-full" onClick={onGoToTrips}>
+              <button type="button" className={btnClass("secondary", { full: true })} onClick={onGoToTrips}>
                 <span>Back to trips</span>
               </button>
             </div>

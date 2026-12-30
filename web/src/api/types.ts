@@ -212,3 +212,8 @@ export type WriteBookingRequest = components["schemas"]["WriteBookingRequest"];
 export type Ticket = components["schemas"]["Ticket"];
 export type TicketListResponse = components["schemas"]["TicketListResponse"];
 export type WriteTicketRequest = components["schemas"]["WriteTicketRequest"];
+
+export type WeatherKind = components["schemas"]["WeatherKind"];
+export type WeatherHourlyPoint = components["schemas"]["WeatherHourlyPoint"];
+export type DayWeather = components["schemas"]["DayWeather"];
+export type TripWeatherResponse = components["schemas"]["TripWeatherResponse"];

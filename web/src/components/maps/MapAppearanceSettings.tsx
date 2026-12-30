@@ -8,8 +8,14 @@ import { labelColor, poiImage, symbols, type SymbolName } from "../../lib/poiIco
 import { DEFAULT_BASEMAP_ATTRIBUTION } from "../../lib/mapPoi";
 import { mapBackgrounds } from "../../lib/settingsHelpers";
 import { CheckIcon, ChevronRightIcon, CompassIcon, MapIcon, MapPinIcon, RefreshIcon, SlidersIcon } from "../Icons";
+import { mutedCopyClass } from "../uiClasses";
 import { Attribution, MapStyleCredits } from "./Attribution";
 import "../../styles/map-appearance.css";
+import {
+  settingsCardClass,
+  settingsCardDescriptionClass,
+  settingsSwitchTrackClass,
+} from "../settingsClasses";
 
 // Porto snapshot in 960 x 680 coordinates. Keeping the sample local lets users
 // compare styles without WebGL or contacting a tile provider from Settings.
@@ -91,18 +97,18 @@ export function MapAppearanceSettings() {
   }
 
   return (
-    <section className="settings-card map-appearance" aria-label="Map appearance">
+    <section className={`${settingsCardClass} map-appearance`} aria-label="Map appearance">
       <div className="appearance-row map-appearance-head">
         <div>
           <h3>Map appearance</h3>
-          <p className="settings-card-subcopy">Saved on this browser, independent of the app theme.</p>
+          <p className={settingsCardDescriptionClass}>Saved on this browser, independent of the app theme.</p>
         </div>
         <button type="button" className="map-appearance-reset" onClick={() => setMapAppearance(defaultMap)}>
           <RefreshIcon size={15} />
           <span>Reset map</span>
         </button>
       </div>
-      {config && config.style.mode !== "openfreemap" && <p className="muted-copy map-appearance-notice">
+      {config && config.style.mode !== "openfreemap" && <p className={`${mutedCopyClass} map-appearance-notice`}>
         {config.style.mode === "custom" ? "This server uses a custom map." : "Maps are disabled on this server."} These preferences apply to built-in OpenFreeMap maps.
       </p>}
       <MapPreview settings={settings} />
@@ -135,8 +141,8 @@ export function MapAppearanceSettings() {
         </div>
       </MapOptionRow>
       <MapOptionRow icon={<MapPinIcon size={18} />} label="Place names &amp; categories" value={settings.labels ? "Names on" : "Names off"}>
-        <button type="button" role="switch" aria-checked={settings.labels} onClick={() => update({ labels: !settings.labels })}>
-          Show place names <span className="settings-switch-track" />
+        <button type="button" role="switch" className="group/settings-switch" aria-checked={settings.labels} onClick={() => update({ labels: !settings.labels })}>
+          Show place names <span className={settingsSwitchTrackClass} />
         </button>
         <div className="map-categories" role="group" aria-label="Categories">
           {categories.map(category => {

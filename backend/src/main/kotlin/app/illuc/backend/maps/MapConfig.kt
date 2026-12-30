@@ -10,7 +10,7 @@ class MapConfig private constructor(
     internal val transit: ProviderEndpoint?,
     internal val enrichment: WikimediaEndpoints?,
 ) {
-    fun publicConfig() = MapsConfig(
+    fun publicConfig(weatherEnabled: Boolean = false) = MapsConfig(
         style,
         MapCapabilities(
             geocoding = geocoder != null,
@@ -22,6 +22,7 @@ class MapConfig private constructor(
             optimizationPreview = router != null,
             placeEnrichment = enrichment != null,
             transitRouting = transit != null,
+            weather = weatherEnabled,
         ),
     )
 

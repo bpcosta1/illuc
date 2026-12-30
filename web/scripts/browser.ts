@@ -36,7 +36,11 @@ await page.route("**/*", (route) => {
       },
     });
   }
-  if (request.origin === new URL(url).origin) return route.continue();
+  if (request.origin === new URL(url).origin) {
+    // Match the empty map style above. Live landmarks can trigger third-party photo requests.
+    if (request.pathname === "/api/v1/maps/landmarks") return route.fulfill({ json: { results: [] } });
+    return route.continue();
+  }
   externalRequests.push(request.href);
   return route.abort();
 });
@@ -146,7 +150,7 @@ try {
   await dialog.getByRole("button", { name: "Add reference" }).click();
   await dialog.getByLabel(/Reference code/).fill("KYOTO123");
   await dialog.getByRole("button", { name: "Add to Sunday", exact: true }).click();
-  const booked = page.locator(".plan-stop-main").filter({ hasText: "Nishiki Market" }).getByText("Booked", { exact: true });
+  const booked = page.locator(".plan-stop-row").filter({ hasText: "Nishiki Market" }).getByText("Booked", { exact: true });
   await booked.waitFor();
   await page.reload();
   await booked.waitFor();
@@ -216,7 +220,7 @@ try {
   assert.equal(stop.bookings[0].referenceCode, "KYOTO123");
   await page.reload();
   await page.locator('[data-preview-day="2027-10-12"]').click();
-  const market = page.locator(".plan-stop-main").filter({ hasText: "Nishiki Market" });
+  const market = page.locator(".plan-stop-row").filter({ hasText: "Nishiki Market" });
   await market.getByText("10:30", { exact: true }).waitFor();
   await market.getByText(/Booking starts Oct 10 10:30/).waitFor();
   // Verify a real private file round trip through the app and authenticated download.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkExploreLayout } from "./explore-browser";
 import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
@@ -409,10 +410,12 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
       const place = p.endsWith("/add-to-itinerary") ? snapshot.savedPlaces![0] : undefined;
       const loc = place?.location ?? body.location;
       const stop: ItineraryStop = {
-        id: "new-stop", tripId: "weekend", dayDate: day.date, position: day.stops.length, title: place?.location.name ?? body.title,
+        id: "new-stop", tripId: "weekend", dayDate: day.date, position: body.position ?? day.stops.length, title: place?.location.name ?? body.title,
+        start: body.start, durationMinutes: body.durationMinutes,
         location: loc, category: "other", bookings: [], notes: body.copyNotes ? place?.notes : body.notes, savedPlaceId: place?.id ?? body.savedPlaceId, createdAt: timestamp, updatedAt: timestamp,
       };
-      day.stops.push(stop);
+      day.stops.splice(stop.position, 0, stop);
+      day.stops.forEach((item, index) => { item.position = index; });
       return json({ stop, snapshot }, 201);
     }
     if (p.endsWith("/move") && method === "POST") {
@@ -466,6 +469,14 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
 }
 
 try {
+  for (const phone of [false, true]) {
+    const fixture = await setup({ phone, providerEnabled: true, initialDestination: points.gate });
+    await checkExploreLayout(fixture.page, phone, discovered, points.garden!, fixture.snapshot(), screenshot);
+    assert.deepEqual(fixture.errors, []);
+    assert.deepEqual(fixture.outside, []);
+    await fixture.context.close();
+  }
+
   const dragging = await setup({});
   const planner = dragging.page;
   const rows = planner.locator(".plan-stop-row");
@@ -863,6 +874,10 @@ try {
   await emptyPage.getByRole("button", { name: "Close dialog" }).click();
 
   const emptyMap = emptyPage.getByRole("region", { name: "Saved places map" });
+  await emptyMap.getByRole("button", { name: "Collapse Saved places panel" }).click();
+  const savedGrip = emptyMap.getByRole("button", { name: "Expand Saved places panel" });
+  await savedGrip.press("Space");
+  await emptyMap.getByRole("button", { name: "Collapse Saved places panel" }).waitFor();
   const pinMapCenter = async () => {
     const viewport = emptyMap.locator("[data-map-center]");
     const [longitude, latitude] = (await viewport.getAttribute("data-map-center"))!.split(",").map(Number);
@@ -976,7 +991,7 @@ try {
   await mobile.page.setViewportSize({ width: 320, height: 568 });
   const mobileTabs = mobile.page.getByRole("tablist", { name: "Trip sections" });
   const tabs = mobileTabs.getByRole("tab");
-  assert.deepEqual(await tabs.allTextContents(), ["Plan", "Saved", "Bookings"]);
+  assert.deepEqual(await tabs.allTextContents(), ["Plan", "Explore", "Saved", "Bookings"]);
   for (const tab of await tabs.all()) {
     const bounds = await tab.boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.height >= 48);
@@ -988,13 +1003,15 @@ try {
   await mobileDetails.waitFor({ state: "hidden" });
   assert(await mobile.page.getByRole("button", { name: longTitle, exact: true }).evaluate((el) => el === document.activeElement));
   await tabs.nth(0).press("ArrowRight");
-  await mobile.page.getByRole("tab", { name: "Saved", selected: true }).waitFor();
+  await mobile.page.getByRole("tab", { name: "Explore", selected: true }).waitFor();
   await mobile.page.goBack();
   await mobile.page.getByRole("tab", { name: "Plan", selected: true }).waitFor();
   assert.equal(await mapView.getAttribute("aria-pressed"), "true");
   await mobile.page.waitForFunction(() => {
     const pins = [...document.querySelectorAll<HTMLElement>(".map-marker")];
-    const tools = document.querySelector(".plan-map-tools")!.getBoundingClientRect();
+    const toolsElement = document.querySelector(".plan-map-tools");
+    if (!toolsElement) return false;
+    const tools = toolsElement.getBoundingClientRect();
     return pins.length === 4 && pins.every((pin) => {
       const box = pin.getBoundingClientRect();
       return box.left >= 0 && box.right <= tools.left && !pin.dataset.name;
@@ -1010,7 +1027,9 @@ try {
     `Map tools menu overlaps the screen edge or camera controls: ${JSON.stringify({ dayPanel, toolbar })}`);
   assert(toolbar.y + toolbar.height <= switchBox.y, "Map actions overlap the List / Map switch");
   const routeSummary = await mobileMap.locator(".plan-map-summary-pill").boundingBox();
-  assert(!routeSummary || routeSummary.x + routeSummary.width <= toolbar.x || routeSummary.y >= toolbar.y + toolbar.height,
+  assert(routeSummary && routeSummary.y + routeSummary.height + 8 <= switchBox.y,
+    "Travel estimate summary needs space above the List / Map switch");
+  assert(routeSummary.x + routeSummary.width <= toolbar.x || routeSummary.y >= toolbar.y + toolbar.height,
     "Travel estimate summary overlaps the map controls");
   await screenshot(mobile.page, "maps-tools-phone-320");
   assert.equal(await mobile.page.getByRole("button", { name: "Hide map" }).count(), 0);
@@ -1021,6 +1040,27 @@ try {
   await mobile.page.waitForFunction(() => document.documentElement.dataset.resolvedTheme === "light");
   await listView.click();
   await screenshot(mobile.page, "plan-phone-390-light");
+  await mobile.page.setViewportSize({ width: 740, height: 360 });
+  const landscapeList = mobileMap.locator("[data-stop-scroll]");
+  const landscapeArea = await landscapeList.boundingBox();
+  assert(landscapeArea && landscapeArea.height >= 100, "Landscape must leave room to read stops");
+  await screenshot(mobile.page, "plan-phone-landscape");
+  const stopMenuTrigger = mobileMap.getByRole("button", { name: "More actions for Castle Gate" });
+  await stopMenuTrigger.click();
+  const menu = mobileMap.getByRole("group", { name: "Actions for Castle Gate" });
+  await menu.getByRole("button", { name: "Edit", exact: true }).scrollIntoViewIfNeeded();
+  const menuArea = await menu.boundingBox();
+  assert(menuArea && menuArea.height >= 120 && menuArea.y >= 0 && menuArea.y + menuArea.height <= 360);
+  await mobile.page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  assert(await stopMenuTrigger.evaluate((trigger) => document.activeElement === trigger));
+  await mapView.click();
+  const landscapeSummary = await mobileMap.locator(".plan-map-summary-pill").boundingBox();
+  const landscapeSwitch = await viewSwitch.boundingBox();
+  assert(landscapeSummary && landscapeSwitch && landscapeSummary.x + landscapeSummary.width + 8 <= landscapeSwitch.x,
+    "Keep the travel summary beside the switch on short screens");
+  await listView.click();
+  await mobile.page.setViewportSize({ width: 390, height: 844 });
   const scroller = mobileMap.getByRole("region", { name: "Days panel" }).locator(".plan-panel-scroll");
   await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   const lastStop = await mobile.page.locator("#itinerary-stop-hotel").boundingBox();
@@ -1067,19 +1107,25 @@ try {
   const islandPanel = islandMap.getByRole("complementary", { name: "Days", exact: true });
   const islandDivider = islandMap.getByRole("separator", { name: "Resize side panel and map" });
   const islandFit = islandMap.getByRole("button", { name: "Fit pins", exact: true });
-  const islandCredits = islandMap.locator(".plan-map-credits");
   await islandFit.waitFor();
   await islandPanel.getByRole("button", { name: /Day 1,/ }).click();
   const confirmIslandLayout = async (label: string, width: number) => {
     await islandFit.click();
     assert.equal(Number(await islandDivider.getAttribute("aria-valuenow")), width);
-    await island.page.waitForFunction(
-      (expected) => Math.abs((document.querySelector(".plan-panel--left")?.getBoundingClientRect().width ?? 0) - expected) < 1,
-      width,
+    // Read one settled frame. Separate boundingBox calls can straddle the last
+    // animation frame and compare two different widths during a keyboard resize.
+    await island.page.waitForFunction((expected) => {
+      const stage = document.querySelector(".plan-stage--island");
+      const panel = stage?.querySelector(".plan-panel--left");
+      return panel && Math.abs(panel.getBoundingClientRect().width - expected) < 1 &&
+        !stage?.getAnimations().some((animation) => animation.playState === "running");
+    }, width);
+    const [panel, dividerBox, creditBar] = await islandMap.evaluate((stage) =>
+      [".plan-panel--left", ".plan-resize-handle", ".plan-map-credits"].map((selector) => {
+        const { x, y, width, height } = stage.querySelector(selector)!.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
     );
-    const panel = await islandPanel.boundingBox();
-    const dividerBox = await islandDivider.boundingBox();
-    const creditBar = await islandCredits.boundingBox();
     assert(panel && dividerBox && creditBar && Math.abs(creditBar.y - panel.y - panel.height - 16) < 1);
     assert(dividerBox.x >= panel.x + panel.width - 0.5, "The resize handle overlapped the left panel scrollbar");
     assert(
@@ -1170,7 +1216,32 @@ try {
     await island.page.mouse.up();
     const expandPanel = islandMap.getByRole("button", { name: "Expand Days panel" });
     await expandPanel.waitFor();
-    await expandPanel.click();
+    const waitForGrip = () => island.page.waitForFunction(() => {
+      const grip = document.querySelector(".plan-expand-handle");
+      return grip && grip.getBoundingClientRect().left < 1 && document.activeElement === grip;
+    });
+    await waitForGrip();
+    const grip = await expandPanel.boundingBox();
+    assert(grip && grip.width >= 48 && Math.abs(grip.y + grip.height / 2 - y) < 1);
+    const opposite = await islandMap.getByRole("button", { name: "Hide map", exact: true }).boundingBox();
+    assert(opposite && Math.abs(opposite.y + opposite.height / 2 - y) < 1);
+    const start = grip.x + grip.width / 2;
+    await screenshot(island.page, "plan-grip-rest");
+    await island.page.mouse.move(start, y);
+    await screenshot(island.page, "plan-grip-hover");
+    await island.page.mouse.down();
+    await island.page.mouse.move(start + 120, y, { steps: 4 });
+    await island.page.waitForFunction(() => {
+      const panel = document.querySelector(".plan-panel--left");
+      return panel && Math.abs(panel.getBoundingClientRect().right - 120) < 1;
+    });
+    await island.page.keyboard.press("Escape");
+    await island.page.mouse.up();
+    await waitForGrip();
+    await island.page.mouse.move(start, y);
+    await island.page.mouse.down();
+    await island.page.mouse.move(start + 80, y, { steps: 4 });
+    await island.page.mouse.up();
     await confirmIslandLayout("reopened-after-left-collapse", 524);
   }
   await island.page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
