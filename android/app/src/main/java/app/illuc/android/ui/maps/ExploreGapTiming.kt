@@ -3,6 +3,8 @@ package app.illuc.android.ui.maps
 import app.illuc.android.data.model.CalculatedRoute
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlannerProgress
+import app.illuc.android.data.model.OpeningInterval
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.TravelLegMode
 import app.illuc.android.util.DateTimeFormatting
@@ -54,6 +56,9 @@ internal data class GapTiming(
     val bufferMinutes: Int?,
     val extraTravelMinutes: Int?,
     val replacesWalking: Boolean,
+    val hours: GapHours = GapHours.UNKNOWN,
+    val window: OpeningInterval? = null,
+    val waitMinutes: Int = 0,
 )
 
 internal fun calculateGapTiming(
@@ -84,6 +89,7 @@ internal fun calculateGapTiming(
 }
 
 internal fun gapInterval(after: ItineraryStop, before: ItineraryStop): Pair<LocalMoment, Int>? {
+    if (after.progress == PlannerProgress.SKIPPED || before.progress != PlannerProgress.PLANNED) return null
     val start = after.start ?: return null
     if (after.dayDate != before.dayDate || start.date != after.dayDate || !start.isUnambiguous()) return null
     val end = SchedulePlanningEngine.resolveEffectiveEndMoment(after) ?: return null
@@ -98,7 +104,7 @@ internal fun roundedTravelMinutes(seconds: Double): Int? {
     return if (seconds.isFinite() && seconds >= 0.0 && minutes <= Int.MAX_VALUE / 4) minutes.toInt() else null
 }
 
-private fun LocalMoment.isUnambiguous(): Boolean {
+internal fun LocalMoment.isUnambiguous(): Boolean {
     val zone = timeZone?.takeIf(String::isNotBlank) ?: return true
     if (!DateTimeFormatting.isValidTimeZone(zone)) return false
     val day = DateTimeFormatting.parseLocalDate(date) ?: return false

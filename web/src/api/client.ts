@@ -5,6 +5,9 @@ import type {
   ExploreResponse,
 } from "./explore";
 import type {
+  ApplyPlannerRequest,
+  PlannerRequest,
+  PlannerPreview,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
   AcceptTripInvitationResponse,
@@ -299,6 +302,14 @@ export function createApiClient(config: ApiClientConfig) {
   }
 
   return {
+    previewPlanner(tripId: string, body: PlannerRequest, signal?: AbortSignal): Promise<PlannerPreview> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/planner/preview`, { method: "POST", body, signal });
+    },
+
+    applyPlanner(tripId: string, body: ApplyPlannerRequest): Promise<TripSnapshot> {
+      return requestJson(`/api/v1/trips/${encodeURIComponent(tripId)}/planner/apply`, { method: "POST", body });
+    },
+
     getTripExplore(
       tripId: string,
       query: ExploreQuery = {},

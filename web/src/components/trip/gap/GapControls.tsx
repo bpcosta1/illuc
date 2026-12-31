@@ -45,6 +45,9 @@ export function VisitDuration({ state }: { state: PlanGapExploreState }) {
 
 export function GapStatus({ state, arrival = true }: { state: PlanGapExploreState; arrival?: boolean }) {
   if (!state.selected || !state.gap || state.detour.stale) return null;
+  if (state.hours.hours === "closed") {
+    return <p className="m-0 rounded-xl bg-surface px-3 py-2 text-sm" role="status">Outside opening hours. Shorten the visit or choose another idea.</p>;
+  }
   if (!state.timing) {
     return (
       <p className="m-0 rounded-xl bg-surface-subtle px-3 py-2 text-[0.8125rem] font-medium text-text-secondary" role="status">
@@ -59,13 +62,19 @@ export function GapStatus({ state, arrival = true }: { state: PlanGapExploreStat
   const arrivalLabel = arrival && moment
     ? `Arrive ${gapTimeLabel(moment, state.gap.date, state.gap.beforeStop.start?.timeZone)} · `
     : "";
-  const tint = late
+  const tint = !late && state.hours.hours === "unknown" ? "bg-surface text-text-secondary" : late
     ? "bg-[color-mix(in_srgb,#cb7430_13%,var(--color-surface))] text-text-primary"
     : "bg-[color-mix(in_srgb,#45a35d_12%,var(--color-surface))] text-[#185e2c] [[data-resolved-theme=dark]_&]:text-[#9ee2ad]";
   return (
-    <p className={`m-0 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[0.8125rem] font-semibold tabular-nums ${tint}`} role="status">
-      {late ? <AlertIcon size={16} className="shrink-0" /> : <CheckIcon size={16} className="shrink-0" />}
-      <span>{arrivalLabel}{balance}</span>
+    <p className={`m-0 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-2.5 py-2 text-[0.8125rem] font-semibold tabular-nums ${tint}`} role="status">
+      {arrival && state.hours.hours === "open" && (
+        <span className="w-full font-medium">
+          {state.timing.start.time} - {state.timing.end.time} · {state.hours.label}
+          {state.hours.wait > 0 && ` · Wait ${state.hours.wait} min`}
+        </span>
+      )}
+      {late ? <AlertIcon size={16} className="shrink-0" /> : state.hours.hours === "open" && <CheckIcon size={16} className="shrink-0" />}
+      <span>{arrivalLabel}{balance}{arrival && state.hours.hours === "unknown" && " · Check opening hours"}</span>
     </p>
   );
 }

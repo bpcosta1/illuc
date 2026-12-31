@@ -136,6 +136,7 @@ internal object ExploreContextResolver {
     }
 
     private fun ItineraryStop.endMoment(): LocalMoment? {
+        departureTime?.let { return start?.copy(time = it) }
         end?.let { return it }
         val start = start ?: return null
         val duration = durationMinutes ?: return null

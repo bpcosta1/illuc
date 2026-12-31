@@ -4,7 +4,7 @@ import { formatLocalDateLong, type TripDaySlot } from "../../../lib/dates";
 import { useTheme } from "../../../lib/theme";
 import type { TravelLeg } from "../../../lib/useDayTravel";
 import type { PhoneWorkspaceView } from "../../../lib/tripWorkspaceNav";
-import { ChevronLeftIcon, CompassIcon, EditIcon, ShareIcon } from "../../Icons";
+import { ChevronLeftIcon, CompassIcon, EditIcon, RouteIcon, ShareIcon } from "../../Icons";
 import { AddStopCategoryButton } from "../AddStopCategoryButton";
 import { DayWeatherPill } from "../DayWeatherPill";
 import { DayTravelSummary } from "../TravelTotalsBanner";
@@ -52,6 +52,7 @@ export function PlanDayHeaderContent({
   destinationName,
   onOpenWeather,
   onExplore,
+  onPlan,
   isCollapsed,
   canEdit,
   busy,
@@ -69,6 +70,7 @@ export function PlanDayHeaderContent({
   destinationName?: string | null;
   onOpenWeather?: (date: string) => void;
   onExplore?: () => void;
+  onPlan?: () => void;
   isCollapsed: boolean;
   canEdit: boolean;
   busy: boolean;
@@ -113,6 +115,12 @@ export function PlanDayHeaderContent({
               unit={resolvedTemperatureUnit}
               onOpen={() => onOpenWeather(slot.date)}
             />
+          )}
+          {onPlan && (
+            <button type="button" aria-label={`Plan this day, ${longDate}`} onClick={onPlan}
+              className="press-feedback inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-1 rounded-pill border border-solid border-divider bg-surface px-2.5 text-xs font-semibold text-text-secondary hover:bg-selected hover:text-text-primary">
+              <RouteIcon size={14} /> Planner
+            </button>
           )}
           {onExplore && (
             <button

@@ -217,3 +217,10 @@ export type WeatherKind = components["schemas"]["WeatherKind"];
 export type WeatherHourlyPoint = components["schemas"]["WeatherHourlyPoint"];
 export type DayWeather = components["schemas"]["DayWeather"];
 export type TripWeatherResponse = components["schemas"]["TripWeatherResponse"];
+
+export type PlannerRequest = components["schemas"]["PlannerRequest"];
+export type ApplyPlannerRequest = components["schemas"]["ApplyPlannerRequest"];
+export type PlannerPreview = components["schemas"]["PlannerPreview"];
+export type PlannerOption = components["schemas"]["PlannerOption"];
+export type PlannerRow = components["schemas"]["PlannerRow"];
+export type PlannerProgress = components["schemas"]["PlannerProgress"];

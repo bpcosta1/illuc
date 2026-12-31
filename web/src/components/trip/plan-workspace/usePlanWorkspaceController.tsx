@@ -40,6 +40,8 @@ import type { PlanSplitControls } from "./PlanSplitControls";
 import { PlanDayAdd, PlanDayHeaderContent } from "./PlanWorkspacePanels";
 import { planExplorePanelClass } from "./planWorkspaceClasses";
 import type { EditPlace, PlaceToast } from "./types";
+import { usePlanner } from "../planner/usePlanner";
+import { usePlannerMap } from "../planner/usePlannerMap";
 import { useGapNavigation } from "./useGapNavigation";
 import { usePlanInspectorData } from "./usePlanInspectorData";
 import { usePlanGapExplore } from "./usePlanGapExplore";
@@ -315,12 +317,16 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     gapVisitsSaved,
     legs: directLegs,
   });
+  const planner = usePlanner(props, weatherByDate);
+  const plannerDay = planner.option ? planner.draft?.day : undefined;
+  const besideMap = Boolean(plannerDay && wide && mapStyle.mapVisible && stageHeight > 510);
+  const plannerWidth = Math.min(752, Math.round((stageWidth || 1280) * 0.56));
   const previewDate = gapExplore.gap?.date;
   const mapDays = useMemo(
-    () => mapDaySlots(days, nav.selectedDay, previewDate && visibleMapDates
+    () => plannerDay ? [plannerDay] : mapDaySlots(days, nav.selectedDay, previewDate && visibleMapDates
       ? [...visibleMapDates, previewDate]
       : visibleMapDates),
-    [days, nav.selectedDay, previewDate, visibleMapDates],
+    [days, nav.selectedDay, previewDate, visibleMapDates, plannerDay],
   );
   const mapDayIds = mapDays.map((slot) => slot.date);
   const comparing = mapDays.length > 1;
@@ -365,11 +371,11 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     }
     return {
       top: 180,
-      bottom: inspectorOpen ? 200 : 72,
-      left: gapPanelBesideItinerary ? gapItineraryWidth + gapPanelWidth + 64 : leftOpen ? committedDetent.width + 56 : 108,
+      bottom: besideMap ? 122 : inspectorOpen ? 200 : 72,
+      left: besideMap ? plannerWidth + 72 : gapPanelBesideItinerary ? gapItineraryWidth + gapPanelWidth + 64 : leftOpen ? committedDetent.width + 56 : 108,
       right: 100,
     };
-  }, [wide, leftOpen, committedDetent.width, inspectorOpen, stageHeight, gapExplore.expanded, gapPanelBesideItinerary, gapItineraryWidth, gapPanelWidth]);
+  }, [wide, leftOpen, committedDetent.width, inspectorOpen, stageHeight, gapExplore.expanded, gapPanelBesideItinerary, gapItineraryWidth, gapPanelWidth, besideMap, plannerWidth]);
 
   const enrichment = usePlanPlaceEnrichment({
     latestSnapshotRef: placeSelection.latestSnapshotRef,
@@ -421,6 +427,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     darkMap: mapStyle.darkMap,
     travelLegsByDate,
   });
+  const plannerMap = usePlannerMap(besideMap ? planner.dialog : undefined, snapshot, props.estimatePreviewLegs, travel.lines, mapStyle.darkMap);
   const gapMap = planGapMap(gapExplore, pinData.pins, pinData.defaultFitPins, travel.lines, mapStyle.darkMap);
   const gapNavigation = useGapNavigation({
     stage: stageRef,
@@ -685,6 +692,8 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     />
   );
 
+  const openPlanner = canEdit && !gapExplore.gap && !locatingStop && !busy && online
+    ? planner.open : undefined;
   const renderDayHeaderContent = (slot: TripDaySlot) => (
     <PlanDayHeaderContent
       slot={slot}
@@ -695,6 +704,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       destinationName={snapshot.trip.destination?.name ?? null}
       onOpenWeather={setWeatherDialogDate}
       onExplore={() => onGoToExplore?.(slot.date)}
+      onPlan={slot.stops.length && openPlanner ? () => openPlanner(slot) : undefined}
       isCollapsed={!nav.drag && nav.collapsedDays.has(slot.date)}
       canEdit={canEdit}
       busy={busy}
@@ -780,6 +790,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     onOpenWeather: setWeatherDialogDate,
     onGoToExplore,
     onOpenExploreGap: gapNavigation.open,
+    openPlanner,
     activeGap: gapExplore.gap && gapExplore.anchor ? {
       anchor: gapExplore.anchor,
       content: gapExplore.expanded && gapExplore.selected
@@ -851,11 +862,11 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
     styleUrl: mapStyle.styleUrl,
     isOpenFreeMapStyle: mapStyle.isOpenFreeMapStyle,
     mapAppearance,
-    pins: gapMap.pins,
-    defaultFitPins: gapMap.fitPins,
-    lines: gapMap.lines,
+    pins: plannerMap?.pins ?? gapMap.pins,
+    defaultFitPins: plannerMap?.pins ?? gapMap.fitPins,
+    lines: plannerMap?.lines ?? gapMap.lines,
     gapPinId: gapMap.gapPinId,
-    gapFitKey: gapMap.gapPinId ? JSON.stringify([
+    gapFitKey: plannerMap ? JSON.stringify([planner.option?.id, cameraPadding]) : gapMap.gapPinId ? JSON.stringify([
       gapMap.gapPinId, cameraPadding, gapExplore.expanded, wide, activePhoneView,
     ]) : undefined,
     resolvedScope,
@@ -1101,6 +1112,8 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       if (!open && gapExplore.gap) gapNavigation.dismiss();
       changePanelVisibility(open);
     },
+    plannerDialog: planner.dialog && { state: planner.dialog, booked: travel.bookedStopIds, besideMap },
+    plannerMap,
     stageProps: {
       ref: stageRef,
       className:
@@ -1114,13 +1127,17 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
         (wide &&
           leftOpen &&
           resizeDrag?.edgeCollapse !== "panel" &&
-          stageWidth - panelWidth <= 560) ||
+          stageWidth - (besideMap ? plannerWidth : panelWidth) <= 560) ||
         undefined,
       "aria-label": isSavedMode ? "Saved places map" : "Trip map planner",
       "data-resizing": resizeDrag ? "true" : undefined,
       "data-edge-collapse": resizeDrag?.edgeCollapse ?? undefined,
       "data-gap-expanded": gapExplore.expanded || undefined,
-      style: gapPanelBesideItinerary ? {
+      style: besideMap ? {
+        ...stageStyle,
+        "--plan-width": `${plannerWidth}px`,
+        "--map-inset-left": `${plannerWidth + 48}px`,
+      } : gapPanelBesideItinerary ? {
         ...stageStyle,
         "--plan-width": `${gapItineraryWidth}px`,
         "--gap-panel-width": `${gapPanelWidth}px`,
@@ -1156,7 +1173,7 @@ export function usePlanWorkspaceController(props: TripPlanWorkspaceProps) {
       showMapControls: mapStyle.showMapControls,
       mapCredits: inspectorData.mapCredits,
       style: mapStyle.style,
-      travelCredits: [...travel.travelCredits, ...(gapExplore.detour.route?.attribution ?? [])],
+      travelCredits: [...travel.travelCredits, ...(gapExplore.detour.route?.attribution ?? []), ...(plannerMap?.credits ?? [])],
       exploreResults,
       useIndexStyle: mapStyle.useIndexStyle,
     },

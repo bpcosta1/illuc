@@ -152,6 +152,7 @@ internal fun TripWorkspaceListPane(
                     onCopiedFeedback = viewModel::showNotice,
                     onExploreNearby = actions::openExploreNearby,
                     onExploreGap = actions::openExploreGap,
+                    onPlanDay = viewModel.planner::open,
                     gapPreview = gapPreview,
                     onGapPreviewDurationChange = { workspace.gap.duration = it.coerceIn(GAP_VISIT_STEP_MINUTES, MAX_GAP_VISIT_MINUTES) },
                     tripWeather = uiState.tripWeather?.takeIf { it.tripId == snapshot.trip.id },

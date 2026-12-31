@@ -248,6 +248,7 @@ describe("Trip day and stop weather UI", () => {
     setupTripWithWeather();
 
     render(<App />);
+    await screen.findByRole("heading", { name: "Portugal Spring" });
     await screen.findByRole("button", {
       name: /Forecast for Porto: Rain, high 18°, low 11°/i,
     });

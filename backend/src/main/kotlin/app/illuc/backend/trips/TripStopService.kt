@@ -325,6 +325,11 @@ internal class TripStopService(
                 conn, tripId, stopId, request.bookingChanges, validatedBookings != null, title, category, start, end, now,
             )
 
+            // A departure override belongs to the old schedule. Preserve it for
+            // unrelated edits such as changing the title or notes.
+            if (existing.departureTime != null && (start != existing.start || end != existing.end || durationMinutes != existing.durationMinutes)) {
+                repository.clearDelay(conn, tripId, stopId)
+            }
             val startChanged = start != existing.start
             val effectiveTargetPosition: Int? = when {
                 requestedPosition != null -> requestedPosition
@@ -416,6 +421,7 @@ internal class TripStopService(
             )
             if (newStart != existing.start || newEnd != existing.end) {
                 repository.updateStopSchedule(conn, stopId, tripId, newStart, newEnd, now)
+                if (existing.departureTime != null) repository.clearDelay(conn, tripId, stopId)
             }
             repository.bumpTripRevision(conn, tripId, now)
             repository.loadTripSnapshot(conn, tripId, userId, now)

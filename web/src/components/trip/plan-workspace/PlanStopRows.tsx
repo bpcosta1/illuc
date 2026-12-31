@@ -176,6 +176,7 @@ interface PlanStopRowsProps {
   autoTravelEnabled: boolean;
   dayWeather?: DayWeather | null;
   onOpenWeather?: (date: string) => void;
+  onProgress?: () => void;
   onExploreNearby?: TripPlanWorkspaceProps["onGoToExplore"];
   onOpenExploreGap?: (anchor: ExploreGapAnchor) => void;
   activeGap?: { anchor: ExploreGapAnchor; content: ReactNode };
@@ -230,6 +231,7 @@ export function PlanStopRows({
   autoTravelEnabled,
   dayWeather,
   onOpenWeather,
+  onProgress,
   onExploreNearby,
   onOpenExploreGap,
   activeGap,
@@ -244,7 +246,7 @@ export function PlanStopRows({
   const point = coordinates(stop.location) ?? coordinates(stop.arrivalLocation);
   const isSelected = selection?.stopId === stop.id;
   const prevStop = idx > 0 ? displayedStops[idx - 1] : undefined;
-  const nextStop = displayedStops[idx + 1];
+  const nextStop = idx < 0 ? undefined : displayedStops[idx + 1];
   const arrivalStops = topContinuations
     .filter((item) => item.kind === "arrival")
     .map((item) => item.stop);
@@ -345,7 +347,7 @@ export function PlanStopRows({
   const showDayOffset = Boolean(
     schedule.dayOffsetBadge && !(stayNights !== null && stayNights > 0),
   );
-  const stopWeatherCue = getStopWeatherCue(stop, dayWeather);
+  const stopWeatherCue = stop.progress !== "skipped" && getStopWeatherCue(stop, dayWeather);
   const hasEyebrow = Boolean(
     timeRangeText ||
       showDuration ||
@@ -490,6 +492,12 @@ export function PlanStopRows({
                   >
                     {stop.title}
                   </strong>
+                  {stop.progress && stop.progress !== "planned" && (
+                    <span className="rounded-pill bg-selected px-2 py-0.5 text-xs font-semibold">
+                      {stop.progress === "delayed" ? `Leaving at ${stop.departureTime}` :
+                        stop.progress === "skipped" ? "Skipped" : "Completed"}
+                    </span>
+                  )}
                 </span>
                 {locationLabel && (
                   <span className="block items-center gap-[var(--spacing,0.25rem)] text-[0.8125rem] wrap-anywhere text-text-secondary leading-[1.38] [&_svg]:hidden">
@@ -569,6 +577,7 @@ export function PlanStopRows({
                   ? onLocate
                   : undefined
               }
+              onProgress={onProgress}
               onMoveUp={onMoveUpStop}
               onMoveDown={onMoveDownStop}
               onMoveDay={onMoveDayStop}

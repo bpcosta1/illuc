@@ -115,6 +115,9 @@ internal data class ExploreGapContent(
     val routing: Boolean,
     val stale: Boolean,
 ) {
+    val hours: GapHours get() = timing.hours
+    val canAdd: Boolean get() = !stale && !routing && selected != null &&
+        hours != GapHours.CLOSED && (timing.bufferMinutes ?: 0) >= 0
     val points: List<MapPoint> get() = gapPoints(gap, selected)
 }
 
@@ -140,8 +143,9 @@ internal fun rememberExploreGapContent(
     viewModel: IllucViewModel,
 ): ExploreGapContent? {
     if (gap == null) return null
-    val results = remember(snapshot, explore.results, explore.errorMessage, explore.partial, isOnline, state.filter) {
-        gapSuggestions(snapshot, explore, isOnline).filter { !it.dismissed && state.filter.includes(it) }
+    val results = remember(snapshot, gap, explore.results, explore.errorMessage, explore.partial, isOnline, state.filter) {
+        gapSuggestions(snapshot, explore, isOnline).filter { !it.dismissed && state.filter.includes(it) && gap.couldVisit(it.openingIntervals, it.location.metadata?.timeZone) }
+            .sortedBy { it.openingIntervals == null }
     }
     val selected = results.firstOrNull { it.gapSelectionKey() == state.selectedKey } ?: results.firstOrNull()
     val points = gapPoints(gap, selected)
@@ -167,6 +171,7 @@ internal fun rememberExploreGapContent(
         }
     }
     val timing = calculateGapTiming(gap, directLeg, walking, state.duration)
+        .fitOpeningHours(selected?.openingIntervals, selected?.location?.metadata?.timeZone)
     return ExploreGapContent(gap, results, selected, state.duration, timing, walking, loading, stale)
 }
 

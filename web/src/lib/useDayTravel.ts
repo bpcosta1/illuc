@@ -131,7 +131,8 @@ export function buildDayConnections(
   const arrivals = resolveArrivalOrigins(allDays);
   const homeTimeZone = snapshot?.trip?.homeTimeZone ?? null;
 
-  for (const { date, stops: visits } of days) {
+  for (const { date, stops } of days) {
+    const visits = stops.filter((stop) => stop.progress !== "skipped");
     const first = visits[0];
     const origin = resolveDayOriginForDate(date, first, allDays, stays, arrivals, snapshot);
     if (origin && first) {

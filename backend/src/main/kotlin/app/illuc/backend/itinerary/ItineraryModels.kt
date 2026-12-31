@@ -68,6 +68,21 @@ data class BookingReference(
 )
 
 @Serializable
+enum class PlannerProgress {
+    @SerialName("planned")
+    PLANNED,
+
+    @SerialName("completed")
+    COMPLETED,
+
+    @SerialName("skipped")
+    SKIPPED,
+
+    @SerialName("delayed")
+    DELAYED,
+}
+
+@Serializable
 data class ItineraryStop(
     val id: String,
     val tripId: String,
@@ -85,6 +100,8 @@ data class ItineraryStop(
     val createdAt: String,
     val updatedAt: String,
     val savedPlaceId: String? = null,
+    val progress: PlannerProgress = PlannerProgress.PLANNED,
+    val departureTime: String? = null,
 )
 
 @Serializable

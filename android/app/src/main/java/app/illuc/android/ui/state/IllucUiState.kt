@@ -776,6 +776,7 @@ data class IllucUiState(
     val selectedTripSnapshot: TripSnapshot? = null,
     val tripWeather: TripWeather? = null,
     val tripExplore: TripExploreUiState = TripExploreUiState(),
+    val planner: PlannerUiState? = null,
     val selectedDayFilter: String? = null,
     val activeWorkspaceTab: TripWorkspaceTab = TripWorkspaceTab.PLAN,
     val mapModeActive: Boolean = false,

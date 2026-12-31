@@ -104,10 +104,13 @@ export function usePlanSplitLayout({
   const canResizePanel = mapOpen && wide && leftOpen && panelBounds.canResize;
 
   const changePanelVisibility = useCallback((open: boolean) => {
+    const trigger = document.activeElement;
     setLeftOpen(open);
-    requestAnimationFrame(() =>
-      (open ? collapsePanelRef : expandPanelRef).current?.focus({ preventScroll: true }),
-    );
+    requestAnimationFrame(() => {
+      // Do not steal focus if the traveler already moved into map search.
+      if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+      (open ? collapsePanelRef : expandPanelRef).current?.focus({ preventScroll: true });
+    });
   }, []);
 
   const closeMap = useCallback(() => {

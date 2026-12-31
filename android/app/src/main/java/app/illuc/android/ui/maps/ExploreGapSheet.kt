@@ -184,11 +184,16 @@ internal fun ExploreGapSheet(
             ) {
                 Button(
                     onClick = onAdd,
-                    enabled = canWrite && selected != null && !preview.routing && !preview.stale,
+                    enabled = canWrite && preview.canAdd,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
-                        if (selected == null) "Select an idea" else "Add ${selected.location.name}",
+                        when {
+                            selected == null -> "Select an idea"
+                            preview.hours == GapHours.CLOSED -> "Closed during visit"
+                            (preview.timing.bufferMinutes ?: 0) < 0 -> "Visit too long"
+                            else -> "Add ${selected.location.name}"
+                        },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -222,6 +227,7 @@ private fun GapTimingStatus(preview: ExploreGapContent) {
         return
     }
     val overrun = minutes < 0
+    val closed = preview.hours == GapHours.CLOSED
     val status = when {
         overrun -> "${formatExploreDuration(-minutes)} over"
         minutes == 0 -> "No time to spare"
@@ -229,14 +235,26 @@ private fun GapTimingStatus(preview: ExploreGapContent) {
     }
     val arrivalDate = if (arrival.date != preview.gap.anchors.date) " (${arrival.date})" else ""
     val tint = when {
-        overrun -> MaterialTheme.colorScheme.error
+        overrun || closed -> MaterialTheme.colorScheme.error
+        preview.hours == GapHours.UNKNOWN -> colors.secondaryText
         colors.isDark -> Color(0xff9adca2)
         else -> Color(0xff237534)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (overrun) Icons.Rounded.WarningAmber else Icons.Rounded.Check, null, Modifier.size(18.dp), tint = tint)
+        if (closed || overrun || preview.hours == GapHours.OPEN) {
+            Icon(if (closed || overrun) Icons.Rounded.WarningAmber else Icons.Rounded.Check, null, Modifier.size(18.dp), tint = tint)
+        }
         Text("Arrive ${arrival.time}$arrivalDate · $status", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
     }
+    val hoursText = when (preview.hours) {
+        GapHours.OPEN -> listOfNotNull(
+            timing.window?.let { "Open ${it.startMinute.asClock()} - ${it.endMinute.asClock()}" },
+            timing.waitMinutes.takeIf { it > 0 }?.let { "Wait ${formatExploreDuration(it)}" },
+        ).joinToString(" · ")
+        GapHours.CLOSED -> "Closed for part or all of this visit"
+        GapHours.UNKNOWN -> "Opening hours unconfirmed"
+    }
+    Text(hoursText, style = MaterialTheme.typography.bodySmall, color = tint)
 }
 
 private fun travelImpactLabel(timing: GapTiming): String {

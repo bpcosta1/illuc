@@ -231,6 +231,10 @@ export function computeDurationMinutes(
  * Returns null for lodging (checkout is on a later day) or when duration is unknown.
  */
 export function resolveEffectiveEndMoment(stop: ItineraryStop): LocalMoment | null {
+  if (stop.progress === "skipped") return null;
+  if (stop.progress === "delayed" && stop.departureTime && stop.start) {
+    return { ...stop.start, time: stop.departureTime };
+  }
   if (stop.category === "lodging") return null;
   if (stop.end) return stop.end;
   if (stop.start && stop.durationMinutes != null && stop.durationMinutes > 0) {

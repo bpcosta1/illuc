@@ -236,6 +236,8 @@ internal class OfflineTripCache(
                     createdAt = stop.createdAt,
                     updatedAt = stop.updatedAt,
                     savedPlaceId = stop.savedPlaceId,
+                    progress = stop.progress.apiValue,
+                    departureTime = stop.departureTime,
                 )
                 stop.bookings.forEachIndexed { index, booking ->
                     bookings += BookingEntity(

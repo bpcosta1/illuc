@@ -17,7 +17,11 @@ data class ExploreSuggestion(
     val detourMeters: Double? = null,
     val foodTip: String? = null,
     val hoursStatus: String? = null,
+    val openingIntervals: List<OpeningInterval>? = null,
 )
+
+@Serializable
+data class OpeningInterval(val startMinute: Int, val endMinute: Int)
 
 @Serializable
 data class ExploreResponse(

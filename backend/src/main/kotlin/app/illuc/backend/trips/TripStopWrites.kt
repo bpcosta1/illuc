@@ -124,6 +124,16 @@ internal class TripStopWrites(private val travelPreferences: TravelPreferenceRep
         }
     }
 
+    fun clearDelay(conn: Connection, tripId: UUID, stopId: UUID) {
+        conn.prepareStatement(
+            "UPDATE itinerary_stops SET progress = 'planned', departure_time = NULL WHERE trip_id = ? AND id = ? AND progress = 'delayed'",
+        ).use { stmt ->
+            stmt.setObject(1, tripId)
+            stmt.setObject(2, stopId)
+            stmt.executeUpdate()
+        }
+    }
+
     fun updateStopSchedule(
         conn: Connection,
         stopId: UUID,

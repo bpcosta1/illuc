@@ -3,6 +3,7 @@ package app.illuc.android.ui.maps
 import app.illuc.android.data.model.CalculatedRoute
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.RouteMode
 import app.illuc.android.data.model.RouteRequest
 import app.illuc.android.data.model.RouteWaypoint
@@ -159,7 +160,8 @@ internal object DayRoutingEngine {
             return TravelLegMode.WALKING to null
         }
 
-        val firstStop = dayStops.firstOrNull()
+        val active = dayStops.filterNot { it.progress == PlannerProgress.SKIPPED }
+        val firstStop = active.firstOrNull()
         val resolvedOrigin: DayOrigin? = if (firstStop != null) {
             if (snapshot != null) {
                 TripEventPlanning.routingOrigin(snapshot, dayDate)
@@ -252,9 +254,9 @@ internal object DayRoutingEngine {
             )
         }
 
-        for (index in 0 until dayStops.lastIndex) {
-            val current = dayStops[index]
-            val next = dayStops[index + 1]
+        for (index in 0 until active.lastIndex) {
+            val current = active[index]
+            val next = active[index + 1]
             if (current.dayDate != dayDate || next.dayDate != dayDate) continue
             if (next.start != null && next.start.date != dayDate) continue
             val isTravelLeg = current.category == StopCategory.FLIGHT || current.category == StopCategory.TRANSIT

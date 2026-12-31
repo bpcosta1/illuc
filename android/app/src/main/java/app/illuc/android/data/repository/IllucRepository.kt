@@ -1,5 +1,7 @@
 package app.illuc.android.data.repository
 
+import app.illuc.android.data.model.PlannerRequest
+import app.illuc.android.data.model.ApplyPlannerRequest
 import app.illuc.android.BuildConfig
 import app.illuc.android.data.api.AddSavedPlace
 import app.illuc.android.data.api.ApiResult
@@ -150,6 +152,10 @@ class IllucRepository(
 
     suspend fun lookupLocations(lookup: MapLookup, parameters: Map<String, String>) =
         tripMaps.lookupLocations(lookup, parameters)
+
+    internal suspend fun previewPlan(tripId: String, request: PlannerRequest) = itinerary.previewPlan(tripId, request)
+
+    internal suspend fun applyPlan(tripId: String, request: ApplyPlannerRequest) = itinerary.applyPlan(tripId, request)
 
     suspend fun getTripExplore(
         tripId: String,

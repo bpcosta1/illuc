@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkPlannerLayout } from "./planner-browser";
 import { checkExploreLayout } from "./explore-browser";
 import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
@@ -469,6 +470,13 @@ async function setup({ providerEnabled = false, basemap = "custom", phone = fals
 }
 
 try {
+  for (const phone of [false, true]) {
+    const fixture = await setup({ phone, providerEnabled: true });
+    await checkPlannerLayout(fixture.page, phone, fixture.snapshot(), screenshot);
+    assert.deepEqual(fixture.errors, []);
+    assert.deepEqual(fixture.outside, []);
+    await fixture.context.close();
+  }
   for (const phone of [false, true]) {
     const fixture = await setup({ phone, providerEnabled: true, initialDestination: points.gate });
     await checkExploreLayout(fixture.page, phone, discovered, points.garden!, fixture.snapshot(), screenshot);

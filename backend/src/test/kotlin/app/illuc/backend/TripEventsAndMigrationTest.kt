@@ -12,6 +12,7 @@ import app.illuc.backend.itinerary.DayOrigin
 import app.illuc.backend.itinerary.DayOriginMode
 import app.illuc.backend.itinerary.InlineBooking
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.PlannerProgress
 import app.illuc.backend.itinerary.StayMutationResponse
 import app.illuc.backend.itinerary.StopBookingChanges
 import app.illuc.backend.itinerary.StopCategory
@@ -221,6 +222,7 @@ class TripEventsAndMigrationTest {
             // Remaining itinerary stops: only activityStop + migrated otherStop (mapped to activity), compacted to positions 0, 1.
             val allStops = snapshot.days.flatMap { it.stops }
             assertEquals(2, allStops.size)
+            assertTrue(allStops.all { it.progress == PlannerProgress.PLANNED && it.departureTime == null })
             val migratedOther = allStops.first { it.id == otherStopId.toString() }
             assertEquals(StopCategory.ACTIVITY, migratedOther.category)
             assertEquals(0, migratedOther.position)

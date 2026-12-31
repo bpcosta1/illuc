@@ -19,6 +19,7 @@ function unambiguous(moment: LocalMoment | null): moment is LocalMoment {
 
 export function exploreGapInterval(after: ItineraryStop, before: ItineraryStop) {
   const date = after.dayDate;
+  if (after.progress === "skipped" || before.progress === "skipped" || before.progress === "completed") return;
   if (before.dayDate !== date || after.start?.date !== date || before.start?.date !== date) return;
   const departure = resolveEffectiveEndMoment(after);
   if (departure?.date !== date || !unambiguous(after.start) ||
@@ -50,4 +51,41 @@ export function exploreGapTiming(
   const arrival = addMinutesToLocalMoment(interval.nextStart, -remainingMinutes);
   if (start?.date !== after.dayDate || !unambiguous(start) || !unambiguous(end) || !unambiguous(arrival)) return;
   return { start, end, arrival, remainingMinutes };
+}
+
+type Window = { startMinute: number; endMinute: number };
+
+function clock(minute: number) {
+  return [Math.floor(minute / 60), minute % 60].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+/** An opening window must cover the whole visit, including any wait before opening. */
+export function fitOpeningHours(
+  timing: ExploreGapTiming | undefined,
+  windows: readonly Window[] | undefined,
+  zone?: string | null,
+) {
+  if (!timing || !windows || (zone && timing.start.timeZone !== zone)) {
+    return { timing, hours: "unknown" as const };
+  }
+  const { start } = timing;
+  const minute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  for (const window of [...windows].sort((a, b) => a.startMinute - b.startMinute)) {
+    const visit = minute(start.time) >= window.startMinute ? start : { ...start, time: clock(window.startMinute) };
+    if (!unambiguous(visit)) continue;
+    const milliseconds = compareLocalMoments(start, visit);
+    if (milliseconds == null || milliseconds < 0) continue;
+    const wait = milliseconds / 60_000;
+    const end = addMinutesToLocalMoment(timing.end, wait);
+    const arrival = addMinutesToLocalMoment(timing.arrival, wait);
+    if (!unambiguous(end) || !unambiguous(arrival) || end.date !== visit.date ||
+        minute(end.time) > window.endMinute || minute(end.time) <= minute(visit.time)) continue;
+    return {
+      timing: { start: visit, end, arrival, remainingMinutes: timing.remainingMinutes - wait },
+      hours: "open" as const,
+      label: `Open ${clock(window.startMinute)} - ${clock(window.endMinute)}`,
+      wait,
+    };
+  }
+  return { timing: undefined, hours: "closed" as const };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exploreGapTiming } from "./exploreGapTime";
+import { exploreGapTiming, fitOpeningHours } from "./exploreGapTime";
 import type { ItineraryStop } from "../api/types";
 
 const stop = (id: string, time: string, durationMinutes?: number): ItineraryStop => ({
@@ -9,6 +9,15 @@ const stop = (id: string, time: string, durationMinutes?: number): ItineraryStop
 });
 
 describe("exploreGapTiming", () => {
+  it("uses a delayed departure and ignores skipped visits", () => {
+    const after = stop("after", "10:00", 30);
+    const before = stop("before", "12:00");
+    expect(exploreGapTiming({ ...after, progress: "delayed", departureTime: "10:45" }, before, 300, 600, 45))
+      .toMatchObject({ start: { time: "10:50" }, remainingMinutes: 15 });
+    expect(exploreGapTiming({ ...after, progress: "skipped" }, before, 300, 600, 45)).toBeUndefined();
+    expect(exploreGapTiming(after, { ...before, progress: "skipped" }, 300, 600, 45)).toBeUndefined();
+  });
+
   it("uses the effective end, both routed legs and the visit duration once", () => {
     const timing = exploreGapTiming(stop("after", "10:30", 76), stop("before", "15:00"), 600, 1320, 60);
     expect(timing).toMatchObject({
@@ -60,5 +69,26 @@ describe("local gap times", () => {
     const after = { ...timed("2027-10-31", "00:00", "Europe/Lisbon"), durationMinutes: 45 };
     const before = timed("2027-10-31", "04:00", "Europe/Lisbon");
     expect(exploreGapTiming(after, before, 900, 600, 60)).toBeUndefined();
+  });
+});
+
+describe("gap opening hours", () => {
+  const timing = exploreGapTiming(stop("after", "10:00", 30), stop("before", "12:00"), 600, 300, 45);
+
+  it("allows waiting for opening and counts it against the buffer", () => {
+    expect(fitOpeningHours(timing, [{ startMinute: 660, endMinute: 705 }])).toMatchObject({
+      hours: "open", wait: 20,
+      timing: { start: { time: "11:00" }, arrival: { time: "11:50" }, remainingMinutes: 10 },
+    });
+  });
+  it("rejects visits extending past closing or across a midday break", () => {
+    expect(fitOpeningHours(timing, [
+      { startMinute: 480, endMinute: 660 }, { startMinute: 690, endMinute: 730 },
+    ]).hours).toBe("closed");
+    expect(fitOpeningHours(timing, []).hours).toBe("closed");
+  });
+  it("distinguishes unverified hours and different local time zones from a confirmed fit", () => {
+    expect(fitOpeningHours(timing, undefined).hours).toBe("unknown");
+    expect(fitOpeningHours(timing, [{ startMinute: 0, endMinute: 1440 }], "Europe/Rome").hours).toBe("unknown");
   });
 });

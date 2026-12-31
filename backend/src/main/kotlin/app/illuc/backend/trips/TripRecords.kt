@@ -5,6 +5,7 @@ import app.illuc.backend.auth.UserSummary
 import app.illuc.backend.itinerary.BookingCategory
 import app.illuc.backend.itinerary.DayOrigin
 import app.illuc.backend.itinerary.Location
+import app.illuc.backend.itinerary.PlannerProgress
 import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.itinerary.ValidatedMoment
@@ -61,6 +62,8 @@ data class StopRecord(
     val createdAt: Instant,
     val updatedAt: Instant,
     val savedPlaceId: UUID? = null,
+    val progress: PlannerProgress = PlannerProgress.PLANNED,
+    val departureTime: String? = null,
 )
 
 data class TripDayRecord(

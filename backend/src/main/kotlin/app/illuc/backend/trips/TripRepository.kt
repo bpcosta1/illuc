@@ -247,6 +247,8 @@ class TripRepository(
         location, arrivalLocation, notes, savedPlaceId, now,
     )
 
+    fun clearDelay(conn: Connection, tripId: UUID, stopId: UUID) = stopWrites.clearDelay(conn, tripId, stopId)
+
     fun updateStopSchedule(
         conn: Connection,
         stopId: UUID,

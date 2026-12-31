@@ -3,6 +3,7 @@ package app.illuc.backend.trips
 import app.illuc.backend.AppJson
 import app.illuc.backend.itinerary.BookingReference
 import app.illuc.backend.itinerary.ItineraryStop
+import app.illuc.backend.itinerary.PlannerProgress
 import app.illuc.backend.itinerary.StopCategory
 import app.illuc.backend.itinerary.ValidatedLocation
 import app.illuc.backend.maps.LocationMetadata
@@ -19,7 +20,7 @@ internal object TripStopQueries {
         end_date, end_time, end_time_zone,
         location_name, location_address, location_latitude, location_longitude,
         arrival_location_name, arrival_location_address, arrival_location_latitude, arrival_location_longitude,
-        notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes
+        notes, created_at, updated_at, location_metadata, arrival_location_metadata, saved_place_id, duration_minutes, progress, departure_time
     """.trimIndent()
 
     fun findExistingStopIds(conn: Connection, tripId: UUID, stopIds: Collection<UUID>): Set<UUID> {
@@ -112,6 +113,8 @@ internal object TripStopQueries {
                 createdAt = record.createdAt.toString(),
                 updatedAt = record.updatedAt.toString(),
                 savedPlaceId = record.savedPlaceId?.toString(),
+                progress = record.progress,
+                departureTime = record.departureTime,
             )
         }
         .groupBy { UUID.fromString(it.tripId) }
@@ -159,6 +162,8 @@ internal object TripStopQueries {
             createdAt = rs.getTimestamp("created_at").toInstant(),
             updatedAt = rs.getTimestamp("updated_at").toInstant(),
             savedPlaceId = rs.getObject("saved_place_id", UUID::class.java),
+            progress = PlannerProgress.valueOf(rs.getString("progress").uppercase()),
+            departureTime = rs.getTime("departure_time")?.toLocalTime()?.toString(),
         )
     }
 

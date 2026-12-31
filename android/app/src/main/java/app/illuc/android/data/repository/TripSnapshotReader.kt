@@ -1,5 +1,6 @@
 package app.illuc.android.data.repository
 
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.local.BookingEntity
 import app.illuc.android.data.local.IllucDao
 import app.illuc.android.data.local.MapItemEntity
@@ -206,6 +207,8 @@ internal class TripSnapshotReader(
                 createdAt = s.createdAt,
                 updatedAt = s.updatedAt,
                 savedPlaceId = s.savedPlaceId,
+                progress = PlannerProgress.fromApi(s.progress),
+                departureTime = s.departureTime,
             )
         }
 

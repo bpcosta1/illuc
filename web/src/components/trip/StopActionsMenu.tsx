@@ -4,6 +4,7 @@ import { useFloatingMenu } from "../../lib/useFloatingMenu";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import {
   CheckIcon,
+  ClockIcon,
   ChevronDownIcon,
   CopyIcon,
   ChevronUpIcon,
@@ -40,6 +41,7 @@ export function StopActionsMenu({
   linkedBookings,
   onOpenBooking,
   onLocate,
+  onProgress,
   onMoveUp,
   onMoveDown,
   onMoveDay,
@@ -56,6 +58,7 @@ export function StopActionsMenu({
   bookingId?: string;
   linkedBookings?: TripBooking[];
   onOpenBooking?: (bookingId: string) => void;
+  onProgress?: () => void;
   onLocate?: (stop: ItineraryStop) => void;
   onMoveUp: (stop: ItineraryStop) => void;
   onMoveDown: (stop: ItineraryStop) => void;
@@ -202,6 +205,11 @@ export function StopActionsMenu({
         )}
         {canEdit && (
           <>
+            {onProgress && (
+              <button type="button" disabled={busy} onClick={closeAfter(onProgress)}>
+                <ClockIcon size={15} /> Update progress
+              </button>
+            )}
             {onLocate && (
               <button type="button" disabled={busy} onClick={closeAfter(onLocate)}>
                 <MapPinIcon size={15} />

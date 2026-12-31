@@ -1,6 +1,9 @@
 package app.illuc.android.data.api
 
 import app.illuc.android.data.model.ActiveSession
+import app.illuc.android.data.model.ApplyPlannerRequest
+import app.illuc.android.data.model.PlannerRequest
+import java.time.Instant
 import app.illuc.android.data.model.LocationMetadata
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteMode
@@ -42,6 +45,38 @@ class IllucApiClientTest {
     }
 
     @Test
+    fun `planner previews use authenticated trip context and apply only the reviewed option at that revision`() = runTest {
+        val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
+        server.enqueue(MockResponse.Builder().code(200).body(
+            """{"current":[{"stopId":"a","fixed":false}],"options":[{"id":"opt","title":"Update","reason":"Delay",
+               "changedStopIds":["a"],"rows":[{"stopId":"a","fixed":true,"departureTime":"12:00","progress":"delayed"}]}]}""",
+        ).build())
+        val result = client.planner.preview(
+            session, "trip", PlannerRequest(3, "2027-05-14", false, listOf(10), listOf("b"), "a", "delayed", "12:00"),
+        ) as ApiResult.Success
+        val preview = server.takeRequest()
+        assertEquals("/api/v1/trips/trip/planner/preview", preview.target)
+        assertEquals("POST", preview.method)
+        assertEquals("Bearer token", preview.headers["Authorization"])
+        val body = Json.parseToJsonElement(preview.body!!.utf8()).jsonObject
+        assertEquals("false", body["allowRouting"].toString())
+        assertEquals("[10]", body["rainyHours"].toString())
+        assertEquals("12:00", body["departureTime"]!!.jsonPrimitive.content)
+        val option = result.data.options.single()
+        assertEquals("delayed", option.rows.single().progress)
+        assertEquals("12:00", option.rows.single().departureTime)
+        server.enqueue(MockResponse.Builder().code(409).body(
+            """{"code":"stale_revision","message":"Changed","expectedRevision":3,"currentRevision":4}""",
+        ).build())
+        val failure = client.planner.apply(session, "trip", ApplyPlannerRequest(3, option.id), Instant.EPOCH)
+        assertTrue((failure as ApiResult.Failure).error is ApiError.StaleRevision)
+        val apply = server.takeRequest()
+        assertEquals("/api/v1/trips/trip/planner/apply", apply.target)
+        assertEquals("POST", apply.method)
+        assertEquals("""{"expectedRevision":3,"optionId":"opt"}""", apply.body!!.utf8())
+    }
+
+    @Test
     fun `maps use the session and preserve disabled providers and retry-after`() = runTest {
         val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
         server.enqueue(MockResponse.Builder().code(200).body(
@@ -68,7 +103,7 @@ class IllucApiClientTest {
     fun `trip Explore sends scoped query and writes member dismissal without revision`() = runTest {
         val session = ActiveSession(baseUrl, "session", "token", null, "", "", "scope")
         server.enqueue(MockResponse.Builder().code(200).body(
-            """{"partial":true,"results":[{"key":"place:1","location":{"name":"Cafe","latitude":38.7,"longitude":-9.1,"metadata":{"attribution":["OpenStreetMap"]}},"category":"food","section":"local_food","reason":"A local favorite","indoor":true,"free":false,"dismissed":false,"distanceMeters":120,"detourMeters":80,"foodTip":"Try caldo verde","hoursStatus":"closed"}]}""",
+            """{"partial":true,"results":[{"key":"place:1","location":{"name":"Cafe","latitude":38.7,"longitude":-9.1,"metadata":{"attribution":["OpenStreetMap"]}},"category":"food","section":"local_food","reason":"A local favorite","indoor":true,"free":false,"dismissed":false,"distanceMeters":120,"detourMeters":80,"foodTip":"Try caldo verde","hoursStatus":"closed","openingIntervals":[{"startMinute":600,"endMinute":720}]}]}""",
         ).build())
         val result = client.getTripExplore(
             session,
@@ -81,6 +116,7 @@ class IllucApiClientTest {
         assertTrue(result.data.partial)
         assertEquals("Try caldo verde", result.data.results.single().foodTip)
         assertEquals("closed", result.data.results.single().hoursStatus)
+        assertEquals(720, result.data.results.single().openingIntervals?.single()?.endMinute)
         val get = server.takeRequest()
         assertEquals("GET", get.method)
         assertEquals("Bearer token", get.headers["Authorization"])

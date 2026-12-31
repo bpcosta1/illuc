@@ -6,11 +6,14 @@ import app.illuc.android.data.model.CalculatedRoute
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
 import app.illuc.android.data.model.LocalMoment
+import app.illuc.android.data.model.OpeningInterval
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.MultiLineGeometry
 import app.illuc.android.data.model.RouteLeg
 import app.illuc.android.data.model.RouteResponse
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TravelLegMode
+import app.illuc.android.ui.state.canReportDelay
 import app.illuc.android.util.TravelLegEstimateStatus
 import app.illuc.android.util.TravelLegSummary
 import org.junit.Assert.assertEquals
@@ -111,6 +114,47 @@ class ExploreGapTimingTest {
         assertTrue(isStaleGapRoute(ApiResult.Failure(ApiError.ServerError(409, "conflict", "Conflict")), expectedRevision = 2))
         assertFalse(isStaleGapRoute(ApiResult.Success(RouteResponse(route)), expectedRevision = 2))
         assertFalse(isStaleGapRoute(ApiResult.Failure(ApiError.ConnectionFailed("Offline")), expectedRevision = 2))
+    }
+
+    @Test
+    fun `opening windows cover the whole visit and waiting reduces the arrival buffer`() {
+        val gap = ExploreGap(anchors, first, second, position = 1)
+        val route = GapWalkingRoute.from(walkingRoute(600.0, 1_320.0))
+        val timing = calculateGapTiming(gap, direct, route, durationMinutes = 60)
+        val windows = listOf(OpeningInterval(720, 780), OpeningInterval(540, 718))
+        assertTrue(gap.couldVisit(windows, null))
+        assertFalse(gap.couldVisit(emptyList(), null))
+        assertFalse(gap.couldVisit(listOf(OpeningInterval(500, 570)), null))
+        val open = timing.fitOpeningHours(windows, null)
+        assertEquals(GapHours.OPEN, open.hours)
+        assertEquals(4, open.waitMinutes)
+        assertEquals("12:00", open.visitStart?.time)
+        assertEquals("13:00", open.visitEnd?.time)
+        assertEquals("13:22", open.arrival?.time)
+        assertEquals(98, open.bufferMinutes)
+        assertEquals(GapHours.CLOSED, timing.fitOpeningHours(listOf(OpeningInterval(720, 779)), null).hours)
+        assertEquals(GapHours.UNKNOWN, timing.fitOpeningHours(windows, "Asia/Tokyo").hours)
+        assertEquals(GapHours.UNKNOWN, timing.fitOpeningHours(null, null).hours)
+        assertEquals("24:00", 1440.asClock())
+    }
+
+    @Test
+    fun `only timed visits ending today can report a later departure`() {
+        assertTrue(first.canReportDelay())
+        assertFalse(first.copy(start = null).canReportDelay())
+        assertFalse(first.copy(end = LocalMoment("2027-05-11", "02:00")).canReportDelay())
+        assertFalse(visit("late", "23:30").copy(durationMinutes = 45).canReportDelay())
+    }
+
+    @Test
+    fun `delayed departures replace planned durations and skipped stops are bypassed`() {
+        val delayed = first.copy(progress = PlannerProgress.DELAYED, departureTime = "12:30")
+        val skipped = visit("tour", "12:05").copy(progress = PlannerProgress.SKIPPED)
+        assertNull(gapInterval(delayed, skipped))
+        assertNull(gapInterval(skipped, second))
+        assertEquals(122, freeMinutesBetween(delayed, second, direct.durationSeconds))
+        val plan = DayRoutingEngine.buildDayRoutePlan(date, listOf(delayed, skipped, second))
+        assertEquals(listOf(DayConnectionKey(first.id, second.id)), plan.descriptors.map { it.key })
     }
 
     private fun visit(id: String, time: String) = ItineraryStop(

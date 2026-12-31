@@ -111,7 +111,7 @@ internal class TripWorkspaceActions(
     }
 
     fun addGapSuggestion(preview: ExploreGapContent) {
-        if (preview.stale || preview.routing) return
+        if (!preview.canAdd) return
         val suggestion = preview.selected ?: return
         val opened = viewModel.openGapStopEditor(
             anchors = preview.gap.anchors,

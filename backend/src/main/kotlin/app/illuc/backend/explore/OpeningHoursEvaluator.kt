@@ -23,19 +23,21 @@ internal object OpeningHoursEvaluator {
     )
 
     fun evaluate(openingHours: String?, date: LocalDate?, time: LocalTime?): ExploreHoursStatus? {
-        val expression = openingHours?.trim()?.takeIf(String::isNotEmpty) ?: return null
-        if (date == null || time == null) return null
-        if (expression.equals("24/7", ignoreCase = true)) return ExploreHoursStatus.OPEN
+        val minute = time?.toSecondOfDay()?.div(60) ?: return null
+        val intervals = intervals(openingHours, date) ?: return null
+        return if (intervals.any { minute in it.startMinute until it.endMinute }) ExploreHoursStatus.OPEN else ExploreHoursStatus.CLOSED
+    }
 
+    // Unknown or ambiguous schedules must never be treated as all-day availability.
+    fun intervals(openingHours: String?, date: LocalDate?): List<OpeningInterval>? {
+        val expression = openingHours?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        if (date == null) return null
+        if (expression == "24/7") return listOf(OpeningInterval(0, 1440))
         val rules = expression.split(';').map { parseRule(it.trim()) ?: return null }
-        if (rules.isEmpty()) return null
         val matching = rules.filter { date.dayOfWeek in it.days }
         if (matching.size > 1) return null
-        val intervals = matching.singleOrNull()?.intervals ?: return ExploreHoursStatus.CLOSED
-        return if (intervals.any { (start, end) -> time >= start && (end == null || time < end) }) {
-            ExploreHoursStatus.OPEN
-        } else {
-            ExploreHoursStatus.CLOSED
+        return matching.singleOrNull()?.intervals.orEmpty().map { (start, end) ->
+            OpeningInterval(start.toSecondOfDay() / 60, end?.toSecondOfDay()?.div(60) ?: 1440)
         }
     }
 

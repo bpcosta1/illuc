@@ -17,6 +17,7 @@ import app.illuc.android.ui.screens.AddSavedPlaceToDayDialog
 import app.illuc.android.ui.screens.AddTripEventDialog
 import app.illuc.android.ui.screens.BookingDetailSheet
 import app.illuc.android.ui.screens.PlaceCollectionsSheet
+import app.illuc.android.ui.screens.PlannerSheet
 import app.illuc.android.ui.screens.ShareItinerarySheet
 import app.illuc.android.ui.screens.TripDetailsSheet
 import app.illuc.android.ui.screens.TripEventEditorSheet
@@ -48,6 +49,36 @@ internal fun TripWorkspaceSheets(
 ) {
     val context = LocalContext.current
     val canEdit = snapshot.trip.role.canEdit
+    uiState.planner?.takeIf { it.tripId == snapshot.trip.id }?.let { planner ->
+        PlannerSheet(
+            state = planner,
+            isOnline = isOnline,
+            stale = planner.stale || planner.revision != snapshot.trip.revision || !canEdit,
+            onEdit = viewModel.planner::edit,
+            onPreview = viewModel.planner::preview,
+            onApply = viewModel.planner::apply,
+            onIndoor = {
+                viewModel.planner.close()
+                workspace.exploreDate = planner.day.date
+                workspace.selectedDayDate = planner.day.date
+                workspace.exploreAfterStopId = null
+                workspace.exploreBeforeStopId = null
+                workspace.selectedExploreKey = null
+                workspace.exploreFilters = setOf(ExploreFilter.INDOOR)
+                workspace.tabBackStack = TripWorkspaceNav.pushTabHistory(
+                    workspace.tabBackStack, TripWorkspaceTab.PLAN, TripWorkspaceTab.EXPLORE,
+                )
+                viewModel.selectWorkspaceTab(TripWorkspaceTab.EXPLORE)
+                viewModel.setMapModeActive(false)
+            },
+            onRefresh = {
+                viewModel.planner.close()
+                viewModel.refreshSelectedTrip()
+            },
+            onClose = viewModel.planner::close,
+        )
+    }
+
     if (sheets.chooseTripEvent) {
         AddTripEventDialog(
             onVisit = {

@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlannerProgress
+import app.illuc.android.ui.state.plannerRainHours
 import app.illuc.android.data.model.DayWeather
 import app.illuc.android.data.model.PlaceLocation
 import app.illuc.android.data.model.RouteMode
@@ -160,6 +164,7 @@ internal fun TripItineraryTab(
     temperatureUnitPreference: TemperatureUnitPreference = TemperatureUnitPreference.AUTO,
     onOpenDayWeather: (DayWeather) -> Unit = {},
     onExploreNearby: (String, String) -> Unit = { _, _ -> },
+    onPlanDay: (String, String?) -> Unit,
     onExploreGap: (String, String, String) -> Unit = { _, _, _ -> },
     gapPreview: ExploreGapContent? = null,
     onGapPreviewDurationChange: (Int) -> Unit = {},
@@ -196,7 +201,8 @@ internal fun TripItineraryTab(
     fun TravelBefore(day: ItineraryDay, index: Int, stop: ItineraryStop) {
         val route = dayRouteStates[day.date]
         val origin = route?.dayOrigin
-        val previous = day.stops.getOrNull(index - 1)
+        if (stop.progress == PlannerProgress.SKIPPED) return
+        val previous = day.stops.subList(0, index).lastOrNull { it.progress != PlannerProgress.SKIPPED }
         val activeGap = gapPreview?.takeIf { it.gap.anchors.afterId == previous?.id && it.gap.anchors.beforeId == stop.id }
         if (activeGap?.selected != null) {
             ExploreGapPreviewRow(activeGap, onGapPreviewDurationChange)
@@ -319,7 +325,7 @@ internal fun TripItineraryTab(
                 notices.forEach { ScheduleNotice(it) }
             }
             conflicts.forEach { ScheduleNotice(it) }
-            previous?.takeIf { activeGap == null }?.let { prior ->
+            previous?.takeIf { activeGap == null && day.stops.getOrNull(index - 1) == it }?.let { prior ->
                 freeMinutesBetween(prior, stop, summary?.durationSeconds)?.let { minutes ->
                     TextButton(onClick = { onExploreGap(day.date, prior.id, stop.id) }) {
                         Icon(Icons.Rounded.Explore, null, Modifier.size(17.dp))
@@ -428,6 +434,26 @@ internal fun TripItineraryTab(
             }
             if (collapsed) return@forEachIndexed
 
+            if (gapPreview == null && canEdit && day.stops.isNotEmpty()) item(key = "planner_${day.date}") {
+                val conflict = issuesByDay[day.date].orEmpty().values.any { issues ->
+                    issues.any { it.severity == NeighborIssueSeverity.CONFLICT && it.id !in keptConflictIds }
+                }
+                val rain = weatherByDate[day.date].plannerRainHours().isNotEmpty()
+                TextButton(
+                    onClick = { onPlanDay(day.date, null) },
+                    enabled = !isMutating,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) {
+                    Icon(Icons.Rounded.Route, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(when {
+                        conflict -> "Review schedule fixes"
+                        rain -> "Plan around the rain"
+                        else -> "Optimize day"
+                    })
+                }
+            }
+
             item(key = "events_${day.date}") {
                 DayEventRows(snapshot, day, canEdit && snapshot.snapshotVersion >= 2, onStay, onTransport, onChangeOrigin)
             }
@@ -486,18 +512,20 @@ internal fun TripItineraryTab(
                 }
             }
 
+            val active = day.stops.filterNot { it.progress == PlannerProgress.SKIPPED }
             day.stops.forEachIndexed { stopIndex, stop ->
                 item(key = itineraryTravelKey(stop.id)) { TravelBefore(day, stopIndex, stop) }
                 item(key = stop.id) {
                     val stopBookings = effectiveBookings.filter { stop.id in it.stopIds }
+                    val activeIndex = active.indexOf(stop)
                     val (previousOrigin, previousId) = TripPlanningLogic.resolvePrecedingOrigin(
                         dayDate = day.date,
-                        dayStops = day.stops,
-                        stopIndex = stopIndex,
+                        dayStops = if (activeIndex == -1) day.stops else active,
+                        stopIndex = if (activeIndex == -1) stopIndex else activeIndex,
                         arrivalsOnDay = extras.arrivals,
                     )
-                    val precedingOrigin = if (stopIndex == 0) resolvedOrigin.location else previousOrigin
-                    val precedingId = if (stopIndex == 0) resolvedOrigin.key else previousId
+                    val precedingOrigin = if (activeIndex == 0) resolvedOrigin.location else previousOrigin
+                    val precedingId = if (activeIndex == 0) resolvedOrigin.key else previousId
                     val incomingMode = precedingId?.let { fromId ->
                         val key = DayConnectionKey(fromId, stop.id)
                         val state = dayRouteStates[day.date]
@@ -523,6 +551,7 @@ internal fun TripItineraryTab(
                         menuBackdrop = menuBackdrop,
                         onSelect = { onSelectStop(stop) },
                         onExploreNearby = { onExploreNearby(day.date, stop.id) },
+                        onUpdateProgress = if (canEdit && gapPreview == null) ({ onPlanDay(day.date, stop.id) }) else null,
                         onShowOnMap = { onOpenMap(stop.id) },
                         directionsLabel = handoff?.actionLabel ?: "Open destination",
                         onDirections = { location ->
@@ -766,6 +795,7 @@ private fun TimelineStopItem(
     menuBackdrop: MenuBackdrop,
     onSelect: () -> Unit,
     onExploreNearby: () -> Unit,
+    onUpdateProgress: (() -> Unit)?,
     onShowOnMap: () -> Unit,
     directionsLabel: String = "Directions",
     onDirections: (PlaceLocation) -> Unit,
@@ -837,7 +867,9 @@ private fun TimelineStopItem(
             Modifier.padding(top = 5.dp).size(30.dp).background(dayTint, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(number.toString(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            if (stop.progress == PlannerProgress.COMPLETED) {
+                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            } else Text(number.toString(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
         if (inlineTime) {
             Text(
@@ -876,6 +908,13 @@ private fun TimelineStopItem(
                     }
                 }
             }
+            if (stop.progress != PlannerProgress.PLANNED) {
+                Text(
+                    listOfNotNull(stop.progress.label, stop.departureTime?.let { "Leave at $it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             if (!addressLine.isNullOrBlank()) {
                 Text(
                     addressLine,
@@ -885,7 +924,7 @@ private fun TimelineStopItem(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (noteTime.isNotBlank() && noteTime != timeText) {
+            if (stop.progress != PlannerProgress.DELAYED && noteTime.isNotBlank() && noteTime != timeText) {
                 Text(noteTime, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
             }
             val weatherCue = remember(stop, dayWeather) {
@@ -908,11 +947,14 @@ private fun TimelineStopItem(
             }
             // Expanded quick actions when row is tapped
             AnimatedVisibility(
-                visible = selected && (directionsTarget != null || primaryBooking != null),
+                visible = selected && (directionsTarget != null || primaryBooking != null || onUpdateProgress != null),
                 enter = IllucMotion.expandEnter(reducedMotion),
                 exit = IllucMotion.collapseExit(reducedMotion),
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onUpdateProgress != null) {
+                        TextButton(onClick = onUpdateProgress) { Text("Update progress") }
+                    }
                     if (primaryBooking != null) {
                         TextButton(onClick = { onOpenTicketShortcut(primaryBooking, primaryBookingTickets, stop.id) }) {
                             Text(if (primaryBookingTickets.isNotEmpty()) "View ticket" else "Open booking")
@@ -941,6 +983,9 @@ private fun TimelineStopItem(
                 )
             }
             ActionMenu(menuOpen, menuBackdrop, { menuOpen = false }) {
+                if (onUpdateProgress != null) {
+                    MenuAction("Update progress", Icons.Rounded.Schedule) { menuOpen = false; onUpdateProgress() }
+                }
                 MenuAction("Explore nearby", Icons.Rounded.Explore) { menuOpen = false; onExploreNearby() }
                 if (stop.location.point() != null || stop.arrivalLocation.point() != null) {
                     MenuAction("Show on map", Icons.Outlined.Map) { menuOpen = false; onShowOnMap() }

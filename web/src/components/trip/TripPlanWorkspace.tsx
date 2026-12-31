@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import type { IllucApiClient } from "../../api/client";
 import type {
   AddTripChoice,
@@ -19,12 +20,13 @@ import type { ExploreItem } from "../../lib/exploreModel";
 import type { Coordinates } from "../../lib/maps";
 import type { ResolvedTripSearchScope } from "../../lib/searchScope";
 import type { PhoneWorkspaceView } from "../../lib/tripWorkspaceNav";
-import type { TravelLeg } from "../../lib/useDayTravel";
+import type { EstimatePreviewLegs, TravelLeg } from "../../lib/useDayTravel";
 import { Attribution } from "../maps/Attribution";
 import type { MapCameraSnapshot } from "../maps/MapCanvas";
 import type { TripWrite } from "../maps/tripWrite";
 import { DayWeatherDetailDialog } from "./DayWeatherDetailDialog";
 import { PlanGapExplorePanel } from "./PlanGapExplore";
+import { PlannerDialog } from "./planner/PlannerDialog";
 import { PlanItinerary } from "./plan-workspace/PlanItinerary";
 import { PlanMapLayer } from "./plan-workspace/PlanMapLayer";
 import { PlanMapCredits, PlanMapFooter } from "./plan-workspace/PlanMapOverlays";
@@ -70,7 +72,7 @@ export interface TripPlanWorkspaceProps {
   onCameraSnapshotChange?: (snapshot: MapCameraSnapshot) => void;
   onSetDates?: () => void;
   onGoToSaved?: () => void;
-  onGoToExplore?: (dayDate: string, afterStopId?: string) => void;
+  onGoToExplore?: (dayDate: string, afterStopId?: string, indoor?: boolean) => void;
   onScheduleGapVisit?: (item: ExploreItem, visit: ExploreGapVisit) => void;
   gapVisitsSaved?: number;
   onRefreshGap?: () => Promise<TripSnapshot | null>;
@@ -86,6 +88,7 @@ export interface TripPlanWorkspaceProps {
   onPlaceSelectionsChange?: (selections: TripMapPlaceSelections) => void;
   onSilentSnapshot?: (snapshot: TripSnapshot) => void;
   onToggleBasemap?: () => void;
+  estimatePreviewLegs?: EstimatePreviewLegs;
   travelLegs?: Record<string, TravelLeg>;
   travelLegsByPairKey?: ReadonlyMap<string, TravelLeg>;
   travelLegsByDate?: ReadonlyMap<string, TravelLeg[]>;
@@ -159,6 +162,8 @@ export function TripPlanWorkspace(props: TripPlanWorkspaceProps) {
     mobileSwitchProps,
     dialogsProps,
     weatherDialogProps,
+    plannerMap,
+    plannerDialog,
     gapPanelProps,
     gapUnavailableProps,
   } = usePlanWorkspaceController(props);
@@ -174,19 +179,33 @@ export function TripPlanWorkspace(props: TripPlanWorkspaceProps) {
       <PlanMapLayer {...mapLayerProps} />
       <PlanMapTools {...mapToolsProps} />
       <PlanSearchTools {...searchToolsProps} />
-      <PlanWorkspaceSidePanels
-        wide={wide}
-        leftOpen={leftOpen}
-        mapOpen={mapOpen}
-        sidePanelId={sidePanelId}
-        isSavedMode={isSavedMode}
-        collapsePanelRef={collapsePanelRef}
-        activePhoneView={activePhoneView}
-        changePanelVisibility={changePanelVisibility}
-        content={panelContent}
-      />
-      <PlanSplitControls {...splitControlsProps} />
-      <PlanMapFooter {...footerProps} />
+      <div className={plannerMap ? "invisible" : "contents"}>
+        <PlanWorkspaceSidePanels
+          wide={wide}
+          leftOpen={leftOpen}
+          mapOpen={mapOpen}
+          sidePanelId={sidePanelId}
+          isSavedMode={isSavedMode}
+          collapsePanelRef={collapsePanelRef}
+          activePhoneView={activePhoneView}
+          changePanelVisibility={changePanelVisibility}
+          content={panelContent}
+        />
+        <PlanSplitControls {...splitControlsProps} />
+        <PlanMapFooter {...footerProps} />
+      </div>
+      {plannerMap && (
+        <div className="absolute bottom-[calc(var(--plan-panel-bottom)+12px)] left-[var(--map-inset-left)] right-6 z-5 flex justify-center">
+          <div className="flex flex-wrap items-center gap-4 rounded-pill bg-surface px-4 py-3 text-xs font-semibold shadow-card">
+            {plannerMap.hasCurrent && <span className="inline-flex items-center gap-2"><span className="w-7 border-0 border-t-[3px] border-dashed border-[#748090]" />Current route</span>}
+            {plannerMap.hasSuggested && <span className="inline-flex items-center gap-2"><span className="w-7 border-0 border-t-[3px] border-solid border-[#185ac8]" />Suggested route</span>}
+            {!plannerMap.hasSuggested && "Numbered stops show the suggested order"}
+          </div>
+        </div>
+      )}
+      {plannerDialog && (wide
+        ? <PlannerDialog {...plannerDialog} />
+        : createPortal(<PlannerDialog {...plannerDialog} />, document.body))}
       {!gapPanelProps?.showingMap && <PlanMapCredits {...creditsProps} />}
       {(!gapPanelProps || wide) && <PlanMobileSwitch {...mobileSwitchProps} />}
       {gapPanelProps && (

@@ -1,5 +1,8 @@
 package app.illuc.android.data.repository
 
+import app.illuc.android.data.model.PlannerRequest
+import app.illuc.android.data.model.PlannerPreview
+import app.illuc.android.data.model.ApplyPlannerRequest
 import app.illuc.android.data.api.ApiResult
 import app.illuc.android.data.api.CreateStopRequestDto
 import app.illuc.android.data.api.IllucApiClient
@@ -18,6 +21,28 @@ internal class ItineraryRepository(
     private val sessions: RepositorySessions,
     private val tripCache: OfflineTripCache,
 ) {
+    suspend fun previewPlan(tripId: String, request: PlannerRequest): ApiResult<PlannerPreview> {
+        val session = sessions.requireSession() ?: return notSignedInFailure()
+        val result = apiClient.planner.preview(session, tripId, request)
+        if (result is ApiResult.Failure) sessions.handleAuthFailureIfNeeded(session, result.error)
+        return result
+    }
+
+    suspend fun applyPlan(tripId: String, request: ApplyPlannerRequest): ApiResult<TripSnapshot> {
+        val session = sessions.requireSession() ?: return notSignedInFailure()
+        val now = clock.instant()
+        return when (val result = apiClient.planner.apply(session, tripId, request, now)) {
+            is ApiResult.Success -> {
+                tripCache.persistSingleSnapshot(session.namespaceKey, result.data, now.toEpochMilli())
+                result
+            }
+            is ApiResult.Failure -> {
+                sessions.handleAuthFailureIfNeeded(session, result.error)
+                result
+            }
+        }
+    }
+
     suspend fun createStop(tripId: String, request: CreateStopRequestDto): ApiResult<StopMutationResult> {
         val session = sessions.requireSession() ?: return notSignedInFailure()
         val now = clock.instant()

@@ -36,6 +36,7 @@ internal class TripWorkspaceController(
                 selectedTripSnapshot = it.selectedTripSnapshot?.takeIf { snapshot -> snapshot.trip.id == tripId },
                 tripWeather = it.tripWeather?.takeIf { weather -> weather.tripId == tripId },
                 tripExplore = it.tripExplore.takeIf { explore -> explore.requestKey?.tripId == tripId } ?: TripExploreUiState(),
+                planner = null,
                 selectedDayFilter = null,
                 activeWorkspaceTab = TripWorkspaceTab.PLAN,
                 mapModeActive = false,

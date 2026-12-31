@@ -31,6 +31,8 @@ import { Attribution } from "../../maps/Attribution";
 import { AddStopCategoryButton } from "../AddStopCategoryButton";
 import { DayContinuationBanner } from "../DayDetailsEditor";
 import { DayEventsTopSection } from "../DayEventsSection";
+import { PlannerSuggestion } from "../planner/PlannerSuggestion";
+import type { usePlanner } from "../planner/usePlanner";
 import { GapDayHeading } from "../gap/GapControls";
 import { PlanDateStrip } from "../PlanDateStrip";
 import { TravelLegConnector } from "../TravelLegConnector";
@@ -138,6 +140,7 @@ interface PlanItineraryProps {
   weatherByDate?: ReadonlyMap<string, DayWeather>;
   onOpenWeather?: (date: string) => void;
   onGoToExplore: TripPlanWorkspaceProps["onGoToExplore"];
+  openPlanner?: ReturnType<typeof usePlanner>["open"];
   onOpenExploreGap?: (anchor: ExploreGapAnchor) => void;
   activeGap?: { anchor: ExploreGapAnchor; content: ReactNode };
 }
@@ -215,6 +218,7 @@ export function PlanItinerary({
   weatherByDate,
   onOpenWeather,
   onGoToExplore,
+  openPlanner,
   onOpenExploreGap,
   activeGap,
 }: PlanItineraryProps) {
@@ -328,12 +332,13 @@ export function PlanItinerary({
                 const isCollapsed = !drag && collapsedDays.has(slot.date);
                 const gap =
                   drag?.target?.day === slot.date ? drag.target.gap : undefined;
-                const displayedStops = slot.stops;
-                const conflicts = findDayScheduleConflicts(slot.stops);
+                // Keep skipped visits editable in their original positions, but bypass them on the route.
+                const activeStops = slot.stops.filter((stop) => stop.progress !== "skipped");
+                const conflicts = findDayScheduleConflicts(activeStops);
                 const dayOrigin = originsByDate?.get(slot.date) ?? null;
                 const dayEvaluation = evaluateDaySchedule({
                   dayDate: slot.date,
-                  stops: displayedStops,
+                  stops: activeStops,
                   dayOrigin,
                   travelLegsByKey: effectiveLegsByPairKey,
                   bookedStopIds,
@@ -347,7 +352,7 @@ export function PlanItinerary({
                   (item) => item.kind === "staying",
                 );
                 const resolvedOrigin = resolveDayOrigin(snapshot, slot.date);
-                const firstStop = displayedStops[0];
+                const firstStop = activeStops[0];
                 const originLegKey =
                   dayOrigin && firstStop
                     ? travelPairKey(
@@ -387,6 +392,13 @@ export function PlanItinerary({
                     >
                       <div className="plan-day-collapse-inner">
                         <div className="flex flex-col gap-3">
+                          {openPlanner && slot.stops.length > 0 && (
+                            <PlannerSuggestion day={slot} weather={weatherByDate?.get(slot.date)}
+                              conflict={dayEvaluation.allIssues.some((issue) => issue.severity === "conflict" && !keptConflicts?.has(issue.id))}
+                              open={() => openPlanner(slot)}
+                              indoor={onGoToExplore && ((stopId) => onGoToExplore(slot.date, stopId, true))}
+                            />
+                          )}
                           <DayEventsTopSection
                             snapshot={snapshot}
                             dayDate={slot.date}
@@ -448,7 +460,7 @@ export function PlanItinerary({
                               onKeepConflict={onKeepConflict}
                             />
                           )}
-                          {displayedStops.length === 0 ? (
+                          {slot.stops.length === 0 ? (
                             <p className={planDayEmptyClass}>
                               {drag
                                 ? "Drop stop here"
@@ -456,7 +468,7 @@ export function PlanItinerary({
                             </p>
                           ) : (
                             <ol className="plan-stop-list m-0 flex list-none flex-col gap-0 p-0">
-                              {displayedStops.map((stop, idx) => {
+                              {slot.stops.map((stop) => {
                                 return (
                                   <PlanStopRows
                                     key={stop.id}
@@ -464,8 +476,8 @@ export function PlanItinerary({
                                     stop={stop}
                                     snapshot={snapshot}
                                     selection={selection}
-                                    idx={idx}
-                                    displayedStops={displayedStops}
+                                    idx={activeStops.indexOf(stop)}
+                                    displayedStops={activeStops}
                                     topContinuations={topContinuations}
                                     resolvedOrigin={resolvedOrigin}
                                     originLeg={originLeg}
@@ -511,6 +523,7 @@ export function PlanItinerary({
                                     dayWeather={weatherByDate?.get(slot.date) ?? null}
                                     onOpenWeather={onOpenWeather}
                                     onExploreNearby={onGoToExplore}
+                                    onProgress={openPlanner && (() => openPlanner(slot, stop))}
                                     onOpenExploreGap={onOpenExploreGap}
                                     activeGap={activeGap}
                                   />

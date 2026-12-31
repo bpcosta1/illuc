@@ -90,6 +90,8 @@ data class StopEntity(
     val createdAt: String,
     val updatedAt: String,
     val savedPlaceId: String? = null,
+    val progress: String? = null,
+    val departureTime: String? = null,
 )
 
 @Entity(

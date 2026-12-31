@@ -38,6 +38,7 @@ internal class IllucStateObservers(
                             selectedTripSnapshot = null,
                             tripWeather = null,
                             tripExplore = TripExploreUiState(),
+                            planner = null,
                             selectedDayFilter = null,
                             activeWorkspaceTab = TripWorkspaceTab.PLAN,
                             mapModeActive = false,

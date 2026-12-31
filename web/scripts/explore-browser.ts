@@ -109,7 +109,7 @@ async function checkPlanGap(
   const ideas: ExploreResponse = {
     partial: false,
     results: [
-      bakery, gallery, garden,
+      { ...bakery, openingIntervals: [{ startMinute: 540, endMinute: 1080 }] }, gallery, garden,
       { ...gallery, key: "tower", location: { ...gallery.location, name: "Clock Tower", latitude: 52.255 } },
     ],
   };
@@ -152,6 +152,7 @@ async function checkPlanGap(
   const more = page.getByRole("button", { name: /See all ideas/ });
   const close = page.getByRole("button", { name: /Close gap/ });
   await page.getByText(/1h 42m to spare/).filter({ visible: true }).first().waitFor();
+  await page.getByText(/Open 09:00 - 18:00/).filter({ visible: true }).first().waitFor();
   await plan.waitFor();
   assert.equal(searches[0]?.get("date"), day.date);
   assert.equal(searches[0]?.get("afterStopId"), gate.id);

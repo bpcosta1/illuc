@@ -24,6 +24,7 @@ export interface TripExploreWorkspaceProps {
   api: IllucApiClient;
   tripId: string;
   snapshot: TripSnapshot;
+  indoorRequest?: number;
   anchor?: ExploreAnchor;
   onAnchorChange: (anchor?: ExploreAnchor) => void;
   onSelectDay: (day: string) => void;
@@ -60,6 +61,7 @@ export function TripExploreWorkspace({
   api,
   tripId,
   snapshot,
+  indoorRequest = 0,
   anchor,
   onAnchorChange,
   onSelectDay,
@@ -93,6 +95,12 @@ export function TripExploreWorkspace({
   const dayDate = days.find((day) => day.date === preferredDay)?.date ?? days[0]?.date ?? "";
   const [filters, setFilters] = useState<ExploreFilter[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>();
+  const [lastIndoorRequest, setLastIndoorRequest] = useState(0);
+  if (indoorRequest !== lastIndoorRequest) {
+    setFilters(["indoor"]);
+    setSelectedKey(undefined);
+    setLastIndoorRequest(indoorRequest);
+  }
   const {
     pendingKey, dismissalOverrides, actionError, actionMessage,
     save, dismiss, resetFeedback,

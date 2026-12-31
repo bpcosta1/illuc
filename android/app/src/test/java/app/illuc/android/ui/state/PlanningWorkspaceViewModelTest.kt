@@ -13,6 +13,7 @@ import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.PlaceLocation
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TicketOfflineStatus
 import app.illuc.android.data.repository.IllucRepository
@@ -728,6 +729,74 @@ class PlanningWorkspaceViewModelTest {
         assertFalse(requests[0].contains("41.1406"))
         assertFalse(requests[1].contains("41.1456"))
         assertTrue(requests[1].contains("41.1406"))
+    }
+
+    @Test
+    fun `planner protects bookings and only writes the selected preview once`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        val date = "2026-05-15"
+        fun timed(stop: String, time: String) = stop.dropLast(1) +
+            ""","start":{"date":"$date","time":"$time"},"durationMinutes":20}"""
+        val snapshot = PORTO_SNAPSHOT_WITH_BOOKING_REV2
+            .replace(STOP_1_JSON, timed(STOP_1_JSON, "10:10"))
+            .replace(STOP_2_JSON, timed(STOP_2_JSON, "10:50"))
+            .replace(STOP_3_JSON, timed(STOP_3_JSON, "12:30"))
+            .replace(""""stopIds":[]""", """"stopIds":["s3"]""")
+        signInWithPortoTrip(vm, snapshot)
+        val count = server.requestCount
+        vm.planner.open(date, "s1")
+        val state = requireNotNull(vm.uiState.value.planner)
+        assertEquals(listOf("s2"), state.flexibleCandidates.map { it.id })
+        assertTrue(state.draft.flexible.isEmpty())
+        assertEquals("10:45", state.draft.departureTime)
+        vm.planner.edit(PlannerDraft(PlannerProgress.DELAYED, "12:00", setOf("s2", "s3")))
+        vm.planner.apply("unreviewed")
+        assertEquals(count, server.requestCount)
+        server.enqueue(jsonResponse(200, """{"current":[{"stopId":"s1","fixed":true}],"options":[
+            {"id":"delay","title":"Leave at noon","reason":"Delay","rows":[{"stopId":"s1","fixed":true,
+            "progress":"delayed","departureTime":"12:00"}],"changedStopIds":["s1"]}]}"""))
+        vm.planner.preview()
+        awaitCondition { vm.uiState.value.planner?.loading == false }
+        assertEquals("delay", vm.uiState.value.planner?.preview?.options?.single()?.id)
+        val body = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("""["s2"]""", body.getValue("flexibleStopIds").toString())
+        assertEquals("delayed", body.getValue("progress").jsonPrimitive.content)
+        assertEquals(2L, vm.uiState.value.selectedTripSnapshot?.trip?.revision)
+        vm.planner.apply("unreviewed")
+        assertEquals(count + 1, server.requestCount)
+        server.enqueue(jsonResponse(200, snapshot
+            .replace(""""revision":2""", """"revision":3""")
+            .replace(""""id":"s1"""", """"id":"s1","progress":"delayed","departureTime":"12:00"""")))
+        vm.planner.apply("delay")
+        vm.planner.apply("delay")
+        advanceUntilIdle()
+        assertEquals(count + 2, server.requestCount)
+        assertEquals("/api/v1/trips/trip-porto/planner/apply", server.takeRequest().target)
+        val saved = requireNotNull(vm.uiState.value.selectedTripSnapshot)
+        assertEquals(3L, saved.trip.revision)
+        assertEquals("12:00", saved.allStops.first().departureTime)
+        assertNull(vm.uiState.value.planner)
+    }
+
+    @Test
+    fun `stale planner preview preserves preferences and blocks retry until refresh`() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        signInWithPortoTrip(vm)
+        vm.planner.open("2026-05-15", "s1")
+        vm.planner.edit(PlannerDraft(PlannerProgress.SKIPPED))
+        server.enqueue(jsonResponse(409, """{"code":"stale_revision","message":"Trip changed","expectedRevision":1,"currentRevision":2}"""))
+        vm.planner.preview()
+        awaitCondition { vm.uiState.value.planner?.loading == false }
+        val state = requireNotNull(vm.uiState.value.planner)
+        assertTrue(state.stale)
+        assertEquals(PlannerProgress.SKIPPED, state.draft.progress)
+        val count = server.requestCount
+        vm.planner.preview()
+        vm.planner.apply("delay")
+        advanceUntilIdle()
+        assertEquals(count, server.requestCount)
+        vm.selectTrip(null)
+        assertNull(vm.uiState.value.planner)
     }
 
     private fun routeResponse(line: String) = """

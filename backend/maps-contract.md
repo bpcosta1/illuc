@@ -18,6 +18,16 @@ Group the returned suggestions by section and keep the server order within each 
 
 Landmark notability and geographic relevance are separate from customer ratings. The [local food guide](src/main/resources/local-food.json) adds editorial tips to known venues. Each entry needs a source, a short original description, local names and a location for matching. Use an exact name after normalization within 500 metres. The guide never creates a pin, asserts opening times or contacts the listed sources. Cover ambiguous names and nearby branches in [guide tests](src/test/kotlin/app/illuc/backend/LocalFoodGuideTest.kt).
 
+For a dated gap, use `openingIntervals` to check the full visit after walking to the venue. Each interval uses minutes since local midnight and excludes the ending minute. Finishing exactly at closing time is allowed. An empty array means closed that day. Missing intervals mean the local schedule is unknown. Include waiting time before opening when checking arrival at the next visit.
+
+## Day planner
+
+An editor requests a preview for a single day and revision. The clients supply local rainy hours from an hourly forecast and identify the timed visits the traveler explicitly allows to move. The planner keeps linked bookings, fixed events and completed visits in place. It can suggest moving a visit later, shortening or skipping a flexible visit to protect a fixed time, or exchanging adjacent visits. Skipping keeps the original visit and links in the trip.
+
+With automatic routing enabled, the server can send visit coordinates to the configured router, subject to the normal map request budget. It ranks candidate exchanges by distance, compares up to three using routed times and makes at most five route requests per preview. It preserves explicit travel preferences and uses manual transit times. Missing estimates, including transit without a manual time, cannot establish a saving or an on-time arrival. Days with offset changes, multiple zones, overnight visits, separate transport events or timed stay boundaries require manual scheduling. Progress updates are still available.
+
+The preview does not edit the trip. The server keeps up to 512 options in memory for up to 15 minutes. A restart, eviction or a request to another server process can require a new preview. Applying an option requires the same editor, trip and revision. The server checks access again, saves the selected order, times and progress in one transaction, and returns a fresh snapshot. Refresh a stale trip before asking for another preview.
+
 ## Route calculation
 
 Route geometry uses GeoJSON MultiLineString with WGS84 `[longitude, latitude]` positions. Distances are metres and durations are seconds. A calculation never changes a trip.

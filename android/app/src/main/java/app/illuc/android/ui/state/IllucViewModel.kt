@@ -68,6 +68,7 @@ class IllucViewModel(
     )
     private val tripMaps = TripMapsController(repository, _uiState, viewModelScope)
     private val tripExplore = TripExploreController(repository, _uiState, viewModelScope)
+    internal val planner = TripPlannerController(repository, _uiState, viewModelScope)
     private val account = AccountController(repository, _uiState, viewModelScope, tripMaps)
     private val tripEditor = TripEditorController(repository, _uiState, viewModelScope, selectedTripIdFlow)
     private val stops = StopEditorController(repository, _uiState, viewModelScope)

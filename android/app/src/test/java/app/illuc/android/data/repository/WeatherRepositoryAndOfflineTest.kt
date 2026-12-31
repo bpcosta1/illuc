@@ -164,7 +164,7 @@ class WeatherRepositoryAndOfflineTest {
             }
 
             val migrated = Room.databaseBuilder(context, IllucDatabase::class.java, dbName)
-                .addMigrations(IllucDatabase.migration8To9)
+                .addMigrations(IllucDatabase.migration8To9, IllucDatabase.migration9To10)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -172,7 +172,7 @@ class WeatherRepositoryAndOfflineTest {
                 val existingTrip = dao.getTrip("ns-1", "trip-v8")
                 assertNotNull(existingTrip)
                 assertEquals("Porto v8", existingTrip!!.title)
-                assertTrue(existingTrip.mapsSynced)
+                assertFalse(existingTrip.mapsSynced)
 
                 dao.upsertTripWeather(
                     TripWeatherEntity(

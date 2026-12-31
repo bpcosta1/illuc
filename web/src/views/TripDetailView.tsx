@@ -147,6 +147,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
   const [visibleMapDates, setVisibleMapDates] = useState<string[]>();
   const [savedFilter, setSavedFilter] = useState<SavedPlacesFilter>("all");
   const [savedSearch, setSavedSearch] = useState("");
+  const [indoorRequest, setIndoorRequest] = useState(0);
   const [exploreAnchor, setExploreAnchor] = useState<ExploreAnchor>();
   const [gapVisitsSaved, setGapVisitsSaved] = useState(0);
 
@@ -498,8 +499,9 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 }}
                 onSetDates={() => setShowDetails(true)}
                 onGoToSaved={() => switchWorkspaceTab("saved")}
-                onGoToExplore={(dayDate, afterStopId) => {
+                onGoToExplore={(dayDate, afterStopId, indoor) => {
                   navigateWithUnsavedGuard(() => {
+                    if (indoor) setIndoorRequest((value) => value + 1);
                     setExploreAnchor(afterStopId ? { date: dayDate, stopId: afterStopId } : undefined);
                     setSelectedDay(dayDate);
                     setSelection(undefined);
@@ -553,6 +555,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 visibleMapDates={visibleMapDates}
                 onVisibleMapDatesChange={setVisibleMapDates}
                 travelLegs={travel.legs}
+                estimatePreviewLegs={travel.estimatePreviewLegs}
                 travelLegsByPairKey={travel.legsByPairKey}
                 travelLegsByDate={travel.legsByDate}
                 originsByDate={travel.originsByDate}
@@ -632,6 +635,7 @@ export function TripDetailView({ tripId, onBack }: TripDetailViewProps) {
                 api={api}
                 tripId={tripId}
                 snapshot={snapshot}
+                indoorRequest={indoorRequest}
                 anchor={exploreAnchor}
                 onAnchorChange={setExploreAnchor}
                 onSelectDay={selectDay}

@@ -19,6 +19,8 @@ import app.illuc.backend.http.spaRoutes
 import app.illuc.backend.maps.MapService
 import app.illuc.backend.maps.SavedMapsService
 import app.illuc.backend.maps.mapRoutes
+import app.illuc.backend.planner.PlannerService
+import app.illuc.backend.planner.plannerRoutes
 import app.illuc.backend.tickets.TicketService
 import app.illuc.backend.tickets.ticketRoutes
 import app.illuc.backend.trips.TripEventService
@@ -270,6 +272,7 @@ fun Application.illucModule(
                     ticketRoutes(TicketService(database, clock))
                     mapRoutes(mapService, savedMapsService, tripService)
                     exploreRoutes(exploreService)
+                    plannerRoutes(PlannerService(database, mapService, clock))
                     weatherRoutes(weatherService)
                 }
             }

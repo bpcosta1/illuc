@@ -1,5 +1,6 @@
 package app.illuc.android.data.api
 
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.BookingCategory
 import app.illuc.android.data.model.DayOrigin
 import app.illuc.android.data.model.TripStay
@@ -349,6 +350,8 @@ data class ItineraryStopDto(
     val createdAt: String,
     val updatedAt: String,
     val savedPlaceId: String? = null,
+    val progress: String? = null,
+    val departureTime: String? = null,
 ) {
     fun toDomain() = ItineraryStop(
         id = id,
@@ -367,6 +370,8 @@ data class ItineraryStopDto(
         createdAt = createdAt,
         updatedAt = updatedAt,
         savedPlaceId = savedPlaceId,
+        progress = PlannerProgress.fromApi(progress),
+        departureTime = departureTime,
     )
 }
 

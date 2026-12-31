@@ -11,6 +11,8 @@ import app.illuc.android.data.model.Trip
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.TripStay
 import app.illuc.android.data.model.WeatherKind
+import app.illuc.android.data.model.WeatherHourlyPoint
+import app.illuc.android.ui.state.plannerRainHours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,6 +78,13 @@ class ExploreRulesTest {
         assertTrue(isRainyForecast(likelyRain))
         assertFalse(isRainyForecast(typicalRain))
         assertFalse(isRainyForecast(null))
+        val hourly = listOf(
+            WeatherHourlyPoint("09:00", 0, 13.0),
+            WeatherHourlyPoint("10:00", 61, 14.0),
+            WeatherHourlyPoint("11:00", 3, 14.0, precipitationProbabilityPct = 70),
+        )
+        assertEquals(listOf(10, 11), rainy.copy(hourly = hourly).plannerRainHours())
+        assertTrue(typicalRain.copy(hourly = hourly).plannerRainHours().isEmpty())
     }
 
     @Test

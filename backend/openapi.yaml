@@ -955,6 +955,58 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/trips/{tripId}/planner/preview:
+    post:
+      tags: [Trips]
+      operationId: previewDayPlan
+      summary: Preview day changes without editing the trip
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlannerRequest" }
+      responses:
+        "200":
+          description: Preview day changes without editing the trip
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlannerPreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
+  /api/v1/trips/{tripId}/planner/apply:
+    post:
+      tags: [Trips]
+      operationId: applyDayPlan
+      summary: Apply a reviewed option to the same revision in one transaction
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplyPlannerRequest" }
+      responses:
+        "200":
+          description: Apply a reviewed option to the same revision in one transaction
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripSnapshot" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StaleRevision" }
+
   /api/v1/trips/{tripId}/explore:
     get:
       tags: [Maps]
@@ -2888,6 +2940,86 @@ components:
         key: { $ref: "#/components/schemas/ExploreKey" }
         dismissed: { type: boolean }
 
+    OpeningInterval:
+      type: object
+      required: [startMinute, endMinute]
+      properties:
+        startMinute: { type: integer, minimum: 0, maximum: 1439 }
+        endMinute: { type: integer, minimum: 1, maximum: 1440 }
+
+    PlannerProgress:
+      type: string
+      enum: [planned, completed, skipped, delayed]
+
+    PlannerRequest:
+      type: object
+      required: [expectedRevision, dayDate]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        dayDate: { type: string, format: date }
+        allowRouting:
+          type: boolean
+          description: Allow provider route estimates for this preview. Defaults to false.
+        flexibleStopIds:
+          type: array
+          description: Timed visits the editor allows to move. Bookings remain fixed.
+          items: { type: string, format: uuid }
+        rainyHours:
+          type: array
+          description: Local hours with precipitation in the selected day's hourly forecast.
+          maxItems: 24
+          items: { type: integer, minimum: 0, maximum: 23 }
+        stopId: { type: string, format: uuid }
+        progress: { $ref: "#/components/schemas/PlannerProgress" }
+        departureTime:
+          type: string
+          description: New local departure (HH:mm), required only for a delay.
+
+    ApplyPlannerRequest:
+      type: object
+      required: [expectedRevision, optionId]
+      properties:
+        expectedRevision: { type: integer, format: int64, minimum: 1 }
+        optionId: { type: string, format: uuid }
+
+    PlannerRow:
+      type: object
+      required: [stopId, fixed]
+      properties:
+        stopId: { type: string, format: uuid }
+        startTime: { type: string }
+        durationMinutes: { type: integer }
+        progress: { $ref: "#/components/schemas/PlannerProgress" }
+        departureTime: { type: string }
+        travelMinutes:
+          type: integer
+          description: Incoming travel from the previous active visit. Omitted if unknown.
+        mode: { $ref: "#/components/schemas/TravelLegMode" }
+        fixed: { type: boolean }
+
+    PlannerOption:
+      type: object
+      required: [id, title, reason, rows, changedStopIds]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque preview reference valid for up to 15 minutes.
+        title: { type: string }
+        reason: { type: string }
+        warning: { type: string }
+        savedMinutes: { type: integer, minimum: 0 }
+        rows: { type: array, items: { $ref: "#/components/schemas/PlannerRow" } }
+        changedStopIds: { type: array, items: { type: string, format: uuid } }
+
+    PlannerPreview:
+      type: object
+      required: [current, options]
+      properties:
+        current: { type: array, items: { $ref: "#/components/schemas/PlannerRow" } }
+        options: { type: array, items: { $ref: "#/components/schemas/PlannerOption" } }
+        message: { type: string }
+
     ExploreSuggestion:
       type: object
       required: [key, location, category, section, reason, indoor, free, dismissed]
@@ -2910,6 +3042,10 @@ components:
           minimum: 0
           description: Extra straight-line distance via the suggestion between two visits.
         foodTip: { type: string }
+        openingIntervals:
+          type: array
+          description: Local opening windows on the requested date, with exclusive ends. Empty when closed, omitted if uncertain.
+          items: { $ref: "#/components/schemas/OpeningInterval" }
         hoursStatus:
           type: string
           enum: [open, closed]
@@ -4161,6 +4297,8 @@ components:
       type: object
       required: [id, tripId, dayDate, position, category, title, bookings, createdAt, updatedAt]
       properties:
+        progress: { $ref: "#/components/schemas/PlannerProgress" }
+        departureTime: { type: string, description: Local HH:mm departure for a delayed stop. }
         savedPlaceId: { type: string, format: uuid, nullable: true }
         id:
           type: string

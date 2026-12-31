@@ -24,7 +24,8 @@ internal fun toSuggestion(candidate: ExploreCandidate, context: ExploreContext):
     }
     val detour = detourMeters(context.afterStop?.arrivalLocation ?: context.afterStop?.location, context.beforeStop?.location, latitude, longitude)
     val venueZone = metadata?.timeZone
-    val hoursStatus = if (context.timeZoneId != null && (venueZone == null || venueZone == context.timeZoneId)) {
+    val localHours = context.timeZoneId != null && (venueZone == null || venueZone == context.timeZoneId)
+    val hoursStatus = if (localHours) {
         OpeningHoursEvaluator.evaluate(metadata?.enrichment?.openingHours, context.date, context.targetTime)
     } else {
         null
@@ -56,6 +57,7 @@ internal fun toSuggestion(candidate: ExploreCandidate, context: ExploreContext):
         detourMeters = detour,
         foodTip = guide?.tip,
         hoursStatus = hoursStatus,
+        openingIntervals = if (localHours) OpeningHoursEvaluator.intervals(metadata?.enrichment?.openingHours, context.date) else null,
     )
 }
 

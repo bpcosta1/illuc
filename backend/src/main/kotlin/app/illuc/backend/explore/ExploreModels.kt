@@ -59,6 +59,9 @@ data class PinnedLocation(
 )
 
 @Serializable
+data class OpeningInterval(val startMinute: Int, val endMinute: Int)
+
+@Serializable
 data class ExploreSuggestion(
     val key: String,
     val location: PinnedLocation,
@@ -73,6 +76,7 @@ data class ExploreSuggestion(
     val detourMeters: Double? = null,
     val foodTip: String? = null,
     val hoursStatus: ExploreHoursStatus? = null,
+    val openingIntervals: List<OpeningInterval>? = null,
 )
 
 @Serializable

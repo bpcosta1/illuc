@@ -300,6 +300,8 @@ data class ItineraryStop(
     val createdAt: String,
     val updatedAt: String,
     val savedPlaceId: String? = null,
+    val progress: PlannerProgress = PlannerProgress.PLANNED,
+    val departureTime: String? = null,
 )
 
 data class ItineraryDay(

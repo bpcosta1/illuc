@@ -9,6 +9,7 @@ import {
   MAX_EXPLORE_VISIT_MINUTES,
   exploreGapInterval,
   exploreGapTiming,
+  fitOpeningHours,
 } from "../../../lib/exploreGapTime";
 import { isForecastRainy, unplannedSavedFallback, type ExploreItem } from "../../../lib/exploreModel";
 import { travelPairKey } from "../../../lib/schedulePlanning";
@@ -94,7 +95,8 @@ export function usePlanGapExplore({
     [result.error, result.response?.partial, snapshot]);
   const overrides = actions.dismissalOverrides.revision === revision ? actions.dismissalOverrides.values : {};
   const items = (result.response?.results ?? [])
-    .filter((item) => !(overrides[item.key] ?? item.dismissed));
+    .filter((item) => !(overrides[item.key] ?? item.dismissed))
+    .filter((item) => item.openingIntervals ? item.openingIntervals.length > 0 : item.hoursStatus !== "closed");
   const knownSavedIds = new Set((result.response?.results ?? []).map((item) => item.savedPlaceId));
   const suggestions = [...items, ...fallback.filter((item) => !knownSavedIds.has(item.savedPlaceId))];
   const filter = current?.filter ?? "all";
@@ -106,12 +108,18 @@ export function usePlanGapExplore({
       Boolean(current?.savedPlaceId && item.savedPlaceId === current.savedPlaceId)) ?? shown[0];
   const durationMinutes = current?.durationMinutes ?? DEFAULT_EXPLORE_VISIT_MINUTES;
   const detour = useExploreGapRoute(api, tripId, revision, gap, selected, online && routing);
-  const timing = gap && exploreGapTiming(gap.afterStop, gap.beforeStop, detour.firstSeconds, detour.secondSeconds, durationMinutes);
+  const hours = fitOpeningHours(
+    gap && exploreGapTiming(gap.afterStop, gap.beforeStop, detour.firstSeconds, detour.secondSeconds, durationMinutes),
+    selected?.openingIntervals,
+    selected?.location.metadata?.timeZone,
+  );
+  const timing = hours.timing;
   const extraTravelMinutes = gap?.freeMinutes !== undefined && directLeg?.durationSeconds != null &&
       detour.firstSeconds !== undefined && detour.secondSeconds !== undefined
     ? Math.ceil(detour.firstSeconds / 60) + Math.ceil(detour.secondSeconds / 60) - Math.ceil(directLeg.durationSeconds / 60)
     : undefined;
-  const canSchedule = Boolean(gap && selected && onSchedule && canEdit && online && !busy && !detour.loading && !detour.stale);
+  const canSchedule = Boolean(gap && selected && onSchedule && canEdit && online && !busy && !detour.loading && !detour.stale &&
+    hours.hours !== "closed" && (!timing || timing.remainingMinutes >= 0));
 
   function change(patch: Partial<GapSelection>) {
     setSelection((previous) => previous ? { ...previous, ...patch } : previous);
@@ -133,6 +141,7 @@ export function usePlanGapExplore({
     filter,
     durationMinutes,
     timing,
+    hours,
     directMode: directLeg?.mode,
     extraTravelMinutes,
     detour,

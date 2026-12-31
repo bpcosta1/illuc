@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TravelLegPreferenceEntity::class,
         TripWeatherEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class IllucDatabase : RoomDatabase() {
@@ -241,6 +241,15 @@ abstract class IllucDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration9To10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stops ADD COLUMN progress TEXT")
+                db.execSQL("ALTER TABLE stops ADD COLUMN departureTime TEXT")
+                // A server revision can match a cache that predates progress support.
+                db.execSQL("UPDATE trips SET mapsSynced = 0")
+            }
+        }
+
         fun create(context: Context): IllucDatabase = Room.databaseBuilder(
             context.applicationContext,
             IllucDatabase::class.java,
@@ -255,6 +264,7 @@ abstract class IllucDatabase : RoomDatabase() {
                 migration6To7,
                 migration7To8,
                 migration8To9,
+                migration9To10,
             )
             .build()
     }

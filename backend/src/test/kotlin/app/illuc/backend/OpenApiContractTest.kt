@@ -57,6 +57,8 @@ class OpenApiContractTest {
             "/api/v1/trips/{tripId}/transfer-ownership" to setOf("POST"),
             "/api/v1/trips/{tripId}/leave" to setOf("POST"),
             "/api/v1/trips/{tripId}/snapshot" to setOf("GET"),
+            "/api/v1/trips/{tripId}/planner/preview" to setOf("POST"),
+            "/api/v1/trips/{tripId}/planner/apply" to setOf("POST"),
             "/api/v1/trips/{tripId}/explore" to setOf("GET"),
             "/api/v1/trips/{tripId}/explore/dismissal" to setOf("PUT"),
             "/api/v1/trips/{tripId}/weather" to setOf("GET"),

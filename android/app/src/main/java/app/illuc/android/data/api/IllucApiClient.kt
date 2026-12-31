@@ -40,6 +40,7 @@ class IllucApiClient(
     private val tickets = TicketEndpoints(http, httpClient, ioDispatcher)
     private val maps = MapEndpoints(http)
     private val explore = ExploreEndpoints(http)
+    internal val planner = PlannerEndpoints(http)
     private val weather = WeatherEndpoints(http)
 
     suspend fun getHealth(serverUrl: String): ApiResult<HealthInfo> = account.getHealth(serverUrl)

@@ -5,7 +5,7 @@ import { findMatchingSavedPlaceForStop } from "./mapPinLayout";
 export type FallbackSavedSuggestion = Pick<
   ExploreSuggestion,
   "key" | "location" | "category" | "section" | "reason" | "dismissed" | "savedPlaceId"
-> & Partial<Pick<ExploreSuggestion, "indoor" | "free" | "distanceMeters" | "detourMeters" | "foodTip" | "hoursStatus">> & {
+> & Partial<Pick<ExploreSuggestion, "indoor" | "free" | "distanceMeters" | "detourMeters" | "foodTip" | "hoursStatus" | "openingIntervals">> & {
   category: "other";
   section: "saved";
   dismissed: false;
@@ -98,6 +98,10 @@ export function filterExploreItems(
 
 export function isForecastRainy(weather: DayWeather | undefined): boolean {
   if (!weather || weather.kind !== "forecast") return false;
+  return rainyConditions(weather);
+}
+
+export function rainyConditions(weather: Pick<DayWeather, "weatherCode" | "precipitationProbabilityPct" | "precipitationMm">): boolean {
   const codeIsRain =
     (weather.weatherCode >= 51 && weather.weatherCode <= 67) ||
     (weather.weatherCode >= 80 && weather.weatherCode <= 82) ||

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.ExploreSuggestion
 import app.illuc.android.data.model.MapsConfig
 import app.illuc.android.data.model.PlaceLocation
@@ -45,7 +46,7 @@ internal fun rememberTripMapContent(
     placeEditor: PlaceDraft?,
     gapPreview: ExploreGapContent?,
 ): TripMapContent {
-    val shownStops = visibleDays.flatMap { it.stops }
+    val shownStops = visibleDays.flatMap { it.stops }.filterNot { it.progress == PlannerProgress.SKIPPED }
     val itineraryMarkers = remember(snapshot, days, visibleDays) {
         buildList {
             for (dayItem in visibleDays) {
@@ -57,6 +58,7 @@ internal fun rememberTripMapContent(
                     add(MapMarker("arrival/${arrival.id}", "${prefix}A", point, color, "${arrival.title} arrival"))
                 }
                 dayItem.stops.forEachIndexed { order, stop ->
+                    if (stop.progress == PlannerProgress.SKIPPED) return@forEachIndexed
                     val primary = stop.location.point()
                     val arrival = stop.arrivalLocation.point()?.takeIf { stop.end == null || stop.end.date == dayItem.date }
                     val number = "${prefix}${order + 1}"

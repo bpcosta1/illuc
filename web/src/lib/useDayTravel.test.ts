@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { ItineraryStop, RouteRequest, RouteResponse } from "../api/types";
-import { calculateBatch, connectionsForDays, travelBatches } from "./useDayTravel";
+import { buildDayConnections, calculateBatch, connectionsForDays, travelBatches } from "./useDayTravel";
 
 const date = "2027-05-15";
 const point = (latitude: number) => ({ name: "Porto", latitude, longitude: -8 });
@@ -13,6 +13,16 @@ const day = (stops: ItineraryStop[]) => ({ stops, date, isOutsideTripRange: fals
 const sample = (n: number) => Array.from({ length: n }, (_, i) => stop(i));
 
 describe("visible day travel", () => {
+  it("bypasses skipped visits and estimates travel from the delayed departure", () => {
+    const today = day([
+      stop(0, { start: { date, time: "09:00" }, durationMinutes: 45, progress: "delayed", departureTime: "10:00" }),
+      stop(1, { progress: "skipped" }),
+      stop(2, { start: { date, time: "10:10" } }),
+    ]);
+    const { connections } = buildDayConnections([today], [today], new Map());
+    expect(connections).toMatchObject([{ from: "0", to: "2", availableMs: 600_000, departureTime: "10:00" }]);
+  });
+
   it("breaks at missing points and day boundaries", () => {
     const edges = connectionsForDays([day([stop(1), stop(2, { location: null }), stop(3)]), day([stop(4), stop(5)])], {});
     expect(edges.map(e => e.from)).toEqual(["4"]);

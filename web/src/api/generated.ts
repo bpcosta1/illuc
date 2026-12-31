@@ -538,6 +538,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trips/{tripId}/planner/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview day changes without editing the trip */
+        post: operations["previewDayPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{tripId}/planner/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a reviewed option to the same revision in one transaction */
+        post: operations["applyDayPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trips/{tripId}/explore": {
         parameters: {
             query?: never;
@@ -1530,6 +1564,65 @@ export interface components {
             key: components["schemas"]["ExploreKey"];
             dismissed: boolean;
         };
+        OpeningInterval: {
+            startMinute: number;
+            endMinute: number;
+        };
+        /** @enum {string} */
+        PlannerProgress: "planned" | "completed" | "skipped" | "delayed";
+        PlannerRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            /** Format: date */
+            dayDate: string;
+            /** @description Allow provider route estimates for this preview. Defaults to false. */
+            allowRouting?: boolean;
+            /** @description Timed visits the editor allows to move. Bookings remain fixed. */
+            flexibleStopIds?: string[];
+            /** @description Local hours with precipitation in the selected day's hourly forecast. */
+            rainyHours?: number[];
+            /** Format: uuid */
+            stopId?: string;
+            progress?: components["schemas"]["PlannerProgress"];
+            /** @description New local departure (HH:mm), required only for a delay. */
+            departureTime?: string;
+        };
+        ApplyPlannerRequest: {
+            /** Format: int64 */
+            expectedRevision: number;
+            /** Format: uuid */
+            optionId: string;
+        };
+        PlannerRow: {
+            /** Format: uuid */
+            stopId: string;
+            startTime?: string;
+            durationMinutes?: number;
+            progress?: components["schemas"]["PlannerProgress"];
+            departureTime?: string;
+            /** @description Incoming travel from the previous active visit. Omitted if unknown. */
+            travelMinutes?: number;
+            mode?: components["schemas"]["TravelLegMode"];
+            fixed: boolean;
+        };
+        PlannerOption: {
+            /**
+             * Format: uuid
+             * @description Opaque preview reference valid for up to 15 minutes.
+             */
+            id: string;
+            title: string;
+            reason: string;
+            warning?: string;
+            savedMinutes?: number;
+            rows: components["schemas"]["PlannerRow"][];
+            changedStopIds: string[];
+        };
+        PlannerPreview: {
+            current: components["schemas"]["PlannerRow"][];
+            options: components["schemas"]["PlannerOption"][];
+            message?: string;
+        };
         ExploreSuggestion: {
             key: components["schemas"]["ExploreKey"];
             location: components["schemas"]["PinnedLocation"];
@@ -1548,6 +1641,8 @@ export interface components {
             /** @description Extra straight-line distance via the suggestion between two visits. */
             detourMeters?: number;
             foodTip?: string;
+            /** @description Local opening windows on the requested date, with exclusive ends. Empty when closed, omitted if uncertain. */
+            openingIntervals?: components["schemas"]["OpeningInterval"][];
             /**
              * @description Only supplied when opening hours can be evaluated for the requested time.
              * @enum {string}
@@ -2216,6 +2311,9 @@ export interface components {
             notes?: string | null;
         };
         ItineraryStop: {
+            progress?: components["schemas"]["PlannerProgress"];
+            /** @description Local HH:mm departure for a delayed stop. */
+            departureTime?: string;
             /** Format: uuid */
             savedPlaceId?: string | null;
             /** Format: uuid */
@@ -3571,6 +3669,68 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    previewDayPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannerRequest"];
+            };
+        };
+        responses: {
+            /** @description Preview day changes without editing the trip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannerPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
+        };
+    };
+    applyDayPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tripId: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyPlannerRequest"];
+            };
+        };
+        responses: {
+            /** @description Apply a reviewed option to the same revision in one transaction */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripSnapshot"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StaleRevision"];
         };
     };
     exploreTrip: {

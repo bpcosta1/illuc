@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -73,7 +74,7 @@ internal fun PlanDateStrip(
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             val allSelected = selectedDate == null
             Column(
-                Modifier.width(allWidth).heightIn(min = 58.dp)
+                Modifier.widthIn(min = allWidth).heightIn(min = 58.dp)
                     .clip(shape).background(if (allSelected) colors.action else colors.surface)
                     .border(1.dp, if (allSelected) colors.action else colors.divider, shape)
                     .selectable(allSelected, enabled = onSelect != null, role = Role.Tab) { onSelect?.invoke(null) }

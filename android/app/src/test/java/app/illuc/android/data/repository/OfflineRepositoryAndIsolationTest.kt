@@ -176,6 +176,8 @@ class OfflineRepositoryAndIsolationTest {
         assertEquals("Humberto Delgado Airport", stops[0].location!!.name)
         assertEquals("Haneda Airport Terminal 3", stops[0].arrivalLocation!!.name)
         assertEquals("PNR9X4", stops[0].bookings.single().referenceCode)
+        assertEquals("delayed", stops[1].progress.apiValue)
+        assertEquals("16:45", stops[1].departureTime)
 
         // Failed refresh offline retains the previous saved snapshot untouched
         val failedRefresh = coldStartRepo.refreshAllTrips()
@@ -503,6 +505,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration6To7,
                     IllucDatabase.migration7To8,
                     IllucDatabase.migration8To9,
+                    IllucDatabase.migration9To10,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -557,6 +560,7 @@ class OfflineRepositoryAndIsolationTest {
                         IllucDatabase.migration6To7,
                         IllucDatabase.migration7To8,
                         IllucDatabase.migration8To9,
+                        IllucDatabase.migration9To10,
                     )
                     .allowMainThreadQueries()
                     .build()
@@ -608,6 +612,7 @@ class OfflineRepositoryAndIsolationTest {
                         IllucDatabase.migration6To7,
                         IllucDatabase.migration7To8,
                         IllucDatabase.migration8To9,
+                        IllucDatabase.migration9To10,
                     )
                     .allowMainThreadQueries()
                     .build()
@@ -672,6 +677,7 @@ class OfflineRepositoryAndIsolationTest {
                     IllucDatabase.migration6To7,
                     IllucDatabase.migration7To8,
                     IllucDatabase.migration8To9,
+                    IllucDatabase.migration9To10,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -1292,7 +1298,7 @@ class OfflineRepositoryAndIsolationTest {
                           "dayDate": "2026-10-10",
                           "position": 1,
                           "category": "lodging",
-                          "title": "Park Hotel Tokyo Check-in",
+                          "title": "Park Hotel Tokyo Check-in", "progress": "delayed", "departureTime": "16:45",
                           "location": {
                             "name": "Park Hotel Tokyo",
                             "address": "1-7-1 Higashi-Shimbashi, Minato-ku, Tokyo"

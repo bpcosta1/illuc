@@ -157,7 +157,7 @@ export function PlanGapExplorePanel({
                   <p className="m-0">{item.reason}</p>
                   {item.foodTip && <p className="mt-1 mb-0">{item.foodTip}</p>}
                   {state.rainy && item.category === "outdoors" && <p className="mt-1 mb-0">Rain is in the forecast.</p>}
-                  {item.hoursStatus === "closed" && <p className="mt-1 mb-0">Reported closed. Confirm hours with the venue.</p>}
+                  {!item.openingIntervals && item.hoursStatus === "closed" && <p className="mt-1 mb-0">Reported closed. Confirm hours with the venue.</p>}
                   {item.location.metadata?.attribution?.length ? <Attribution labels={item.location.metadata.attribution} /> : null}
                   {!item.fallback && <button type="button" aria-label={`Dismiss ${name}`} className="min-h-8 rounded border-0 bg-transparent px-0.5 text-text-secondary underline hover:text-text-primary focus-visible:outline-2 focus-visible:outline-action disabled:opacity-45" disabled={state.actionsLocked} onClick={() => void state.dismiss(item)}>Dismiss idea</button>}
                 </details>

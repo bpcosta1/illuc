@@ -3,6 +3,7 @@ package app.illuc.android.util
 import app.illuc.android.data.model.ItineraryDay
 import app.illuc.android.data.model.TripSnapshot
 import app.illuc.android.data.model.ItineraryStop
+import app.illuc.android.data.model.PlannerProgress
 import app.illuc.android.data.model.LocalMoment
 import app.illuc.android.data.model.StopCategory
 import app.illuc.android.data.model.TravelLegMode
@@ -229,10 +230,13 @@ object SchedulePlanningEngine {
 
     /**
      * Resolves the effective finish moment of a visit on its day:
-     * explicit `end`, else `start + durationMinutes`. Returns null for lodging or unknown duration.
+     * reported delayed departure, explicit `end`, else `start + durationMinutes`. Returns null for lodging or unknown duration.
      */
     fun resolveEffectiveEndMoment(stop: ItineraryStop): LocalMoment? {
         if (stop.category == StopCategory.LODGING) return null
+        if (stop.progress == PlannerProgress.DELAYED && stop.departureTime != null) {
+            return stop.start?.copy(time = stop.departureTime)
+        }
         if (stop.end != null) return stop.end
         val duration = stop.durationMinutes
         if (stop.start != null && duration != null && duration > 0) {
@@ -646,7 +650,8 @@ object SchedulePlanningEngine {
             allIssues += issue
         }
 
-        val firstStop = stops.firstOrNull()
+        val active = stops.filterNot { it.progress == PlannerProgress.SKIPPED }
+        val firstStop = active.firstOrNull()
         if (firstStop != null && dayOrigin?.kind == DayOriginKind.ARRIVAL && dayOrigin.readyMoment != null) {
             val legKey = dayOrigin.endpointKey to TravelEndpoints.stop(firstStop.id)
             evaluateTransition(
@@ -668,9 +673,9 @@ object SchedulePlanningEngine {
         }
 
         var previousTimed: ItineraryStop? = null
-        for (i in stops.indices) {
-            val current = stops[i]
-            val prev = if (i > 0) stops[i - 1] else null
+        for (i in active.indices) {
+            val current = active[i]
+            val prev = if (i > 0) active[i - 1] else null
             if (prev != null && current.start != null) {
                 val prevLeavesToday = (prev.category == StopCategory.FLIGHT || prev.category == StopCategory.TRANSIT) &&
                     prev.end?.date != null && prev.end.date > dayDate
@@ -683,7 +688,7 @@ object SchedulePlanningEngine {
                             title = prev.title,
                             start = prev.start,
                             end = resolveEffectiveEndMoment(prev),
-                            durationFromStart = prev.durationMinutes.takeIf { prev.end == null },
+                            durationFromStart = prev.durationMinutes.takeIf { prev.end == null && prev.progress != PlannerProgress.DELAYED },
                             isLodging = prev.category == StopCategory.LODGING,
                             isFixed = isFixedScheduleStop(prev, bookedStopIds),
                         ),
@@ -703,7 +708,7 @@ object SchedulePlanningEngine {
                                 title = previousTimed.title,
                                 start = previousTimed.start,
                                 end = resolveEffectiveEndMoment(previousTimed),
-                                durationFromStart = previousTimed.durationMinutes.takeIf { previousTimed.end == null },
+                                durationFromStart = previousTimed.durationMinutes.takeIf { previousTimed.end == null && previousTimed.progress != PlannerProgress.DELAYED },
                                 isLodging = previousTimed.category == StopCategory.LODGING,
                                 isFixed = isFixedScheduleStop(previousTimed, bookedStopIds),
                             ),
@@ -806,7 +811,7 @@ object SchedulePlanningEngine {
                         title = prevStop.title,
                         start = prevStop.start,
                         end = resolveEffectiveEndMoment(prevStop),
-                        durationFromStart = prevStop.durationMinutes.takeIf { prevStop.end == null },
+                        durationFromStart = prevStop.durationMinutes.takeIf { prevStop.end == null && prevStop.progress != PlannerProgress.DELAYED },
                         isLodging = prevStop.category == StopCategory.LODGING,
                         isFixed = isFixedScheduleStop(prevStop, bookedStopIds),
                     ),
@@ -865,7 +870,7 @@ object SchedulePlanningEngine {
                         title = candidate.title.ifBlank { "This stop" },
                         start = candidate.start,
                         end = resolveEffectiveEndMoment(candidate),
-                        durationFromStart = candidate.durationMinutes.takeIf { candidate.end == null },
+                        durationFromStart = candidate.durationMinutes.takeIf { candidate.end == null && candidate.progress != PlannerProgress.DELAYED },
                         isLodging = candidate.category == StopCategory.LODGING,
                         isFixed = isFixedScheduleStop(candidate, bookedStopIds),
                     ),
